@@ -71,6 +71,30 @@ namespace Handlers.Collections
 
         // Its page is up for anybody with the link.
         [JsonIgnore] public bool IsOnline => this.IsShared && this.SharingStoppedUtc is null;
+
+        // ###########################################################################################
+        // *** SHARED WITH AN ACCOUNT BEFORE 2026-11-28, ITS PAGE STILL ON THE SERVER (code review, 2026-11-28). *** No key of this
+        // computer owns it, so it reads as not shared (IsShared) - yet it stays on the server until its date (online, or offline
+        // if its sharing was stopped), and CRT can neither change nor delete it (the administrator's delete on the website can).
+        // So the window, the list and "Delete collection" say so, never "on this computer only". "Share" makes a page of its own
+        // under a key (CollectionWindow.WithOwnerKey), the old page's link and date moved to `EarlierPageUrl` and
+        // `EarlierPageDeleteAtUtc` - kept, so a share that then fails still knows of it (second code review, the same day: they
+        // were cleared before anything was sent).
+        // ###########################################################################################
+        [JsonPropertyName("earlierPageUrl")] public string? EarlierPageUrl { get; init; }
+
+        [JsonPropertyName("earlierPageDeleteAtUtc")] public DateTimeOffset? EarlierPageDeleteAtUtc { get; init; }
+
+        // That old page - when it goes and its link - while it is still on the server at `now`, whether or not this computer has
+        // shared a page of its own since (third code review, 2026-11-28: once it had, the old page was never said again); else
+        // null.
+        public (DateTimeOffset Goes, string? Url)? PageNoKeyOwns(DateTimeOffset now)
+        {
+            bool notMovedYet = this.ServerId is not null && !CollectionRules.IsOwnerKey(this.OwnerKey);
+            DateTimeOffset? goes = notMovedYet ? this.DeleteAtUtc : this.EarlierPageDeleteAtUtc;
+
+            return goes is { } at && at > now ? (at, notMovedYet ? this.PageUrl : this.EarlierPageUrl) : null;
+        }
     }
 
     // ###########################################################################################

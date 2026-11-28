@@ -484,8 +484,8 @@ public sealed class CollectionWindowTests : IDisposable
 
     // ###########################################################################################
     // *** A COLLECTION SHARED WITH AN ACCOUNT BEFORE 2026-11-28 IS SHARED AS A NEW PAGE, UNDER A KEY OF ITS OWN. *** No key of
-    // this computer owns the old page, which goes at its date: the window says the collection is here only, "Share" makes its
-    // key and a new page - its captures kept.
+    // this computer owns the old page, which stays up until its date: the window says so - never "on this computer only" (code
+    // review, 2026-11-28) - and "Share" makes its key and a new page, its captures kept.
     // ###########################################################################################
     [Fact]
     public async Task A_collection_shared_with_an_account_before_is_shared_as_a_new_page_under_its_own_key()
@@ -497,7 +497,8 @@ public sealed class CollectionWindowTests : IDisposable
         {
             CollectionWindow window = this.Window(collection);
 
-            Assert.Equal(CollectionWindow.NotSharedYet, window.SharedStateText.Text);
+            Assert.Equal(CollectionWindow.OldPageLine(collection.DeleteAtUtc!.Value, collection.PageUrl), window.SharedStateText.Text);
+            Assert.Contains("(https://x/collections/k7mq3x9vbn2p) stays on the server until", window.SharedStateText.Text, StringComparison.Ordinal);
             Assert.Equal("Share", window.ShareButton.Content);
             Assert.False(window.OpenPageButton.IsEnabled);
 
@@ -510,10 +511,71 @@ public sealed class CollectionWindowTests : IDisposable
             Assert.Equal([kept.OwnerKey], this.thisKeysSent);
             Assert.Equal("zzzzzzzzzzzz", kept.ServerId);
             Assert.Single(kept.Captures);
+
+            // The old page is still said - it stays on the server - and "Delete collection" says it stays (third code review,
+            // 2026-11-28: once shared anew, nothing named it again).
+            string note = CollectionWindow.EarlierPageNote(collection.DeleteAtUtc!.Value, collection.PageUrl);
+            Assert.EndsWith(note, CollectionWindow.SharedStateLine(kept, changedSinceShared: false), StringComparison.Ordinal);
+            Assert.EndsWith(
+                $"and its page from the server? Its old page stays on the server until {CollectionRules.DateText(collection.DeleteAtUtc.Value)} - CRT can no longer take it down.",
+                CollectionWindow.DeleteQuestionOf(kept, DateTimeOffset.UtcNow),
+                StringComparison.Ordinal);
         });
     }
 
-    // ... and deleted from this computer alone, asked first - the old page is left to its date, nothing sent.
+    // A share of it that FAILS keeps what CRT knows of the old page - its link and date, moved aside as the key is made (second
+    // code review, 2026-11-28: cleared before anything was sent, the window said "on this computer only" with the page still
+    // up and its link gone). Refused by the server in its own words - here 503, sharing not set up - nothing is kept under the
+    // key just made, so it goes again (a later review the same day); the old page stays named.
+    [Fact]
+    public async Task A_failed_share_of_a_collection_shared_with_an_account_before_still_names_its_old_page()
+    {
+        LocalCollection collection = this.SharedWithAnAccountBefore();
+        this.thisAnswer = _ => Json(HttpStatusCode.ServiceUnavailable, new CollectionRefusalAnswer(["Sharing collections is not set up on this server."]));
+
+        await UiTest.RunAsync(async () =>
+        {
+            CollectionWindow window = this.Window(collection);
+
+            await window.ShareAsync();
+
+            LocalCollection kept = this.thisStore.Find(collection.LocalId)!;
+
+            Assert.Null(kept.OwnerKey);
+            Assert.Null(kept.ServerId);
+            Assert.Equal<(DateTimeOffset, string?)?>((collection.DeleteAtUtc!.Value, collection.PageUrl), kept.PageNoKeyOwns(DateTimeOffset.UtcNow));
+            Assert.Equal(CollectionWindow.OldPageLine(collection.DeleteAtUtc.Value, collection.PageUrl), window.SharedStateText.Text);
+            Assert.Equal("Share", window.ShareButton.Content);
+        });
+    }
+
+    // Shared anew and never answered - the key kept, its new page perhaps made - both are said: the share not finished, and the
+    // old page staying (a later review, 2026-11-28: the old page alone was, and the key to the new one went unwarned).
+    [Fact]
+    public async Task An_unanswered_share_of_a_collection_shared_with_an_account_before_says_both_pages()
+    {
+        LocalCollection collection = this.SharedWithAnAccountBefore();
+        this.thisAnswer = _ => throw new HttpRequestException("The answer was lost on the way.");
+
+        await UiTest.RunAsync(async () =>
+        {
+            CollectionWindow window = this.Window(collection);
+
+            await window.ShareAsync();
+
+            LocalCollection kept = this.thisStore.Find(collection.LocalId)!;
+            string oldPage = CollectionWindow.EarlierPageNote(collection.DeleteAtUtc!.Value, collection.PageUrl);
+
+            Assert.True(CollectionRules.IsOwnerKey(kept.OwnerKey));
+            Assert.Equal($"{CollectionWindow.UnfinishedShareLine} {oldPage}", CollectionWindow.SharedStateLine(kept, changedSinceShared: false));
+
+            string question = CollectionWindow.DeleteQuestionOf(kept, DateTimeOffset.UtcNow);
+            Assert.Contains("was not finished", question, StringComparison.Ordinal);
+            Assert.Contains("Its old page stays on the server until", question, StringComparison.Ordinal);
+        });
+    }
+
+    // ... and deleted from this computer alone, asked first - the question saying the old page stays to its date, nothing sent.
     [Fact]
     public async Task A_collection_shared_with_an_account_before_is_deleted_from_this_computer_only()
     {
@@ -524,7 +586,9 @@ public sealed class CollectionWindowTests : IDisposable
             CollectionWindow window = this.Window(collection);
 
             window.AskToDelete();
-            Assert.Equal("Delete [No picture] from this computer?", window.DeleteQuestionText.Text);
+            Assert.Equal(
+                $"Delete [No picture] from this computer? Its old page stays on the server until {CollectionRules.DateText(collection.DeleteAtUtc!.Value)} - CRT can no longer take it down.",
+                window.DeleteQuestionText.Text);
 
             await window.DeleteAsync();
 
@@ -648,6 +712,29 @@ public sealed class CollectionWindowTests : IDisposable
         });
     }
 
+    // A key and no page: a "Share" began and never got its page's id back - it may have reached the server, its answer lost.
+    // Nothing here finds that page, so the question says so and what finds it (second code review, 2026-11-28).
+    [Fact]
+    public void Delete_after_a_share_that_never_finished_says_its_page_may_be_on_the_server()
+    {
+        LocalCollection collection = this.Collection();
+        this.thisStore.Save(this.thisStore.Find(collection.LocalId)! with { OwnerKey = Key });
+
+        UiTest.Run(() =>
+        {
+            CollectionWindow window = this.Window(this.thisStore.Find(collection.LocalId)!);
+
+            // Never "on this computer only" - its page may be on the server (code review, 2026-11-28).
+            Assert.Equal(CollectionWindow.UnfinishedShareLine, window.SharedStateText.Text);
+
+            window.AskToDelete();
+
+            Assert.Equal(
+                "Delete [No picture] from this computer? Its last \"Share\" was not finished - should it have reached the server, press \"Share\" first to have its page to delete too.",
+                window.DeleteQuestionText.Text);
+        });
+    }
+
     // The page could not be taken off: the collection stays, so it can be tried again.
     [Fact]
     public async Task A_page_the_server_would_not_take_off_keeps_the_collection()
@@ -746,6 +833,41 @@ public sealed class CollectionWindowTests : IDisposable
         });
     }
 
+    // ... and its own "Close" and Esc wait too, the overlay lifted (code review, 2026-11-28): they close from code, which the
+    // window's close guard let through - and a popup's "Take out" then deleted a capture the share had still to read.
+    [Fact]
+    public async Task Close_and_Escape_wait_while_a_request_runs_past_the_wait_s_limit()
+    {
+        LocalCollection collection = this.SharedCollection();
+        this.thisAnswer = _ => Json(HttpStatusCode.OK, Page());
+
+        await UiTest.RunAsync(async () =>
+        {
+            CollectionWindow window = this.Window(collection);
+            window.Show();
+            this.thisHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            BusyOverlay.For(window)!.LimitOverrideForTests = _ => Task.CompletedTask;
+
+            Task running = window.StopSharingAsync();
+
+            for (int i = 0; i < 200 && window.StatusText.Text != CollectionWindow.NoAnswerYet; i++)
+                await Task.Delay(10);
+
+            window.CloseUnlessWaiting();
+            Assert.True(window.IsVisible);
+            Assert.Equal(CollectionWindow.WaitBeforeClosing, window.StatusText.Text);
+
+            window.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Escape });
+            Assert.True(window.IsVisible);
+
+            this.thisHold.SetResult();
+            await running;
+
+            window.CloseUnlessWaiting();
+            Assert.False(window.IsVisible);
+        });
+    }
+
     // A capture added in a component info window reaches the collection's window open on it (code review, 2026-11-27).
     [Fact]
     public void A_capture_added_elsewhere_is_listed_when_the_window_is_told()
@@ -811,6 +933,68 @@ public sealed class CollectionWindowTests : IDisposable
             Assert.Equal("k7mq3x9vbn2p", this.thisStore.Find(collection.LocalId)!.ServerId);
         });
     }
+
+    // *** A FIRST SHARE REFUSED OUTRIGHT KEEPS NO KEY (code review, 2026-11-28) *** - by CRT's own checks before anything is sent,
+    // or by the server in words: nothing made a page, and a key kept read as "its last Share was not finished - its page may be
+    // on the server". A share that timed out keeps it (above).
+    [Fact]
+    public async Task A_first_share_refused_outright_keeps_no_key()
+    {
+        LocalCollection collection = this.Collection();
+        this.thisStore.Save(this.thisStore.Find(collection.LocalId)! with { ForumLinks = ["lemon64.com/forum/thread"] });
+        this.thisAnswer = _ => Json(HttpStatusCode.TooManyRequests, new CollectionRefusalAnswer(["An internet connection shares at most 20 new collections a day."]));
+
+        await UiTest.RunAsync(async () =>
+        {
+            CollectionWindow window = this.Window(this.thisStore.Find(collection.LocalId)!);
+
+            // Refused by CRT's own checks: nothing sent.
+            await window.ShareAsync();
+
+            Assert.Empty(this.thisRequests);
+            Assert.Null(this.thisStore.Find(collection.LocalId)!.OwnerKey);
+            Assert.Equal(CollectionWindow.NotSharedYet, window.SharedStateText.Text);
+
+            // Refused by the server in words.
+            window.ForumLinksBox.Text = string.Empty;
+            await window.ShareAsync();
+
+            Assert.Single(this.thisRequests);
+            Assert.Null(this.thisStore.Find(collection.LocalId)!.OwnerKey);
+            Assert.Equal(CollectionWindow.NotSharedYet, window.SharedStateText.Text);
+        });
+    }
+
+    // ... but one refused once a capture went up under its key keeps the key - the server holds that capture for it, and a new
+    // key would send every capture again (code review, 2026-11-28).
+    [Fact]
+    public async Task A_first_share_refused_after_a_capture_went_up_keeps_its_key()
+    {
+        (LocalCollection collection, _) = this.SharedWithTwo();
+        this.thisStore.Save(this.thisStore.Find(collection.LocalId)! with { OwnerKey = null, ServerId = null, PageUrl = null, DeleteAtUtc = null, SharedContentHash = null });
+
+        LocalCollection fresh = this.thisStore.Find(collection.LocalId)!;
+        int answered = 0;
+
+        this.thisAnswer = _ => (++answered) switch
+        {
+            1 => Json(HttpStatusCode.Conflict, new CollectionRefusalAnswer(["The server does not hold 2 of the captures yet."], fresh.Captures.Select(capture => capture.Sha256).ToList())),
+            2 => Json(HttpStatusCode.OK, new CollectionImageUploadAnswer(fresh.Captures[0].Sha256, 16, 10)),
+            _ => Json(HttpStatusCode.TooManyRequests, new CollectionRefusalAnswer([CollectionUploadGateBusy]))
+        };
+
+        await UiTest.RunAsync(async () =>
+        {
+            CollectionWindow window = this.Window(fresh);
+
+            await window.ShareAsync();
+
+            Assert.True(CollectionRules.IsOwnerKey(this.thisStore.Find(collection.LocalId)!.OwnerKey));
+            Assert.Equal(CollectionWindow.UnfinishedShareLine, window.SharedStateText.Text);
+        });
+    }
+
+    private const string CollectionUploadGateBusy = "Many captures are being shared at this moment - try again in a minute.";
 
     // A collection gone as its window is made is no window to show - Avalonia refuses to show a window closed (code review,
     // 2026-11-27).
@@ -950,6 +1134,12 @@ public sealed class CollectionWindowTests : IDisposable
             Assert.Null(kept.SharingStoppedUtc);
             Assert.Single(kept.Captures);
             Assert.Equal(CollectionWindow.PageGone, window.StatusText.Text);
+
+            // Its key goes with the page, so "Delete collection" does not read it as a share never answered (code review,
+            // 2026-11-28: it told the user to press "Share" first, publishing a new page only to delete it).
+            Assert.Null(kept.OwnerKey);
+            window.AskToDelete();
+            Assert.Equal("Delete [No picture] from this computer?", window.DeleteQuestionText.Text);
         });
     }
 

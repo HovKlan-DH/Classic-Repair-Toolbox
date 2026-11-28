@@ -2973,8 +2973,23 @@ the year.
   `CollectionWindow.ThisComputerOnly`, `NotSharedYet`, `FirstSharedLine`) - nothing promises a reinstall on the same
   computer keeps it either. **`IsShared` asks for the key too**: a collection shared with an account before 2026-11-28 reads
   as not shared, and "Share" makes its key and a NEW page - its old page, which no key owns, goes at its date or by the
-  administrator's delete. The limits are the server's per INTERNET CONNECTION (an IPv4 address, an IPv6 /64), 20 new
-  collections and 1,000 captures a day (`CollectionRules`).
+  administrator's delete - while it is up the window, the list and "Delete collection" say so (`LocalCollection.PageNoKeyOwns`,
+  moved to `EarlierPage*` as "Share" makes the key, so a share that fails still says it), never "on this computer only". **A key
+  and no page is a share never answered** - said as such ("its page may be on the server"), the key kept; a key made for a share
+  that left nothing on the server (`CollectionClient.Result.NothingKeptUnderKey`) is let go of again, and `ForgetPage` lets go of
+  the key with the page. **A 404 is "gone" only in the service's own words** (a proxy's HTML 404 says nothing of the page). The
+  limits are the server's per INTERNET CONNECTION (an IPv4 address, an IPv6 /56 - a household; `CollectionFlows.ConnectionOf`, the
+  models keep their /64; the routes' and pages' requests an hour too), 20 new collections and 1,000 captures (100 MiB) a day
+  (`CollectionRules`), **and EVERYBODY'S TOGETHER, 500 new collections and 1 GiB of newly STORED pictures a day, each picture once
+  whatever keys send it** (`CollectionFlows.MaximumNewCollectionsPerDayFromEverybody`; code review, 2026-11-28, Security: an IPv6
+  /56 is 256 connections, and filled the room for a year within the hour) - **holding back only a connection past its fair share
+  of the day** (`FairShareCollectionsPerDay`, `FairShareBytesPerDay`: any budget everybody shares can be used up, and must never
+  block the hobbyist); a picture sent again counts by its FIRST upload (`first_uploaded_utc`, never `uploaded_utc`, which moves
+  for the sweep). **At most 32 bodies are read at once, 2 from one connection** - captures and collections' words alike, the
+  flow deciding before a byte is read (`CollectionUploadGate`, `CollectionFlows.ReceiveImageAsync`/`ReceiveContentAsync`; anybody
+  makes a key, so it guards no memory), at 4 KiB a second at least and within 5 minutes. **The connection is kept a day, then
+  forgotten** (the hourly sweep's `ForgetConnectionsAsync`) - never at a delete, which must still count against its day. **"All
+  collections" comes in pages** (`CollectionListFlows.PerPage`, `?page=`).
 
 - **A collection is ONE BOARD'S and stays on this computer until "Share"** (`CollectionStore`: a folder per collection
   under `AppConfig.CollectionsFolder`, its captures by checksum - a test hands it a folder of its own, never the
@@ -3106,7 +3121,9 @@ the year.
 - **THE WEBSITE'S SIGN-IN IS THE ADMINISTRATOR'S ALONE - CRT'S SESSION IN A COOKIE** (owner: "30 days, like CRT"; since
   2026-11-28 - "I (as web admin) still want to be able to see all collections, so I can control it looks correct" - nobody else
   signs in there: the right password of any other account is refused in words, `AccountPages.SignInAdministratorsOnly`, its
-  session ended at once; `WebSessions`, `/account/sign-in` and `/account/sign-out`): HttpOnly, Secure, SameSite=Lax, NAMED PER
+  session ended at once - **and another account's session a browser kept from before is ended and its cookie dropped the
+  first time it comes** (`WebSessions.ReaderAsync`; code review, 2026-11-28, Security); `WebSessions`, `/account/sign-in` and
+  `/account/sign-out`): HttpOnly, Secure, SameSite=Lax, NAMED PER
   INSTANCE and **SENT ONLY WHERE IT IS READ** (`WebSessions.CookiePaths`: `crt_session` on "/collections/",
   "/account/sign-out" and "/account/sign-in", `crt_session_crt_test` on the same under "/crt-test/" - code review, 2026-11-27,
   Security: on "/" the live token, with every right of the account, went to every page of the site, the test instance's

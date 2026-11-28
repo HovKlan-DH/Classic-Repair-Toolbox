@@ -15,6 +15,19 @@ next push. The sections from 10.4.1 down to 1.0.0 were written from VERSION.md's
 - Plain ASCII punctuation.
 -->
 
+# 18.0.0, 2026-November-28
+--------------------------
+- For IPv6, the collections' daily limits - and their own and their pages' limits of requests an hour - count a whole household's network, no longer each part of it
+- An internet connection also shares at most 100 MB of captures a day, and a capture sent again counts once
+- Everybody together shares at most 500 new collections and 1 GB of new captures a day, each picture counted once, so the room for collections cannot be filled in a day - and that never holds back somebody who has shared little that day
+- Only so many captures are received at once - when many are, a share is asked to try again in a minute - and a capture that arrives too slowly is refused
+- "All collections" comes in pages, so every collection can be reached, and says when each will be deleted, no longer "Deleted on"
+- The invitation mail and the new board's maintainer mail say to turn the "Maintainer" tab on before signing in on it, and every other mail and page naming its "Sign in" says where the tab is turned on
+- A collection whose sharing was stopped before, and which no CRT can share again, says it stays offline until its deletion date
+- The internet connection a collection or capture came from is forgotten a day later
+- A collection whose account was locked is offline again - 17.0.0 had put it back online; the administrator still sees it
+- Somebody other than the administrator still signed in on the website is signed out the first time a collection's page is opened
+
 # 17.0.0, 2026-November-28
 --------------------------
 - Nobody can make an account any more - an account is made by an invitation to maintain a board; a maintainer's account works as before

@@ -315,7 +315,7 @@ namespace Handlers.Tours
                         ["TabOscilloscope/CollectionsTabButton"],
                         "Your collections",
                         "Captures you collect in a component's information window, to show them on a forum and ask for help, are kept in collections.\n\n" +
-                        "<b>Collections</b> lists them all - open one to share it, read its comments or delete it, with or without your oscilloscope connected. " +
+                        "<b>Collections</b> lists them all - open one to share it or delete it, with or without your oscilloscope connected. " +
                         "<b>Communication log</b> shows what CRT and your oscilloscope say to each other."),
                 ]),
 

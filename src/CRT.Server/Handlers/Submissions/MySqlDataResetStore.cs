@@ -139,11 +139,16 @@ namespace CRT.Server.Handlers.Submissions
                 // matches): marked deleted by the administrator, so their pages say they went, their words emptied as
                 // MarkDeletedAsync empties them, and their captures' rows taken. Only one an administrator's account shared
                 // before 17.0.0 stays. The hourly sweep then deletes the uploads nothing shows and their pictures
-                // (CollectionFlows.SweepAsync) - the files are not this transaction's to delete.
+                // (CollectionFlows.SweepAsync) - the files are not this transaction's to delete. The connection each was shared
+                // from goes too: the day's limit is about people the reset removes.
                 "UPDATE collections SET deleted_utc = UTC_TIMESTAMP(3), deleted_reason = 'administrator', title = NULL, " +
-                "description = NULL, forum_links_json = NULL, components_json = NULL, oscilloscopes_json = NULL " +
+                "description = NULL, forum_links_json = NULL, components_json = NULL, oscilloscopes_json = NULL, connection = NULL " +
                 "WHERE deleted_utc IS NULL AND (account_id IS NULL OR account_id NOT IN (SELECT id FROM accounts));",
                 "DELETE FROM collection_images WHERE collection_id IN (SELECT id FROM collections WHERE deleted_utc IS NOT NULL);",
+
+                // The connections the uploads came from too - every one, as the collections' (second code review, 2026-11-28:
+                // the uploads' were left, and the day's limit of captures still counted people the reset removed).
+                "UPDATE collection_uploads SET connection = NULL WHERE connection IS NOT NULL;",
 
                 // Their comments (migration 0026) - those the deleted accounts wrote anywhere, and every one on a collection
                 // taken down.

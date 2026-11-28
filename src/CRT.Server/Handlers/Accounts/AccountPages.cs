@@ -46,7 +46,8 @@ namespace CRT.Server.Handlers.Accounts
         public static (string Html, int Status) Verified(string baseUrl, TokenRedemptionOutcome outcome) => outcome switch
         {
             TokenRedemptionOutcome.Success => (AccountPages.Layout(baseUrl, "Your address is confirmed",
-                $"<p>Thank you. You can sign in now - in Classic Repair Toolbox, through {Encode(AccountWording.WhereInCrt)}.</p>"), 200),
+                $"<p>Thank you. You can sign in now - in Classic Repair Toolbox, through {Encode(AccountWording.WhereInCrt)}. " +
+                $"{Encode(AccountWording.TurnTheTabOn)}</p>"), 200),
 
             TokenRedemptionOutcome.AlreadyUsed => (AccountPages.Layout(baseUrl, "Your address is confirmed",
                 "<p>That link has already been used, so there is nothing more to do. You can close this page.</p>"), 200),
@@ -57,7 +58,7 @@ namespace CRT.Server.Handlers.Accounts
             TokenRedemptionOutcome.Expired => (AccountPages.Layout(baseUrl, "That link has expired",
                 $"<p>Set a password with a code mailed to you on <a href=\"{Encode(AccountPages.Link(baseUrl, "forgot-password"))}\">" +
                 $"{Encode(AccountWording.ForgotPasswordButton)}</a> - that confirms the address too. It is the same in Classic Repair " +
-                $"Toolbox, through {Encode(AccountWording.WhereInCrt)}.</p>"), 400),
+                $"Toolbox, through {Encode(AccountWording.WhereInCrt)}. {Encode(AccountWording.TurnTheTabOn)}</p>"), 400),
 
             _ => (AccountPages.Layout(baseUrl, "That link is not valid",
                 "<p>Check that the whole link was opened - a mail program can break a long link over two lines.</p>"), 400)
@@ -138,7 +139,8 @@ namespace CRT.Server.Handlers.Accounts
             AccountPages.Layout(
                 baseUrl,
                 "Your password is set",
-                $"<p>Sign in with it - in Classic Repair Toolbox, through {Encode(AccountWording.WhereInCrt)}.</p>");
+                $"<p>Sign in with it - in Classic Repair Toolbox, through {Encode(AccountWording.WhereInCrt)}. " +
+                $"{Encode(AccountWording.TurnTheTabOn)}</p>");
 
         // A form posted from another website (IsFromAnotherSite) - nothing done, and the way to do it here said.
         public static string FromAnotherSite(string baseUrl) =>

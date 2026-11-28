@@ -107,10 +107,14 @@ namespace CRT.Server.Handlers.Submissions
         // it: an IPv4 address as it is (one inside IPv6 too), an IPv6 address as its /64 network - a
         // home or a phone gets a whole /64, so counted by address a sender could take a new one for
         // every ten (code review, 2026-10-29 - Security). Null for none; text that is no address is
-        // kept cut to the column.
+        // kept cut to the column. `ipv6PrefixBits` (a whole number of bytes) is how wide an IPv6
+        // network counts as one - the collections count a /56 (CollectionFlows.ConnectionOf).
         // ###########################################################################################
-        public static string? ConnectionOf(string? address)
+        public static string? ConnectionOf(string? address, int ipv6PrefixBits = 64)
         {
+            if (ipv6PrefixBits is < 8 or > 128 || ipv6PrefixBits % 8 != 0)
+                throw new ArgumentOutOfRangeException(nameof(ipv6PrefixBits), ipv6PrefixBits, "A whole number of bytes, 8 to 128.");
+
             if (string.IsNullOrWhiteSpace(address))
                 return null;
 
@@ -124,9 +128,9 @@ namespace CRT.Server.Handlers.Submissions
                 return parsed.ToString();
 
             byte[] bytes = parsed.GetAddressBytes();
-            Array.Clear(bytes, 8, 8);
+            Array.Clear(bytes, ipv6PrefixBits / 8, 16 - (ipv6PrefixBits / 8));
 
-            return $"{new IPAddress(bytes)}/64";
+            return $"{new IPAddress(bytes)}/{ipv6PrefixBits}";
         }
 
         // ###########################################################################################

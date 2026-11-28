@@ -85,7 +85,11 @@ namespace CRT.Server.Handlers.Collections
 
             // Shown to the administrator alone, its sharing stopped (CollectionFlows.FindShownToAsync).
             if (view.Offline != CollectionOffline.No)
-                body.Append($"<div class=\"errors\" role=\"status\"><p>{Encode(CollectionPages.OfflineSharingStopped)}</p></div>");
+            {
+                string offline = collection.OwnerKeyHash is null ? CollectionPages.OfflineSharingStoppedForGood : CollectionPages.OfflineSharingStopped;
+
+                body.Append($"<div class=\"errors\" role=\"status\"><p>{Encode(offline)}</p></div>");
+            }
 
             if (view.Viewer is { IsAdministrator: true })
                 body.Append(CollectionPages.RemoveCollection(siteBaseUrl, collection, view));
@@ -286,7 +290,7 @@ namespace CRT.Server.Handlers.Collections
             CollectionRules.WhereOf(image) + (image.SignalName is { } signal ? $" - {signal}" : string.Empty) +
             $" ({collection.HardwareName} {collection.BoardName})";
 
-        // A button's label on the panel - "Copy as BBCode", "Copy as Markdown", "Copy plain link".
+        // A button's label on the panel - "Copy as BBCode", "Copy as Markdown", "Copy as HTML", "Copy plain link".
         public static string CopyLabelOf(CollectionLinkFormat format) =>
             format == CollectionLinkFormat.Plain ? "Copy plain link" : $"Copy as {CollectionLinkFormats.NameOf(format)}";
 
@@ -445,10 +449,22 @@ namespace CRT.Server.Handlers.Collections
             "Whoever shared it has stopped sharing it for now, so its captures are not shown. If they share it again, it comes " +
             "back under this same link - so try it again later.";
 
+        // ###########################################################################################
+        // ONE NO KEY OWNS - shared with an account before server 17.0.0, its sharing stopped then or by migration 0032 (its account
+        // locked): nobody can share it again, so it says it stays offline until it goes (code review, 2026-11-28: it promised it
+        // might come back).
+        // ###########################################################################################
+        public static string SharingStoppedForGood(CollectionRecord collection) =>
+            $"Its sharing was stopped, so its captures are not shown, and it stays so until it is deleted on " +
+            $"{CollectionRules.DateText(collection.DeleteAtUtc)}.";
+
+        private static string SharingStoppedTextOf(CollectionRecord collection) =>
+            collection.OwnerKeyHash is null ? CollectionPages.SharingStoppedForGood(collection) : CollectionPages.SharingStoppedText;
+
         public static string SharingStopped(CollectionRecord collection) =>
             CollectionPages.Layout(
                 CollectionPages.SharingStoppedTitle,
-                $"<p class=\"lead\">{Encode(CollectionPages.SharingStoppedText)}</p>" +
+                $"<p class=\"lead\">{Encode(CollectionPages.SharingStoppedTextOf(collection))}</p>" +
                 $"<p class=\"facts\">Collection <code>{Encode(collection.Id)}</code></p>" +
                 CollectionPages.WhatCrtIs(),
                 middle: "<div class=\"meta-line2\"><span class=\"badge-grey badge-large\">Not shared at the moment</span></div>");
@@ -464,6 +480,11 @@ namespace CRT.Server.Handlers.Collections
         public const string OfflineSharingStopped =
             "Not shared: whoever shared it stopped sharing it, so only you see this page. \"Share\" in their CRT brings it back " +
             "under this same link.";
+
+        // The same, of one no key owns (shared with an account before server 17.0.0): no CRT can bring it back.
+        public const string OfflineSharingStoppedForGood =
+            "Not shared: its sharing was stopped before collections were shared without an account (or its account was locked), " +
+            "so only you see this page - and no CRT can share it again. It goes at its deletion date, or when you delete it.";
 
         public static string NotFound() =>
             CollectionPages.Layout(
@@ -482,19 +503,37 @@ namespace CRT.Server.Handlers.Collections
 
         public const string NotSharedFlag = "Not shared - offline";
 
-        public static string List(string siteBaseUrl, CollectionViewer viewer, string? csrf, IReadOnlyList<CollectionRecord> all)
+        // In pages of CollectionListFlows.PerPage, every one reachable by "Older collections" (code review, 2026-11-28: the newest
+        // 500 alone hid every older one): counted while it all fits on the first, else numbered.
+        public static string List(string siteBaseUrl, CollectionViewer viewer, string? csrf, IReadOnlyList<CollectionRecord> all, int page = 1, bool hasOlder = false)
         {
             ArgumentNullException.ThrowIfNull(all);
 
             var body = new StringBuilder();
+            string badge = $"<span class=\"badge\">{CollectionPages.AdministratorBadge}</span>";
 
             body.Append(CollectionPages.SignedInLine(siteBaseUrl, viewer, csrf, CollectionPages.ListPath(siteBaseUrl), onList: true));
-            body.Append($"<h2>Every collection ({all.Count}) <span class=\"badge\">{CollectionPages.AdministratorBadge}</span></h2>");
-
-            if (all.Count >= CollectionListFlows.AllShownAtMost)
-                body.Append($"<p class=\"muted\">The newest {CollectionListFlows.AllShownAtMost} are listed.</p>");
+            body.Append(page == 1 && !hasOlder
+                ? $"<h2>Every collection ({all.Count}) {badge}</h2>"
+                : $"<h2>Every collection, newest first - page {page} {badge}</h2>");
 
             body.Append(all.Count == 0 ? "<p class=\"muted\">None.</p>" : CollectionPages.Rows(siteBaseUrl, all));
+
+            if (page > 1 || hasOlder)
+            {
+                string Link(int to, string words) =>
+                    $"<a href=\"{Encode(CollectionPages.ListPath(siteBaseUrl))}?page={to.ToString(System.Globalization.CultureInfo.InvariantCulture)}\">{words}</a>";
+
+                var links = new List<string>();
+
+                if (page > 1)
+                    links.Add(Link(page - 1, "Newer collections"));
+
+                if (hasOlder)
+                    links.Add(Link(page + 1, "Older collections"));
+
+                body.Append($"<p class=\"facts\">{string.Join(" | ", links)}</p>");
+            }
 
             return CollectionPages.Layout(CollectionPages.ListTitle, $"<div class=\"list\">{body}</div>", kind: CollectionPages.ListKind);
         }
@@ -537,7 +576,8 @@ namespace CRT.Server.Handlers.Collections
                     .Append(Encode(CollectionPages.BoardLine(collection)))
                     .Append($" | {CollectionPages.Counted(collection.ImageCount, "capture")}")
                     .Append($" | Shared {Encode(CollectionRules.DateText(collection.CreatedUtc))}")
-                    .Append($" | Deleted on {Encode(CollectionRules.DateText(collection.DeleteAtUtc))}")
+                    // A date to come - as the page's own badge says it (code review, 2026-11-28: "Deleted on" read as gone).
+                    .Append($" | Will be deleted {Encode(CollectionRules.DateText(collection.DeleteAtUtc))}")
                     .Append("</span></li>");
             }
 

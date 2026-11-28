@@ -16,11 +16,16 @@ namespace CRT.Server.Handlers
     {
         public static readonly TimeSpan Window = TimeSpan.FromHours(1);
 
-        public static void AddPerAddressRateLimit(this IServiceCollection services, string policy, int permitsPerHour)
+        // `partitionOf`: whose requests count together, when not one address's (PartitionOf) - the collections count a household,
+        // an IPv6 /56, as their day's limits do (code review, 2026-11-28, Security: since server 17.0.0 they need no account, and
+        // a script on one /56 took a new address for every request, each with an hour's permits of its own).
+        public static void AddPerAddressRateLimit(this IServiceCollection services, string policy, int permitsPerHour, Func<HttpContext, string>? partitionOf = null)
         {
             ArgumentNullException.ThrowIfNull(services);
             ArgumentException.ThrowIfNullOrWhiteSpace(policy);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(permitsPerHour);
+
+            Func<HttpContext, string> partition = partitionOf ?? PerAddressRateLimit.PartitionOf;
 
             services.AddRateLimiter(limiter =>
             {
@@ -28,7 +33,7 @@ namespace CRT.Server.Handlers
 
                 limiter.AddPolicy(policy, context =>
                     RateLimitPartition.GetFixedWindowLimiter(
-                        PerAddressRateLimit.PartitionOf(context),
+                        partition(context),
                         _ => new FixedWindowRateLimiterOptions
                         {
                             PermitLimit = permitsPerHour,

@@ -112,22 +112,6 @@ public sealed class ReviewWireContractTests
         Assert.Equal(["Commodore/C64/250407/old.png"], remove.Files);
     }
 
-    // ###########################################################################################
-    // Making an account from CRT's account window (2026-11-25, accounts for everybody): the record the server's register route
-    // binds since that day - the server's own body until then, with the very same names, so curl and older scripts are read
-    // as before.
-    // ###########################################################################################
-    [Fact]
-    public void A_new_account_arrives_with_its_name_address_and_password_under_the_names_it_always_had()
-    {
-        var sent = new RegisterAccountRequest("anna@example.com", "correct horse battery staple", "Anna");
-
-        Assert.Equal(sent, ReviewWireContractTests.Received<RegisterAccountRequest>(sent));
-        Assert.Equal(
-            """{"email":"anna@example.com","password":"correct horse battery staple","displayName":"Anna"}""",
-            ReviewApiClient.Body(sent));
-    }
-
     // The field names on the wire are camelCase, as they were when these bodies were anonymous
     // objects - so a server not yet updated reads them the same.
     [Fact]

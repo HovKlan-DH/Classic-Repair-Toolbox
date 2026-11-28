@@ -17,8 +17,10 @@ namespace CRT.Server.Handlers.Collections
     //     account before is owned by no key any more: it goes at its date, or by the administrator's delete on the website.
     //   - A collection shows only pictures ITS OWN KEY uploaded - a checksum read off somebody else's page is no way to show
     //     their picture under another collection.
-    //   - Limits: CollectionRules' per INTERNET CONNECTION (an IPv4 address, an IPv6 /64), the day's counted from the database;
-    //     the space all captures take (CollectionsMaxStoredBytes) and the disk's reserve (MinimumFreeDiskBytes, the blob store's).
+    //   - Limits: CollectionRules' per INTERNET CONNECTION (an IPv4 address, an IPv6 /56 - ConnectionOf), the day's counted from the database;
+    //     EVERYBODY'S TOGETHER (MaximumNewCollectionsPerDayFromEverybody, MaximumUploadBytesPerDayFromEverybody); the space all
+    //     captures take (CollectionsMaxStoredBytes) and the disk's reserve (MinimumFreeDiskBytes, the blob store's).
+    //   - The connection is kept only as long as the day's limit needs it: the sweep forgets it a day on (ForgetConnectionsAsync).
     //   - The website's only signed-in reader is the ADMINISTRATOR (the web sign-in, WebSessions): it sees every collection, an
     //     offline one too, and deletes one. Nobody comments (the comments went with the accounts for everybody).
     // ###########################################################################################
@@ -44,11 +46,141 @@ namespace CRT.Server.Handlers.Collections
         // When the connection a request came from is not known - counted as one, so an unknown sender is limited as a whole.
         public const string UnknownConnection = "unknown";
 
+        // ###########################################################################################
+        // *** THE INTERNET CONNECTION A COLLECTION OR PICTURE CAME FROM: AN IPv4 ADDRESS, OR AN IPv6 /56 (code review, 2026-11-28,
+        // Security). *** A home line is given a /56 (256 /64s) or a /60 - counted per /64, as the oscilloscope models are, one
+        // household's script shared from 25 of them and used up everybody's day (MaximumNewCollectionsPerDayFromEverybody)
+        // within minutes. A /56 is a household, so its limits are one household's; the stored text says the network
+        // ("2001:db8:5:700::/56").
+        // ###########################################################################################
+        public const int ConnectionIpv6PrefixBits = 56;
+
+        public static string? ConnectionOf(string? address) =>
+            global::CRT.Server.Handlers.Submissions.OscilloscopeModelFlows.ConnectionOf(address, CollectionFlows.ConnectionIpv6PrefixBits);
+
         public static readonly TimeSpan UnusedUploadKept = TimeSpan.FromDays(1);
+
+        // ###########################################################################################
+        // *** EVERYBODY TOGETHER SHARES SO MUCH A DAY, AND NO MORE (code review, 2026-11-28, Security). *** With no account the
+        // only other limits are per internet connection - and an IPv6 /56 holds 256 of them, a /48 65,536 - so a script could
+        // fill CollectionsMaxStoredBytes within the hour and keep everybody's "Share" refused until those collections' dates, a
+        // year on. Counted over the last day from the database, as the connection's limits are; a new collection counts, a page
+        // shared again does not - and of the pictures only the bytes the server STORES anew, each picture once whatever keys
+        // send it, by its first upload (a second code review the same day: counted per key, one connection sending one picture
+        // under 512 fresh keys used up everybody's day with 2 MB of disk). With a connection's own day capped far below it
+        // (CollectionRules.MaximumUploadBytesPerDay), it takes many connections to use it up. The numbers are far above what the
+        // hobby shares in a day, and filling the default 20 GiB at this pace takes three weeks - time for the administrator's
+        // delete on the website. As OscilloscopeModelFlows.MaxWaiting does for the models, for the same reason.
+        // ###########################################################################################
+        //
+        // *** AND IT NEVER HOLDS BACK A CONNECTION THAT HAS SHARED LITTLE TODAY (a fifth review, 2026-11-28, Security). *** Any
+        // budget everybody shares can be used up by somebody - 11 IPv4 addresses, or a tunnel broker's /48 of 256 households -
+        // and then every real "Share" was refused for the day, again the next day. So everybody's day refuses only a connection
+        // past its FAIR SHARE of the day (FairShareCollectionsPerDay, FairShareBytesPerDay - far above what one person shares, far
+        // below the connection's own limits): whoever uses up the day blocks the heavy senders, never the hobbyist sharing a
+        // chip's pins. The room still fills at most that fair share per connection a day past it.
+        // ###########################################################################################
+        public const int MaximumNewCollectionsPerDayFromEverybody = 500;
+
+        public const long MaximumUploadBytesPerDayFromEverybody = 1L * 1024 * 1024 * 1024;
+
+        public const int FairShareCollectionsPerDay = 3;
+
+        public const long FairShareBytesPerDay = 10L * 1024 * 1024;
+
+        public const string EverybodysDayIsFull =
+            "So much has been shared on the server today that it takes no more until tomorrow - share it then.";
+
+        // How long the connection a collection or a picture came from is kept: as long as the day's limit counts it.
+        public static readonly TimeSpan ConnectionKept = TimeSpan.FromDays(1);
 
         // The hash a key is kept by - lower-case hex SHA-256 of its characters - or null for no key of the right shape.
         public static string? OwnerHashOf(string? key) =>
             CollectionRules.IsOwnerKey(key) ? Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(key!))) : null;
+
+        // ###########################################################################################
+        // *** WHAT IS DECIDED BEFORE A BODY IS READ (code review, 2026-11-28, Security; a flow, not the endpoint, so a test holds
+        // the order). *** A request with no key, or an upload whose address names no checksum, is refused UNREAD; any other body
+        // is read only holding a permit of the gate (CollectionUploadGate - anybody makes a key since server 17.0.0, so it guards
+        // no memory), by `readBody` - the endpoint's, at a rate and under a deadline - which answers null for "too slow". The
+        // collections' words (POST, PUT) go the same way as their captures: parsed by the handler's binding, a 2 MB body was read
+        // before anything was asked, outside the gate.
+        // ###########################################################################################
+        public const string NotACollection = "The request's body is no collection CRT sends.";
+
+        public static async Task<CollectionOutcome> ReceiveImageAsync(
+            string? ownerKey,
+            string? connection,
+            string? sha256,
+            Func<CancellationToken, Task<byte[]?>> readBody,
+            CollectionUploadGate gate,
+            ICollectionStore store,
+            CollectionFiles files,
+            CollectionStorage storage,
+            DateTimeOffset now,
+            CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(readBody);
+            ArgumentNullException.ThrowIfNull(gate);
+
+            if (CollectionFlows.OwnerHashOf(ownerKey) is null)
+                return CollectionOutcome.Refused(CollectionVerdict.BadRequest, CollectionFlows.NoKey);
+
+            if (!DataTreeLayout.IsSha256(sha256))
+                return CollectionOutcome.Refused(CollectionVerdict.BadRequest, CollectionFlows.NotACaptureAddress);
+
+            using CollectionUploadGate.Entry permit = await gate.EnterAsync(connection ?? CollectionFlows.UnknownConnection, cancellationToken);
+
+            if (!permit.IsEntered)
+                return CollectionOutcome.Refused(CollectionVerdict.TooMany, permit.Refusal!);
+
+            if (await readBody(cancellationToken) is not { } bytes)
+                return CollectionOutcome.Refused(CollectionVerdict.BadRequest, CollectionUploadGate.TooSlow);
+
+            return await CollectionFlows.UploadImageAsync(ownerKey, connection, sha256, bytes, store, files, storage, now, cancellationToken);
+        }
+
+        // A collection's words as the body carries them, read as the gate lets it - then handed to `then` (CreateAsync,
+        // UpdateAsync) STILL HOLDING THE PERMIT (code review, 2026-11-28, Security: let go of first, parsed bodies of up to 2 MB
+        // piled up behind the pictures' lock, which `then` waits for, faster than it let them through). An empty body is no
+        // collection.
+        public static async Task<CollectionOutcome> ReceiveContentAsync(
+            string? ownerKey,
+            string? connection,
+            Func<CancellationToken, Task<byte[]?>> readBody,
+            CollectionUploadGate gate,
+            System.Text.Json.JsonSerializerOptions json,
+            Func<CollectionContentRequest?, Task<CollectionOutcome>> then,
+            CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(readBody);
+            ArgumentNullException.ThrowIfNull(gate);
+            ArgumentNullException.ThrowIfNull(then);
+
+            if (CollectionFlows.OwnerHashOf(ownerKey) is null)
+                return CollectionOutcome.Refused(CollectionVerdict.BadRequest, CollectionFlows.NoKey);
+
+            using CollectionUploadGate.Entry permit = await gate.EnterAsync(connection ?? CollectionFlows.UnknownConnection, cancellationToken);
+
+            if (!permit.IsEntered)
+                return CollectionOutcome.Refused(CollectionVerdict.TooMany, permit.Refusal!);
+
+            if (await readBody(cancellationToken) is not { } bytes)
+                return CollectionOutcome.Refused(CollectionVerdict.BadRequest, CollectionUploadGate.TooSlow);
+
+            CollectionContentRequest? content;
+
+            try
+            {
+                content = bytes.Length == 0 ? null : System.Text.Json.JsonSerializer.Deserialize<CollectionContentRequest>(bytes, json);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return CollectionOutcome.Refused(CollectionVerdict.BadRequest, CollectionFlows.NotACollection);
+            }
+
+            return await then(content);
+        }
 
         // ###########################################################################################
         // PUT /api/collections/images/<sha256> - one picture, the key's.
@@ -91,18 +223,35 @@ namespace CRT.Server.Handlers.Collections
                     await store.FindUploadsAsync(owner, [sha256!], cancellationToken);
 
                 bool isNew = !earlier.ContainsKey(sha256!);
+                DateTimeOffset dayBefore = now - TimeSpan.FromDays(1);
 
                 if (isNew &&
-                    await store.CountUploadsSinceAsync(from, now - TimeSpan.FromDays(1), cancellationToken) >= CollectionRules.MaximumUploadsPerDay)
+                    await store.CountUploadsSinceAsync(from, dayBefore, cancellationToken) >= CollectionRules.MaximumUploadsPerDay)
                 {
                     return CollectionOutcome.Refused(
                         CollectionVerdict.TooMany,
                         $"An internet connection shares at most {CollectionRules.MaximumUploadsPerDay} captures a day - share the rest tomorrow.");
                 }
 
-                // Bytes already kept - this key's or another's - take no more room.
+                long connectionsBytes = await store.UploadedBytesSinceAsync(from, dayBefore, cancellationToken);
+
+                if (isNew && connectionsBytes + bytes.Length > CollectionRules.MaximumUploadBytesPerDay)
+                {
+                    return CollectionOutcome.Refused(
+                        CollectionVerdict.TooMany,
+                        $"An internet connection shares at most {CollectionRules.MaximumUploadBytesPerDay / (1024 * 1024)} MB of captures a day - share the rest tomorrow.");
+                }
+
+                // Bytes already kept - this key's or another's - take no more room, and count nothing against everybody's day. Within
+                // its fair share of the day a connection is never held back by it (MaximumNewCollectionsPerDayFromEverybody).
                 if (!files.Has(sha256!))
                 {
+                    if (connectionsBytes + bytes.Length > CollectionFlows.FairShareBytesPerDay &&
+                        await store.NewlyStoredBytesSinceAsync(dayBefore, cancellationToken) + bytes.Length > CollectionFlows.MaximumUploadBytesPerDayFromEverybody)
+                    {
+                        return CollectionOutcome.Refused(CollectionVerdict.TooMany, CollectionFlows.EverybodysDayIsFull);
+                    }
+
                     if (!await storage.HasRoomForAsync(bytes.Length, store, cancellationToken))
                         return CollectionOutcome.Refused(CollectionVerdict.NoRoom, CollectionFlows.NoRoom);
 
@@ -111,10 +260,12 @@ namespace CRT.Server.Handlers.Collections
 
                 // A picture sent again has its upload's time moved to now, so the day the sweep leaves an unused upload counts
                 // from its LAST send - an old row no collection shows would go at the next sweep, before the collection it was
-                // sent again for is shared.
+                // sent again for is shared. Kept WHATEVER the request does now (code review, 2026-11-28, Security): the bytes are
+                // on disk, and a request given up between them and the row left a file nothing names - never swept, counted by
+                // nothing against CollectionsMaxStoredBytes.
                 await store.AddUploadAsync(
                     new CollectionUploadRecord(owner, sha256!, bytes.Length, picture.Width, picture.Height, now, from),
-                    cancellationToken);
+                    CancellationToken.None);
             }
             finally
             {
@@ -184,11 +335,20 @@ namespace CRT.Server.Handlers.Collections
                     return await CollectionFlows.UpdateAsync(ownerKey, madeBefore.Id, content, store, files, siteBaseUrl, now, cancellationToken);
                 }
 
-                if (await store.CountCreatedSinceAsync(from, now - TimeSpan.FromDays(1), cancellationToken) >= CollectionRules.MaximumCollectionsPerDay)
+                int connectionsToday = await store.CountCreatedSinceAsync(from, now - TimeSpan.FromDays(1), cancellationToken);
+
+                if (connectionsToday >= CollectionRules.MaximumCollectionsPerDay)
                 {
                     return CollectionOutcome.Refused(
                         CollectionVerdict.TooMany,
                         $"An internet connection shares at most {CollectionRules.MaximumCollectionsPerDay} new collections a day - share this one tomorrow.");
+                }
+
+                // Everybody's day - for a connection past its fair share of it alone.
+                if (connectionsToday >= CollectionFlows.FairShareCollectionsPerDay &&
+                    await store.CountAllCreatedSinceAsync(now - TimeSpan.FromDays(1), cancellationToken) >= CollectionFlows.MaximumNewCollectionsPerDayFromEverybody)
+                {
+                    return CollectionOutcome.Refused(CollectionVerdict.TooMany, CollectionFlows.EverybodysDayIsFull);
                 }
 
                 (IReadOnlyList<CollectionImageRecord>? images, CollectionOutcome? missing) =
@@ -395,6 +555,11 @@ namespace CRT.Server.Handlers.Collections
                 if (await store.MarkDeletedAsync(id, CollectionDeletedReasons.Expired, now, cancellationToken))
                     expired++;
             }
+
+            // *** THE CONNECTION IS FORGOTTEN ONCE THE DAY'S LIMIT IS DONE WITH IT (code review, 2026-11-28). *** Kept, the IP
+            // address a collection was first shared from stayed with its public id for good - a deleted collection's row too,
+            // which is never removed. Not at the delete itself: a collection deleted must still count against its day.
+            await store.ForgetConnectionsAsync(now - CollectionFlows.ConnectionKept, cancellationToken);
 
             int filesDeleted = 0;
             var filesNotDeleted = new List<string>();

@@ -87,16 +87,17 @@ namespace CRT.Server.Tests
             Assert.Contains("Dennis has invited you", mail.Body, StringComparison.Ordinal);
             Assert.Contains("\"I have an invitation\"", mail.Body, StringComparison.Ordinal);
             // Accepted on the Maintainer tab's sign-in - in every CRT since the account icon went (server 17.0.0), so the words
-            // hold for an invitee told to "use the one you already have".
-            Assert.Contains(
-                "In CRT, open the \"Maintainer\" tab's \"Sign in\" and choose \"I have an invitation\" " +
-                "(once the box in the last step is checked).",
-                mail.Body,
-                StringComparison.Ordinal);
+            // hold for an invitee told to "use the one you already have" - once the tab is turned on, which comes FIRST: it is
+            // hidden until then (code review, 2026-11-28).
+            const string Open = "Then open the \"Maintainer\" tab's \"Sign in\" and choose \"I have an invitation\".";
+            Assert.Contains(Open, mail.Body, StringComparison.Ordinal);
             // CRT itself, and how to show its Maintainer tab (2026-09-29) - the separate CRT
             // Maintainer application and its release repository are gone.
             Assert.Contains("HovKlan-DH/Classic-Repair-Toolbox/releases", mail.Body, StringComparison.Ordinal);
             Assert.Contains("turns on the \"Maintainer\" tab", mail.Body, StringComparison.Ordinal);
+            Assert.True(
+                mail.Body.IndexOf("turns on the \"Maintainer\" tab", StringComparison.Ordinal) < mail.Body.IndexOf(Open, StringComparison.Ordinal),
+                mail.Body);
             Assert.DoesNotContain("Classic-Repair-Toolbox-Maintainer", mail.Body, StringComparison.Ordinal);
             Assert.DoesNotContain("CRT Maintainer", mail.Body, StringComparison.Ordinal);
 

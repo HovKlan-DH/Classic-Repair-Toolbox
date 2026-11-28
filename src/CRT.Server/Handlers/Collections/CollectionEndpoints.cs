@@ -1,6 +1,5 @@
 using CRT.Server.Configuration;
 using CRT.Server.Handlers.Accounts;
-using CRT.Server.Handlers.Submissions;
 using Handlers.DataHandling;
 
 namespace CRT.Server.Handlers.Collections
@@ -28,8 +27,12 @@ namespace CRT.Server.Handlers.Collections
         // Far above one person sharing - a board's worth of chips in an hour is a few hundred requests.
         public const int PermitsPerAddressPerHour = 2000;
 
+        // Counted per household - an IPv4 address, an IPv6 /56 - as the day's limits are (CollectionFlows.ConnectionOf).
         public static void AddCollectionRateLimit(this IServiceCollection services) =>
-            services.AddPerAddressRateLimit(CollectionEndpoints.RateLimitPolicy, CollectionEndpoints.PermitsPerAddressPerHour);
+            services.AddPerAddressRateLimit(CollectionEndpoints.RateLimitPolicy, CollectionEndpoints.PermitsPerAddressPerHour, CollectionEndpoints.PartitionOf);
+
+        internal static string PartitionOf(HttpContext context) =>
+            CollectionEndpoints.ConnectionOf(context) ?? CollectionFlows.UnknownConnection;
 
         public static void MapCollectionEndpoints(this WebApplication app)
         {
@@ -46,15 +49,94 @@ namespace CRT.Server.Handlers.Collections
                     : CollectionEndpoints.Result(CollectionOutcome.Refused(CollectionVerdict.Off, CollectionFlows.NotSetUp)));
 
             collections.MapPut("/images/{sha256}", CollectionEndpoints.UploadImageAsync).WithBodyLimit(RequestBodyLimits.CollectionImageBytes);
-            collections.MapPost("", CollectionEndpoints.CreateAsync).WithBodyLimit(RequestBodyLimits.CollectionContentBytes);
-            collections.MapPut("/{id}", CollectionEndpoints.UpdateAsync).WithBodyLimit(RequestBodyLimits.CollectionContentBytes);
+            // Their bodies read by the flow, behind the gate (CollectionFlows.ReceiveContentAsync) - so said here, the type the route
+            // takes, for the API's surface and the body limits' guard to see.
+            collections.MapPost("", CollectionEndpoints.CreateAsync)
+                .Accepts<CollectionContentRequest>(isOptional: true, "application/json")
+                .WithBodyLimit(RequestBodyLimits.CollectionContentBytes);
+            collections.MapPut("/{id}", CollectionEndpoints.UpdateAsync)
+                .Accepts<CollectionContentRequest>(isOptional: true, "application/json")
+                .WithBodyLimit(RequestBodyLimits.CollectionContentBytes);
             collections.MapDelete("/{id}", CollectionEndpoints.DeleteAsync);
             collections.MapPut("/{id}/sharing", CollectionEndpoints.SetSharingAsync);
             collections.MapDelete("/{id}/images/{sha256}", CollectionEndpoints.RemoveImageAsync);
         }
 
+        // Bodies read at once - captures and collections' words alike: 32 from everybody (64 MB at most), 2 from one connection
+        // (CollectionUploadGate).
+        private static readonly CollectionUploadGate UploadGate = new(total: 32, perConnection: 2, wait: TimeSpan.FromSeconds(30));
+
+        // A request's body as CollectionFlows.ReceiveImageAsync/ReceiveContentAsync read it: at CollectionUploadGate's rate (Kestrel
+        // asked for it - a body slower is ended with a 408) and under its deadline; null for "too slow".
+        private static Func<CancellationToken, Task<byte[]?>> BodyOf(HttpContext context, long mostBytes) =>
+            async cancellationToken =>
+            {
+                // HTTP/1.x alone: Kestrel's HTTP/2 and HTTP/3 streams take no rate but none, and throw (code review, 2026-11-28 -
+                // Apache speaks HTTP/1.1 to the service today; the deadline holds either way).
+                if ((HttpProtocol.IsHttp11(context.Request.Protocol) || HttpProtocol.IsHttp10(context.Request.Protocol)) &&
+                    context.Features.Get<Microsoft.AspNetCore.Server.Kestrel.Core.Features.IHttpMinRequestBodyDataRateFeature>() is { } rate)
+                {
+                    rate.MinDataRate = new Microsoft.AspNetCore.Server.Kestrel.Core.MinDataRate(CollectionUploadGate.MinimumBytesPerSecond, TimeSpan.FromSeconds(10));
+                }
+
+                try
+                {
+                    return await CollectionUploadGate.ReadBodyAsync(
+                        context.Request.Body, context.Request.ContentLength, mostBytes, CollectionUploadGate.BodyDeadline, cancellationToken);
+                }
+                catch (BadHttpRequestException exception) when (exception.StatusCode == StatusCodes.Status408RequestTimeout)
+                {
+                    return null;
+                }
+            };
+
         private static async Task<IResult> UploadImageAsync(
             string sha256,
+            HttpContext context,
+            ICollectionStore store,
+            ServerOptions options,
+            CancellationToken cancellationToken) =>
+            CollectionEndpoints.Result(await CollectionFlows.ReceiveImageAsync(
+                CollectionEndpoints.KeyOf(context),
+                CollectionEndpoints.ConnectionOf(context),
+                sha256,
+                CollectionEndpoints.BodyOf(context, RequestBodyLimits.CollectionImageBytes),
+                CollectionEndpoints.UploadGate,
+                store,
+                new CollectionFiles(options.CollectionsRoot!),
+                CollectionEndpoints.StorageOf(options),
+                DateTimeOffset.UtcNow,
+                cancellationToken));
+
+        private static async Task<IResult> CreateAsync(
+            HttpContext context,
+            ICollectionStore store,
+            ServerOptions options,
+            CancellationToken cancellationToken)
+        {
+            string? key = CollectionEndpoints.KeyOf(context);
+            string? connection = CollectionEndpoints.ConnectionOf(context);
+
+            return CollectionEndpoints.Result(await CollectionFlows.ReceiveContentAsync(
+                key,
+                connection,
+                CollectionEndpoints.BodyOf(context, RequestBodyLimits.CollectionContentBytes),
+                CollectionEndpoints.UploadGate,
+                ReviewApiContract.WireSettings,
+                content => CollectionFlows.CreateAsync(
+                    key,
+                    connection,
+                    content,
+                    store,
+                    new CollectionFiles(options.CollectionsRoot!),
+                    AccountPages.BaseUrl(options.PublicApiBaseUrl),
+                    DateTimeOffset.UtcNow,
+                    cancellationToken),
+                cancellationToken));
+        }
+
+        private static async Task<IResult> UpdateAsync(
+            string id,
             HttpContext context,
             ICollectionStore store,
             ServerOptions options,
@@ -62,61 +144,23 @@ namespace CRT.Server.Handlers.Collections
         {
             string? key = CollectionEndpoints.KeyOf(context);
 
-            // The key's shape looked at first, the body read only then (code review, 2026-11-27, Security: anybody made the service
-            // read and hold up to 2 MB a request before it answered). The flow refuses a missing key as it always does.
-            byte[] bytes = [];
-
-            if (CollectionRules.IsOwnerKey(key))
-            {
-                using var body = new MemoryStream();
-                await context.Request.Body.CopyToAsync(body, cancellationToken);
-                bytes = body.ToArray();
-            }
-
-            return CollectionEndpoints.Result(await CollectionFlows.UploadImageAsync(
+            return CollectionEndpoints.Result(await CollectionFlows.ReceiveContentAsync(
                 key,
                 CollectionEndpoints.ConnectionOf(context),
-                sha256,
-                bytes,
-                store,
-                new CollectionFiles(options.CollectionsRoot!),
-                CollectionEndpoints.StorageOf(options),
-                DateTimeOffset.UtcNow,
+                CollectionEndpoints.BodyOf(context, RequestBodyLimits.CollectionContentBytes),
+                CollectionEndpoints.UploadGate,
+                ReviewApiContract.WireSettings,
+                content => CollectionFlows.UpdateAsync(
+                    key,
+                    id,
+                    content,
+                    store,
+                    new CollectionFiles(options.CollectionsRoot!),
+                    AccountPages.BaseUrl(options.PublicApiBaseUrl),
+                    DateTimeOffset.UtcNow,
+                    cancellationToken),
                 cancellationToken));
         }
-
-        private static async Task<IResult> CreateAsync(
-            CollectionContentRequest? content,
-            HttpContext context,
-            ICollectionStore store,
-            ServerOptions options,
-            CancellationToken cancellationToken) =>
-            CollectionEndpoints.Result(await CollectionFlows.CreateAsync(
-                CollectionEndpoints.KeyOf(context),
-                CollectionEndpoints.ConnectionOf(context),
-                content,
-                store,
-                new CollectionFiles(options.CollectionsRoot!),
-                AccountPages.BaseUrl(options.PublicApiBaseUrl),
-                DateTimeOffset.UtcNow,
-                cancellationToken));
-
-        private static async Task<IResult> UpdateAsync(
-            string id,
-            CollectionContentRequest? content,
-            HttpContext context,
-            ICollectionStore store,
-            ServerOptions options,
-            CancellationToken cancellationToken) =>
-            CollectionEndpoints.Result(await CollectionFlows.UpdateAsync(
-                CollectionEndpoints.KeyOf(context),
-                id,
-                content,
-                store,
-                new CollectionFiles(options.CollectionsRoot!),
-                AccountPages.BaseUrl(options.PublicApiBaseUrl),
-                DateTimeOffset.UtcNow,
-                cancellationToken));
 
         private static async Task<IResult> DeleteAsync(
             string id,
@@ -175,10 +219,10 @@ namespace CRT.Server.Handlers.Collections
         private static string? KeyOf(HttpContext context) =>
             context.Request.Headers[CollectionRoutes.OwnerKeyHeader].ToString() is { Length: > 0 } key ? key : null;
 
-        // The internet connection the request came from, as the day's limits count it (OscilloscopeModelFlows.ConnectionOf -
-        // an IPv4 address, an IPv6 /64).
+        // The internet connection the request came from, as the day's limits count it (CollectionFlows.ConnectionOf - an IPv4
+        // address, an IPv6 /56).
         private static string? ConnectionOf(HttpContext context) =>
-            OscilloscopeModelFlows.ConnectionOf(context.Connection.RemoteIpAddress?.ToString());
+            CollectionFlows.ConnectionOf(context.Connection.RemoteIpAddress?.ToString());
 
         private static CollectionStorage StorageOf(ServerOptions options) =>
             new(options.CollectionsMaxStoredBytes, () => Program.FreeBytesAt(options.CollectionsRoot!), options.MinimumFreeDiskBytes);

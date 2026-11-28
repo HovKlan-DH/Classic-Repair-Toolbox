@@ -41,12 +41,12 @@ namespace CRT
         //   BarPickerLinePanel.cs     - (a class of its own) a line of those drop-downs, its badge at the end
         //   Main.ComponentPopup.cs    - component filter/search, component info popup, blink, region
         //   Main.Collections.cs       - oscilloscope collections: what a popup collects into, a collection's window
-        //                               (Collections/CollectionWindow) and sharing it with the account signed in
+        //                               (Collections/CollectionWindow) and sharing it under the key kept with it
         //   Main.ContributeLists.cs   - the Contribute tab's own lists on the far left, its selector
         //   Main.SideLists.cs         - the category lists on the far left leaving the component list its half
         //   Main.DataSyncStatus.cs    - sync settings reactions, sync status icon, background cleanup
         //   Main.ThemeToggle.cs       - the theme's icon in the top right corner: the moon to go dark, the sun to go light
-        //   Main.Account.cs           - the account icon right of it, opening the account window (Account/AccountWindow)
+        //   Main.Account.cs           - the account window (Account/AccountWindow), opened by the "Maintainer" tab's "Sign in"
         //   Main.ModeHint.cs          - the mode-hint label shown while a mode awaits user action
         //   Main.Notices.cs           - what the notice cards over the tabs' bottom-right corner share
         //   Main.NoticeDemo.cs        - "--demo-notices": every notice played once after launch

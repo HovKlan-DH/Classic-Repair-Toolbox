@@ -26,10 +26,12 @@ namespace CRT.Server.Tests.Fakes
             return Task.FromResult<CollectionRecord?>(collection with { Images = images, ImageCount = images.Count });
         }
 
-        public Task<IReadOnlyList<CollectionRecord>> ListAllLiveAsync(int count, CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<CollectionRecord>> ListAllLiveAsync(DateTimeOffset nowUtc, int skip, int count, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<CollectionRecord>>(this.Collections.Values
-                .Where(collection => !collection.IsDeleted)
+                .Where(collection => !collection.IsDeleted && collection.DeleteAtUtc > nowUtc)
                 .OrderByDescending(collection => collection.CreatedUtc)
+                .ThenBy(collection => collection.Id, StringComparer.Ordinal)
+                .Skip(skip)
                 .Take(count)
                 .Select(collection => collection with { Images = [], ImageCount = collection.Images.Count })
                 .ToList());
@@ -45,6 +47,23 @@ namespace CRT.Server.Tests.Fakes
             meanwhile?.Invoke();
 
             return Task.FromResult(this.Collections.Values.Count(collection => collection.Connection == connection && collection.CreatedUtc > sinceUtc));
+        }
+
+        public Task<int> CountAllCreatedSinceAsync(DateTimeOffset sinceUtc, CancellationToken cancellationToken = default) =>
+            Task.FromResult(this.Collections.Values.Count(collection => collection.CreatedUtc > sinceUtc));
+
+        public Task ForgetConnectionsAsync(DateTimeOffset beforeUtc, CancellationToken cancellationToken = default)
+        {
+            foreach (CollectionRecord collection in this.Collections.Values.Where(collection => collection.Connection is not null && collection.CreatedUtc <= beforeUtc).ToList())
+                this.Collections[collection.Id] = collection with { Connection = null };
+
+            for (int at = 0; at < this.Uploads.Count; at++)
+            {
+                if (this.Uploads[at].Connection is not null && this.Uploads[at].FirstUploaded <= beforeUtc)
+                    this.Uploads[at] = this.Uploads[at] with { Connection = null };
+            }
+
+            return Task.CompletedTask;
         }
 
         public Task<bool> AddAsync(CollectionRecord collection, CancellationToken cancellationToken = default) =>
@@ -141,13 +160,29 @@ namespace CRT.Server.Tests.Fakes
             if (earlier < 0)
                 this.Uploads.Add(upload);
             else if (upload.UploadedUtc > this.Uploads[earlier].UploadedUtc)
-                this.Uploads[earlier] = this.Uploads[earlier] with { UploadedUtc = upload.UploadedUtc };
+            {
+                // As the database's: the last send's time moves, the first stays (migration 0032's first_uploaded_utc).
+                this.Uploads[earlier] = this.Uploads[earlier] with
+                {
+                    UploadedUtc = upload.UploadedUtc,
+                    FirstUploadedUtc = this.Uploads[earlier].FirstUploaded
+                };
+            }
 
             return Task.CompletedTask;
         }
 
         public Task<int> CountUploadsSinceAsync(string connection, DateTimeOffset sinceUtc, CancellationToken cancellationToken = default) =>
-            Task.FromResult(this.Uploads.Count(upload => upload.Connection == connection && upload.UploadedUtc > sinceUtc));
+            Task.FromResult(this.Uploads.Count(upload => upload.Connection == connection && upload.FirstUploaded > sinceUtc));
+
+        public Task<long> UploadedBytesSinceAsync(string connection, DateTimeOffset sinceUtc, CancellationToken cancellationToken = default) =>
+            Task.FromResult(this.Uploads.Where(upload => upload.Connection == connection && upload.FirstUploaded > sinceUtc).Sum(upload => (long)upload.ByteCount));
+
+        public Task<long> NewlyStoredBytesSinceAsync(DateTimeOffset sinceUtc, CancellationToken cancellationToken = default) =>
+            Task.FromResult(this.Uploads
+                .GroupBy(upload => upload.Sha256)
+                .Where(picture => picture.Min(upload => upload.FirstUploaded) > sinceUtc)
+                .Sum(picture => (long)picture.Max(upload => upload.ByteCount)));
 
         public Task<long> StoredBytesAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(this.Uploads.GroupBy(upload => upload.Sha256).Sum(group => (long)group.Max(upload => upload.ByteCount)));

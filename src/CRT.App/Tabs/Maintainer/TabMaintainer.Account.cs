@@ -309,7 +309,7 @@ namespace CRT
         // 2026-11-25). The queue's 401 path, for a session the server has ended (signed out elsewhere, a password reset, the
         // account locked): with a table holding unsaved changes the tab keeps them and says so (KeepTablesAfterSessionEnded),
         // otherwise the sign-in screen, the remembered sign-in forgotten (ShowSignInPanel) - and SignedInChanged tells the
-        // rest of CRT, the account icon included.
+        // rest of CRT.
         // ###########################################################################################
         internal void EndSessionTheServerRefused()
         {

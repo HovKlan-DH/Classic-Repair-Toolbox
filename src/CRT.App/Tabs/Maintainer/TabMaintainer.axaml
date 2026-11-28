@@ -83,10 +83,10 @@ its closing prompt are all CRT's window's now (TabMaintainer.axaml.cs explains w
 
         <!-- ================= Sign in ================= -->
         <!--
-        *** THE SIGN-IN IS CRT'S ACCOUNT WINDOW SINCE 2026-11-25 *** (owner requests: accounts for everybody - "This user account
-        can then be used for "Maintainer" tab or this collection thing"), opened by the account icon in the top right corner of
-        CRT's window, or by "Sign in" here. Until then this panel held the sign-in form, "I forgot my password" and "I have an
-        invitation" - they are the window's now (AccountWindow), and the session is still this tab's (TabMaintainer.Session.cs).
+        *** THE SIGN-IN IS CRT'S ACCOUNT WINDOW SINCE 2026-11-25 ***, opened by "Sign in" here - and only here since 2026-11-28
+        (owner decision: no accounts for everybody; an account icon in the top right corner of CRT's window opened it too until
+        then). Until 2026-11-25 this panel held the sign-in form, "I forgot my password" and "I have an invitation" - they are the
+        window's now (AccountWindow), and the session is still this tab's (TabMaintainer.Session.cs).
 
         TWO STATES: signed out - what the tab is and "Sign in"; signed in with an account that maintains no board and is no
         administrator - said so, instead of lists the server would refuse (TabMaintainer.Account.cs, ApplyStanding).
@@ -133,7 +133,7 @@ its closing prompt are all CRT's window's now (TabMaintainer.axaml.cs explains w
             <!-- Signed out: where the account is, and the way to it from here. -->
             <StackPanel x:Name="SignedOutPart" Spacing="8">
                 <TextBlock TextWrapping="Wrap"
-                           Text="Sign in with your account - here, or with the account icon in the top right corner of CRT's window." />
+                           Text="Sign in with your account." />
 
                 <Button x:Name="SignInButton"
                         Content="{x:Static data:AccountWording.SignInButton}"

@@ -9,9 +9,9 @@ namespace Handlers.MaintainerHandling
     // app - e.g. for the Feedback tab or in the Draft tab").
     //
     // Signed in, it is the ACCOUNT's address, and the box showing it is read only; otherwise the one
-    // the user typed last (UserSettings.ContactEmail), as before. Signed in with the account icon in
-    // the top right corner since 2026-11-25 (accounts for everybody) - on the Maintainer tab until
-    // then, where the session still lives. The Feedback tab and the Submit dialog both ask here, so
+    // the user typed last (UserSettings.ContactEmail), as before. Signed in on the Maintainer tab,
+    // where the session lives (with an account icon in the top right corner too from 2026-11-25 to
+    // 2026-11-28, accounts for everybody). The Feedback tab and the Submit dialog both ask here, so
     // the two cannot pick differently.
     //
     // *** A SUBMISSION SENT SIGNED IN GOES WITH THE ACCOUNT, NOT ONLY ITS ADDRESS. *** The Submit
@@ -42,8 +42,11 @@ namespace Handlers.MaintainerHandling
 
         // Under the Feedback tab's address while it is the account's - a maintainer's again since 2026-11-28 (owner decision:
         // the accounts for everybody, and the account icon they were signed in with, removed).
+        // A remembered sign-in is restored with the tab turned off too, so it says where the tab is turned on (code review,
+        // 2026-11-28: "Sign out there" named a tab not on screen, since the account icon went).
         public const string FeedbackNote =
-            "Your maintainer account's address, as you are signed in on the \"Maintainer\" tab. Sign out there to use another one.";
+            "Your maintainer account's address, as you are signed in on the \"Maintainer\" tab. Sign out there to use another one - " +
+            "the tab is turned on in the \"Configuration\" tab.";
 
         // Under the Submit dialog's address while it is the account's - in place of the line saying
         // there is no account to create, which would then be untrue. It no longer tells how to send with

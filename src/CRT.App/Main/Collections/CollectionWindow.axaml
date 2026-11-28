@@ -139,7 +139,7 @@
 				<Button x:Name="ShareButton" Classes="Accept" Content="Share" Click="OnShareClick" />
 				<Button x:Name="OpenPageButton" Content="Open shared page" Click="OnOpenPageClick" />
 				<!-- "Copy link" (owner decision, 2026-11-28): a click copies in the format picked last, its arrow lists the
-				     three - BBCode, Markdown and a plain link, each saying where it works (CollectionLinkFormats). -->
+				     four - BBCode, Markdown, HTML and a plain link, each saying where it works (CollectionLinkFormats). -->
 				<SplitButton x:Name="CopyLinkButton" Content="Copy link" Click="OnCopyLinkClick">
 					<SplitButton.Flyout>
 						<MenuFlyout Placement="TopEdgeAlignedRight" />

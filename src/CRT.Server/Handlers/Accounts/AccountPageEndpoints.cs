@@ -58,8 +58,8 @@ namespace CRT.Server.Handlers.Accounts
         // ###########################################################################################
         // POST /account/sign-in - AccountFlows.LoginAsync, the very sign-in CRT's is, its session kept in the browser's cookie;
         // then back to the page it came from, or "You are signed in". A wrong address or password says no reason (AccountFlows).
-        // *** THE ADMINISTRATOR'S ALONE (owner decision, 2026-11-28): *** right ones of any other account are refused in words,
-        // and the session the sign-in made is ended at once - no cookie is ever written for it.
+        // *** THE ADMINISTRATOR'S ALONE (owner decision, 2026-11-28; WebSessions.SignInAsync): *** right ones of any other account
+        // are refused in words, and the session the sign-in made is ended at once - no cookie is ever written for it.
         // ###########################################################################################
         private static async Task<IResult> SignInAsync(
             HttpContext context,
@@ -76,7 +76,7 @@ namespace CRT.Server.Handlers.Accounts
             string? email = AccountPageEndpoints.Field(form, "email");
             string? returnTo = WebSessions.ReturnPath(AccountPageEndpoints.Field(form, "return"), baseUrl);
 
-            LoginOutcome outcome = await AccountFlows.LoginAsync(
+            WebSignIn signIn = await WebSessions.SignInAsync(
                 new LoginRequest(email, AccountPageEndpoints.Field(form, "password"), context.Request.Headers.UserAgent.ToString(), context.Connection.RemoteIpAddress?.ToString()),
                 store,
                 hasher,
@@ -84,33 +84,30 @@ namespace CRT.Server.Handlers.Accounts
                 DateTimeOffset.UtcNow,
                 cancellationToken);
 
-            if (!outcome.IsSuccess || outcome.Session is null || outcome.Account is null)
+            switch (signIn.Verdict)
             {
-                return AccountPageEndpoints.Page(
-                    context,
-                    AccountPages.SignIn(baseUrl, email, returnTo, [outcome.IsRateLimited ? AccountPages.SignInSlowDown : AccountPages.SignInRefused]),
-                    outcome.IsRateLimited ? StatusCodes.Status429TooManyRequests : StatusCodes.Status401Unauthorized);
+                case WebSignInVerdict.Refused:
+                    return AccountPageEndpoints.Page(context, AccountPages.SignIn(baseUrl, email, returnTo, [AccountPages.SignInRefused]), StatusCodes.Status401Unauthorized);
+
+                case WebSignInVerdict.SlowDown:
+                    return AccountPageEndpoints.Page(context, AccountPages.SignIn(baseUrl, email, returnTo, [AccountPages.SignInSlowDown]), StatusCodes.Status429TooManyRequests);
+
+                case WebSignInVerdict.NotTheAdministrator:
+                    return AccountPageEndpoints.Page(context, AccountPages.SignIn(baseUrl, email, returnTo, [AccountPages.SignInAdministratorsOnly]), StatusCodes.Status403Forbidden);
             }
 
-            if (!outcome.Account.IsAdministrator)
-            {
-                await AccountFlows.LogoutAsync(outcome.Session.RefreshToken, store, DateTimeOffset.UtcNow, CancellationToken.None);
-
-                return AccountPageEndpoints.Page(
-                    context,
-                    AccountPages.SignIn(baseUrl, email, returnTo, [AccountPages.SignInAdministratorsOnly]),
-                    StatusCodes.Status403Forbidden);
-            }
+            // Signed in: the administrator, with a session (WebSessions.SignInAsync).
+            IssuedSession session = signIn.Outcome.Session!;
 
             // A form from another site never gets this far (RefuseFromAnotherSite).
             await WebSessions.EndEarlierAsync(
-                WebSessions.TokenOf(context.Request, baseUrl), outcome.Session.RefreshToken, store, DateTimeOffset.UtcNow, cancellationToken);
+                WebSessions.TokenOf(context.Request, baseUrl), session.RefreshToken, store, DateTimeOffset.UtcNow, cancellationToken);
 
-            WebSessions.Keep(context.Response, baseUrl, outcome.Session.RefreshToken, outcome.Session.ExpiresUtc);
+            WebSessions.Keep(context.Response, baseUrl, session.RefreshToken, session.ExpiresUtc);
 
             return returnTo is not null
                 ? AccountPageEndpoints.SeeOther(context, returnTo)
-                : AccountPageEndpoints.Page(context, AccountPages.SignedIn(baseUrl, outcome.Account.DisplayName));
+                : AccountPageEndpoints.Page(context, AccountPages.SignedIn(baseUrl, signIn.Outcome.Account!.DisplayName));
         }
 
         // ###########################################################################################

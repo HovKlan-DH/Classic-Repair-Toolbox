@@ -165,6 +165,40 @@ public sealed class CollectionClientTests
         Assert.Equal(CollectionClient.Outcome.GoneFromServer, (await server.Client().ShareAsync(Collection("k7mq3x9vbn2p"), _ => null, Now)).Kind);
     }
 
+    // *** WHETHER A SHARE LEFT NOTHING ON THE SERVER UNDER ITS KEY (code review, 2026-11-28) *** - so a key made for it may go
+    // again: refused before anything is sent, or its first request refused in the service's own words. Not once a capture went
+    // up under the key, and not for an answer from something between (a bare 502), as the service may have made the page.
+    [Fact]
+    public async Task A_share_says_whether_it_left_nothing_under_its_key()
+    {
+        static async Task<bool> NothingKeptAsync(Func<HttpRequestMessage, int, HttpResponseMessage> answer, LocalCollection? collection = null) =>
+            (await new Server { Answer = answer }.Client().ShareAsync(
+                collection ?? Collection(),
+                _ => CRT.Data.Tests.TestPng.Rgb(8, 8),
+                Now)).NothingKeptUnderKey;
+
+        Assert.True(await NothingKeptAsync((_, _) => Answer(HttpStatusCode.TooManyRequests, new CollectionRefusalAnswer(["An internet connection shares at most 20 new collections a day."]))));
+        Assert.True(await NothingKeptAsync((_, _) => Answer(HttpStatusCode.ServiceUnavailable, new CollectionRefusalAnswer(["Sharing collections is not set up on this server yet."]))));
+        Assert.True(await NothingKeptAsync((_, _) => new HttpResponseMessage(HttpStatusCode.OK), Collection() with { ForumLinks = ["lemon64.com/forum/thread"] }));
+
+        Assert.False(await NothingKeptAsync((_, _) => new HttpResponseMessage(HttpStatusCode.BadGateway)));
+
+        // The server asked for the captures and the first was refused: nothing went up.
+        Assert.True(await NothingKeptAsync((request, count) => count switch
+        {
+            1 => Answer(HttpStatusCode.Conflict, new CollectionRefusalAnswer(["The server does not hold 2 of the captures yet."], [ShaA, ShaB])),
+            _ => Answer(HttpStatusCode.TooManyRequests, new CollectionRefusalAnswer(["An internet connection shares at most 1000 captures a day."]))
+        }));
+
+        // The server asked for the captures, the first went up, the second was refused: the first is the key's on the server.
+        Assert.False(await NothingKeptAsync((request, count) => count switch
+        {
+            1 => Answer(HttpStatusCode.Conflict, new CollectionRefusalAnswer(["The server does not hold 2 of the captures yet."], [ShaA, ShaB])),
+            2 => Answer(HttpStatusCode.OK, new CollectionImageUploadAnswer(ShaA, 8, 8)),
+            _ => Answer(HttpStatusCode.TooManyRequests, new CollectionRefusalAnswer(["Many captures are being shared at this moment - try again in a minute."]))
+        }));
+    }
+
     [Fact]
     public async Task A_refusal_is_said_in_the_server_s_words()
     {
@@ -203,17 +237,39 @@ public sealed class CollectionClientTests
     // ---- The page's other actions, each under the key ------------------------------------------------------------------
 
     [Theory]
-    [InlineData(HttpStatusCode.NoContent, CollectionClient.Outcome.Deleted)]
-    [InlineData(HttpStatusCode.NotFound, CollectionClient.Outcome.Deleted)]
-    [InlineData(HttpStatusCode.Gone, CollectionClient.Outcome.Deleted)]
-    public async Task Deleting_a_page_is_done_also_when_the_server_has_none(HttpStatusCode status, CollectionClient.Outcome expected)
+    [InlineData(HttpStatusCode.NoContent, false, CollectionClient.Outcome.Deleted)]
+    [InlineData(HttpStatusCode.NotFound, true, CollectionClient.Outcome.Deleted)]
+    [InlineData(HttpStatusCode.Gone, false, CollectionClient.Outcome.Deleted)]
+    [InlineData(HttpStatusCode.NotFound, false, CollectionClient.Outcome.Refused)]
+    public async Task Deleting_a_page_is_done_also_when_the_server_has_none(HttpStatusCode status, bool inTheServersWords, CollectionClient.Outcome expected)
     {
-        var server = new Server { Answer = (_, _) => new HttpResponseMessage(status) };
+        var server = new Server
+        {
+            Answer = (_, _) => inTheServersWords
+                ? Answer(status, new CollectionRefusalAnswer(["There is no collection with that id that this computer shared."]))
+                : new HttpResponseMessage(status)
+        };
 
         CollectionClient.Result result = await server.Client().DeleteAsync("k7mq3x9vbn2p", Key);
 
         Assert.Equal(expected, result.Kind);
         Assert.Equal((HttpMethod.Delete, "/crt-test/api/collections/k7mq3x9vbn2p", Key), (server.Requests[0].Method, server.Requests[0].Path, server.Requests[0].Key));
+    }
+
+    // *** A 404 NOT IN THE SERVER'S OWN WORDS SAYS NOTHING OF THE PAGE (code review, 2026-11-28) *** - a proxy's HTML page,
+    // taken as "gone", threw away the collection's only key to a page still online.
+    [Fact]
+    public async Task A_404_not_in_the_server_s_words_leaves_the_page_known()
+    {
+        var server = new Server
+        {
+            Answer = (_, _) => new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("<html><body>Not Found</body></html>") }
+        };
+        CollectionClient client = server.Client();
+
+        Assert.Equal(CollectionClient.Outcome.Refused, (await client.ShareAsync(Collection("k7mq3x9vbn2p"), _ => null, Now)).Kind);
+        Assert.Equal(CollectionClient.Outcome.Refused, (await client.SetSharingAsync("k7mq3x9vbn2p", false, Key)).Kind);
+        Assert.Equal(CollectionClient.Outcome.Refused, (await client.DeleteAsync("k7mq3x9vbn2p", Key)).Kind);
     }
 
     [Fact]

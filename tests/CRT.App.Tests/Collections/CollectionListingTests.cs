@@ -106,14 +106,38 @@ public sealed class CollectionListingTests
     }
 
     // *** A COLLECTION SHARED WITH AN ACCOUNT BEFORE 2026-11-28 IS NOT SHARED ANY MORE FOR CRT. *** No key of this computer owns
-    // its old page, which goes at its date: the card says it is here only, and "Share" makes a new page under a key.
+    // its old page, so "Open shared page" is not offered - but the page is up until its date, and the card says so, never "on
+    // this computer only" (code review, 2026-11-28). Its date passed, it is here only.
     [Fact]
-    public void A_collection_shared_with_an_account_before_reads_as_not_shared()
+    public void A_collection_shared_with_an_account_before_says_its_old_page_stays_until_its_date()
     {
-        CollectionListItem item = CollectionListing.ItemOf(Shared(Collection("x", Made, Capture('a', "U7", "12")), Made.AddYears(1)) with { OwnerKey = null });
+        LocalCollection collection = Shared(Collection("x", Made, Capture('a', "U7", "12")), Made.AddYears(1)) with { OwnerKey = null };
 
-        Assert.Equal("Not shared - it is on this computer only.", item.State);
-        Assert.False(item.IsShared);
+        Assert.Equal(
+            "Shared before - its old page stays on the server until 2027-November-26, and CRT can no longer change it.",
+            CollectionListing.StateOf(collection, Made.AddDays(2)));
+        Assert.False(CollectionListing.ItemOf(collection).IsShared);
+
+        Assert.Equal("Not shared - it is on this computer only.", CollectionListing.StateOf(collection, Made.AddYears(1).AddMinutes(1)));
+    }
+
+    // Shared anew under a key, its old page still on the server is said too (code review, 2026-11-28: once shared anew,
+    // nothing named it); and a key with no page - a share never answered - may be on the server, so it is not "this computer
+    // only".
+    [Fact]
+    public void The_card_says_an_old_page_still_on_the_server_and_a_share_never_answered()
+    {
+        LocalCollection sharedAnew = Shared(Collection("x", Made, Capture('a', "U7", "12")), Made.AddYears(1)) with
+        {
+            EarlierPageUrl = "https://classic-repair-toolbox.dk/collections/oldoldoldold",
+            EarlierPageDeleteAtUtc = Made.AddMonths(6)
+        };
+
+        Assert.EndsWith("Its old page stays on the server until 2027-May-26.", CollectionListing.StateOf(sharedAnew, Made.AddDays(2)), StringComparison.Ordinal);
+
+        LocalCollection unanswered = Collection("x", Made, Capture('a', "U7", "12")) with { OwnerKey = new string('c', CollectionRules.OwnerKeyLength) };
+
+        Assert.Equal(CollectionListing.UnfinishedShare, CollectionListing.StateOf(unanswered, Made.AddDays(2)));
     }
 
     [Fact]

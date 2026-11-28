@@ -356,6 +356,26 @@ namespace CRT.Server.Tests
             Assert.DoesNotContain("It went black", html, StringComparison.Ordinal);
         }
 
+        // *** ONE NO KEY OWNS NEVER COMES BACK, AND SAYS SO (code review, 2026-11-28) *** - shared with an account before 17.0.0,
+        // its sharing stopped then or by migration 0032 (its account locked): to everybody it stays offline until its date, and
+        // the administrator is not told that "Share" in a CRT brings it back.
+        [Fact]
+        public void A_collection_no_key_owns_whose_sharing_stopped_says_it_stays_offline_until_it_goes()
+        {
+            CollectionRecord stopped = Collection(Capture(ShaA, "U7", "12")) with { OwnerKeyHash = null, UnsharedUtc = Created.AddDays(3) };
+
+            string html = CollectionPages.SharingStopped(stopped);
+
+            Assert.Contains(System.Net.WebUtility.HtmlEncode(CollectionPages.SharingStoppedForGood(stopped)), html, StringComparison.Ordinal);
+            Assert.Contains("until it is deleted on 2027-November-26", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("comes back", html, StringComparison.Ordinal);
+
+            string administrators = Page(stopped, view: AsAdministrator with { Offline = CollectionOffline.SharingStopped });
+
+            Assert.Contains(System.Net.WebUtility.HtmlEncode(CollectionPages.OfflineSharingStoppedForGood), administrators, StringComparison.Ordinal);
+            Assert.DoesNotContain(System.Net.WebUtility.HtmlEncode(CollectionPages.OfflineSharingStopped), administrators, StringComparison.Ordinal);
+        }
+
         // The administrator sees it still, told that nobody else does - so it can be checked, and deleted.
         [Fact]
         public void A_collection_whose_sharing_stopped_tells_the_administrator_that_nobody_else_sees_it()
@@ -489,7 +509,8 @@ namespace CRT.Server.Tests
             Assert.Contains($"<h1>{CollectionPages.ListTitle}</h1>", html, StringComparison.Ordinal);
             Assert.Contains("<h2>Every collection (2) <span class=\"badge\">Administrator</span></h2>", html, StringComparison.Ordinal);
             Assert.Contains($"<a href=\"{Site}/collections/annafirst222\">My PLA</a>", html, StringComparison.Ordinal);
-            Assert.Contains("Commodore 64 - 250407 (PAL) | 1 capture | Shared 2026-November-26 | Deleted on 2027-November-26", html, StringComparison.Ordinal);
+            // A date to come, as the page's own badge says it (code review, 2026-11-28: "Deleted on" read as gone already).
+            Assert.Contains("Commodore 64 - 250407 (PAL) | 1 capture | Shared 2026-November-26 | Will be deleted 2027-November-26", html, StringComparison.Ordinal);
             Assert.Contains("Bert&#39;s VIC", html, StringComparison.Ordinal);
             Assert.Contains("3 captures", html, StringComparison.Ordinal);
 
@@ -506,6 +527,22 @@ namespace CRT.Server.Tests
 
             Assert.Equal(1, html.Split($"<span class=\"flag\">{CollectionPages.NotSharedFlag}</span>").Length - 1);
             Assert.Contains($"My PLA</a> <span class=\"flag\">{CollectionPages.NotSharedFlag}</span>", html, StringComparison.Ordinal);
+        }
+
+        // A page of a longer list is numbered, with the way to the newer and the older ones (code review, 2026-11-28).
+        [Fact]
+        public void A_page_of_a_long_list_is_numbered_and_links_to_the_newer_and_the_older_ones()
+        {
+            string html = CollectionPages.List(Site, Administrator, Token, [Listed("annafirst222", "My PLA", 1)], page: 2, hasOlder: true);
+
+            Assert.Contains("<h2>Every collection, newest first - page 2 <span class=\"badge\">Administrator</span></h2>", html, StringComparison.Ordinal);
+            Assert.Contains("<a href=\"/collections/?page=1\">Newer collections</a> | <a href=\"/collections/?page=3\">Older collections</a>", html, StringComparison.Ordinal);
+
+            string first = CollectionPages.List(Site, Administrator, Token, [Listed("annafirst222", "My PLA", 1)], page: 1, hasOlder: true);
+
+            Assert.Contains("page 1", first, StringComparison.Ordinal);
+            Assert.DoesNotContain("Newer collections", first, StringComparison.Ordinal);
+            Assert.Contains("?page=2\">Older collections</a>", first, StringComparison.Ordinal);
         }
 
         [Fact]

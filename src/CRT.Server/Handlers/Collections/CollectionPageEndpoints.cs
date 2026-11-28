@@ -38,8 +38,10 @@ namespace CRT.Server.Handlers.Collections
 
         public const int PermitsPerAddressPerHour = 20_000;
 
+        // Counted per household - an IPv4 address, an IPv6 /56 - as the collections' own routes are (code review, 2026-11-28,
+        // Security: per single address, a script took a new address of its prefix for every picture asked for).
         public static void AddCollectionPageRateLimit(this IServiceCollection services) =>
-            services.AddPerAddressRateLimit(CollectionPageEndpoints.RateLimitPolicy, CollectionPageEndpoints.PermitsPerAddressPerHour);
+            services.AddPerAddressRateLimit(CollectionPageEndpoints.RateLimitPolicy, CollectionPageEndpoints.PermitsPerAddressPerHour, CollectionEndpoints.PartitionOf);
 
         public static void MapCollectionPageEndpoints(this WebApplication app)
         {
@@ -83,15 +85,19 @@ namespace CRT.Server.Handlers.Collections
 
             (AccountRecord? reader, string? token) = await CollectionPageEndpoints.ReaderAsync(context, accounts, options, cancellationToken);
 
+            int asked = CollectionListFlows.PageOf(context.Request.Query["page"].ToString());
+
             if (reader is null || token is null ||
-                await CollectionListFlows.ListForAsync(reader, store, DateTimeOffset.UtcNow, cancellationToken) is not { } all)
+                await CollectionListFlows.ListForAsync(reader, store, DateTimeOffset.UtcNow, cancellationToken, asked) is not { } page)
             {
                 return CollectionPageEndpoints.Page(context, CollectionPages.ListSignedOut(siteBaseUrl), signedIn: reader is not null);
             }
 
             return CollectionPageEndpoints.Page(
                 context,
-                CollectionPages.List(siteBaseUrl, new CollectionViewer(reader.Id, reader.DisplayName, reader.IsAdministrator), WebSessions.Csrf(token), all),
+                CollectionPages.List(
+                    siteBaseUrl, new CollectionViewer(reader.Id, reader.DisplayName, reader.IsAdministrator), WebSessions.Csrf(token),
+                    page.Collections, page.Page, page.HasOlder),
                 signedIn: true);
         }
 
@@ -278,32 +284,13 @@ namespace CRT.Server.Handlers.Collections
                 CollectionDownload.FileNameOf(shown.Collection));
         }
 
-        // The reader signed in on the website, by the cookie - the session slid as every signed-in request slides it, and the
-        // cookie written again to last as long (code review, 2026-11-27: set at sign-in alone, the browser dropped it after 30
-        // days however often it was used).
-        private static async Task<(AccountRecord? Account, string? Token)> ReaderAsync(
+        // The reader signed in on the website - the administrator alone (WebSessions.ReaderAsync).
+        private static Task<(AccountRecord? Account, string? Token)> ReaderAsync(
             HttpContext context,
             IAccountStore accounts,
             ServerOptions options,
-            CancellationToken cancellationToken)
-        {
-            string siteBaseUrl = AccountPages.BaseUrl(options.PublicApiBaseUrl);
-            string? token = WebSessions.TokenOf(context.Request, siteBaseUrl);
-
-            if (token is null)
-                return (null, null);
-
-            DateTimeOffset now = DateTimeOffset.UtcNow;
-            AccountRecord? account = await AccountFlows.AuthenticateAsync(token, accounts, now, cancellationToken, options);
-
-            if (account is null)
-                return (null, null);
-
-            if (!context.Response.HasStarted)
-                WebSessions.Keep(context.Response, siteBaseUrl, token, now.AddDays(options.RefreshTokenDays));
-
-            return (account, token);
-        }
+            CancellationToken cancellationToken) =>
+            WebSessions.ReaderAsync(context, AccountPages.BaseUrl(options.PublicApiBaseUrl), accounts, options, DateTimeOffset.UtcNow, cancellationToken);
 
         // A page signed in is the reader's own: never kept by anybody between them and the service.
         private static IResult Page(HttpContext context, string html, bool signedIn, int status = StatusCodes.Status200OK)

@@ -116,11 +116,16 @@ namespace Handlers.DataHandling
         public const int MaximumOscilloscopes = 10;
 
         // How many collections one INTERNET CONNECTION may share, and captures it may upload, in a day - an IPv4 address, or an
-        // IPv6 /64 (no account says who shares, since server 17.0.0) - the server's (CollectionFlows), said here so CRT says the
-        // same numbers.
+        // IPv6 /56, a household (no account says who shares, since server 17.0.0; CollectionFlows.ConnectionOf) - the server's,
+        // said here so CRT says the same numbers.
         public const int MaximumCollectionsPerDay = 20;
 
         public const int MaximumUploadsPerDay = 1000;
+
+        // And the bytes of those captures (code review, 2026-11-28, Security): 1,000 captures of 2 MB were 2 GB a day, one
+        // connection alone enough to use up what everybody together may send in a day (CollectionFlows). A capture of an
+        // oscilloscope's screen is some tens of KB, so this is still a thousand or more.
+        public const long MaximumUploadBytesPerDay = 100L * 1024 * 1024;
 
         // ###########################################################################################
         // A link to a forum thread: an http or https address with a host, as typed - the page shows it as a link that carries

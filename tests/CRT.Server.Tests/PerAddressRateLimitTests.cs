@@ -26,6 +26,25 @@ namespace CRT.Server.Tests
             Assert.Equal("unknown", PerAddressRateLimit.PartitionOf(new DefaultHttpContext()));
         }
 
+        // *** THE COLLECTIONS' REQUESTS COUNT PER HOUSEHOLD - AN IPv6 /56 (code review, 2026-11-28, Security) *** - as their day's
+        // limits do: they need no account since server 17.0.0, and a script took a new address of its /56 for every request.
+        [Fact]
+        public void The_collections_requests_are_counted_per_household()
+        {
+            static string Of(string address)
+            {
+                var context = new DefaultHttpContext();
+                context.Connection.RemoteIpAddress = IPAddress.Parse(address);
+
+                return CRT.Server.Handlers.Collections.CollectionEndpoints.PartitionOf(context);
+            }
+
+            Assert.Equal(Of("2001:db8:5:7::1"), Of("2001:db8:5:ff:abcd::2"));
+            Assert.NotEqual(Of("2001:db8:5:7::1"), Of("2001:db8:6:7::1"));
+            Assert.Equal("192.0.2.7", Of("192.0.2.7"));
+            Assert.Equal("unknown", CRT.Server.Handlers.Collections.CollectionEndpoints.PartitionOf(new DefaultHttpContext()));
+        }
+
         // ###########################################################################################
         // *** ONE COPY. *** A fixed-window limiter is built in PerAddressRateLimit and nowhere else in
         // the service, so a change to how an address is taken cannot reach three routes and miss the

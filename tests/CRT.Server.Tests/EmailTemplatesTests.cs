@@ -224,6 +224,38 @@ namespace CRT.Server.Tests
             Assert.DoesNotContain("CRT Maintainer", message.Body, StringComparison.Ordinal);
         }
 
+        // Every mail and page that sends somebody to the "Maintainer" tab's "Sign in" says where the tab is turned on - hidden until
+        // then, and since the account icon went the only way in (code review, 2026-11-28).
+        [Fact]
+        public void Every_mail_and_page_naming_the_tab_s_sign_in_says_where_the_tab_is_turned_on()
+        {
+            string turnOn = global::Handlers.DataHandling.AccountWording.TurnTheTabOn;
+            string site = "https://classic-repair-toolbox.dk";
+
+            Assert.Contains(turnOn, EmailTemplates.PasswordReset("dennis@example.com", "Dennis", EmailTemplatesTests.ResetCode, 2, EmailTemplatesTests.ForgotUrl).Body, StringComparison.Ordinal);
+            Assert.Contains(turnOn, EmailTemplates.PasswordChanged("dennis@example.com", "Dennis").Body, StringComparison.Ordinal);
+            Assert.Contains(turnOn, EmailTemplates.DisplayNameTakenMeanwhile("anna@example.com", "Anna", "Anna-2").Body, StringComparison.Ordinal);
+            Assert.Contains(System.Net.WebUtility.HtmlEncode(turnOn), CRT.Server.Handlers.Accounts.AccountPages.PasswordSet(site), StringComparison.Ordinal);
+            Assert.Contains(
+                System.Net.WebUtility.HtmlEncode(turnOn),
+                CRT.Server.Handlers.Accounts.AccountPages.Verified(site, CRT.Server.Handlers.Accounts.TokenRedemptionOutcome.Success).Html,
+                StringComparison.Ordinal);
+        }
+
+        // *** A NEW BOARD'S CREATOR MADE ITS MAINTAINER TURNS THE TAB ON FIRST, THEN SIGNS IN ON IT (code review, 2026-11-28) ***
+        // - the "Maintainer" tab is hidden until its box is checked, and since the account icon went its "Sign in" is the only
+        // one: the steps the other way round could not be followed.
+        [Fact]
+        public void The_new_maintainer_mail_turns_the_tab_on_before_signing_in_on_it()
+        {
+            EmailMessage message = EmailTemplates.NewBoardMaintainerAdded("anna@example.com", "Anna", "Commodore / C64 / 250407");
+
+            int turnOn = message.Body.IndexOf("check the box that turns on the \"Maintainer\" tab", StringComparison.Ordinal);
+            int signIn = message.Body.IndexOf("sign in through the \"Maintainer\" tab's \"Sign in\"", StringComparison.Ordinal);
+
+            Assert.True(turnOn >= 0 && signIn > turnOn, message.Body);
+        }
+
         [Fact]
         public void The_reset_mail_reassures_someone_who_did_not_ask_for_it()
         {

@@ -6,7 +6,7 @@ using MySqlConnector;
 namespace CRT.Server.Handlers.Collections
 {
     // ###########################################################################################
-    // ICollectionStore on MySQL (migrations 0025-0031). An I/O boundary like the other MySql* stores - the rules are
+    // ICollectionStore on MySQL (migrations 0025-0032). An I/O boundary like the other MySql* stores - the rules are
     // CollectionFlows', tested against a fake.
     // ###########################################################################################
     public sealed class MySqlCollectionStore : ICollectionStore
@@ -77,14 +77,18 @@ namespace CRT.Server.Handlers.Collections
             return collection with { Images = images, ImageCount = images.Count };
         }
 
-        public async Task<IReadOnlyList<CollectionRecord>> ListAllLiveAsync(int count, CancellationToken cancellationToken = default)
+        public async Task<IReadOnlyList<CollectionRecord>> ListAllLiveAsync(DateTimeOffset nowUtc, int skip, int count, CancellationToken cancellationToken = default)
         {
             await using MySqlConnection connection = await this.OpenAsync(cancellationToken);
             await using MySqlCommand select = connection.CreateCommand();
 
+            // Its id after its time, so a page cut between two shared in one millisecond cuts the same way every time.
             select.CommandText =
                 $"SELECT {CollectionColumns}, (SELECT COUNT(*) FROM collection_images i WHERE i.collection_id = c.id) " +
-                "FROM collections c WHERE c.deleted_utc IS NULL ORDER BY c.created_utc DESC LIMIT @count;";
+                "FROM collections c WHERE c.deleted_utc IS NULL AND c.delete_at_utc > @now " +
+                "ORDER BY c.created_utc DESC, c.id LIMIT @count OFFSET @skip;";
+            select.Parameters.AddWithValue("@now", nowUtc.UtcDateTime);
+            select.Parameters.AddWithValue("@skip", skip);
             select.Parameters.AddWithValue("@count", count);
 
             var collections = new List<CollectionRecord>();
@@ -107,6 +111,30 @@ namespace CRT.Server.Handlers.Collections
             count.Parameters.AddWithValue("@since", sinceUtc.UtcDateTime);
 
             return Convert.ToInt32(await count.ExecuteScalarAsync(cancellationToken));
+        }
+
+        public async Task<int> CountAllCreatedSinceAsync(DateTimeOffset sinceUtc, CancellationToken cancellationToken = default)
+        {
+            await using MySqlConnection database = await this.OpenAsync(cancellationToken);
+            await using MySqlCommand count = database.CreateCommand();
+
+            count.CommandText = "SELECT COUNT(*) FROM collections WHERE created_utc > @since;";
+            count.Parameters.AddWithValue("@since", sinceUtc.UtcDateTime);
+
+            return Convert.ToInt32(await count.ExecuteScalarAsync(cancellationToken));
+        }
+
+        public async Task ForgetConnectionsAsync(DateTimeOffset beforeUtc, CancellationToken cancellationToken = default)
+        {
+            await using MySqlConnection database = await this.OpenAsync(cancellationToken);
+            await using MySqlCommand update = database.CreateCommand();
+
+            update.CommandText =
+                "UPDATE collections SET connection = NULL WHERE connection IS NOT NULL AND created_utc <= @before;" +
+                "UPDATE collection_uploads SET connection = NULL WHERE connection IS NOT NULL AND first_uploaded_utc <= @before;";
+            update.Parameters.AddWithValue("@before", beforeUtc.UtcDateTime);
+
+            await update.ExecuteNonQueryAsync(cancellationToken);
         }
 
         public async Task<bool> AddAsync(CollectionRecord collection, CancellationToken cancellationToken = default)
@@ -312,7 +340,7 @@ namespace CRT.Server.Handlers.Collections
             string[] names = sha256s.Select((_, index) => $"@s{index}").ToArray();
 
             select.CommandText =
-                "SELECT owner_key_hash, sha256, byte_count, width, height, uploaded_utc, connection FROM collection_uploads " +
+                "SELECT owner_key_hash, sha256, byte_count, width, height, uploaded_utc, connection, first_uploaded_utc FROM collection_uploads " +
                 $"WHERE owner_key_hash = @owner AND sha256 IN ({string.Join(", ", names)});";
             select.Parameters.AddWithValue("@owner", ownerKeyHash);
 
@@ -332,7 +360,8 @@ namespace CRT.Server.Handlers.Collections
                     reader.GetInt32(3),
                     reader.GetInt32(4),
                     MySqlCollectionStore.Utc(reader.GetDateTime(5)),
-                    MySqlCollectionStore.Text(reader, 6));
+                    MySqlCollectionStore.Text(reader, 6),
+                    MySqlCollectionStore.Utc(reader.GetDateTime(7)));
 
                 found[upload.Sha256] = upload;
             }
@@ -347,10 +376,11 @@ namespace CRT.Server.Handlers.Collections
             await using MySqlConnection connection = await this.OpenAsync(cancellationToken);
             await using MySqlCommand insert = connection.CreateCommand();
 
-            // One row per key and picture (ux_collection_uploads_owner, migration 0031).
+            // One row per key and picture (ux_collection_uploads_owner, migration 0031). Sent again, only the last send's time
+            // moves - the first, which the day's limits count by, stays (0032).
             insert.CommandText =
-                "INSERT INTO collection_uploads (owner_key_hash, connection, sha256, byte_count, width, height, uploaded_utc) " +
-                "VALUES (@owner, @connection, @sha, @bytes, @width, @height, @when) " +
+                "INSERT INTO collection_uploads (owner_key_hash, connection, sha256, byte_count, width, height, uploaded_utc, first_uploaded_utc) " +
+                "VALUES (@owner, @connection, @sha, @bytes, @width, @height, @when, @when) " +
                 "ON DUPLICATE KEY UPDATE uploaded_utc = GREATEST(uploaded_utc, VALUES(uploaded_utc));";
             insert.Parameters.AddWithValue("@owner", upload.OwnerKeyHash);
             insert.Parameters.AddWithValue("@connection", (object?)upload.Connection ?? DBNull.Value);
@@ -368,11 +398,40 @@ namespace CRT.Server.Handlers.Collections
             await using MySqlConnection database = await this.OpenAsync(cancellationToken);
             await using MySqlCommand count = database.CreateCommand();
 
-            count.CommandText = "SELECT COUNT(*) FROM collection_uploads WHERE connection = @connection AND uploaded_utc > @since;";
+            count.CommandText = "SELECT COUNT(*) FROM collection_uploads WHERE connection = @connection AND first_uploaded_utc > @since;";
             count.Parameters.AddWithValue("@connection", connection);
             count.Parameters.AddWithValue("@since", sinceUtc.UtcDateTime);
 
             return Convert.ToInt32(await count.ExecuteScalarAsync(cancellationToken));
+        }
+
+        public async Task<long> UploadedBytesSinceAsync(string connection, DateTimeOffset sinceUtc, CancellationToken cancellationToken = default)
+        {
+            await using MySqlConnection database = await this.OpenAsync(cancellationToken);
+            await using MySqlCommand sum = database.CreateCommand();
+
+            sum.CommandText =
+                "SELECT COALESCE(SUM(byte_count), 0) FROM collection_uploads WHERE connection = @connection AND first_uploaded_utc > @since;";
+            sum.Parameters.AddWithValue("@connection", connection);
+            sum.Parameters.AddWithValue("@since", sinceUtc.UtcDateTime);
+
+            return Convert.ToInt64(await sum.ExecuteScalarAsync(cancellationToken));
+        }
+
+        public async Task<long> NewlyStoredBytesSinceAsync(DateTimeOffset sinceUtc, CancellationToken cancellationToken = default)
+        {
+            await using MySqlConnection database = await this.OpenAsync(cancellationToken);
+            await using MySqlCommand sum = database.CreateCommand();
+
+            // Each picture once, by the first upload any key made of it: one first stored before the day counts nothing however
+            // many keys send it today.
+            sum.CommandText =
+                "SELECT COALESCE(SUM(bytes), 0) FROM (SELECT MAX(byte_count) AS bytes FROM collection_uploads " +
+                "WHERE sha256 IN (SELECT sha256 FROM collection_uploads WHERE first_uploaded_utc > @since) " +
+                "GROUP BY sha256 HAVING MIN(first_uploaded_utc) > @since) AS pictures;";
+            sum.Parameters.AddWithValue("@since", sinceUtc.UtcDateTime);
+
+            return Convert.ToInt64(await sum.ExecuteScalarAsync(cancellationToken));
         }
 
         public async Task<long> StoredBytesAsync(CancellationToken cancellationToken = default)

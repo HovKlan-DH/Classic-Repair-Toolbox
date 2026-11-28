@@ -56,7 +56,7 @@ public sealed class DataResetWordingTests
                 "[14] submissions - every one, whatever its state, with its uploaded files",
                 "[3] oscilloscope models sent in from CRT - waiting or decided",
                 "[6] accounts - every one but the administrators (1 administrator kept)",
-                "[5] oscilloscope collections taken down - those the accounts shared; their pages say they were removed",
+                "[5] oscilloscope collections taken down - every one shared from CRT, yours too (only those an administrator shared with an account before stay); their pages say they were removed",
                 "[12] comments on collections - on those collections, and every one those accounts wrote",
                 "[4] maintainers of a board",
                 "[2] invitations to maintain",
@@ -79,7 +79,7 @@ public sealed class DataResetWordingTests
         Assert.Equal("[1] submission - every one, whatever its state, with its uploaded files", DataResetWordingTests.Text(lines[0]));
         Assert.Equal("[0] oscilloscope models sent in from CRT - waiting or decided", DataResetWordingTests.Text(lines[1]));
         Assert.Equal("[1] account - every one but the administrators (2 administrators kept)", DataResetWordingTests.Text(lines[2]));
-        Assert.Equal("[0] oscilloscope collections taken down - those the accounts shared; their pages say they were removed", DataResetWordingTests.Text(lines[3]));
+        Assert.Equal("[0] oscilloscope collections taken down - every one shared from CRT, yours too (only those an administrator shared with an account before stay); their pages say they were removed", DataResetWordingTests.Text(lines[3]));
         Assert.Equal("[1] history entry - the reset itself becomes the first", DataResetWordingTests.Text(lines[8]));
         Assert.Equal(
             "[1] comment on a collection - on those collections, and every one those accounts wrote",

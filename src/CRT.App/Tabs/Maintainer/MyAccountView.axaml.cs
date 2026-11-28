@@ -13,8 +13,8 @@ namespace CRT
     // "MY ACCOUNT" (owner requests, 2026-10-03: the maintainer "can edit his/her own email address
     // and name"; and 2026-10-04: moved from the "Your account" window, opened from the bottom-left
     // corner, to the first entry under the "Account" screen, Sign out with it). In CRT's ACCOUNT
-    // WINDOW since 2026-11-25 (AccountWindow, from the account icon in the top right corner), when
-    // accounts opened to everybody; the server's side is AccountSelfServiceFlows.
+    // WINDOW since 2026-11-25 (AccountWindow, from the Maintainer tab's "Sign in"; an account icon in
+    // the top right corner opened it too until 2026-11-28); the server's side is AccountSelfServiceFlows.
     //
     //   NAME     - one request ("Display name" - "Name or handle" until 2026-11-25), held to
     //              CRT.Data's DisplayNames as it is typed.

@@ -4,8 +4,9 @@
              x:Class="CRT.MyAccountView">
 
     <!--
-    "MY ACCOUNT" - IN CRT'S ACCOUNT WINDOW SINCE 2026-11-25 (AccountWindow, opened by the account icon in the
-    window's top right corner), when accounts opened to everybody: an account is no longer the Maintainer tab's.
+    "MY ACCOUNT" - IN CRT'S ACCOUNT WINDOW SINCE 2026-11-25 (AccountWindow, opened by the Maintainer tab's "Sign in" -
+    and by an account icon in the window's top right corner while accounts were open to everybody, until 2026-11-28),
+    and under the Maintainer tab's "Account" screen.
     From 2026-10-04 it was the first entry under the Maintainer tab's "Account" screen (owner request: "Move the
     current account functionality from the bottom-left corner to a new left-side entry named "My account""), and
     before that the "Your account" WINDOW, opened by "Account" beside "Sign out" under the lists (owner request,

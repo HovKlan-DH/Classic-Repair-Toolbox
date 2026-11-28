@@ -55,13 +55,14 @@
 			<Setter Property="Background" Value="Transparent" />
 		</Style>
 
-		<!-- The tabs' headers keep clear of the top right corner's icons (TopRightTools: 15 from the edge, three icons of 22 -
-		     the data check, the theme and, since 2026-11-25, the account - 12 between them, and 9 to spare): on a narrow window
+		<!-- The tabs' headers keep clear of the top right corner's icons (TopRightTools: 15 from the edge, two icons of 22 -
+		     the data check and the theme; an account icon stood beside them from 2026-11-25 to 2026-11-28 - 12 between them, and
+		     9 to spare): on a narrow window
 		     the headers wrap and run to the right edge, and a header under the theme's icon switched the theme when it was
 		     clicked (code review, 2026-11-18). By the strip's placement as Fluent's own style sets this margin: a style with a
 		     trigger outranks a plain one, and a plain one was ignored. -->
 		<Style Selector="TabControl#MainTabControl[TabStripPlacement=Top] /template/ ItemsPresenter#PART_ItemsPresenter">
-			<Setter Property="Margin" Value="0,0,114,0" />
+			<Setter Property="Margin" Value="0,0,80,0" />
 		</Style>
 
 		<!-- A notice card floating over the tabs' bottom-right corner (NoticeStack) -->

@@ -67,6 +67,8 @@ namespace CRT.Server.Handlers.Email
         // ###########################################################################################
         private const string WhereInCrt = global::Handlers.DataHandling.AccountWording.WhereInCrt;
 
+        private const string TurnTheTabOn = global::Handlers.DataHandling.AccountWording.TurnTheTabOn;
+
         private const string MyAccountInCrt = "the \"Maintainer\" tab's \"Account\" > \"My account\"";
 
         private static string Quoted(string button) => $"\"{button}\"";
@@ -82,7 +84,7 @@ namespace CRT.Server.Handlers.Email
 
             return EmailTemplates.Greeted(given)
                 .Paragraph("Your address is confirmed. ", MailText.Named(asked), " was taken by another account meanwhile, so your display name is ", MailText.Named(given), ".")
-                .Paragraph($"To choose another, sign in to CRT through {EmailTemplates.WhereInCrt} and change it under \"My account\".")
+                .Paragraph($"To choose another, sign in to CRT through {EmailTemplates.WhereInCrt} and change it under \"My account\". {EmailTemplates.TurnTheTabOn}")
                 .WithContactLine()
                 .ToMessage(toAddress, $"Your {EmailTemplates.ProductName} display name");
         }
@@ -98,9 +100,10 @@ namespace CRT.Server.Handlers.Email
         //
         // The fix could have been an HTML form served by the API. It was a pasted code instead
         // (owner's choice) because the audience was a handful of maintainers already sitting in
-        // front of the Maintainer tab. Since 2026-11-25 everybody may have an account, and there IS
-        // such a form - the account web pages (AccountPages) - but the mail still carries a CODE,
-        // pasted into CRT's account window or into that page, never a link that redeems it.
+        // front of the Maintainer tab. Since 2026-11-25 there IS such a form - the account web pages
+        // (AccountPages; made when everybody could have an account, kept since 2026-11-28 for the
+        // maintainers') - but the mail still carries a CODE, pasted into CRT's account window or into
+        // that page, never a link that redeems it.
         //
         // *** A PREFETCHING MAIL CLIENT CANNOT BURN THIS. *** The old link was a GET, so a scanner
         // or preview pane following it would redeem a single-use token before the person read the
@@ -131,7 +134,8 @@ namespace CRT.Server.Handlers.Email
 
         // ###########################################################################################
         // Where a reset code is pasted - CRT's account window, or the account web page for somebody with no CRT at hand
-        // (2026-11-25: an account made on the website may never have seen CRT). The page is linked, the code never put
+        // (2026-11-25, when accounts were made on the website too; a maintainer away from the computer CRT is on still needs it).
+        // The page is linked, the code never put
         // into the link: a link that carried it would be in the web server's log and the browser's history.
         // ###########################################################################################
         private static MailBody WhereTheResetCodeGoes(MailBody body, string forgotPasswordPageUrl) =>
@@ -139,7 +143,7 @@ namespace CRT.Server.Handlers.Email
                 .Paragraph(
                     $"In CRT, open {EmailTemplates.WhereInCrt} and choose " +
                     $"{EmailTemplates.Quoted(global::Handlers.DataHandling.AccountWording.ForgotPasswordButton)}, " +
-                    "then paste this code and type the password you want.")
+                    $"then paste this code and type the password you want. {EmailTemplates.TurnTheTabOn}")
                 .Paragraph("Or do the same on the website: ", MailText.Link(forgotPasswordPageUrl, forgotPasswordPageUrl));
 
         // Where CRT is downloaded. A maintainer uses CRT's own Maintainer tab since 2026-09-29; the
@@ -192,12 +196,13 @@ namespace CRT.Server.Handlers.Email
                 .Paragraph("Your invitation code:")
                 .Code(invitationCode)
                 .Paragraph("To accept it:")
+                // The tab turned on BEFORE it is opened - it is hidden until its box is checked (code review, 2026-11-28: the last
+                // step until then, and step 2 could not be done before it).
                 .Steps(
                     ["Install Classic Repair Toolbox (CRT) from ", MailText.Link(EmailTemplates.CrtDownloadUrl, EmailTemplates.CrtDownloadUrl), ", or use the one you already have."],
-                    [$"In CRT, open {EmailTemplates.WhereInCrt} and choose {EmailTemplates.Quoted(global::Handlers.DataHandling.AccountWording.HaveInvitationButton)} " +
-                     "(once the box in the last step is checked)."],
-                    ["Paste the code, and pick the name others will see and a password - then sign in with this email address and that password."],
-                    ["In CRT's \"Configuration\" tab, check the box that turns on the \"Maintainer\" tab."])
+                    ["In CRT's \"Configuration\" tab, check the box that turns on the \"Maintainer\" tab."],
+                    [$"Then open {EmailTemplates.WhereInCrt} and choose {EmailTemplates.Quoted(global::Handlers.DataHandling.AccountWording.HaveInvitationButton)}."],
+                    ["Paste the code, and pick the name others will see and a password - then sign in with this email address and that password."])
                 .Paragraph($"The code works for {validDays} days and can only be used once.")
                 .Paragraph("If you were not expecting this, you can ignore it - nothing happens unless the code is used.")
                 .WithContactLine()
@@ -229,9 +234,11 @@ namespace CRT.Server.Handlers.Email
                     "A maintainer looks through the changes people send in for that board, and publishes the good ones " +
                     "for everybody who uses the data. You get an email when somebody sends one.")
                 .Paragraph("To review them:")
+                // The tab first - it is hidden until its box is checked, and the sign-in is on it (code review, 2026-11-28: the
+                // steps stood the other way round since the account icon went, and the first could not be followed).
                 .Steps(
-                    [$"In CRT, sign in through {EmailTemplates.WhereInCrt} with this email address and your password."],
-                    ["In CRT's \"Configuration\" tab, check the box that turns on the \"Maintainer\" tab."])
+                    ["In CRT's \"Configuration\" tab, check the box that turns on the \"Maintainer\" tab."],
+                    [$"Then sign in through {EmailTemplates.WhereInCrt} with this email address and your password."])
                 .WithContactLine()
                 .ToMessage(toAddress, $"For CRT you are now the maintainer of the [{board}] board");
         }
@@ -250,7 +257,8 @@ namespace CRT.Server.Handlers.Email
                 .Paragraph("If that was you, nothing further is needed.")
                 .Paragraph(
                     $"If it was not, your account may have been taken over. Use {EmailTemplates.Quoted(global::Handlers.DataHandling.AccountWording.ForgotPasswordButton)} " +
-                    $"- in CRT, through {EmailTemplates.WhereInCrt}, or on the website - to take it back, and any other sessions will be signed out.")
+                    $"- in CRT, through {EmailTemplates.WhereInCrt}, or on the website - to take it back, and any other sessions will be signed out. " +
+                    global::Handlers.DataHandling.AccountWording.TurnTheTabOn)
                 .WithContactLine()
                 .ToMessage(toAddress, $"Your {EmailTemplates.ProductName} password was changed");
         }
@@ -261,13 +269,14 @@ namespace CRT.Server.Handlers.Email
         //
         //   EmailChangeCode          - to the NEW address: the code that proves it is theirs. A code
         //                              to type in, not a link to click, for the reason PasswordReset
-        //                              gives. It names the way in - the account icon (AccountWording,
-        //                              since 2026-11-25; the Maintainer tab's "Account" > "My account"
-        //                              until then), then "I have received a code".
+        //                              gives. It names the way in - the Maintainer tab's "Account" >
+        //                              "My account" (the account icon, AccountWording, from 2026-11-25
+        //                              to 2026-11-28), then "I have received a code".
         //   EmailChangeAddressTaken  - to an address that ALREADY has an account, instead of a code.
         //                              The requester is told "a code is on its way" either way, so
         //                              only this mailbox's owner learns the address is registered -
-        //                              registration's AlreadyRegistered rule.
+        //                              the rule registration's "already registered" mail kept, until
+        //                              server 17.0.0 closed registration.
         //   EmailChanged             - to the OLD address once the change is made: the one notice
         //                              that reaches the owner if it was not them. It names who to
         //                              write to, because that mailbox can no longer reset the
@@ -881,11 +890,11 @@ namespace CRT.Server.Handlers.Email
         // ###########################################################################################
         // "Hi Dennis," or "Hi there," when there is no usable name.
         //
-        // A blank name is normal for a contributor who sent without an account, possible for an
-        // account created before validation tightened, and FORCED for the AlreadyRegistered path's
-        // caller to supply the EXISTING account's name - the name typed by whoever is registering
-        // must never be used, since that would let a stranger put text into a mail sent to
-        // somebody else.
+        // A blank name is normal for a contributor who sent without an account, and possible for an
+        // account created before validation tightened. Only ever the name an ACCOUNT holds, or none -
+        // never a name typed by whoever asks for a mail to an address (registration's "already
+        // registered" mail, until server 17.0.0, was the case): that would let a stranger put text
+        // into a mail sent to somebody else.
         // ###########################################################################################
         private static MailBody Greeted(string? name)
         {

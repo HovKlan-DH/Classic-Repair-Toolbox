@@ -84,8 +84,11 @@ namespace Handlers.MaintainerHandling
                 DataResetWording.Line(plan.OscilloscopeModels, "oscilloscope model sent in from CRT", "oscilloscope models sent in from CRT", " - waiting or decided"),
                 DataResetWording.Line(plan.Accounts, "account", "accounts",
                     $" - every one but the administrators ({DataResetWording.Count(plan.Administrators, "administrator", "administrators")} kept)"),
+                // Every one shared from CRT, the administrator's own too - since server 17.0.0 a collection is shared under a key,
+                // no account, so none is anybody's to keep (code review, 2026-11-28: "those the accounts shared" told the project
+                // owner their own would stay). Only one an administrator's ACCOUNT shared before then stays.
                 DataResetWording.Line(plan.Collections, "oscilloscope collection taken down", "oscilloscope collections taken down",
-                    " - those the accounts shared; their pages say they were removed"),
+                    " - every one shared from CRT, yours too (only those an administrator shared with an account before stay); their pages say they were removed"),
                 DataResetWording.Line(plan.CollectionComments, "comment on a collection", "comments on collections",
                     " - on those collections, and every one those accounts wrote"),
                 DataResetWording.Line(plan.Maintainers, "maintainer of a board", "maintainers of a board", string.Empty),

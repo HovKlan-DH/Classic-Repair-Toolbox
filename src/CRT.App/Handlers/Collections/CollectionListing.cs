@@ -77,15 +77,35 @@ namespace Handlers.Collections
         // page goes - no "Shared on" date (owner request, 2026-11-28, of the collection's window: "no need for that"). The window
         // says the same at length (CollectionWindow.SharedStateLine, DeleteDateLine).
         // ###########################################################################################
-        public static string StateOf(LocalCollection collection)
+        public const string UnfinishedShare = "Its share was not finished - should it have reached the server, its page is there; \"Share\" again finds it.";
+
+        private static string OldPageStays((DateTimeOffset Goes, string? Url)? old) =>
+            old is { } earlier ? $" Its old page stays on the server until {CollectionRules.DateText(earlier.Goes)}." : string.Empty;
+
+        public static string StateOf(LocalCollection collection, DateTimeOffset? now = null)
         {
             ArgumentNullException.ThrowIfNull(collection);
 
+            // Shared with an account before 2026-11-28 - its page on the server still, which CRT can no longer change (code review,
+            // 2026-11-28; "on the server", as it may be offline) - said whether or not it has been shared anew since.
+            (DateTimeOffset Goes, string? Url)? old = collection.PageNoKeyOwns(now ?? DateTimeOffset.UtcNow);
+
             if (!collection.IsShared)
+            {
+                // A key and no page: a share begun and never answered with one - it may have reached the server (code review,
+                // 2026-11-28: "on this computer only" said it was not, while "Delete collection" warned it may be) - said before
+                // an old page, which then follows (a later review: the old page alone was said).
+                if (CollectionRules.IsOwnerKey(collection.OwnerKey))
+                    return CollectionListing.UnfinishedShare + CollectionListing.OldPageStays(old);
+
+                if (old is { } earlier)
+                    return $"Shared before - its old page stays on the server until {CollectionRules.DateText(earlier.Goes)}, and CRT can no longer change it.";
+
                 return "Not shared - it is on this computer only.";
+            }
 
             if (!collection.IsOnline)
-                return "Not shared at the moment - its page is offline.";
+                return "Not shared at the moment - its page is offline." + CollectionListing.OldPageStays(old);
 
             string state = "Shared";
 
@@ -95,7 +115,7 @@ namespace Handlers.Collections
             if (collection.DeleteAtUtc is { } deleteAt)
                 state += $" - its page is deleted on {CollectionRules.DateText(deleteAt)}";
 
-            return state + ".";
+            return state + "." + CollectionListing.OldPageStays(old);
         }
 
         // The words over the list - how many - and what it says with none.

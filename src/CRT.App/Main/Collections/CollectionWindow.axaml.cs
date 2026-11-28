@@ -358,26 +358,67 @@ namespace CRT
             "Only this computer can change or delete its page - the key to it is kept with the collection here, so CRT on another " +
             "computer cannot.";
 
+        public const string UnfinishedShareLine =
+            "Its last \"Share\" was not finished - should it have reached the server, its page is there, and \"Share\" again finds it " +
+            "and brings it up to date. Only this computer can change or delete it.";
+
         public const string NotSharedYet =
             "Not shared yet - it is on this computer only. \"Share\" makes its page, which anybody with the link can see - and only " +
             "this computer can change or delete it after.";
 
-        internal static string SharedStateLine(LocalCollection collection, bool changedSinceShared)
+        // Shared with an account before 2026-11-28, its page up still - which no key of this computer owns (code review,
+        // 2026-11-28: it read "Not shared yet - it is on this computer only", and "Delete collection" left the page up unsaid).
+        // "On the server", never "online": its sharing may have been stopped (second code review, 2026-11-28). Its link said, so
+        // it is not lost once "Share" moved it aside.
+        internal static string OldPageLine(DateTimeOffset goes, string? url) =>
+            $"Shared before CRT shared collections without an account - that page" + (url is null ? string.Empty : $" ({url})") +
+            $" stays on the server until {CollectionRules.DateText(goes)}, and CRT can no longer change or delete it. \"Share\" " +
+            "makes a new page, which only this computer can change or delete.";
+
+        // Once it is shared under a key, the old page is said beside its own - it stays on the server (third code review,
+        // 2026-11-28: nothing said it once "Share" had made the new page, and "Delete collection" took the new one alone).
+        internal static string EarlierPageNote(DateTimeOffset goes, string? url) =>
+            "Its old page, shared before CRT shared collections without an account" + (url is null ? string.Empty : $" ({url})") +
+            $", stays on the server until {CollectionRules.DateText(goes)} - CRT can no longer change or delete it.";
+
+        internal static string SharedStateLine(LocalCollection collection, bool changedSinceShared, DateTimeOffset? now = null)
         {
             ArgumentNullException.ThrowIfNull(collection);
 
+            (DateTimeOffset Goes, string? Url)? old = collection.PageNoKeyOwns(now ?? DateTimeOffset.UtcNow);
+
             if (!collection.IsShared)
-                return CollectionWindow.NotSharedYet;
+            {
+                // A key and no page: a share begun and never answered with one - it may be on the server (code review, 2026-11-28:
+                // "on this computer only" said it was not, while "Delete collection" warned it may be). With an old page too, both
+                // are said (a later review the same day: the old page alone was).
+                bool unfinished = CollectionRules.IsOwnerKey(collection.OwnerKey);
+
+                if (old is { } earlier)
+                {
+                    return unfinished
+                        ? $"{CollectionWindow.UnfinishedShareLine} {CollectionWindow.EarlierPageNote(earlier.Goes, earlier.Url)}"
+                        : CollectionWindow.OldPageLine(earlier.Goes, earlier.Url);
+                }
+
+                return unfinished ? CollectionWindow.UnfinishedShareLine : CollectionWindow.NotSharedYet;
+            }
+
+            string line;
 
             if (!collection.IsOnline)
             {
-                return $"Not shared at the moment - its page is offline, and its link says so. \"Share\" brings it back under the same " +
+                line = $"Not shared at the moment - its page is offline, and its link says so. \"Share\" brings it back under the same " +
                        $"link: {collection.PageUrl} {CollectionWindow.ThisComputerOnly}";
             }
+            else
+            {
+                line = changedSinceShared
+                    ? $"Changed since it was shared - \"Update share\" sends the change. {CollectionWindow.ThisComputerOnly}"
+                    : CollectionWindow.ThisComputerOnly;
+            }
 
-            return changedSinceShared
-                ? $"Changed since it was shared - \"Update share\" sends the change. {CollectionWindow.ThisComputerOnly}"
-                : CollectionWindow.ThisComputerOnly;
+            return old is { } kept ? $"{line} {CollectionWindow.EarlierPageNote(kept.Goes, kept.Url)}" : line;
         }
 
         internal void Say(string text) => this.StatusText.Text = text;
@@ -626,6 +667,8 @@ namespace CRT
             if (this.thisHost is not { } host || this.thisBusy || !this.SaveEdits() || this.Collection is not { } kept)
                 return;
 
+            bool keyMadeNow = !CollectionRules.IsOwnerKey(kept.OwnerKey);
+
             if (this.WithOwnerKey(kept) is not { } collection)
             {
                 this.Say("Could not keep the collection's key on this computer - see \"Errors and warnings\" on the \"Configuration\" tab.");
@@ -659,11 +702,37 @@ namespace CRT
 
                 CollectionClient.Result result = waited.IsTimedOut ? await waited.Work : waited.Value!;
 
+                // ###########################################################################################
+                // *** A KEY MADE FOR A SHARE REFUSED OUTRIGHT IS LET GO OF (code review, 2026-11-28). *** Kept, "a key and no page"
+                // read as a share never answered - "its page may be on the server", "press Share first to delete it too" - for a
+                // collection that never left this computer: refused by CRT's own checks before anything was sent, or its first
+                // request by the server in its own words (a rule, the day's limit, sharing not set up), where nothing makes a page.
+                // The key was made by THIS share, so no earlier send under it can have made one. A share that timed out, found no
+                // server, or had sent a capture under the key keeps it (CollectionClient.Result.NothingKeptUnderKey; a second
+                // review the same day: let go of after uploads, every capture went again under a new key).
+                // ###########################################################################################
+                if (keyMadeNow && result.NothingKeptUnderKey && collection.OwnerKey is { } made)
+                    this.LetGoOfUnusedKey(made);
+
                 this.AfterShare(result, firstShare: collection.ServerId is null);
             }
             finally
             {
                 this.SetBusy(false);
+            }
+        }
+
+        // The key `made` let go of again, while the collection still has it and no page - ShareAsync's refusal.
+        private void LetGoOfUnusedKey(string made)
+        {
+            if (this.thisHost?.Store.Update(
+                    this.thisLocalId,
+                    current => current.ServerId is null && string.Equals(current.OwnerKey, made, StringComparison.Ordinal)
+                        ? current with { OwnerKey = null }
+                        : current,
+                    out _) is { } updated)
+            {
+                this.ShowSharedState(updated);
             }
         }
 
@@ -684,6 +753,11 @@ namespace CRT
                     : current with
                     {
                         OwnerKey = CollectionRules.NewOwnerKey(),
+
+                        // An old page shared with an account is moved aside, not forgotten: it stays on the server until its
+                        // date, and a share that fails now must still say so (second code review, 2026-11-28).
+                        EarlierPageUrl = current.ServerId is not null ? current.PageUrl : current.EarlierPageUrl,
+                        EarlierPageDeleteAtUtc = current.ServerId is not null ? current.DeleteAtUtc : current.EarlierPageDeleteAtUtc,
                         ServerId = null,
                         PageUrl = null,
                         DeleteAtUtc = null,
@@ -762,6 +836,9 @@ namespace CRT
                     this.thisLocalId,
                     current => current with
                     {
+                        // The key goes with it: it owns no page any more, and kept, "a key and no page" read as a share never
+                        // answered (DeleteQuestionOf; code review, 2026-11-28). "Share" makes a new one.
+                        OwnerKey = null,
                         ServerId = null,
                         PageUrl = null,
                         DeleteAtUtc = null,
@@ -886,7 +963,7 @@ namespace CRT
         // "COPY LINK" (owner decision, 2026-11-28: "OK to your proposal for the forum button"): forums differ only in how they
         // write a link, so a FORMAT is picked, never a forum - CRT.Data's CollectionLinkFormats, as the page's "Link" panel
         // offers them. A click copies in the one picked last (the host's LinkFormat, UserSettings), which the button names; the
-        // arrow lists all three, each with where it works, and the one picked there is copied and remembered.
+        // arrow lists all four, each with where it works, and the one picked there is copied and remembered.
         // ###########################################################################################
         private CollectionLinkFormat thisLinkFormat = CollectionLinkFormat.BbCode;
 
@@ -974,10 +1051,34 @@ namespace CRT
             if (this.thisBusy || this.Collection is not { } collection)
                 return;
 
-            this.DeleteQuestionText.Text = collection.IsShared
-                ? $"Delete [{CollectionSharing.NameOf(collection)}] from this computer, and its page from the server?"
-                : $"Delete [{CollectionSharing.NameOf(collection)}] from this computer?";
+            this.DeleteQuestionText.Text = CollectionWindow.DeleteQuestionOf(collection, DateTimeOffset.UtcNow);
             this.ShowDeleteQuestion(true);
+        }
+
+        // What "Delete collection" asks - with its page too when this computer owns it, and saying an old page stays when one
+        // shared with an account before 2026-11-28 is still up (code review, 2026-11-28).
+        internal static string DeleteQuestionOf(LocalCollection collection, DateTimeOffset now)
+        {
+            ArgumentNullException.ThrowIfNull(collection);
+
+            string name = CollectionSharing.NameOf(collection);
+
+            (DateTimeOffset Goes, string? Url)? old = collection.PageNoKeyOwns(now);
+            string oldStays = old is { } earlier
+                ? $" Its old page stays on the server until {CollectionRules.DateText(earlier.Goes)} - CRT can no longer take it down."
+                : string.Empty;
+
+            if (collection.IsShared)
+                return $"Delete [{name}] from this computer, and its page from the server?{oldStays}";
+
+            // A key and no page: a share was begun and never answered with one - it may have reached the server all the same, its
+            // answer lost (second code review, 2026-11-28). Said, as nothing here can find that page; "Share" again would - with
+            // an old page too (a later review: the old page alone was said, and the key to the new one went unwarned).
+            string unfinished = CollectionRules.IsOwnerKey(collection.OwnerKey)
+                ? " Its last \"Share\" was not finished - should it have reached the server, press \"Share\" first to have its page to delete too."
+                : string.Empty;
+
+            return $"Delete [{name}] from this computer?{unfinished}{oldStays}";
         }
 
         private void OnKeepClick(object? sender, RoutedEventArgs e) => this.ShowDeleteQuestion(false);
@@ -1054,14 +1155,27 @@ namespace CRT
             return true;
         }
 
-        private void OnCloseClick(object? sender, RoutedEventArgs e) => this.Close();
+        private void OnCloseClick(object? sender, RoutedEventArgs e) => this.CloseUnlessWaiting();
 
         // ###########################################################################################
         // *** NOT CLOSED BY HAND WHILE IT WAITS (code review, 2026-11-27). *** The overlay covers no title bar: closed during a
         // share, nothing guarded the collection any more - a window opened again shared it a second time, and a popup's "Take
-        // out" deleted a capture the share had still to send. CRT itself quitting closes it whatever.
+        // out" deleted a capture the share had still to send. CRT itself quitting closes it whatever. The window's own "Close"
+        // and Esc ask too (code review, 2026-11-28): they close it from code, which OnClosing lets through, and once a wait
+        // passes the overlay's limit the overlay lifts while the share still runs.
         // ###########################################################################################
         internal const string WaitBeforeClosing = "Wait for the server to answer, then close the window.";
+
+        internal void CloseUnlessWaiting()
+        {
+            if (this.thisBusy)
+            {
+                this.Say(CollectionWindow.WaitBeforeClosing);
+                return;
+            }
+
+            this.Close();
+        }
 
         protected override void OnClosing(WindowClosingEventArgs e)
         {
@@ -1099,7 +1213,7 @@ namespace CRT
                 return;
             }
 
-            this.Close();
+            this.CloseUnlessWaiting();
         }
 
         private static string? Blank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();

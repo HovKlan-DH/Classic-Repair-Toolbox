@@ -1089,15 +1089,21 @@ no such collection" page. `503` with Kestrel: the setting is not set yet. A 404 
 website answering, so the `ProxyPass` lines are not in effect.
 
 **What the service does by itself:** every hour it deletes the collections whose time is up (their pages then say
-when they went), and deletes a picture once no collection shows it, a day after its upload. An INTERNET CONNECTION (an
-IPv4 address, an IPv6 /64) shares 20 new collections and 1,000 captures a day; all pictures together take at most
+when they went), deletes a picture once no collection shows it, a day after its upload, and forgets the internet
+connection a collection or picture came from a day on. An INTERNET CONNECTION (an IPv4 address, an IPv6 /56) shares 20
+new collections and 1,000 captures (100 MiB) a day, and everybody together 500 new collections and 1 GiB of new pictures a day -
+so a script on many connections cannot fill the room in an hour; filling the default room at that pace takes three
+weeks, time to delete what should not be there on the website's "All collections". All pictures together take at most
 `CollectionsMaxStoredBytes` (20 GiB by default). A first share whose answer was lost and is sent again under its key
 changes the page it made instead of making a second. (Until 17.0.0 these limits were per account, an account kept at most
 100 collections, and its owner was mailed 30 days before a collection went - with no account there is nobody to mail.)
 
 **Collections shared before 17.0.0** (migration 0031 - run by the service as it starts, nothing to do by hand) were
 an account's: they keep their pages until their dates, or your delete on the website, but no key owns them, so nothing
-changes them - CRT forgets such a page and shares the collection anew under a key.
+changes them - CRT forgets such a page and shares the collection anew under a key. One whose account was locked (or is
+gone) - shown to you alone until 17.0.0, online again with it - has its sharing stopped by 18.0.0's migration 0032 (also run
+as the service starts), so it stays offline for everybody else. Locking
+an account in SQL from 17.0.0 on takes none of its old collections down: delete those on the website.
 
 **"Stop sharing"** (15.1.0, migration 0028 - run by the service as it starts, nothing to do by hand): the owner takes a
 page offline from CRT; its link then says it is not shared at the moment, its captures stay, its date keeps counting,

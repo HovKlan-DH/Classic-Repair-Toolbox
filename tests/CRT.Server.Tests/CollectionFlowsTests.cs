@@ -96,6 +96,80 @@ namespace CRT.Server.Tests
             return created.Answer!;
         }
 
+        // ---- What is decided before a body is read --------------------------------------------
+
+        // A body that must not be read - the test fails if it is.
+        private static Task<byte[]?> NotToBeRead(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The body was read.");
+
+        private static CollectionUploadGate Gate() => new(total: 4, perConnection: 2, wait: TimeSpan.FromMilliseconds(50));
+
+        // *** NO KEY, OR NO CHECKSUM IN THE ADDRESS: REFUSED UNREAD; A CONNECTION'S PERMITS IN USE: REFUSED UNREAD; TOO SLOW: SAID
+        // (code review, 2026-11-28, Security) *** - in the flow, so the order is held: anybody makes a key, so the body's memory is
+        // the gate's to guard.
+        [Fact]
+        public async Task An_upload_is_refused_unread_without_a_key_a_checksum_or_a_permit_and_one_too_slow_is_said()
+        {
+            CollectionUploadGate gate = Gate();
+            byte[] png = TestPng.Rgb(8, 8, seed: 21);
+
+            Task<CollectionOutcome> ReceiveAsync(string? key, string? sha, Func<CancellationToken, Task<byte[]?>> body) =>
+                CollectionFlows.ReceiveImageAsync(key, AnnaConnection, sha, body, gate, this.thisStore, this.thisFiles, this.Storage(), Now, CancellationToken.None);
+
+            Assert.Equal([CollectionFlows.NoKey], (await ReceiveAsync(null, ShaOf(png), NotToBeRead)).Errors);
+            Assert.Equal([CollectionFlows.NotACaptureAddress], (await ReceiveAsync(AnnaKey, "../../etc/passwd", NotToBeRead)).Errors);
+
+            using (CollectionUploadGate.Entry one = await gate.EnterAsync(AnnaConnection, CancellationToken.None))
+            using (CollectionUploadGate.Entry two = await gate.EnterAsync(AnnaConnection, CancellationToken.None))
+            {
+                CollectionOutcome busy = await ReceiveAsync(AnnaKey, ShaOf(png), NotToBeRead);
+
+                Assert.Equal((CollectionVerdict.TooMany, CollectionUploadGate.ConnectionBusy), (busy.Verdict, busy.Errors.Single()));
+            }
+
+            Assert.Equal([CollectionUploadGate.TooSlow], (await ReceiveAsync(AnnaKey, ShaOf(png), _ => Task.FromResult<byte[]?>(null))).Errors);
+
+            Assert.Equal(CollectionVerdict.Done, (await ReceiveAsync(AnnaKey, ShaOf(png), _ => Task.FromResult<byte[]?>(png))).Verdict);
+            Assert.Equal(0, gate.ReadingFrom(AnnaConnection));
+        }
+
+        // A collection's words the same way: no key unread; what is no collection said; an empty body none at all, for the rule's
+        // own refusal; and the words handed on STILL HOLDING the permit - let go of once the share is kept (code review,
+        // 2026-11-28, Security: let go of first, parsed bodies piled up behind the pictures' lock).
+        [Fact]
+        public async Task A_collection_s_words_are_refused_unread_without_a_key_and_read_behind_the_gate()
+        {
+            CollectionUploadGate gate = Gate();
+            CollectionContentRequest? handed = null;
+            bool handedOn = false;
+
+            Task<CollectionOutcome> ReceiveAsync(string? key, Func<CancellationToken, Task<byte[]?>> body) =>
+                CollectionFlows.ReceiveContentAsync(key, AnnaConnection, body, gate, ReviewApiContract.WireSettings, content =>
+                {
+                    handedOn = true;
+                    handed = content;
+                    Assert.Equal(1, gate.ReadingFrom(AnnaConnection));
+
+                    return Task.FromResult(CollectionOutcome.Removed());
+                }, CancellationToken.None);
+
+            Assert.Equal([CollectionFlows.NoKey], (await ReceiveAsync(null, NotToBeRead)).Errors);
+            Assert.False(handedOn);
+
+            Assert.Equal([CollectionFlows.NotACollection], (await ReceiveAsync(AnnaKey, _ => Task.FromResult<byte[]?>("{ not json"u8.ToArray()))).Errors);
+            Assert.Equal([CollectionUploadGate.TooSlow], (await ReceiveAsync(AnnaKey, _ => Task.FromResult<byte[]?>(null))).Errors);
+            Assert.False(handedOn);
+
+            byte[] sent = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(Content(Image(new string('a', 64))), ReviewApiContract.WireSettings);
+
+            Assert.Equal(CollectionVerdict.Removed, (await ReceiveAsync(AnnaKey, _ => Task.FromResult<byte[]?>(sent))).Verdict);
+            Assert.Equal("Commodore 64", handed?.HardwareName);
+
+            Assert.Equal(CollectionVerdict.Removed, (await ReceiveAsync(AnnaKey, _ => Task.FromResult<byte[]?>([]))).Verdict);
+            Assert.Null(handed);
+            Assert.Equal(0, gate.ReadingFrom(AnnaConnection));
+        }
+
         // ---- The key ------------------------------------------------------------------------
 
         // A request from a CRT that shared with an account carries no key - told to update CRT. A key of another shape is none.
@@ -202,6 +276,17 @@ namespace CRT.Server.Tests
             Assert.Equal(CollectionVerdict.Done, (await this.UploadAsync(BoKey, TestPng.Rgb(8, 8))).Verdict);
             Assert.Equal(CollectionVerdict.Done, (await this.UploadAsync(AnnaKey, TestPng.Rgb(8, 8), when: Now.AddDays(1))).Verdict);
         }
+
+        // *** A HOUSEHOLD IS ONE CONNECTION: AN IPv4 ADDRESS, OR AN IPv6 /56 (code review, 2026-11-28, Security) *** - a home line
+        // is given a /56, and counted per /64 one household's 256 networks each had a day of their own and used up everybody's.
+        [Theory]
+        [InlineData("198.51.100.7", "198.51.100.7")]
+        [InlineData("::ffff:198.51.100.7", "198.51.100.7")]
+        [InlineData("2001:db8:5:7::1", "2001:db8:5::/56")]
+        [InlineData("2001:db8:5:ff:1234::9", "2001:db8:5::/56")]
+        [InlineData("2001:db8:5:100::1", "2001:db8:5:100::/56")]
+        public void A_collection_s_connection_is_an_IPv4_address_or_an_IPv6_slash_56(string address, string connection) =>
+            Assert.Equal(connection, CollectionFlows.ConnectionOf(address));
 
         // A connection not known is counted as ONE - an unknown sender is limited as a whole.
         [Fact]
@@ -343,6 +428,126 @@ namespace CRT.Server.Tests
             Assert.Equal(CollectionVerdict.Done, (await this.CreateAsync(firstKey, Content(Image(ShaOf(first))) with { Title = "Again" }, connection: AnnaConnection)).Verdict);
 
             Assert.Equal(CollectionVerdict.Created, (await this.CreateAsync(oneMore, Content(Image(ShaOf(png))), connection: BoConnection)).Verdict);
+        }
+
+        // *** EVERYBODY TOGETHER SHARES SO MANY NEW COLLECTIONS A DAY (code review, 2026-11-28, Security) *** - with no account,
+        // an IPv6 /56's 256 connections each had a day of their own, and filled the store for a year. The day full, a connection
+        // past its fair share is refused in words; a page shared again is no new one, and a day later the next is taken.
+        // *** BUT A CONNECTION WITHIN ITS FAIR SHARE IS NEVER HELD BACK BY IT (a fifth review, the same day) *** - whoever uses up
+        // everybody's day blocks the heavy senders, never the hobbyist sharing one collection.
+        [Fact]
+        public async Task Everybody_together_shares_so_many_new_collections_a_day_but_never_holds_back_a_light_sharer()
+        {
+            string firstKey = CollectionRules.NewOwnerKey();
+
+            await this.SharedAsync(firstKey, seed: 0, connection: AnnaConnection);
+
+            for (int i = 1; i < CollectionFlows.FairShareCollectionsPerDay; i++)
+                await this.SharedAsync(CollectionRules.NewOwnerKey(), seed: i, connection: AnnaConnection);
+
+            for (int i = CollectionFlows.FairShareCollectionsPerDay; i < CollectionFlows.MaximumNewCollectionsPerDayFromEverybody; i++)
+            {
+                string id = "x" + i.ToString("D11", System.Globalization.CultureInfo.InvariantCulture);
+
+                this.thisStore.Collections[id] = new CollectionRecord(
+                    id, CollectionFlows.OwnerHashOf(CollectionRules.NewOwnerKey()), "Commodore 64", "250407", null, null, null, [],
+                    Now.AddHours(-2), Now.AddHours(-2), Now.AddDays(30), null, null, [], 0, Connection: $"2001:db8:0:{i:x}::/56");
+            }
+
+            string oneMore = CollectionRules.NewOwnerKey();
+            byte[] png = TestPng.Rgb(8, 8, seed: 999);
+
+            await this.UploadAsync(oneMore, png, connection: AnnaConnection);
+
+            CollectionOutcome today = await this.CreateAsync(oneMore, Content(Image(ShaOf(png))), connection: AnnaConnection);
+
+            Assert.Equal(CollectionVerdict.TooMany, today.Verdict);
+            Assert.Equal([CollectionFlows.EverybodysDayIsFull], today.Errors);
+
+            // A page shared again is no new one.
+            byte[] first = TestPng.Rgb(32, 20, 0);
+            Assert.Equal(CollectionVerdict.Done, (await this.CreateAsync(firstKey, Content(Image(ShaOf(first))) with { Title = "Again" }, connection: AnnaConnection)).Verdict);
+
+            // A connection that has shared nothing today is not held back by the day.
+            string bos = CollectionRules.NewOwnerKey();
+            await this.UploadAsync(bos, png, connection: BoConnection);
+            Assert.Equal(CollectionVerdict.Created, (await this.CreateAsync(bos, Content(Image(ShaOf(png))), connection: BoConnection)).Verdict);
+
+            await this.UploadAsync(oneMore, png, when: Now.AddDays(1), connection: AnnaConnection);
+            Assert.Equal(CollectionVerdict.Created, (await this.CreateAsync(oneMore, Content(Image(ShaOf(png))), when: Now.AddDays(1), connection: AnnaConnection)).Verdict);
+        }
+
+        // *** AND SO MANY BYTES OF NEW PICTURES *** - for a connection past its fair share of them; a picture its key sent before
+        // is no new one, one within its fair share is taken, and a day later the next is.
+        [Fact]
+        public async Task Everybody_together_uploads_so_many_bytes_of_new_pictures_a_day_but_never_holds_back_a_light_sharer()
+        {
+            byte[] sentBefore = TestPng.Rgb(8, 8, seed: 3);
+
+            Assert.Equal(CollectionVerdict.Done, (await this.UploadAsync(AnnaKey, sentBefore, when: Now.AddHours(-3))).Verdict);
+
+            // Bo's connection has sent its fair share today; everybody together, the whole day.
+            this.thisStore.Uploads.Add(new CollectionUploadRecord(
+                CollectionFlows.OwnerHashOf(CollectionRules.NewOwnerKey())!, new string('c', 64),
+                (int)CollectionFlows.FairShareBytesPerDay, 8, 8, Now.AddHours(-2), BoConnection));
+            this.thisStore.Uploads.Add(new CollectionUploadRecord(
+                CollectionFlows.OwnerHashOf(CollectionRules.NewOwnerKey())!, new string('e', 64),
+                (int)(CollectionFlows.MaximumUploadBytesPerDayFromEverybody - CollectionFlows.FairShareBytesPerDay) - sentBefore.Length, 8, 8, Now.AddHours(-2), "2001:db8:9:900::/56"));
+
+            CollectionOutcome refused = await this.UploadAsync(BoKey, TestPng.Rgb(8, 8, seed: 4));
+
+            Assert.Equal(CollectionVerdict.TooMany, refused.Verdict);
+            Assert.Equal([CollectionFlows.EverybodysDayIsFull], refused.Errors);
+
+            // Anna's connection has sent a few bytes today - well within its fair share - so the day holds it not back.
+            Assert.Equal(CollectionVerdict.Done, (await this.UploadAsync(AnnaKey, TestPng.Rgb(8, 8, seed: 5))).Verdict);
+            Assert.Equal(CollectionVerdict.Done, (await this.UploadAsync(AnnaKey, sentBefore)).Verdict);
+            Assert.Equal(CollectionVerdict.Done, (await this.UploadAsync(BoKey, TestPng.Rgb(8, 8, seed: 4), when: Now.AddDays(1))).Verdict);
+        }
+
+        // *** ONE PICTURE COUNTS ONCE AGAINST EVERYBODY'S DAY, WHATEVER KEYS SEND IT (second code review, 2026-11-28, Security) ***
+        // - counted per key, one connection sent one picture under 512 fresh keys and used up the day with 2 MB of disk. Each key
+        // still gets an upload of its own (a collection shows only its own key's pictures).
+        [Fact]
+        public async Task A_picture_sent_under_many_keys_counts_once_against_everybody_s_day()
+        {
+            byte[] png = TestPng.Rgb(16, 16, seed: 8);
+
+            for (int i = 0; i < 5; i++)
+                Assert.Equal(CollectionVerdict.Done, (await this.UploadAsync(CollectionRules.NewOwnerKey(), png, connection: $"203.0.113.{i}")).Verdict);
+
+            Assert.Equal(5, this.thisStore.Uploads.Count);
+            Assert.Equal(png.Length, await this.thisStore.NewlyStoredBytesSinceAsync(Now.AddDays(-1), CancellationToken.None));
+
+            // One first stored before the day counts nothing today.
+            Assert.Equal(0, await this.thisStore.NewlyStoredBytesSinceAsync(Now, CancellationToken.None));
+        }
+
+        // A CONNECTION'S OWN DAY OF BYTES (second code review, 2026-11-28, Security): 1,000 captures of 2 MB were 2 GB, one
+        // connection alone enough to use up everybody's day. A picture its key sent before counts by its FIRST send - never twice.
+        [Fact]
+        public async Task An_internet_connection_uploads_so_many_bytes_of_captures_a_day_counting_a_picture_once()
+        {
+            byte[] early = TestPng.Rgb(8, 8, seed: 11);
+
+            await this.UploadAsync(AnnaKey, early, when: Now.AddDays(-3));
+            await this.UploadAsync(AnnaKey, early);
+
+            Assert.Equal(0, await this.thisStore.CountUploadsSinceAsync(AnnaConnection, Now.AddDays(-1), CancellationToken.None));
+            Assert.Equal(0, await this.thisStore.UploadedBytesSinceAsync(AnnaConnection, Now.AddDays(-1), CancellationToken.None));
+
+            this.thisStore.Uploads.Add(new CollectionUploadRecord(
+                CollectionFlows.OwnerHashOf(CollectionRules.NewOwnerKey())!, new string('d', 64),
+                (int)CollectionRules.MaximumUploadBytesPerDay, 8, 8, Now.AddHours(-1), AnnaConnection));
+
+            CollectionOutcome refused = await this.UploadAsync(AnnaKey, TestPng.Rgb(8, 8, seed: 12));
+
+            Assert.Equal(CollectionVerdict.TooMany, refused.Verdict);
+            Assert.Contains("MB of captures a day", refused.Errors[0], StringComparison.Ordinal);
+
+            // Its picture sent again is no new one, and another connection's day is its own.
+            Assert.Equal(CollectionVerdict.Done, (await this.UploadAsync(AnnaKey, early, when: Now.AddMinutes(1))).Verdict);
+            Assert.Equal(CollectionVerdict.Done, (await this.UploadAsync(BoKey, TestPng.Rgb(8, 8, seed: 12))).Verdict);
         }
 
         // ---- Changing and deleting one -----------------------------------------------------
@@ -525,6 +730,35 @@ namespace CRT.Server.Tests
 
             Assert.Equal(0, result.FilesDeleted);
             Assert.True(this.thisFiles.Has(ShaOf(png)));
+        }
+
+        // *** THE CONNECTION IS KEPT A DAY, THEN FORGOTTEN (code review, 2026-11-28) *** - a deleted collection's row stays for
+        // good, and the IP address it was shared from stayed with it. Within the day it still counts against its limit.
+        [Fact]
+        public async Task The_connection_a_collection_and_a_picture_came_from_is_forgotten_a_day_on()
+        {
+            CollectionAnswer shared = await this.SharedAsync(AnnaKey, lifetime: "1y");
+            string goneKey = CollectionRules.NewOwnerKey();
+            CollectionAnswer gone = await this.SharedAsync(goneKey, seed: 3, connection: AnnaConnection);
+
+            await this.DeleteAsync(goneKey, gone.Id);
+
+            await this.SweepAsync(Now.AddHours(23));
+            Assert.Equal(AnnaConnection, this.thisStore.Collections[gone.Id].Connection);
+            Assert.Equal(2, await this.thisStore.CountCreatedSinceAsync(AnnaConnection, Now.AddHours(-1), CancellationToken.None));
+
+            CollectionAnswer later = await this.SharedAsync(BoKey, seed: 2, when: Now.AddHours(20));
+
+            await this.SweepAsync(Now.AddHours(25));
+
+            Assert.Null(this.thisStore.Collections[shared.Id].Connection);
+            Assert.Null(this.thisStore.Collections[gone.Id].Connection);
+            Assert.Equal(BoConnection, this.thisStore.Collections[later.Id].Connection);
+
+            // The live collection's picture keeps its upload, no longer its connection; the one sent later keeps both.
+            string annasPicture = this.thisStore.Collections[shared.Id].Images[0].Entry.Sha256;
+            Assert.Null(Assert.Single(this.thisStore.Uploads, upload => upload.Sha256 == annasPicture).Connection);
+            Assert.Equal(BoConnection, Assert.Single(this.thisStore.Uploads, upload => upload.Connection is not null).Connection);
         }
 
         // A capture uploaded for a collection about to be sent is not taken from under it.

@@ -112,14 +112,16 @@ namespace Handlers.DataHandling
 
         private static string? WordProblem(string name)
         {
+            // Said as the reason that still holds since the comments went (code review, 2026-11-28: "what CRT calls the person
+            // reading" and "the pages write it beside the name" were true of the comments alone): the word is kept back.
             if (string.Equals(name, DisplayNames.You, StringComparison.OrdinalIgnoreCase))
-                return $"\"{DisplayNames.You}\" is what CRT calls the person reading - choose another display name.";
+                return $"\"{DisplayNames.You}\" is kept back, as it would read as the person reading - choose another display name.";
 
             foreach (string word in name.Split([' ', '_', '+', '-', '/', '@', '.', '[', ']', '(', ')'], StringSplitOptions.RemoveEmptyEntries))
             {
                 if (DisplayNames.ReservedWords.Contains(word, StringComparer.OrdinalIgnoreCase))
                 {
-                    return $"A display name cannot hold the word \"{word}\" - the pages write it beside the name of whoever it is.";
+                    return $"A display name cannot hold the word \"{word}\" - it is kept back, so no name reads as a role it is not.";
                 }
             }
 

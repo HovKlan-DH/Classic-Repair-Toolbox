@@ -4,7 +4,8 @@ using System.Text;
 namespace CRT.Server.Handlers.Accounts
 {
     // ###########################################################################################
-    // SIGNED IN ON THE WEBSITE (step 3, 2026-11-26) - to comment on a shared collection's page. The sign-in is the very session
+    // SIGNED IN ON THE WEBSITE (step 3, 2026-11-26) - the ADMINISTRATOR, to see and delete every shared collection (anybody
+    // signed in there to comment on one from 2026-11-26 until server 17.0.0, 2026-11-28). The sign-in is the very session
     // CRT gets (AccountFlows.LoginAsync; 30 days, sliding as it is used - owner decision, 2026-11-26: "30 days, like CRT"),
     // kept by the browser in a cookie:
     //
@@ -64,6 +65,83 @@ namespace CRT.Server.Handlers.Accounts
         // The path the cookie had until 2026-11-27 - the site's whole - only ever taken away.
         public static string EarlierCookiePath(string siteBaseUrl) => WebSessions.PathOf(siteBaseUrl) + "/";
 
+        // ###########################################################################################
+        // THE WEBSITE'S SIGN-IN (POST /account/sign-in) - AccountFlows.LoginAsync, the very sign-in CRT's is - AND THE
+        // ADMINISTRATOR'S ALONE (owner decision, 2026-11-28): the right password of any other account is refused, and the session
+        // the sign-in made is ended at once, so no cookie is ever written for it. Here, not in the endpoint, so a test holds it
+        // (code review, 2026-11-28: an edit dropping the logout would have left live sessions behind, and nothing would fail).
+        // ###########################################################################################
+        public static async Task<WebSignIn> SignInAsync(
+            LoginRequest request,
+            IAccountStore store,
+            Argon2PasswordHasher hasher,
+            CRT.Server.Configuration.ServerOptions options,
+            DateTimeOffset now,
+            CancellationToken cancellationToken)
+        {
+            LoginOutcome outcome = await AccountFlows.LoginAsync(request, store, hasher, options, now, cancellationToken);
+
+            if (!outcome.IsSuccess || outcome.Session is null || outcome.Account is null)
+                return new WebSignIn(outcome.IsRateLimited ? WebSignInVerdict.SlowDown : WebSignInVerdict.Refused, outcome);
+
+            if (!outcome.Account.IsAdministrator)
+            {
+                await AccountFlows.LogoutAsync(outcome.Session.RefreshToken, store, now, CancellationToken.None);
+
+                return new WebSignIn(WebSignInVerdict.NotTheAdministrator, outcome);
+            }
+
+            return new WebSignIn(WebSignInVerdict.SignedIn, outcome);
+        }
+
+        // ###########################################################################################
+        // THE READER SIGNED IN ON THE WEBSITE, BY THE COOKIE - the session slid as every signed-in request slides it, and the
+        // cookie written again to last as long (code review, 2026-11-27: set at sign-in alone, the browser dropped it after 30
+        // days however often it was used). Null for nobody signed in.
+        //
+        // *** ONLY THE ADMINISTRATOR'S SESSION IS A READER'S (code review, 2026-11-28, Security). *** Since server 17.0.0 nobody
+        // else signs in on the website (AccountPages.SignInAdministratorsOnly) - but a session a maintainer signed in with to
+        // comment, 14.1.0 to 16.1.0, was still taken, slid and written again at every page, and no page showed that reader a
+        // "Sign out": a live token with every right of the account, kept in a browser for good. It is ended, and its cookie
+        // dropped, the first time it comes.
+        // ###########################################################################################
+        public static async Task<(AccountRecord? Account, string? Token)> ReaderAsync(
+            HttpContext context,
+            string siteBaseUrl,
+            IAccountStore store,
+            CRT.Server.Configuration.ServerOptions options,
+            DateTimeOffset now,
+            CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+            ArgumentNullException.ThrowIfNull(options);
+
+            string? token = WebSessions.TokenOf(context.Request, siteBaseUrl);
+
+            if (token is null)
+                return (null, null);
+
+            AccountRecord? account = await AccountFlows.AuthenticateAsync(token, store, now, cancellationToken, options);
+
+            if (account is null)
+                return (null, null);
+
+            if (!account.IsAdministrator)
+            {
+                await AccountFlows.LogoutAsync(token, store, now, cancellationToken);
+
+                if (!context.Response.HasStarted)
+                    WebSessions.Forget(context.Response, siteBaseUrl);
+
+                return (null, null);
+            }
+
+            if (!context.Response.HasStarted)
+                WebSessions.Keep(context.Response, siteBaseUrl, token, now.AddDays(options.RefreshTokenDays));
+
+            return (account, token);
+        }
+
         public static string? TokenOf(HttpRequest request, string siteBaseUrl) =>
             request.Cookies.TryGetValue(WebSessions.CookieName(siteBaseUrl), out string? token) && !string.IsNullOrWhiteSpace(token)
                 ? token
@@ -112,7 +190,7 @@ namespace CRT.Server.Handlers.Accounts
             CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(WebSessions.Csrf(sessionToken)), Encoding.ASCII.GetBytes(presented));
 
         // ###########################################################################################
-        // Where to go after signing in or out: a collection's page of THIS site, or "Your collections" (step 4), as asked -
+        // Where to go after signing in or out: a collection's page of THIS site, or "All collections" (step 4), as asked -
         // anything else (another site, a path elsewhere, a scheme) is no place to go, and the account page is. So no link can
         // send a person on from here to somewhere of its choosing. A place on the page ("#comments-CN2-Keyboard-PB7") is
         // letters, digits and "-", as long as an anchor is (CollectionRules.AnchorsOf; code review, 2026-11-27: 40 characters
@@ -140,4 +218,16 @@ namespace CRT.Server.Handlers.Accounts
             return pageAllowed && anchorAllowed ? asked : null;
         }
     }
+
+    public enum WebSignInVerdict
+    {
+        Refused,
+        SlowDown,
+        NotTheAdministrator,
+        SignedIn
+    }
+
+    // What the website's sign-in came to (WebSessions.SignInAsync), with the login's own outcome - its session already ended
+    // for NotTheAdministrator.
+    public sealed record WebSignIn(WebSignInVerdict Verdict, LoginOutcome Outcome);
 }

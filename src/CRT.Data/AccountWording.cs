@@ -15,6 +15,11 @@ namespace Handlers.DataHandling
         // Where CRT keeps it, as a sentence names it.
         public const string WhereInCrt = "the \"Maintainer\" tab's \"Sign in\"";
 
+        // Said after it where a reader may not have the tab on screen - it is hidden until turned on (code review, 2026-11-28:
+        // since the account icon went the tab's "Sign in" is the only way in, and a mail or page naming it sent people to a tab
+        // they could not see).
+        public const string TurnTheTabOn = "(The \"Maintainer\" tab is turned on in CRT's \"Configuration\" tab.)";
+
         // The buttons, as the window labels them and the mails and pages quote them.
         public const string SignInButton = "Sign in";
         public const string ForgotPasswordButton = "I forgot my password";

@@ -34,7 +34,7 @@ namespace CRT.Server.Handlers.Accounts
 
             RouteGroupBuilder accounts = app.MapGroup("/api/accounts");
 
-            accounts.MapPost("/register", AccountEndpoints.RegisterAsync);
+            accounts.MapPost("/register", AccountEndpoints.Register);
             accounts.MapGet("/verify", AccountEndpoints.VerifyAsync);
             accounts.MapPost("/login", AccountEndpoints.LoginAsync);
             accounts.MapPost("/refresh", AccountEndpoints.RefreshAsync);
@@ -60,13 +60,15 @@ namespace CRT.Server.Handlers.Accounts
         // POST /api/accounts/register - REFUSED, FOR EVERYBODY, SINCE SERVER 17.0.0 (owner decision, 2026-11-28: "Entirely remove
         // the new "Account" possibility ... I do not want the possibility for everyone to create an account"). An account is a
         // maintainer's, made by accepting an invitation (accept-invitation). The route stays mapped - an installed CRT 4.0's API
-        // surface lists it (crt-4.0.0.txt) - and answers 403 in words; nothing is read of the body, nothing written or mailed, so
-        // it says nothing of any address.
+        // surface lists it (crt-4.0.0.txt) - and answers 403 in words; nothing is written or mailed, so it says nothing of any
+        // address. The body parameter is there ONLY to keep that surface: the API compatibility test reads a route's request
+        // record off its handler, and without it RegisterAccountRequest would read as removed. ASP.NET still parses the body
+        // first, so a body that is no JSON object gets its plain 400 (or 415), never these words - nothing of an account either.
         // ###########################################################################################
         public const string RegistrationClosed =
             "Accounts are not open to everybody - an account is made by an invitation to maintain a board.";
 
-        private static IResult RegisterAsync(global::Handlers.DataHandling.RegisterAccountRequest? body)
+        internal static IResult Register(global::Handlers.DataHandling.RegisterAccountRequest? body)
         {
             _ = body;
 

@@ -148,5 +148,108 @@ namespace CRT.Server.Tests
             Assert.Null(await AccountFlows.AuthenticateAsync(earlier, store, now));
             Assert.NotNull(await AccountFlows.AuthenticateAsync(kept, store, now));
         }
+
+        // *** THE WEBSITE'S SIGN-IN IS THE ADMINISTRATOR'S ALONE (owner decision, 2026-11-28) *** - the right password of another
+        // account is refused AND the session it made ended at once, so nothing of it is left live; a wrong one says no reason.
+        [Fact]
+        public async Task The_website_sign_in_is_the_administrator_s_and_ends_any_other_account_s_session_at_once()
+        {
+            DateTimeOffset now = new(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+            var options = new CRT.Server.Configuration.ServerOptions
+            {
+                Argon2MemoryKib = 8192,
+                Argon2Iterations = 1,
+                Argon2Parallelism = 1,
+                PublicApiBaseUrl = "https://classic-repair-toolbox.dk/api",
+                MailFromAddress = "noreply@classic-repair-toolbox.dk",
+                RefreshTokenDays = 30
+            };
+            var hasher = new Argon2PasswordHasher(options);
+            var store = new CRT.Server.Tests.Fakes.FakeAccountStore();
+
+            await store.AddAccountAsync("anna@example.com", "correct horse battery staple", "Anna", hasher, now);
+            await store.AddAccountAsync("dennis@example.com", "correct horse battery staple", "Dennis", hasher, now);
+            store.ConfirmAddress("anna@example.com");
+            store.ConfirmAddress("dennis@example.com");
+
+            long administrator = store.Accounts.Values.Single(account => account.DisplayName == "Dennis").Id;
+            store.Accounts[administrator] = store.Accounts[administrator] with { IsAdministrator = true };
+
+            Task<WebSignIn> SignInAsync(string email, string password) =>
+                WebSessions.SignInAsync(new LoginRequest(email, password, null, null), store, hasher, options, now, CancellationToken.None);
+
+            WebSignIn maintainer = await SignInAsync("anna@example.com", "correct horse battery staple");
+
+            Assert.Equal(WebSignInVerdict.NotTheAdministrator, maintainer.Verdict);
+            Assert.Null(await AccountFlows.AuthenticateAsync(maintainer.Outcome.Session!.RefreshToken, store, now));
+
+            Assert.Equal(WebSignInVerdict.Refused, (await SignInAsync("anna@example.com", "wrong horse battery staple")).Verdict);
+
+            WebSignIn signedIn = await SignInAsync("dennis@example.com", "correct horse battery staple");
+
+            Assert.Equal(WebSignInVerdict.SignedIn, signedIn.Verdict);
+            Assert.Equal(administrator, (await AccountFlows.AuthenticateAsync(signedIn.Outcome.Session!.RefreshToken, store, now))?.Id);
+        }
+
+        // *** ONLY THE ADMINISTRATOR'S SESSION IS A READER'S (code review, 2026-11-28, Security) *** - a maintainer's website
+        // session from the commenting releases (14.1.0-16.1.0) was slid and written again at every page, a live token kept for
+        // good with no "Sign out" shown. It is ended and its cookie dropped the first time it comes; the administrator's is kept.
+        [Fact]
+        public async Task A_website_session_is_the_administrator_s_and_anybody_else_s_is_ended_as_it_comes()
+        {
+            DateTimeOffset now = new(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+            var options = new CRT.Server.Configuration.ServerOptions
+            {
+                Argon2MemoryKib = 8192,
+                Argon2Iterations = 1,
+                Argon2Parallelism = 1,
+                PublicApiBaseUrl = "https://classic-repair-toolbox.dk/api",
+                MailFromAddress = "noreply@classic-repair-toolbox.dk",
+                RefreshTokenDays = 30
+            };
+            var hasher = new Argon2PasswordHasher(options);
+            var store = new CRT.Server.Tests.Fakes.FakeAccountStore();
+
+            await store.AddAccountAsync("anna@example.com", "correct horse battery staple", "Anna", hasher, now);
+            await store.AddAccountAsync("dennis@example.com", "correct horse battery staple", "Dennis", hasher, now);
+            store.ConfirmAddress("anna@example.com");
+            store.ConfirmAddress("dennis@example.com");
+
+            long administrator = store.Accounts.Values.Single(account => account.DisplayName == "Dennis").Id;
+            store.Accounts[administrator] = store.Accounts[administrator] with { IsAdministrator = true };
+
+            async Task<string> SignInAsync(string email) =>
+                (await AccountFlows.LoginAsync(new LoginRequest(email, "correct horse battery staple", null, null), store, hasher, options, now)).Session!.RefreshToken;
+
+            async Task<(AccountRecord? Reader, string[] Cookies)> ReadAsync(string? token)
+            {
+                var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+
+                if (token is not null)
+                    context.Request.Headers.Cookie = $"crt_session={token}";
+
+                (AccountRecord? reader, _) = await WebSessions.ReaderAsync(context, Live, store, options, now, CancellationToken.None);
+
+                return (reader, context.Response.Headers.SetCookie.Select(cookie => cookie ?? string.Empty).ToArray());
+            }
+
+            string maintainers = await SignInAsync("anna@example.com");
+            (AccountRecord? maintainer, string[] dropped) = await ReadAsync(maintainers);
+
+            Assert.Null(maintainer);
+            Assert.Null(await AccountFlows.AuthenticateAsync(maintainers, store, now));
+            Assert.All(dropped, cookie => Assert.StartsWith("crt_session=;", cookie, StringComparison.Ordinal));
+
+            string administrators = await SignInAsync("dennis@example.com");
+            (AccountRecord? reader, string[] kept) = await ReadAsync(administrators);
+
+            Assert.Equal(administrator, reader?.Id);
+            Assert.Contains(kept, cookie => cookie.StartsWith($"crt_session={administrators};", StringComparison.Ordinal));
+
+            (AccountRecord? nobody, string[] untouched) = await ReadAsync(null);
+
+            Assert.Null(nobody);
+            Assert.Empty(untouched);
+        }
     }
 }
