@@ -154,7 +154,11 @@ public sealed class MainToursTests : IDisposable
             Dispatcher.UIThread.RunJobs();
         }
 
-        return main.OfferTourNow();
+        // The window's own timer may have offered it already: a tab picked offers its tour TourAfterTabShown later, and
+        // Avalonia's RunJobs fires a timer that is due after any other job it runs - so on a slow runner the tour came up
+        // while the tab settled or this waited, and asking again then said "a tour showing" (CI, 2026-11-29). It is the
+        // very tour this asks for: the timer shows it by OfferTourNow.
+        return main.OfferTourNow() || Overlay(main).IsShowing;
     }
 
     private static TourOverlay Overlay(CRT.Main main) => main.GetControl<TourOverlay>("TourOverlay");
