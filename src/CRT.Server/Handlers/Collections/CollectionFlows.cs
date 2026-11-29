@@ -620,6 +620,29 @@ namespace CRT.Server.Handlers.Collections
                 : null;
 
         // ###########################################################################################
+        // A VIEW OF A COLLECTION'S PAGE (owner request, 2026-11-29: "View times - how many times have its collection index page
+        // been loaded", a column of "All collections"; migration 0034): counted each time its page is shown - live, shown to all -
+        // to anybody but the administrator, whose own checking would count otherwise. Whoever shared it opening it from CRT counts,
+        // and so does a forum's link preview fetching it once. Its pictures, its ZIP, the page saying it is not shared at the
+        // moment and a deleted one's page count nothing. True when it counts.
+        // ###########################################################################################
+        public static bool CountsAsView(ShownCollection shown, AccountRecord? reader)
+        {
+            ArgumentNullException.ThrowIfNull(shown);
+
+            return !shown.Collection.IsDeleted && !shown.IsWithheld && !shown.IsOffline && reader is not { IsAdministrator: true };
+        }
+
+        public static async Task<bool> CountViewAsync(ShownCollection shown, AccountRecord? reader, ICollectionStore store, CancellationToken cancellationToken)
+        {
+            if (!CollectionFlows.CountsAsView(shown, reader))
+                return false;
+
+            await store.CountViewAsync(shown.Collection.Id, cancellationToken);
+            return true;
+        }
+
+        // ###########################################################################################
         // ONE PICTURE OF A COLLECTION, BY THE SAME RULE (code review, 2026-11-27): the collection read with that capture's rows
         // alone (ICollectionStore.FindWithImageAsync) - a picture's every request read all of them, each view of a page of 300
         // captures some 90,000 rows. Null when the collection is not shown to the reader, or shows no such capture.

@@ -66,9 +66,9 @@ namespace Handlers.DataHandling
     //   Images                   the captures in the order the page shows them.
     //   Components               what CRT's component info window said of each component captured, as it was captured
     //                            (server 16.0.0) - the page shows it beside a capture seen large. Null from a CRT before it.
-    //   Oscilloscopes            the oscilloscopes the captures were taken with, each once - its vendor and model, "Rigol
+    //   Oscilloscopes            the oscilloscopes the captures were taken with, each once - its vendor and model, "Rigol |
     //                            DS1054Z" (server 16.1.0; owner request, 2026-11-28: "the oscilloscope brand and model should be
-    //                            shown there"), shown in the page's top panel. Null from a CRT before it, or with none known.
+    //                            shown there"), shown under the board, each part bold. Null from a CRT before it, or with none known.
     // ###########################################################################################
     public sealed record CollectionContentRequest(
         string HardwareName,

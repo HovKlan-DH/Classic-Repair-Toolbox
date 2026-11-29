@@ -36,6 +36,47 @@ namespace CRT.Server.Tests.Fakes
                 .Select(collection => collection with { Images = [], ImageCount = collection.Images.Count })
                 .ToList());
 
+        // As the database's: one deleted counts nothing (migration 0034).
+        public Task CountViewAsync(string id, CancellationToken cancellationToken = default)
+        {
+            if (this.CountViewFails)
+                throw new InvalidOperationException("The database could not be asked.");
+
+            if (this.Collections.TryGetValue(id, out CollectionRecord? collection) && !collection.IsDeleted)
+                this.Collections[id] = collection with { ViewCount = collection.ViewCount + 1 };
+
+            return Task.CompletedTask;
+        }
+
+        // The count of a view fails - a database that took the page's read but not the count.
+        public bool CountViewFails { get; set; }
+
+        // As the database's: one whose time is up counts as expired, the sweep or not.
+        public Task<CollectionTotals> CountTotalsAsync(DateTimeOffset nowUtc, CancellationToken cancellationToken = default)
+        {
+            List<CollectionRecord> all = this.Collections.Values.ToList();
+            List<CollectionRecord> active = all.Where(collection => !collection.IsDeleted && collection.DeleteAtUtc > nowUtc).ToList();
+
+            return Task.FromResult(new CollectionTotals(
+                all.Count,
+                active.Count,
+                active.Count(collection => collection.IsSharingStopped),
+                all.Count(collection => collection.DeletedReason == CollectionDeletedReasons.Expired || (!collection.IsDeleted && collection.DeleteAtUtc <= nowUtc)),
+                all.Count(collection => collection.DeletedReason == CollectionDeletedReasons.Owner),
+                all.Count(collection => collection.DeletedReason == CollectionDeletedReasons.Administrator),
+                active.Sum(collection => (long)collection.Images.Count),
+                all.Sum(collection => collection.ViewCount)));
+        }
+
+        public Task<IReadOnlyList<CollectionsOnDay>> CountCreatedPerDayAsync(DateOnly fromDay, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<CollectionsOnDay>>(this.Collections.Values
+                .Select(collection => DateOnly.FromDateTime(collection.CreatedUtc.UtcDateTime))
+                .Where(day => day >= fromDay)
+                .GroupBy(day => day)
+                .OrderBy(group => group.Key)
+                .Select(group => new CollectionsOnDay(group.Key, group.Count()))
+                .ToList());
+
         // Run as a share counts the day's collections - another request coming at that very moment.
         public Action? WhileCountingCreated { get; set; }
 
@@ -80,14 +121,15 @@ namespace CRT.Server.Tests.Fakes
             if (!this.Collections.TryGetValue(collection.Id, out CollectionRecord? existing) || existing.IsDeleted)
                 return Task.FromResult(false);
 
-            // As the database's UPDATE: its owner, where and when it was first shared stay, and a share brings one whose sharing
-            // was stopped back (migration 0028).
+            // As the database's UPDATE: its owner, where and when it was first shared and its views stay, and a share brings one
+            // whose sharing was stopped back (migration 0028).
             this.Collections[collection.Id] = collection with
             {
                 OwnerKeyHash = existing.OwnerKeyHash,
                 Connection = existing.Connection,
                 CreatedUtc = existing.CreatedUtc,
-                UnsharedUtc = null
+                UnsharedUtc = null,
+                ViewCount = existing.ViewCount
             };
 
             return Task.FromResult(true);

@@ -42,7 +42,19 @@ namespace CRT.Server.Tests
             Assert.Contains("<code>k7mq3x9vbn2p</code>", html, StringComparison.Ordinal);
             Assert.Contains("Shared 2026-November-26", html, StringComparison.Ordinal);
             Assert.Contains("<span class=\"badge-red\">Will be deleted <b>2027-November-26</b></span>", html, StringComparison.Ordinal);
-            Assert.Contains("Shared with Classic Repair Toolbox", html, StringComparison.Ordinal);
+        }
+
+        // Owner request, 2026-11-29: "remove this text - again, this is advertising: "Shared with Classic Repair Toolbox, which helps
+        // hobbyists repair vintage computers. Download it - it is free."" - the footer keeps only where to report the page.
+        [Fact]
+        public void The_footer_says_nothing_of_Classic_Repair_Toolbox()
+        {
+            string html = Page(Collection(Capture(ShaA, "U7", "12")));
+            string footer = html[html.IndexOf("<footer>", StringComparison.Ordinal)..html.IndexOf("</footer>", StringComparison.Ordinal)];
+
+            Assert.DoesNotContain("Classic Repair Toolbox", footer, StringComparison.Ordinal);
+            Assert.DoesNotContain("Download it", footer, StringComparison.Ordinal);
+            Assert.Contains("Something on this page that should not be here?", footer, StringComparison.Ordinal);
         }
 
         // Owner request, 2026-11-29: "if the deletion date says 2026-Nov-20, then it should be deleted at earliest at 2026-Nov-21" -
@@ -53,25 +65,31 @@ namespace CRT.Server.Tests
             CollectionRecord collection = Collection(Capture(ShaA, "U7", "12")) with { DeleteAtUtc = new DateTimeOffset(2026, 11, 21, 0, 0, 0, TimeSpan.Zero) };
 
             Assert.Contains("Will be deleted <b>2026-November-20</b>", Page(collection), StringComparison.Ordinal);
-            Assert.Contains("Will be deleted 2026-November-20", CollectionPages.List(Site, Administrator, Token, [collection]), StringComparison.Ordinal);
+            Assert.Contains("<td class=\"date\">2026-November-20</td></tr>", CollectionPages.List(Site, Administrator, Token, [collection]), StringComparison.Ordinal);
             Assert.EndsWith("until it is deleted on 2026-November-20.", CollectionPages.SharingStoppedForGood(collection), StringComparison.Ordinal);
         }
 
         // Owner requests, 2026-11-28 ("the oscilloscope brand and model should be shown there") and 2026-11-29: "have "Board: .." as
         // the first top-line headline (biggest text), and do divide the hardware and board with a "|" and have both texts on each
-        // side with <b></b> but not the |. Next line should show the headline from the collection" - the bar over the page keeps
-        // only the date it goes.
+        // side with <b></b> but not the |", then "below the headline of "Board: ..." the add the line with the oscilloscope and its
+        // model: Oscilloscope: <b>Rigol</b> | <b>DS2202A</b>" - the collection's own headline after them; the bar over the page
+        // keeps only the date it goes.
         [Fact]
-        public void The_board_is_the_page_s_headline_the_collection_s_under_it_and_then_the_oscilloscope()
+        public void The_board_is_the_page_s_headline_the_oscilloscope_under_it_and_then_the_collection_s()
         {
-            string html = Page(Collection(Capture(ShaA, "U7", "12")) with { Oscilloscopes = ["Rigol DS1054Z", "Siglent <SDS>"], BoardName = "250407 <long>" });
+            string html = Page(Collection(Capture(ShaA, "U7", "12")) with { Oscilloscopes = ["Rigol | DS2202A"], BoardName = "250407 <long>" });
 
             Assert.Contains(
                 "<h1 class=\"board\">Board: <b>Commodore 64</b> | <b>250407 &lt;long&gt; (PAL)</b></h1>" +
-                "<h2 class=\"headline\">No picture after changing the PLA</h2>" +
-                "<p class=\"kit\"><span>Oscilloscope: <b>Rigol DS1054Z, Siglent &lt;SDS&gt;</b></span></p>",
+                "<p class=\"kit\">Oscilloscope: <b>Rigol</b> | <b>DS2202A</b></p>" +
+                "<h2 class=\"headline\">No picture after changing the PLA</h2>",
                 html,
                 StringComparison.Ordinal);
+
+            // Several, each its parts bold; one named before CRT put a "|" between brand and model is one part.
+            Assert.Equal(
+                "Oscilloscopes: <b>Rigol DS1054Z</b>, <b>Siglent</b> | <b>&lt;SDS&gt;</b>",
+                CollectionPages.OscilloscopeLine(["Rigol DS1054Z", "Siglent | <SDS>"]));
 
             string meta = html[html.IndexOf("<div class=\"meta\">", StringComparison.Ordinal)..html.IndexOf("<div class=\"header-actions\">", StringComparison.Ordinal)];
             Assert.DoesNotContain("Commodore 64", meta, StringComparison.Ordinal);
@@ -84,57 +102,106 @@ namespace CRT.Server.Tests
         }
 
         // Owner requests, 2026-11-28 ("the component display name as its headline - e.g. like this: "<b>U53</b> | <b>Dynamic RAM</b> |
-        // <b>4164</b>"") and 2026-11-29 ("For the large image, then it should show "Component: <b>U21</b>""): a card is headed by its
-        // component, each part bold - its label alone when CRT told nothing of it - and the capture seen large says it after
-        // "Component: ". The pin and signal under it.
+        // <b>4164</b>"") and 2026-11-29 ("U21 | VIC-II | 8566 / Pin 2 | A14 .. and then the text at the right-side (so it has two
+        // panels, left and right)"): a card's left panel is its component, each part bold - its label alone when CRT told nothing of
+        // it - and its pin and signal; nothing typed on it, no right panel.
         [Fact]
-        public void A_capture_s_headline_is_its_component_each_part_bold()
+        public void A_card_s_left_panel_is_its_component_and_its_pin()
         {
             CollectionComponent component = new("U53", "U53 | Dynamic <RAM> | 4164", null, null, null, null);
 
             string html = Page(Collection(Capture(ShaA, "U53", "2"), Capture(ShaB, "U8", "3")) with { Components = [component] });
 
-            Assert.Contains("<a class=\"cap-title\" href=\"#view.U53-2\"><b>U53</b> | <b>Dynamic &lt;RAM&gt;</b> | <b>4164</b></a>", html, StringComparison.Ordinal);
-            Assert.Contains("<div class=\"m-name\">Component: <b>U53</b> | <b>Dynamic &lt;RAM&gt;</b> | <b>4164</b></div>", html, StringComparison.Ordinal);
-            Assert.Contains("<div class=\"cap-sub\">Pin 2 - /RAS</div>", html, StringComparison.Ordinal);
-            Assert.DoesNotContain("<div class=\"m-headline\">", html, StringComparison.Ordinal);
-
+            Assert.Contains(
+                "<figcaption class=\"caption\"><div class=\"cap-left\"><a class=\"cap-title\" href=\"#view.U53-2\"><b>U53</b> | <b>Dynamic &lt;RAM&gt;</b> | <b>4164</b></a>" +
+                "<div class=\"cap-sub\">Pin 2 | /RAS</div></div></figcaption>",
+                html,
+                StringComparison.Ordinal);
             Assert.Contains("<a class=\"cap-title\" href=\"#view.U8-3\"><b>U8</b></a>", html, StringComparison.Ordinal);
-            Assert.Contains("<div class=\"m-name\">Component: <b>U8</b></div>", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("<div class=\"cap-right\">", html, StringComparison.Ordinal);
         }
 
-        // Owner request, 2026-11-29: "For each image, then do have an editable headline" - typed in CRT, it heads the card and the
-        // capture seen large, the component then said under it.
-        [Fact]
-        public void A_capture_s_own_headline_heads_it_with_its_component_under_it()
-        {
-            CollectionComponent component = new("U53", "U53 | Dynamic RAM | 4164", null, null, null, null);
-            CollectionImageRecord capture = Capture(ShaA, "U53", "2");
+        // "Pin 2 | A14", the pin alone, the signal alone - or nothing.
+        [Theory]
+        [InlineData("2", "A14", "Pin 2 | A14")]
+        [InlineData("2", null, "Pin 2")]
+        [InlineData(null, "A14", "A14")]
+        [InlineData(" ", " ", "")]
+        public void A_pin_line_is_the_pin_and_its_signal(string? pin, string? signal, string line) =>
+            Assert.Equal(line, CollectionPages.PinLineOf(Capture(ShaA, "U7", "1").Entry with { Pin = pin, SignalName = signal }));
 
-            string html = Page(Collection(capture with { Entry = capture.Entry with { Headline = "Stays <low>" } }) with { Components = [component] });
+        // Owner requests, 2026-11-29: "For each image, then do have an editable headline", "each thumbnail and image should show its
+        // headline and description/note", "the text at the right-side": the card's right panel is its own headline over its note.
+        [Fact]
+        public void A_card_s_right_panel_is_its_own_headline_and_its_note()
+        {
+            CollectionImageRecord capture = Capture(ShaA, "U53", "2", caption: "Stays low\n<after> reset");
+
+            string html = Page(Collection(capture with { Entry = capture.Entry with { Headline = "Stays <low>" } }, Capture(ShaB, "U8", "3", caption: "Fine")));
 
             Assert.Contains(
-                "<a class=\"cap-title\" href=\"#view.U53-2\">Stays &lt;low&gt;</a><div class=\"cap-sub\">Component: <b>U53</b> | <b>Dynamic RAM</b> | <b>4164</b></div>" +
-                "<div class=\"cap-sub\">Pin 2 - /RAS</div>",
+                "<div class=\"cap-sub\">Pin 2 | /RAS</div></div><div class=\"cap-right\"><div class=\"cap-headline\">Stays &lt;low&gt;</div>" +
+                "<div class=\"cap-note\">Stays low\n&lt;after&gt; reset</div></div></figcaption>",
+                html,
+                StringComparison.Ordinal);
+
+            // A note alone.
+            Assert.Contains("<div class=\"cap-right\"><div class=\"cap-note\">Fine</div></div>", html, StringComparison.Ordinal);
+        }
+
+        // ###########################################################################################
+        // THE FOOTER OF A CAPTURE SEEN LARGE, AS THE OWNER DREW IT (2026-11-29): on the left "Component", "Pin" and the settings, each
+        // value bold; in the middle its own headline and its note; on the right "Copy link" and "Download", "Component info" under
+        // them. What is not known is left out.
+        // ###########################################################################################
+        [Fact]
+        public void A_capture_seen_large_has_its_facts_its_text_and_its_buttons_as_drawn()
+        {
+            CollectionComponent component = new("U21", "U21 | VIC-II | 8566", null, null, null, [new CollectionPin("2", "A14", "Output", null, null)]);
+            CollectionImageRecord capture = Capture(ShaA, "U21", "2", caption: "This is the image description,\nwith multiple lines");
+
+            string html = Page(Collection(capture with { Entry = capture.Entry with { SignalName = "A14", ExpectedReading = null, Headline = "Bad <A14>" } }) with
+            {
+                Components = [component]
+            });
+
+            Assert.Contains(
+                "<div class=\"footer\"><table class=\"m-facts\"><tbody>" +
+                "<tr><th>Component</th><td><b>U21</b> | <b>VIC-II</b> | <b>8566</b></td></tr>" +
+                "<tr><th>Pin</th><td><b>2</b> | <b>A14</b></td></tr>" +
+                "<tr><th>T/DIV</th><td><b>100us</b></td></tr>" +
+                "<tr><th>V/DIV</th><td><b>2V</b></td></tr>" +
+                "<tr><th>Trigger level</th><td><b>1V</b></td></tr>" +
+                "</tbody></table>" +
+                "<div class=\"m-text\"><div class=\"m-headline\">Bad &lt;A14&gt;</div><div class=\"m-note\">This is the image description,\nwith multiple lines</div></div>" +
+                "<div class=\"actions\">",
                 html,
                 StringComparison.Ordinal);
 
             Assert.Contains(
-                "<div class=\"m-headline\">Stays &lt;low&gt;</div><div class=\"m-name\">Component: <b>U53</b> | <b>Dynamic RAM</b> | <b>4164</b></div>",
+                $">{CollectionPages.CopyLink}</button><a class=\"btn\" href=\"{Site}/collections/k7mq3x9vbn2p/{ShaA}.png\" download=\"001-U21-2.png\">Download</a>" +
+                $"<button type=\"button\" class=\"btn wide\" popovertarget=\"info.U21-2\">{CollectionPages.ComponentInfo}</button></div></div>",
                 html,
                 StringComparison.Ordinal);
+
+            // Where it stood in the list is not in the owner's drawing.
+            Assert.DoesNotContain("class=\"counter\"", html, StringComparison.Ordinal);
         }
 
-        // Owner request, 2026-11-29: "each thumbnail and image should show its headline and description/note".
+        // A capture with only its label and nothing read back: the component alone, an expected reading when there is one.
         [Fact]
-        public void A_capture_s_note_is_on_its_card_and_under_it_seen_large()
+        public void A_capture_seen_large_leaves_out_what_is_not_known()
         {
-            string html = Page(Collection(Capture(ShaA, "U7", "12", caption: "Stays low\n<after> reset"), Capture(ShaB, "U8", "3")));
+            CollectionImageRecord capture = Capture(ShaA, "U8", "3");
+            CollectionImageEntry bare = capture.Entry with { Pin = null, SignalName = null, TimePerDivision = null, VoltsPerDivision = null, TriggerLevel = null };
 
-            Assert.Contains("<div class=\"cap-note\">Stays low\n&lt;after&gt; reset</div></figcaption>", html, StringComparison.Ordinal);
-            Assert.Contains("<div class=\"m-note\">Stays low\n&lt;after&gt; reset</div>", html, StringComparison.Ordinal);
-            Assert.Equal(1, html.Split("class=\"cap-note\"").Length - 1);
-            Assert.Equal(1, html.Split("class=\"m-note\"").Length - 1);
+            string html = Page(Collection(capture with { Entry = bare }));
+
+            Assert.Contains(
+                "<table class=\"m-facts\"><tbody><tr><th>Component</th><td><b>U8</b></td></tr>" +
+                "<tr><th>Expected reading</th><td><b>Pulsing</b></td></tr></tbody></table><div class=\"m-text\"></div>",
+                html,
+                StringComparison.Ordinal);
         }
 
         // Owner requests, 2026-11-28 ("it should not show any large images - only the thumbnails") and 2026-11-29 ("on the index page
@@ -246,16 +313,18 @@ namespace CRT.Server.Tests
             string html = Page(Collection(Capture(ShaA, "U7", "12") with { Entry = Capture(ShaA, "U7", "12").Entry with { TriggerLevel = null, ExpectedReading = "<High>" } }));
 
             Assert.Contains(
-                "<div class=\"m-time\">Pin 12 - /RAS | T/DIV <b>100us</b> | V/DIV <b>2V</b> | Expected reading: <b>&lt;High&gt;</b></div>",
+                "<tr><th>Pin</th><td><b>12</b> | <b>/RAS</b></td></tr><tr><th>T/DIV</th><td><b>100us</b></td></tr><tr><th>V/DIV</th><td><b>2V</b></td></tr>" +
+                "<tr><th>Expected reading</th><td><b>&lt;High&gt;</b></td></tr></tbody></table>",
                 html,
                 StringComparison.Ordinal);
+            Assert.DoesNotContain("<th>Trigger level</th>", html, StringComparison.Ordinal);
             Assert.DoesNotContain("aseline", html, StringComparison.Ordinal);
         }
 
         // ---- The viewer and "Download all" (owner request, 2026-11-27: the owner's capture gallery's look) -------------------
 
-        // Each card's picture and headline open the capture's viewer; its previous and next go round, it says where in the list it
-        // is, and "Download" saves it under its place and anchor - with no script at all (:target).
+        // Each card's picture and component open the capture's viewer; its previous and next go round, and "Download" saves it
+        // under its place and anchor - with no script at all (:target).
         [Fact]
         public void Each_capture_opens_in_a_viewer_whose_previous_and_next_go_round()
         {
@@ -274,11 +343,25 @@ namespace CRT.Server.Tests
             Assert.Equal(("Previous image", "Next image"), (CollectionPages.PreviousImage, CollectionPages.NextImage));
             Assert.DoesNotContain("arrow)", html, StringComparison.Ordinal);
 
-            Assert.Contains("<span class=\"counter\">1 / 2</span>", html, StringComparison.Ordinal);
-            Assert.Contains("<span class=\"counter\">2 / 2</span>", html, StringComparison.Ordinal);
             Assert.Contains($"href=\"{Site}/collections/k7mq3x9vbn2p/{ShaA}.png\" download=\"001-U7-12.png\"", html, StringComparison.Ordinal);
             Assert.Contains($"href=\"#{CollectionPages.ViewerClosed}\"", html, StringComparison.Ordinal);
-            Assert.Contains("<div class=\"m-time\">Pin 12 - /RAS | T/DIV <b>100us</b> | V/DIV <b>2V</b> | Trigger level <b>1V</b> | Expected reading: <b>Pulsing</b></div>", html, StringComparison.Ordinal);
+        }
+
+        // Owner request, 2026-11-29: "When I ... close it, then it adds "#viewer.closed" to the URL address line ... remove it" - the
+        // close (and Esc) still lands there without a script, and the script then takes it off the address again. (No test runs a
+        // browser - this holds the script to the rule it was written by.)
+        [Fact]
+        public void A_viewer_closed_leaves_the_page_s_own_address()
+        {
+            Assert.Contains(
+                $"closed=\"#{CollectionPages.ViewerClosed}\"",
+                CollectionPages.Script,
+                StringComparison.Ordinal);
+            Assert.Contains(
+                "function shut(){location.replace(closed);history.replaceState(null,\"\",location.pathname+location.search);}",
+                CollectionPages.Script,
+                StringComparison.Ordinal);
+            Assert.Contains("if(c){e.preventDefault();shut();return;}", CollectionPages.Script, StringComparison.Ordinal);
         }
 
         // One capture: nothing to step to.
@@ -302,10 +385,11 @@ namespace CRT.Server.Tests
         }
 
         // Owner requests, 2026-11-27: "show something like the component info window ... for this specific component and pin" - the
-        // facts, CRT's drawing of the pinout with the pin marked, and the pins with this capture's highlighted - and 2026-11-29: "Maybe
-        // have that as another popup?": "Component info" over the picture opens it, with no script (a <details>).
+        // facts, CRT's drawing of the pinout with the pin marked, and the pins with this capture's highlighted - and 2026-11-29:
+        // "Clicking "Component info" will show the information (including the drawn IC) from component info window in a new popup":
+        // the browser's popover, opened by the button under the picture, with its own close - no script, no address of its own.
         [Fact]
-        public void A_capture_seen_large_tells_of_its_component_its_pinout_and_its_pin()
+        public void A_capture_seen_large_tells_of_its_component_its_pinout_and_its_pin_in_a_popup()
         {
             CollectionComponent component = new(
                 "U7", "U7 | VIC-II | 6569", "IC | 6569 | DIP-40", "Video chip <b>", "Makes the picture",
@@ -313,18 +397,24 @@ namespace CRT.Server.Tests
 
             string html = Page(Collection(Capture(ShaA, "U7", "12", pinout: PinoutSha)) with { Components = [component] });
 
+            Assert.Contains($"<button type=\"button\" class=\"btn wide\" popovertarget=\"info.U7-12\">{CollectionPages.ComponentInfo}</button>", html, StringComparison.Ordinal);
             Assert.Contains(
-                $"<details class=\"info-pop\"><summary class=\"btn\">{CollectionPages.ComponentInfo}</summary><aside class=\"info\">" +
+                "<div class=\"info\" id=\"info.U7-12\" popover>" +
+                "<button type=\"button\" class=\"pop-close\" popovertarget=\"info.U7-12\" popovertargetaction=\"hide\" title=\"Close (Esc)\">&#215;</button>" +
                 "<h3>Component: <b>U7</b> | <b>VIC-II</b> | <b>6569</b></h3><p class=\"muted\">IC | 6569 | DIP-40</p><p>Video chip &lt;b&gt;</p>",
                 html,
                 StringComparison.Ordinal);
 
-            // Inside the picture's area, over it - never beside it, taking its room.
-            int viewer = html.IndexOf("<div class=\"viewer\">", StringComparison.Ordinal);
-            int footer = html.IndexOf("<div class=\"footer\">", viewer, StringComparison.Ordinal);
-            Assert.InRange(html.IndexOf("<details class=\"info-pop\">", StringComparison.Ordinal), viewer, footer);
-            Assert.Contains("</aside></details></div><div class=\"footer\">", html, StringComparison.Ordinal);
-            Assert.Contains($"<img class=\"pinout\" src=\"{Site}/collections/k7mq3x9vbn2p/{PinoutSha}.png\"", html, StringComparison.Ordinal);
+            // After the footer, inside its viewer - never over the picture's corner or beside it.
+            int footer = html.IndexOf("<div class=\"footer\">", StringComparison.Ordinal);
+            Assert.True(html.IndexOf("<div class=\"info\" id=", StringComparison.Ordinal) > footer);
+            Assert.DoesNotContain("<details", html, StringComparison.Ordinal);
+            Assert.Contains($"<div class=\"info-body\"><img class=\"pinout\" src=\"{Site}/collections/k7mq3x9vbn2p/{PinoutSha}.png\"", html, StringComparison.Ordinal);
+            Assert.Contains("<div class=\"pins-wrap\"><table class=\"pins\">", html, StringComparison.Ordinal);
+
+            // Shown only when open, so a browser with no popover shows nothing of it under the picture.
+            Assert.Contains(".info{display:none;", CollectionPages.Css, StringComparison.Ordinal);
+            Assert.Contains(".info:popover-open{display:block}", CollectionPages.Css, StringComparison.Ordinal);
             Assert.Contains("alt=\"The pinout of U7, pin 12 marked\"", html, StringComparison.Ordinal);
             Assert.Contains("<tr class=\"here\"><td>12</td><td>/RAS</td><td>Output</td><td>RAS</td><td class=\"reading\">Pulsing\nLow [64K]</td></tr>", html, StringComparison.Ordinal);
             Assert.Contains("<tr><td>11</td><td>AEC</td><td>Output</td><td></td><td class=\"reading\"></td></tr>", html, StringComparison.Ordinal);
@@ -337,9 +427,9 @@ namespace CRT.Server.Tests
         {
             string bare = Page(Collection(Capture(ShaA, "U7", "12")));
 
-            Assert.DoesNotContain("<aside", bare, StringComparison.Ordinal);
-            Assert.DoesNotContain("<details class=\"info-pop\">", bare, StringComparison.Ordinal);
-            Assert.DoesNotContain($">{CollectionPages.ComponentInfo}</summary>", bare, StringComparison.Ordinal);
+            Assert.DoesNotContain("popovertarget", bare, StringComparison.Ordinal);
+            Assert.DoesNotContain("<div class=\"info\"", bare, StringComparison.Ordinal);
+            Assert.DoesNotContain($">{CollectionPages.ComponentInfo}</button>", bare, StringComparison.Ordinal);
 
             string noNets = Page(Collection(Capture(ShaA, "U7", "12")) with
             {
@@ -500,7 +590,10 @@ namespace CRT.Server.Tests
         {
             Assert.DoesNotContain("350", CollectionPages.Script, StringComparison.Ordinal);
             Assert.Contains("if(Math.abs(d)>=50){sum=0;go(m,d>0?\".next\":\".prev\");return;}", CollectionPages.Script, StringComparison.Ordinal);
-            Assert.Contains("window.addEventListener(\"hashchange\"", CollectionPages.Script, StringComparison.Ordinal);
+            Assert.Contains("try{was.hidePopover();if(p)p.showPopover();}catch(x){}", CollectionPages.Script, StringComparison.Ordinal);
+
+            // Esc with the popup open is the popup's - the browser closes it, and the capture stays open.
+            Assert.Contains("if(pop&&e.key===\"Escape\")return;", CollectionPages.Script, StringComparison.Ordinal);
         }
 
         // The script is the page's own fixed text, exactly as its hash allows it - nothing anybody typed reaches it.
@@ -525,7 +618,7 @@ namespace CRT.Server.Tests
             {
                 Assert.DoesNotContain("<textarea", html, StringComparison.Ordinal);
                 Assert.DoesNotContain("omment", html, StringComparison.Ordinal);
-                Assert.Contains("<div class=\"cap-sub\">Pin 12 - /RAS</div>", html, StringComparison.Ordinal);
+                Assert.Contains("<div class=\"cap-sub\">Pin 12 | /RAS</div>", html, StringComparison.Ordinal);
             }
         }
 
@@ -593,23 +686,110 @@ namespace CRT.Server.Tests
             Assert.DoesNotContain("Signed in as", html, StringComparison.Ordinal);
         }
 
+        // ###########################################################################################
+        // Owner request, 2026-11-29: "one collection per line and maybe in a table format, as this is more easy to overview with
+        // many collections" - its headline, hardware and board, oscilloscope, images, views and deletion date ("You can decide the
+        // order of the fields"): what it is about first, then its numbers, then its dates - the day it goes its last, a date to come
+        // as the page's own badge says it (code review, 2026-11-28: "Deleted on" read as gone already).
+        // ###########################################################################################
         [Fact]
-        public void All_collections_lists_every_one_with_its_board_captures_and_dates()
+        public void All_collections_is_a_table_a_collection_a_line()
         {
-            string html = CollectionPages.List(Site, Administrator, Token, [Listed("annafirst222", "My PLA", 1), Listed("bertfirst222", "Bert's VIC", 3)]);
+            string html = CollectionPages.List(Site, Administrator, Token,
+            [
+                Listed("annafirst222", "My PLA", 1) with { Oscilloscopes = ["Rigol | DS2202A", "Siglent | SDS1104X-E"], ViewCount = 1234 },
+                Listed("bertfirst222", "Bert's VIC", 3) with { Region = null }
+            ]);
 
             Assert.Contains($"<h1>{CollectionPages.ListTitle}</h1>", html, StringComparison.Ordinal);
             Assert.Contains("<h2>Every collection (2) <span class=\"badge\">Administrator</span></h2>", html, StringComparison.Ordinal);
-            Assert.Contains($"<a href=\"{Site}/collections/annafirst222\">My PLA</a>", html, StringComparison.Ordinal);
-            // A date to come, as the page's own badge says it (code review, 2026-11-28: "Deleted on" read as gone already).
-            Assert.Contains("Commodore 64 - 250407 (PAL) | 1 capture | Shared 2026-November-26 | Will be deleted 2027-November-26", html, StringComparison.Ordinal);
-            Assert.Contains("Bert&#39;s VIC", html, StringComparison.Ordinal);
-            Assert.Contains("3 captures", html, StringComparison.Ordinal);
+            Assert.Contains(
+                "<thead><tr><th>Headline</th><th>Hardware</th><th>Board</th><th>Oscilloscope</th><th class=\"num\">Images</th>" +
+                "<th class=\"num\">Views</th><th>Shared</th><th>Deletion date</th></tr></thead>", html, StringComparison.Ordinal);
+
+            Assert.Contains(
+                $"<tr><td class=\"headline-cell\"><a href=\"{Site}/collections/annafirst222\">My PLA</a></td><td class=\"nowrap\">Commodore 64</td>" +
+                "<td class=\"nowrap\">250407 (PAL)</td><td class=\"nowrap\">Rigol | DS2202A<br>Siglent | SDS1104X-E</td><td class=\"num\">1</td><td class=\"num\">1,234</td>" +
+                "<td class=\"date\">2026-November-26</td><td class=\"date\">2027-November-26</td></tr>", html, StringComparison.Ordinal);
+
+            // No region, no oscilloscope known (a capture taken before CRT kept it).
+            Assert.Contains(
+                "Bert&#39;s VIC</a></td><td class=\"nowrap\">Commodore 64</td><td class=\"nowrap\">250407</td><td class=\"nowrap\"><span class=\"muted\">-</span></td><td class=\"num\">3</td>" +
+                "<td class=\"num\">0</td>", html, StringComparison.Ordinal);
 
             // Signed in, the way out comes back here; the list does not link to itself.
             Assert.Contains("<input type=\"hidden\" name=\"return\" value=\"/collections/\">", html, StringComparison.Ordinal);
             Assert.DoesNotContain($">{CollectionPages.ListTitle}</a>", html, StringComparison.Ordinal);
         }
+
+        [Fact]
+        public void A_collection_with_no_headline_says_so_in_the_list_and_still_links_to_its_page()
+        {
+            string html = CollectionPages.List(Site, Administrator, Token, [Listed("annafirst222", "x", 1) with { Title = null }]);
+
+            Assert.Contains($"<a class=\"muted\" href=\"{Site}/collections/annafirst222\">{CollectionPages.NoHeadline}</a>", html, StringComparison.Ordinal);
+        }
+
+        // ###########################################################################################
+        // Owner request, 2026-11-29: "some kind of total counters, so I can see how many collections in total - active ones and
+        // deleted ones" - every collection ever shared, whichever page of the list: the active ones and how many of them are
+        // offline, the deleted ones and why they went, the images the active ones show and every page view.
+        // ###########################################################################################
+        [Fact]
+        public void Every_collection_ever_shared_is_counted_over_the_list()
+        {
+            string html = CollectionPages.List(Site, Administrator, Token, [], totals: new CollectionTotals(
+                All: 1500, Active: 12, NotShared: 2, Expired: 1400, ByOwner: 1, ByAdministrator: 87, Captures: 48, Views: 23456));
+
+            Assert.Contains("<div class=\"stat-label\">Collections</div><div class=\"stat-value\">1,500</div><div class=\"stat-sub\">ever shared</div>", html, StringComparison.Ordinal);
+            Assert.Contains("<div class=\"stat-label\">Active</div><div class=\"stat-value\">12</div><div class=\"stat-sub\">2 not shared - offline</div>", html, StringComparison.Ordinal);
+            Assert.Contains("<div class=\"stat-label\">Deleted</div><div class=\"stat-value\">1,488</div><div class=\"stat-sub\">1,400 expired | 1 by whoever shared it | 87 by you</div>", html, StringComparison.Ordinal);
+            Assert.Contains("<div class=\"stat-label\">Images</div><div class=\"stat-value\">48</div>", html, StringComparison.Ordinal);
+            Assert.Contains("<div class=\"stat-label\">Page views</div><div class=\"stat-value\">23,456</div>", html, StringComparison.Ordinal);
+
+            // Nothing deleted, nothing offline: those tiles say only their number.
+            string none = CollectionPages.List(Site, Administrator, Token, [], totals: CollectionTotals.None);
+
+            Assert.Contains("<div class=\"stat-label\">Active</div><div class=\"stat-value\">0</div></div>", none, StringComparison.Ordinal);
+            Assert.Contains("<div class=\"stat-label\">Deleted</div><div class=\"stat-value\">0</div></div>", none, StringComparison.Ordinal);
+        }
+
+        // ###########################################################################################
+        // Owner request, 2026-11-29: "Maybe also some graphs showing created collections per day - which will of course be none or
+        // nearly none in the beginning": 30, 90 or 365 days, the one shown in bold and the others links keeping the list's page;
+        // how many in all under it, and the days with any as a table.
+        // ###########################################################################################
+        [Fact]
+        public void The_new_collections_per_day_are_charted_over_the_list_in_a_range_picked()
+        {
+            var today = new DateOnly(2026, 11, 29);
+            IReadOnlyList<CollectionsOnDay> perDay = CollectionListFlows.PerDay([new(today.AddDays(-1), 3), new(today, 1)], today, 90);
+
+            string html = CollectionPages.List(Site, Administrator, Token, [], page: 2, hasOlder: false, perDay: perDay);
+
+            Assert.Contains(
+                "<h2>New collections per day <span class=\"range\"><a href=\"/collections/?page=2\">30 days</a> | <b>90 days</b> | " +
+                "<a href=\"/collections/?page=2&amp;days=365\">365 days</a></span></h2>", html, StringComparison.Ordinal);
+            Assert.Contains("<svg class=\"chart\"", html, StringComparison.Ordinal);
+            Assert.Contains("4 new collections in the last 90 days.", html, StringComparison.Ordinal);
+            Assert.Contains("<tr><td>2026-November-29 (Sunday)</td><td class=\"num\">1</td></tr><tr><td>2026-November-28 (Saturday)</td><td class=\"num\">3</td></tr>", html, StringComparison.Ordinal);
+
+            // The pages of the list keep the range.
+            Assert.Contains("<a href=\"/collections/?days=90\">Newer collections</a>", html, StringComparison.Ordinal);
+
+            string empty = CollectionPages.List(Site, Administrator, Token, [], perDay: CollectionListFlows.PerDay([], today, 30));
+
+            Assert.Contains("None in the last 30 days.", empty, StringComparison.Ordinal);
+            Assert.DoesNotContain("<details", empty, StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData(1, 30, "/collections/?page=1")]
+        [InlineData(2, 30, "/collections/?page=2")]
+        [InlineData(1, 90, "/collections/?days=90")]
+        [InlineData(3, 365, "/collections/?page=3&days=365")]
+        public void A_link_to_the_list_names_only_what_is_not_as_it_starts(int page, int days, string link) =>
+            Assert.Equal(link, CollectionPages.ListLink(Site, page, days));
 
         [Fact]
         public void All_collections_marks_one_whose_sharing_its_owner_stopped()
@@ -646,11 +826,17 @@ namespace CRT.Server.Tests
         public void Every_word_typed_is_shown_as_text_in_the_list()
         {
             string html = CollectionPages.List(Site, Administrator with { DisplayName = "<i>Dennis</i>" }, Token,
-                [Listed("annafirst222", "<script>alert(1)</script>", 1) with { BoardName = "<b>250407</b>" }]);
+                [Listed("annafirst222", "<script>alert(1)</script>", 1) with
+                {
+                    BoardName = "<b>250407</b>", HardwareName = "<u>C64</u>", Region = "<s>PAL</s>", Oscilloscopes = ["<img src=x>"]
+                }]);
 
             Assert.DoesNotContain("<script>alert", html, StringComparison.Ordinal);
             Assert.DoesNotContain("<i>Dennis</i>", html, StringComparison.Ordinal);
             Assert.DoesNotContain("<b>250407</b>", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("<u>C64</u>", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("<s>PAL</s>", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("<img src=x>", html, StringComparison.Ordinal);
         }
 
         [Fact]

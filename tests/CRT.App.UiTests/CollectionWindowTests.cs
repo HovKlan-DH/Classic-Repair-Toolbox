@@ -301,16 +301,21 @@ public sealed class CollectionWindowTests : IDisposable
         Assert.Equal("Share", CollectionWindow.ShareLabel(shared with { OwnerKey = null }));
     }
 
-    // Owner request, 2026-11-28: "Rename "Open web page" to "Open shared page", but only if it is shared - if not shared, this button
-    // should be disabled" - its page offline ("Stop sharing") is not shared either.
+    // Owner requests, 2026-11-28: "Rename "Open web page" to "Open shared page", but only if it is shared - if not shared, this
+    // button should be disabled"; 2026-11-29, of "Copy link": "rename that to "Copy shared link" and only enable the button, if the
+    // collection is shared" - its page offline ("Stop sharing") is not shared either.
     [Fact]
-    public void Open_shared_page_is_offered_only_while_it_is_shared()
+    public void Open_shared_page_and_Copy_shared_link_are_offered_only_while_it_is_shared()
     {
         LocalCollection collection = this.Collection();
 
         UiTest.Run(() =>
         {
-            Assert.False(this.Window(collection).OpenPageButton.IsEnabled);
+            CollectionWindow notShared = this.Window(collection);
+
+            Assert.False(notShared.OpenPageButton.IsEnabled);
+            Assert.False(notShared.CopyLinkButton.IsEnabled);
+            Assert.Equal("Copy shared link (BBCode)", notShared.CopyLinkButton.Content);
 
             this.thisStore.Save(this.thisStore.Find(collection.LocalId)! with
             {
@@ -320,7 +325,10 @@ public sealed class CollectionWindowTests : IDisposable
                 SharingStoppedUtc = DateTimeOffset.UtcNow
             });
 
-            Assert.False(this.Window(collection).OpenPageButton.IsEnabled);
+            CollectionWindow offline = this.Window(collection);
+
+            Assert.False(offline.OpenPageButton.IsEnabled);
+            Assert.False(offline.CopyLinkButton.IsEnabled);
 
             this.thisStore.Save(this.thisStore.Find(collection.LocalId)! with { SharingStoppedUtc = null });
 
@@ -659,7 +667,7 @@ public sealed class CollectionWindowTests : IDisposable
         {
             CollectionWindow first = this.Window(collection);
 
-            Assert.Equal("Copy link (BBCode)", first.CopyLinkButton.Content);
+            Assert.Equal("Copy shared link (BBCode)", first.CopyLinkButton.Content);
 
             await first.CopyAsync(first.LinkFormatShown);
 
@@ -668,7 +676,7 @@ public sealed class CollectionWindowTests : IDisposable
 
             CollectionWindow remembered = this.Window(collection, linkFormat: () => CollectionLinkFormat.Markdown);
 
-            Assert.Equal("Copy link (Markdown)", remembered.CopyLinkButton.Content);
+            Assert.Equal("Copy shared link (Markdown)", remembered.CopyLinkButton.Content);
             Assert.Equal(CollectionLinkFormat.Markdown, remembered.LinkFormatShown);
         });
     }
@@ -700,7 +708,7 @@ public sealed class CollectionWindowTests : IDisposable
 
             Assert.Equal([CollectionLinkFormat.Plain], remembered);
             Assert.EndsWith(": https://x/collections/k7mq3x9vbn2p", this.thisCopied.Last(), StringComparison.Ordinal);
-            Assert.Equal("Copy link (plain)", window.CopyLinkButton.Content);
+            Assert.Equal("Copy shared link (plain)", window.CopyLinkButton.Content);
             Assert.Equal([false, false, false, true], window.LinkFormatItemsForTests.Select(item => item.IsChecked));
 
             await window.CopyAsync(window.LinkFormatShown);
@@ -712,7 +720,7 @@ public sealed class CollectionWindowTests : IDisposable
             await window.CopyAsync(CollectionLinkFormat.Html, remember: true);
 
             Assert.StartsWith("<a href=\"https://x/collections/k7mq3x9vbn2p\">No picture</a>", this.thisCopied.Last(), StringComparison.Ordinal);
-            Assert.Equal("Copy link (HTML)", window.CopyLinkButton.Content);
+            Assert.Equal("Copy shared link (HTML)", window.CopyLinkButton.Content);
             Assert.Equal([CollectionLinkFormat.Plain, CollectionLinkFormat.Html], remembered);
         });
     }

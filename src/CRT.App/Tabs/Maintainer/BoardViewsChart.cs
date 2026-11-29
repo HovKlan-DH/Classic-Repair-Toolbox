@@ -110,7 +110,7 @@ namespace CRT
             IBrush label = ThemeResources.ResolveBrush("Chart_Label", Brushes.Gray);
             IBrush ink = ThemeResources.ResolveBrush("Fg", Brushes.Black);
 
-            (int top, IReadOnlyList<int> ticks) = ViewsChartGeometry.Scale(this.thisDays.Max(day => day.Views));
+            (int top, IReadOnlyList<int> ticks) = DailyBarChart.Scale(this.thisDays.Max(day => day.Views));
 
             // The scale: hairlines across, their numbers on the left, the baseline a step darker.
             foreach (int tick in ticks)
@@ -155,9 +155,9 @@ namespace CRT
             double dateWidth = this.Text("30 Sep", label).Width;
             double slot = ViewsChartGeometry.SlotWidth(this.thisDays.Count, plot);
 
-            foreach (int index in ViewsChartGeometry.LabelledDays(this.thisDays.Count, plot.Width, dateWidth))
+            foreach (int index in DailyBarChart.LabelledDays(this.thisDays.Count, plot.Width, dateWidth))
             {
-                FormattedText date = this.Text(ViewsChartGeometry.AxisDate(this.thisDays[index].Day), label);
+                FormattedText date = this.Text(DailyBarChart.AxisDate(this.thisDays[index].Day), label);
                 double centre = plot.X + (index * slot) + (slot / 2);
                 double x = Math.Clamp(centre - (date.Width / 2), plot.X, Math.Max(plot.X, plot.Right - date.Width));
 

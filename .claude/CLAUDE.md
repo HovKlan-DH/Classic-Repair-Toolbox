@@ -3006,7 +3006,8 @@ that happened (`DeletedUtc`) is said as it happened.
   drawing pictured, as a control drawn off screen finds no theme resources; its ground drawn under it on a second bitmap, as
   `RenderTargetBitmap.Render` clears; kept by checksum beside the captures, `CollectionStore.AddCapture(..., pinout)`) - **and
   the oscilloscope it was taken with** (`LocalCapture.Oscilloscope`, the "Oscilloscope" tab's vendor and model while a session is
-  open - `TabOscilloscope.ConnectedOscilloscopeName`, `CollectionCaptures.OscilloscopeNameOf`; sent once each as the request's
+  open - `TabOscilloscope.ConnectedOscilloscopeName`, `CollectionCaptures.OscilloscopeNameOf`: "Rigol | DS2202A", a "|" between
+  brand and model since 2026-11-29 so the page bolds each; sent once each as the request's
   `Oscilloscopes`, server 16.1.0, migration 0030; owner request, 2026-11-28), all taken before anything is awaited
   (`CollectionCaptures`); the
   banner offers "Take out of the collection" - only for a capture that click ADDED (`CaptureAdded`: the very same screen is
@@ -3048,7 +3049,10 @@ that happened (`DeletedUtc`) is said as it happened.
   stays so** (`DeleteHere`: the hash of what was shared moved to the collection as it now is), and one with a change not shared yet
   keeps saying so. The server keeps the collection's component facts and oscilloscopes as shared - only "Share" rewrites them, so a
   scope only the deleted capture was taken with stays named on the page until then. The popup's "Take out of the collection", for
-  a capture just taken, stays local. **"Copy link" is ONE split button by FORMAT, never a button per forum** (owner decision,
+  a capture just taken, stays local. **Its boxes' words** (owner requests, 2026-11-29): the collection's text "Oscilloscope image
+  note" ("What is wrong, and what was tried so far" until then), its links "Internet posts where this collection is shared - one link
+  per line". **"Copy shared link" ("Copy link" until 2026-11-29 - owner request: "only enable the button, if the collection is
+  shared") is ONE split button by FORMAT, never a button per forum** (owner decision,
   2026-11-28: "OK to your proposal for the forum button"; CRT.Data's `CollectionLinkFormats` - BBCode, Markdown, HTML (owner
   request, the same day: "add an option of "HTML" ... embed the link in "<a href>"" - its words HTML-encoded), a plain link;
   the line after the link names no CRT - owner request, 2026-11-29: ", shared with Classic Repair Toolbox" "sounds like
@@ -3072,29 +3076,38 @@ that happened (`DeletedUtc`) is said as it happened.
   component info window ... to get some context for this specific component and pin?", answered "Also the drawn pinout"):
   the collection's `components` (CRT.Data's `CollectionComponent`, ONE per label - the latest capture's, `RequestOf`) and
   each capture's `pinoutSha256` (uploaded and checked as a capture is, and kept while a collection shows it - the sweep and
-  `FindShownImageToAsync` ask both columns), opened by **"Component info" OVER the capture seen large** (owner request,
-  2026-11-29: "Maybe have that as another popup?" - beside it until then; `CollectionPages.InfoOf`, a `<details>` in the picture's
-  area, kept open from one capture to the next by the script: the pins table with the pin captured marked, Net and Expected
-  reading only when any pin has one). A capture taken before CRT kept its component's facts (2026-11-27) has none, so no button.
+  `FindShownImageToAsync` ask both columns), opened by **"Component info" under the capture seen large, in a POPUP of its own**
+  (owner requests, 2026-11-29: "Maybe have that as another popup?", then "Clicking "Component info" will show the information
+  (including the drawn IC) from component info window in a new popup" - beside the picture until then; `CollectionPages.InfoOf`,
+  **the browser's own `popover`** - no script, no address of its own, its "x", Esc or a click beside it closing it - **hidden by
+  the page's CSS until open**, so a browser with no popover shows nothing of it; kept open from one capture to the next by the
+  script; the drawing beside the pins table, the pin captured marked, Net and Expected reading only when any pin has one). A
+  capture taken before CRT kept its component's facts (2026-11-27) has none, so no button.
 - **THE PAGES LOOK AS THE OWNER'S OSCILLOSCOPE NETWORK CAPTURE GALLERY DID** (owner request, 2026-11-27: "find heavy inspiration
   in my other project ... a nice dark view with nice UI functionalities" - the archived `Z:\mydir\http\!OLD\commodore-repair-toolbox.dk\public_html\onc`;
   `CollectionPages.Css`, server 15.1.0): a dark slate page under a frosted bar (CRT, the red "Will be deleted" badge, "Download N
-  captures"), **the board as the page's headline, "Board: <b>hardware</b> | <b>board</b>", the collection's title under it, then
-  the oscilloscope** (owner requests, 2026-11-28: "the oscilloscope brand and model"; 2026-11-29: "have "Board: .." as the first
-  top-line headline (biggest text) ... Next line should show the headline from the collection"; `CollectionPages.BoardHeadline`,
-  server 18.1.0 - the title was the headline until then), **and THUMBNAILS ONLY on the page itself** (owner requests, 2026-11-28:
-  "it should not show any large images - only the thumbnails"; 2026-11-29: "it should not show the larger images below. Also, each
-  thumbnail and image should show its headline and description/note"): a card per capture, holding its anchor, **headed by its own
-  headline, else its component, each part bold** ("**U53** | **Dynamic RAM** | **4164**" - `CollectionPages.HeadlineOf`, its label
-  alone without its facts), its component under an own headline (`ComponentLineOf`), its pin and signal (`PinLineOf`) and its note,
-  five lines at most - each capture's section under the grid went on 2026-11-29. Each capture's VIEWER made of CSS alone (`:target`,
-  ids "view.<anchor>" - a "." no anchor holds): under the picture its own headline, **"Component: <b>U21</b> | <b>VIC-II</b> |
-  <b>8566</b>"** ("For the large image, then it should show "Component: <b>U21</b>""), the pin and settings, the values bold, and the
-  note; and **ONE small fixed script** - the viewer's keys (Left/Up back, Right/Down on, Esc), its mouse wheel (on, back - **a capture
-  a turn of it**, a touchpad's small steps added up; owner request, 2026-11-29: "it should work like scrolling in the component info
-  window" - one every 350 ms until then; not over the component's facts, nor with Ctrl, which zooms), "Copy link" and keeping
-  "Component info" open from one capture to the next - allowed by its hash (`CollectionPages.Script`/`ScriptHash` in the
-  Content-Security-Policy) - nothing typed ever goes into it, and nothing else may run. **The viewer goes back and on by FOUR LARGE
+  captures"), **the board as the page's headline, "Board: <b>hardware</b> | <b>board</b>", the oscilloscope under it,
+  "Oscilloscope: <b>Rigol</b> | <b>DS2202A</b>", then the collection's title** (owner requests, 2026-11-28: "the oscilloscope brand
+  and model"; 2026-11-29: "have "Board: .." as the first top-line headline (biggest text)", then "below the headline of "Board: ..."
+  the add the line with the oscilloscope"; `CollectionPages.BoardHeadline`, `OscilloscopeLine`, server 18.2.0), **and THUMBNAILS
+  ONLY on the page itself** (owner requests, 2026-11-28: "it should not show any large images - only the thumbnails"; 2026-11-29:
+  "it should not show the larger images below", then "U21 | VIC-II | 8566 / Pin 2 | A14 .. and then the text at the right-side (so
+  it has two panels, left and right)"): a card per capture, holding its anchor, under its thumbnail **TWO PANELS - on the left its
+  component, each part bold** ("**U53** | **Dynamic RAM** | **4164**" - `TitleOf`, its label alone without its facts), **and its
+  pin, "Pin 2 | A14"** (`PinLineOf`); **on the right its own headline over its note**, five lines at most - each capture's section
+  under the grid went on 2026-11-29. Each capture's VIEWER made of CSS alone (`:target`, ids "view.<anchor>" - a "." no anchor
+  holds), **its footer AS THE OWNER DREW IT** (2026-11-29, a picture "have this information"): on the left a table of its facts -
+  "Component", "Pin" ("**2** | **A14**"), T/DIV, V/DIV, Trigger level, Expected reading - each value bold, what is not known left out
+  (`FactsOf`); in the middle its own headline and note; on the right "Copy link" and "Download", "Component info" under them - no
+  "1 / 4" (not in the drawing). **ONE small fixed script** - the viewer's keys (Left/Up back, Right/Down on, Esc - or, the popup
+  open, only the popup's, which the browser closes), its mouse wheel (on, back - **a capture a turn of it**, a touchpad's small steps
+  added up; owner request, 2026-11-29: "it should work like scrolling in the component info window" - one every 350 ms until then;
+  not over the component's facts, nor with Ctrl, which zooms), "Copy link", keeping "Component info" open from one capture to the
+  next, and **a viewer closed leaving the page's own address** (owner request, 2026-11-29: "#viewer.closed ... makes the URL look less
+  clean": it still closes it, and the script takes it off again, `history.replaceState`) - allowed by its hash
+  (`CollectionPages.Script`/`ScriptHash` in the Content-Security-Policy) - nothing typed ever goes into it, and nothing else may run.
+  **The footer of every collection page names no CRT** (owner request, 2026-11-29: "Shared with Classic Repair Toolbox ... Download
+  it" - "this is advertising"): only where to report a page. **The viewer goes back and on by FOUR LARGE
   AREAS** (owner request, 2026-11-27: "a big part of the right-side ... Same also for up/down", answered "Top and bottom areas
   too"): left and top back, right and bottom on, the side ones showing a light round arrow (dark captures hid a dark one), each
   titled "Previous image" or "Next image" (owner request, 2026-11-29). **"Copy link" under a capture opened large copies ITS
@@ -3153,8 +3166,19 @@ that happened (`DeletedUtc`) is said as it happened.
 - **"ALL COLLECTIONS" IS THE ADMINISTRATOR'S LIST, AND THE WEB'S DELETE THE ADMINISTRATOR'S** (`CollectionListFlows`,
   `CollectionPages.List`, `GET /collections/`; "Your collections" until 2026-11-28, with a reader's own, those commented on,
   the newest comments and "Lock account" beside each owner - account locks are SQL again): every collection not deleted,
-  newest first (at most 500), each a link to its page, its sharing stopped flagged; nobody else gets a list
-  (`ListSignedOut`). **The web deletes a collection for the administrator alone** (`POST /collections/{id}/delete`, asked
+  newest first (in pages of 200), each a link to its page, its sharing stopped flagged; nobody else gets a list
+  (`ListSignedOut`). **A TABLE, A COLLECTION A LINE, UNDER EVERY COLLECTION COUNTED AND A CHART OF NEW ONES PER DAY** (owner
+  request, 2026-11-29: "one collection per line and maybe in a table format ... some kind of total counters ... active ones
+  and deleted ones. Maybe also some graphs showing created collections per day"): headline, hardware, board, oscilloscope,
+  images, views, shared, deletion date (`CollectionPages.ListColumns`); tiles of every collection ever shared
+  (`ICollectionStore.CountTotalsAsync` - one whose time is up counts as expired, swept or not); the chart
+  (`CollectionChart`, inline SVG drawn by CLASSES alone - the Content-Security-Policy allows no style attribute - each day's
+  count in its `<title>`) over 30, 90 or 365 UTC days (`?days=`, `CollectionListFlows.DaysOf`), **its scale, bars and dates
+  CRT.Data's `DailyBarChart`, which the "Maintainer" tab's views per day (`ViewsChartGeometry`) draws by too** - never a second
+  copy of either. **A page shown is a VIEW** (`collections.view_count`, migration 0034; `CollectionFlows.CountViewAsync`):
+  every showing of a live collection's own page to anybody but the administrator - never its pictures, its ZIP, a withheld
+  or deleted page - kept on a deleted row, so the total is of every collection ever shared; a count that fails is logged
+  and never fails the page. **The web deletes a collection for the administrator alone** (`POST /collections/{id}/delete`, asked
   first at `?remove=1`): whoever shared it deletes it in CRT, whose window would not know of a delete made elsewhere until
   its next send (`CollectionClient`'s `GoneFromServer`). There is no administrator's screen for collections in CRT - the web
   list is it.
@@ -3418,7 +3442,8 @@ about its centre (`Main.DataSyncStatusIconSpinAngle`). **The "KiCad nets" panel 
 - **The Boards list says how each board's submissions went** ("19 submissions in total; 2 rejected, 1 in
   BETA, 17 in stable" - `BoardSubmissionCounts`, `BoardOverviewFlow.SubmissionCounts`). Account's
   Maintainers and "Delete a board" list boards in the Boards list's order (`BoardsDisplay.InBoardsListOrder`).
-- **Statistics has a graph of views per day** (`BoardViewsChart`, every number `ViewsChartGeometry`;
+- **Statistics has a graph of views per day** (`BoardViewsChart`, every number `ViewsChartGeometry` - its scale, bars and
+  dates CRT.Data's `DailyBarChart`, shared with the website's chart of new collections per day;
   owner's choice: drawn, no charting library): 30 / 90 / 365 days, a day with none drawn at 0, the day
   pointed at written above the plot (a drawn readout, not a tooltip - see the tooltip rule). Colours
   `Chart_*` in both themes, validated against CRT's grounds.

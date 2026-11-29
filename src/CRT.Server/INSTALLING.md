@@ -1129,13 +1129,18 @@ oscilloscope each capture was taken with, and the page names it under the title 
 shared from, `account` the name of the account one shared before 17.0.0 was:
 
 ```bash
-mysql -u root -e "SELECT c.id, c.connection, a.display_name AS account, c.hardware_name, c.board_name, c.title, c.created_utc, c.delete_at_utc, c.unshared_utc, (SELECT COUNT(*) FROM crt_review.collection_images i WHERE i.collection_id = c.id) AS captures FROM crt_review.collections c LEFT JOIN crt_review.accounts a ON a.id = c.account_id WHERE c.deleted_utc IS NULL ORDER BY c.created_utc DESC LIMIT 20;"
+mysql -u root -e "SELECT c.id, c.connection, a.display_name AS account, c.hardware_name, c.board_name, c.title, c.created_utc, c.delete_at_utc, c.unshared_utc, c.view_count, (SELECT COUNT(*) FROM crt_review.collection_images i WHERE i.collection_id = c.id) AS captures FROM crt_review.collections c LEFT JOIN crt_review.accounts a ON a.id = c.account_id WHERE c.deleted_utc IS NULL ORDER BY c.created_utc DESC LIMIT 20;"
 ```
 
 **"All collections"**: `https://classic-repair-toolbox.dk/collections/` (the test instance's `.../crt-test/collections/`),
 signed in on the website as the administrator, lists every collection not deleted, newest first, each a link to its
 page - to check it looks right, and to take it down. Nobody else gets a list (until 17.0.0 it was "Your collections",
-with comments and "Lock account" beside each owner).
+with comments and "Lock account" beside each owner). Since 18.2.0 it is a table, a collection a line - headline,
+hardware, board, oscilloscope, images, page views, the day shared and its last day - under every collection ever shared
+counted (active, offline, deleted and why, images, page views) and a chart of the new collections per day over 30, 90 or
+365 days (`?days=90`). **Page views** (migration 0034 - run by the service as it starts, nothing to do by hand) count
+each time a collection's own page is shown to anybody but you, signed in; every collection shared before 18.2.0 starts
+at 0.
 
 **To take one down**, signed in on the website as the administrator: its page offers "Delete this collection" and asks
 first; its page then says it was removed, and the hourly sweep deletes its pictures. Without the website, in SQL:

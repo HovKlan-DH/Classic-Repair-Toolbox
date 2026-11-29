@@ -115,12 +115,14 @@ public sealed class CollectionCapturesTests
         Assert.Equal(CollectionRules.MaximumHeadlineLength, CollectionCaptures.HeadlineOf(new string('H', 500))!.Length);
     }
 
-    // The oscilloscope as the "Oscilloscope" tab lists it - vendor and model - its vendor said once (owner request, 2026-11-28:
-    // "the oscilloscope brand and model should be shown").
+    // The oscilloscope as the "Oscilloscope" tab lists it - vendor and model, a "|" between them, its vendor said once (owner
+    // requests, 2026-11-28: "the oscilloscope brand and model should be shown"; 2026-11-29: "Oscilloscope: <b>Rigol</b> |
+    // <b>DS2202A</b>").
     [Theory]
-    [InlineData("Rigol", "DS1054Z", "Rigol DS1054Z")]
-    [InlineData("Rigol", "Rigol DS1054Z", "Rigol DS1054Z")]
-    [InlineData("Siglent", "siglent SDS1104X-E", "siglent SDS1104X-E")]
+    [InlineData("Rigol", "DS2202A", "Rigol | DS2202A")]
+    [InlineData("Rigol", "Rigol DS1054Z", "Rigol | DS1054Z")]
+    [InlineData("Siglent", "siglent SDS1104X-E", "Siglent | SDS1104X-E")]
+    [InlineData("Rigol", "Rigol", "Rigol | Rigol")]
     [InlineData(" ", "DS1054Z", "DS1054Z")]
     [InlineData("Rigol", null, "Rigol")]
     [InlineData(null, " ", null)]

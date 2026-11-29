@@ -134,9 +134,10 @@ namespace CRT
     //     offered for a shared collection with nothing changed too: it keeps the page for another stretch. The date it goes is
     //     said bold (DeleteDateLine).
     //   - "Open shared page" while it is shared (owner request, 2026-11-28: "only if it is shared - if not shared, this button
-    //     should be disabled"; "Open web page" until then), and "Copy link" - the link with a line about it, in the format picked
-    //     last, its arrow listing BBCode, Markdown, HTML and a plain link with where each works (owner decisions, 2026-11-28;
-    //     "Copy for forum" and "Copy for Reddit" until then).
+    //     should be disabled"; "Open web page" until then), and "Copy shared link" - enabled only while it is shared (owner
+    //     request, 2026-11-29; "Copy link" until then) - the link with a line about it, in the format picked last, its arrow
+    //     listing BBCode, Markdown, HTML and a plain link with where each works (owner decisions, 2026-11-28; "Copy for forum" and
+    //     "Copy for Reddit" until then).
     //   - "Delete image" ("Take out" until 2026-11-28 - owner request) takes a capture out of it - and off a shared page AT ONCE,
     //     its deletion date left alone (owner request, 2026-11-28: "do not touch the expiry date").
     //   - "Attach collection to worklog" ("Attach to worklog" until 2026-11-28 - owner request) copies every capture into a
@@ -380,8 +381,9 @@ namespace CRT
             // Only while it is shared - offline, or never shared, there is no page to show anybody (owner request, 2026-11-28).
             this.OpenPageButton.IsEnabled = !this.thisBusy && collection.IsOnline && collection.PageUrl is not null;
 
-            // What is copied is the page's link - changed since, the page is not what was described (code review, 2026-11-27):
-            // "Update share" first. And its sharing stopped, the link says only that it is not shared at the moment.
+            // "Copy shared link" only while it is shared (owner request, 2026-11-29: "only enable the button, if the collection is
+            // shared") - never shared, or its sharing stopped, there is no page to link to (the link says only that it is not shared
+            // at the moment). And changed since, the page is not what is described (code review, 2026-11-27): "Update share" first.
             this.CopyLinkButton.IsEnabled = !this.thisBusy && collection.IsOnline && !changed;
             this.DeleteButton.IsEnabled = !this.thisBusy;
 
@@ -892,7 +894,7 @@ namespace CRT
 
         // Said once a page is made - where it is, how to pass it on, and that it is this computer's (owner request, 2026-11-28).
         internal static string FirstSharedLine(string url) =>
-            $"Shared - anybody with the link sees it: {url}. \"Copy link\" puts the link on the clipboard, with a line about it. " +
+            $"Shared - anybody with the link sees it: {url}. \"Copy shared link\" puts the link on the clipboard, with a line about it. " +
             "Only this computer can change or delete the page.";
 
         // ###########################################################################################
@@ -1077,9 +1079,10 @@ namespace CRT
                 item.IsChecked = item.Tag is CollectionLinkFormat format && format == this.thisLinkFormat;
         }
 
-        // "Copy link (BBCode)", "Copy link (Markdown)", "Copy link (HTML)", "Copy link (plain)".
+        // "Copy shared link (BBCode)", "... (Markdown)", "... (HTML)", "... (plain)" - "Copy link" until 2026-11-29 (owner request:
+        // "rename that to "Copy shared link" and only enable the button, if the collection is shared").
         internal static string CopyLinkLabel(CollectionLinkFormat format) =>
-            format == CollectionLinkFormat.Plain ? "Copy link (plain)" : $"Copy link ({CollectionLinkFormats.NameOf(format)})";
+            format == CollectionLinkFormat.Plain ? "Copy shared link (plain)" : $"Copy shared link ({CollectionLinkFormats.NameOf(format)})";
 
         internal CollectionLinkFormat LinkFormatShown => this.thisLinkFormat;
 

@@ -15,6 +15,20 @@ next push. The sections from 10.4.1 down to 1.0.0 were written from VERSION.md's
 - Plain ASCII punctuation.
 -->
 
+# 18.2.0, 2026-November-29
+--------------------------
+- A capture opened large lists its component, pin and settings on the left, each value in bold, its headline and note in the middle, and its buttons on the right
+- "Component info" opens the component's facts, its drawn pinout and its pins in a popup of their own
+- Each thumbnail has two panels under it: the component and its pin on the left, the capture's headline and note on the right
+- The oscilloscope stands right under the board, its brand and model each in bold
+- The footer no longer says "Shared with Classic Repair Toolbox ... Download it"
+- Closing a capture opened large leaves the page's own address, without "#viewer.closed"
+- A pin is written "Pin 2 | A14", and a capture opened large no longer says where it stands in the list
+- "All collections" is a table, one collection a line: its headline, hardware, board, oscilloscope, images, page views, the day it was shared and its deletion date
+- Over the table, every collection ever shared is counted - active, offline, deleted and why, the images and every page view
+- A chart shows the new collections per day over the last 30, 90 or 365 days, each day's count under the pointer
+- Each time a collection's page is opened by anybody but the administrator it counts as a view - collections shared before start at 0
+
 # 18.1.0, 2026-November-29
 --------------------------
 - A collection's page has the board as its headline - "Board:" with the hardware and the board in bold - and the collection's own title under it

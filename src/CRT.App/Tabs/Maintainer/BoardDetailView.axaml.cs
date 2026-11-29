@@ -362,7 +362,7 @@ namespace CRT
         // kept for the next board, as the view itself is - and the graph (BoardViewsChart). The days
         // are UTC days, as the server counts them.
         // ###########################################################################################
-        private int thisViewsRange = ViewsChartGeometry.Ranges[0];
+        private int thisViewsRange = DailyBarChart.Ranges[0];
 
         // The day the graph ends on - today, in UTC; a test sets its own.
         internal DateOnly? TodayForTests { get; set; }
@@ -383,9 +383,9 @@ namespace CRT
                     button.Classes.Set("Selected", Equals(button.Tag, days));
             }
 
-            for (int index = 0; index < ViewsChartGeometry.Ranges.Count; index++)
+            for (int index = 0; index < DailyBarChart.Ranges.Count; index++)
             {
-                int days = ViewsChartGeometry.Ranges[index];
+                int days = DailyBarChart.Ranges[index];
 
                 var button = new Button
                 {
@@ -398,7 +398,7 @@ namespace CRT
                 if (index == 0)
                     button.Classes.Add("First");
 
-                if (index == ViewsChartGeometry.Ranges.Count - 1)
+                if (index == DailyBarChart.Ranges.Count - 1)
                     button.Classes.Add("Last");
 
                 button.Click += (_, _) => Show(days);
@@ -426,7 +426,7 @@ namespace CRT
                 TextWrapping = TextWrapping.Wrap
             });
 
-            Show(ViewsChartGeometry.Ranges.Contains(this.thisViewsRange) ? this.thisViewsRange : ViewsChartGeometry.Ranges[0]);
+            Show(DailyBarChart.Ranges.Contains(this.thisViewsRange) ? this.thisViewsRange : DailyBarChart.Ranges[0]);
 
             return panel;
         }

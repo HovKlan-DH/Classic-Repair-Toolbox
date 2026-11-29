@@ -45,9 +45,11 @@ namespace Handlers.Collections
         }
 
         // ###########################################################################################
-        // THE OSCILLOSCOPE A CAPTURE IS TAKEN WITH (owner request, 2026-11-28: "the oscilloscope brand and model should be shown"):
-        // its vendor and model as the "Oscilloscope" tab lists them - "Rigol" and "DS1054Z", "Rigol DS1054Z" - a model whose name
-        // says its vendor already said once. Null with neither.
+        // THE OSCILLOSCOPE A CAPTURE IS TAKEN WITH (owner requests, 2026-11-28: "the oscilloscope brand and model should be shown";
+        // 2026-11-29: "Oscilloscope: <b>Rigol</b> | <b>DS2202A</b>"): its vendor and model as the "Oscilloscope" tab lists them,
+        // a "|" between them - "Rigol" and "DS2202A", "Rigol | DS2202A" - which the page shows each part bold, as a component's
+        // title; a model whose name starts with its vendor's has it said once. Null with neither. (One taken before 2026-11-29
+        // kept "Rigol DS1054Z".)
         // ###########################################################################################
         public static string? OscilloscopeNameOf(string? vendor, string? model)
         {
@@ -57,7 +59,10 @@ namespace Handlers.Collections
             if (brand is null || series is null)
                 return series ?? brand;
 
-            return series.StartsWith(brand, StringComparison.OrdinalIgnoreCase) ? series : $"{brand} {series}";
+            if (series.StartsWith(brand, StringComparison.OrdinalIgnoreCase) && CollectionCaptures.Blank(series[brand.Length..]) is { } rest)
+                series = rest;
+
+            return $"{brand} | {series}";
         }
 
         // ###########################################################################################

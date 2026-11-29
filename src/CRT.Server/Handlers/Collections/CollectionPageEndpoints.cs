@@ -8,10 +8,12 @@ namespace CRT.Server.Handlers.Collections
     // A SHARED COLLECTION'S PAGE ON HTTP (2026-11-26) - a rim over the flows and CollectionPages; Apache forwards
     // "/collections/" to the service, as it forwards "/account/" (INSTALLING.md).
     //
-    //   GET  /collections/                                 the administrator's list of every collection (CollectionListFlows);
-    //                                                      signed out, the way in
+    //   GET  /collections/                                 the administrator's list of every collection (CollectionListFlows) -
+    //                                                      ?page=2 a page of it, ?days=90 the chart's range; signed out, the
+    //                                                      way in
     //   GET  /collections/{id}                             the page - 404 for no such collection, 410 for one deleted, saying
-    //                                                      when. ?remove=1 the administrator's question before deleting it.
+    //                                                      when; counted as a view (CollectionFlows.CountViewAsync).
+    //                                                      ?remove=1 the administrator's question before deleting it.
     //                                                      Its owner stopped sharing it: 404 saying it is not shared at the
     //                                                      moment - but to the administrator, who sees it, said so.
     //   GET  /collections/{id}/{sha256}.png                a capture - only one the collection shows, while it is shown (to
@@ -86,9 +88,10 @@ namespace CRT.Server.Handlers.Collections
             (AccountRecord? reader, string? token) = await CollectionPageEndpoints.ReaderAsync(context, accounts, options, cancellationToken);
 
             int asked = CollectionListFlows.PageOf(context.Request.Query["page"].ToString());
+            int days = CollectionListFlows.DaysOf(context.Request.Query["days"].ToString());
 
             if (reader is null || token is null ||
-                await CollectionListFlows.ListForAsync(reader, store, DateTimeOffset.UtcNow, cancellationToken, asked) is not { } page)
+                await CollectionListFlows.ListForAsync(reader, store, DateTimeOffset.UtcNow, cancellationToken, asked, days) is not { } page)
             {
                 return CollectionPageEndpoints.Page(context, CollectionPages.ListSignedOut(siteBaseUrl), signedIn: reader is not null);
             }
@@ -97,7 +100,7 @@ namespace CRT.Server.Handlers.Collections
                 context,
                 CollectionPages.List(
                     siteBaseUrl, new CollectionViewer(reader.Id, reader.DisplayName, reader.IsAdministrator), WebSessions.Csrf(token),
-                    page.Collections, page.Page, page.HasOlder),
+                    page.Collections, page.Page, page.HasOlder, page.Totals, page.PerDay),
                 signedIn: true);
         }
 
@@ -188,6 +191,18 @@ namespace CRT.Server.Handlers.Collections
             }
 
             (AccountRecord? viewer, string? csrfToken) = await ReadReaderAsync(cancellationToken);
+
+            // One more view of it (CollectionFlows.CountsAsView says whose count) - a count the database does not take never
+            // fails the page it counts.
+            try
+            {
+                await CollectionFlows.CountViewAsync(shown, viewer, store, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger(typeof(CollectionPageEndpoints))
+                    .LogWarning(exception, "A view of collection {Id} could not be counted.", collection.Id);
+            }
 
             var view = new CollectionPageView
             {

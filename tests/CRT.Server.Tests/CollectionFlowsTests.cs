@@ -966,6 +966,54 @@ namespace CRT.Server.Tests
             Assert.False(asked);
         }
 
+        // ---- A view of its page (owner request, 2026-11-29: "View times - how many times have its collection index page been
+        // loaded"; migration 0034) -------------------------------------------------------------------------------------------------
+
+        private async Task<bool> ViewedAsync(string id, AccountRecord? reader, DateTimeOffset? when = null)
+        {
+            ShownCollection? shown = await this.ShownToAsync(id, reader, when: when, evenIfDeleted: true);
+
+            return shown is not null && await CollectionFlows.CountViewAsync(shown, reader, this.thisStore, CancellationToken.None);
+        }
+
+        // Every reader's view counts, each time - but the administrator's own checking, which would count otherwise.
+        [Fact]
+        public async Task Each_showing_of_the_page_counts_a_view_but_the_administrator_s()
+        {
+            CollectionAnswer shared = await this.SharedAsync(AnnaKey);
+
+            Assert.True(await this.ViewedAsync(shared.Id, null));
+            Assert.True(await this.ViewedAsync(shared.Id, null));
+            Assert.True(await this.ViewedAsync(shared.Id, AMaintainer));
+            Assert.False(await this.ViewedAsync(shared.Id, TheAdministrator));
+
+            Assert.Equal(3, this.thisStore.Collections[shared.Id].ViewCount);
+        }
+
+        // The page saying it is not shared at the moment shows nothing of it, and a deleted one's - its time up too - is no view
+        // of the collection: neither counts. Shared again, its count goes on where it was.
+        [Fact]
+        public async Task A_page_withheld_or_deleted_counts_no_view()
+        {
+            CollectionAnswer shared = await this.SharedAsync(AnnaKey, lifetime: "1m");
+            await this.ViewedAsync(shared.Id, null);
+            await this.SetSharedAsync(AnnaKey, shared.Id, false);
+
+            Assert.False(await this.ViewedAsync(shared.Id, null));
+            Assert.False(await this.ViewedAsync(shared.Id, TheAdministrator));
+            Assert.False(await this.ViewedAsync(shared.Id, null, when: shared.DeleteAtUtc.AddMinutes(1)));
+
+            await this.SetSharedAsync(AnnaKey, shared.Id, true);
+            Assert.True(await this.ViewedAsync(shared.Id, null));
+            Assert.Equal(2, this.thisStore.Collections[shared.Id].ViewCount);
+
+            await this.thisStore.MarkDeletedAsync(shared.Id, CollectionDeletedReasons.Owner, Now);
+            Assert.False(await this.ViewedAsync(shared.Id, null));
+
+            // Its views stay with its row, so "All collections" adds up every collection's ever shared.
+            Assert.Equal(2, this.thisStore.Collections[shared.Id].ViewCount);
+        }
+
         // ---- "Stop sharing" (owner decision, 2026-11-27: "Offline, same link back"; migration 0028) ---------------------------
 
         private Task<CollectionOutcome> SetSharedAsync(string? key, string id, bool shared, DateTimeOffset? when = null) =>

@@ -3,7 +3,7 @@ using Handlers.DataHandling;
 namespace CRT.Server.Handlers.Collections
 {
     // ###########################################################################################
-    // Where shared oscilloscope collections are kept (migrations 0025-0032, CollectionFlows). MySqlCollectionStore is the
+    // Where shared oscilloscope collections are kept (migrations 0025-0034, CollectionFlows). MySqlCollectionStore is the
     // database; the tests use a fake. The pictures' bytes are CollectionFiles', on disk.
     //
     // Since server 17.0.0 a collection is owned by the HASH OF ITS KEY (owner decision, 2026-11-28: no accounts for everybody;
@@ -61,6 +61,16 @@ namespace CRT.Server.Handlers.Collections
         // their captures (ImageCount says how many) - the administrator's list on the website, a page of it.
         Task<IReadOnlyList<CollectionRecord>> ListAllLiveAsync(DateTimeOffset nowUtc, int skip, int count, CancellationToken cancellationToken = default);
 
+        // Counts one view of a collection's page (migration 0034) - nothing for one deleted.
+        Task CountViewAsync(string id, CancellationToken cancellationToken = default);
+
+        // Every collection ever shared, counted - the live ones at `nowUtc`, those deleted (one whose time is up counted as
+        // deleted, as it is gone from that moment), the captures the live ones show and every page view.
+        Task<CollectionTotals> CountTotalsAsync(DateTimeOffset nowUtc, CancellationToken cancellationToken = default);
+
+        // How many collections were first shared on each UTC day from `fromDay` on, deleted ones too - only the days with any.
+        Task<IReadOnlyList<CollectionsOnDay>> CountCreatedPerDayAsync(DateOnly fromDay, CancellationToken cancellationToken = default);
+
         // ---------------------------------------------------------------------------------------
         // Uploads: which key sent which picture, from which connection.
         // ---------------------------------------------------------------------------------------
@@ -112,6 +122,7 @@ namespace CRT.Server.Handlers.Collections
     // `UnsharedUtc`: when its owner stopped sharing it - its page offline until "Share" brings it back (migration 0028).
     // `Components`: what CRT's component info window said of each component captured (migration 0029).
     // `Oscilloscopes`: the oscilloscopes the captures were taken with, each once (migration 0030).
+    // `ViewCount`: how often its page was shown to anybody but the administrator (migration 0034).
     // ###########################################################################################
     public sealed record CollectionRecord(
         string Id,
@@ -132,7 +143,8 @@ namespace CRT.Server.Handlers.Collections
         string? Connection = null,
         DateTimeOffset? UnsharedUtc = null,
         IReadOnlyList<CollectionComponent>? Components = null,
-        IReadOnlyList<string>? Oscilloscopes = null)
+        IReadOnlyList<string>? Oscilloscopes = null,
+        long ViewCount = 0)
     {
         public bool IsDeleted => this.DeletedUtc is not null;
 
@@ -144,6 +156,30 @@ namespace CRT.Server.Handlers.Collections
     }
 
     public sealed record CollectionImageRecord(CollectionImageEntry Entry, int Width, int Height);
+
+    // ###########################################################################################
+    // Every collection ever shared, counted (ICollectionStore.CountTotalsAsync): `All` of them, `Active` - not deleted and their
+    // time not up - of which `NotShared` have their sharing stopped, and the deleted ones by why: their time up (`Expired`, the
+    // ones the hourly sweep has not marked yet too), deleted by whoever shared them (`ByOwner`) or by the administrator
+    // (`ByAdministrator`). `Captures`: what the active ones show. `Views`: every page view of every collection, deleted ones too.
+    // ###########################################################################################
+    public sealed record CollectionTotals(
+        int All,
+        int Active,
+        int NotShared,
+        int Expired,
+        int ByOwner,
+        int ByAdministrator,
+        long Captures,
+        long Views)
+    {
+        public static readonly CollectionTotals None = new(0, 0, 0, 0, 0, 0, 0, 0);
+
+        public int Deleted => this.All - this.Active;
+    }
+
+    // How many collections were first shared on a UTC day.
+    public sealed record CollectionsOnDay(DateOnly Day, int Count);
 
     // `UploadedUtc` moves to every send of the picture again (the sweep's day counts from the last); `FirstUploadedUtc` is the
     // first, what the day's limits count by (null for "the same as UploadedUtc", as a new upload is).

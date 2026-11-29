@@ -6,7 +6,7 @@ using MySqlConnector;
 namespace CRT.Server.Handlers.Collections
 {
     // ###########################################################################################
-    // ICollectionStore on MySQL (migrations 0025-0033). An I/O boundary like the other MySql* stores - the rules are
+    // ICollectionStore on MySQL (migrations 0025-0034). An I/O boundary like the other MySql* stores - the rules are
     // CollectionFlows', tested against a fake.
     // ###########################################################################################
     public sealed class MySqlCollectionStore : ICollectionStore
@@ -14,7 +14,7 @@ namespace CRT.Server.Handlers.Collections
         private const string CollectionColumns =
             "c.id, c.owner_key_hash, c.connection, c.hardware_name, c.board_name, c.region, c.title, c.description, c.forum_links_json, " +
             "c.created_utc, c.updated_utc, c.delete_at_utc, c.deleted_utc, c.deleted_reason, c.unshared_utc, c.components_json, " +
-            "c.oscilloscopes_json";
+            "c.oscilloscopes_json, c.view_count";
 
         private const string ImageColumns =
             "position, sha256, width, height, component_label, pin, signal_name, expected_reading, time_per_division, " +
@@ -99,6 +99,75 @@ namespace CRT.Server.Handlers.Collections
                 collections.Add(MySqlCollectionStore.ReadCollection(reader));
 
             return collections;
+        }
+
+        public async Task CountViewAsync(string id, CancellationToken cancellationToken = default)
+        {
+            await using MySqlConnection connection = await this.OpenAsync(cancellationToken);
+            await using MySqlCommand update = connection.CreateCommand();
+
+            // One statement, so two readers at once both count. Never past what the column holds.
+            update.CommandText =
+                "UPDATE collections SET view_count = view_count + 1 WHERE id = @id AND deleted_utc IS NULL AND view_count < 4294967295;";
+            update.Parameters.AddWithValue("@id", id);
+
+            await update.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        public async Task<CollectionTotals> CountTotalsAsync(DateTimeOffset nowUtc, CancellationToken cancellationToken = default)
+        {
+            await using MySqlConnection connection = await this.OpenAsync(cancellationToken);
+            await using MySqlCommand select = connection.CreateCommand();
+
+            // A collection whose time is up is gone from that moment (CollectionFlows.IsGone) - counted as expired, the hourly
+            // sweep or not. The captures are the live ones' rows; a deleted one has none left.
+            select.CommandText =
+                "SELECT COUNT(*), " +
+                "COALESCE(SUM(deleted_utc IS NULL AND delete_at_utc > @now), 0), " +
+                "COALESCE(SUM(deleted_utc IS NULL AND delete_at_utc > @now AND unshared_utc IS NOT NULL), 0), " +
+                "COALESCE(SUM(deleted_reason = 'expired' OR (deleted_utc IS NULL AND delete_at_utc <= @now)), 0), " +
+                "COALESCE(SUM(deleted_reason = 'owner'), 0), " +
+                "COALESCE(SUM(deleted_reason = 'administrator'), 0), " +
+                "(SELECT COUNT(*) FROM collection_images i JOIN collections l ON l.id = i.collection_id " +
+                "WHERE l.deleted_utc IS NULL AND l.delete_at_utc > @now), " +
+                "COALESCE(SUM(view_count), 0) " +
+                "FROM collections;";
+            select.Parameters.AddWithValue("@now", nowUtc.UtcDateTime);
+
+            await using MySqlDataReader reader = await select.ExecuteReaderAsync(cancellationToken);
+
+            if (!await reader.ReadAsync(cancellationToken))
+                return CollectionTotals.None;
+
+            return new CollectionTotals(
+                Convert.ToInt32(reader.GetValue(0)),
+                Convert.ToInt32(reader.GetValue(1)),
+                Convert.ToInt32(reader.GetValue(2)),
+                Convert.ToInt32(reader.GetValue(3)),
+                Convert.ToInt32(reader.GetValue(4)),
+                Convert.ToInt32(reader.GetValue(5)),
+                Convert.ToInt64(reader.GetValue(6)),
+                Convert.ToInt64(reader.GetValue(7)));
+        }
+
+        public async Task<IReadOnlyList<CollectionsOnDay>> CountCreatedPerDayAsync(DateOnly fromDay, CancellationToken cancellationToken = default)
+        {
+            await using MySqlConnection connection = await this.OpenAsync(cancellationToken);
+            await using MySqlCommand select = connection.CreateCommand();
+
+            // The times are kept in UTC, so a day is a UTC day.
+            select.CommandText =
+                "SELECT DATE(created_utc) AS day, COUNT(*) FROM collections WHERE created_utc >= @from GROUP BY DATE(created_utc) ORDER BY day;";
+            select.Parameters.AddWithValue("@from", fromDay.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+
+            var days = new List<CollectionsOnDay>();
+
+            await using MySqlDataReader reader = await select.ExecuteReaderAsync(cancellationToken);
+
+            while (await reader.ReadAsync(cancellationToken))
+                days.Add(new CollectionsOnDay(DateOnly.FromDateTime(reader.GetDateTime(0)), Convert.ToInt32(reader.GetValue(1))));
+
+            return days;
         }
 
         public async Task<int> CountCreatedSinceAsync(string connection, DateTimeOffset sinceUtc, CancellationToken cancellationToken = default)
@@ -582,7 +651,7 @@ namespace CRT.Server.Handlers.Collections
                 reader.IsDBNull(12) ? null : MySqlCollectionStore.Utc(reader.GetDateTime(12)),
                 MySqlCollectionStore.Text(reader, 13),
                 [],
-                Convert.ToInt32(reader.GetValue(17)),
+                Convert.ToInt32(reader.GetValue(18)),
                 Connection: MySqlCollectionStore.Text(reader, 2),
                 UnsharedUtc: reader.IsDBNull(14) ? null : MySqlCollectionStore.Utc(reader.GetDateTime(14)),
                 Components: MySqlCollectionStore.Text(reader, 15) is { } components
@@ -590,7 +659,8 @@ namespace CRT.Server.Handlers.Collections
                     : [],
                 Oscilloscopes: MySqlCollectionStore.Text(reader, 16) is { } oscilloscopes
                     ? JsonSerializer.Deserialize<List<string>>(oscilloscopes) ?? []
-                    : []);
+                    : [],
+                ViewCount: Convert.ToInt64(reader.GetValue(17)));
         }
 
         // ImageColumns, in order.

@@ -127,8 +127,8 @@ namespace Handlers.Collections
 
         [JsonPropertyName("pinoutSha256")] public string? PinoutSha256 { get; init; }
 
-        // The oscilloscope it was taken with - its vendor and model as the "Oscilloscope" tab had them picked ("Rigol DS1054Z";
-        // owner request, 2026-11-28: shown in the page's top panel). Null for one taken before CRT kept it.
+        // The oscilloscope it was taken with - its vendor and model as the "Oscilloscope" tab had them picked ("Rigol | DS1054Z";
+        // owner requests, 2026-11-28 and 2026-11-29: shown under the board on the page). Null for one taken before CRT kept it.
         [JsonPropertyName("oscilloscope")] public string? Oscilloscope { get; init; }
 
         [JsonPropertyName("caption")] public string? Caption { get; init; }
