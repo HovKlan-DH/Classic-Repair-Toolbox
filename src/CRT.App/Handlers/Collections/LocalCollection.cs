@@ -98,7 +98,8 @@ namespace Handlers.Collections
     }
 
     // ###########################################################################################
-    // One capture: its PNG by checksum (beside the collection's file), the pin it is of, the oscilloscope's settings read back
+    // One capture: its PNG by checksum (beside the collection's file), the pin it is of - the baseline's shown as it was taken,
+    // changed in the collection window since 2026-11-29 (CollectionCaptures.WithPin) - the oscilloscope's settings read back
     // as it was taken, and what the component info window showed of its component then - the facts and pins (`Component`) and
     // the drawn pinout with this pin marked, a PNG by checksum beside the captures (`PinoutSha256`; CollectionStore.AddCapture).
     // A baseline an earlier CRT kept here is left in the file (JsonExtensionData) and never sent - owner decision,
@@ -131,6 +132,10 @@ namespace Handlers.Collections
         [JsonPropertyName("oscilloscope")] public string? Oscilloscope { get; init; }
 
         [JsonPropertyName("caption")] public string? Caption { get; init; }
+
+        // Its own headline, one line typed in the collection window (owner request, 2026-11-29: "For each image, then do have an
+        // editable headline") - over it on its page. Null for none: the page heads it by its component.
+        [JsonPropertyName("headline")] public string? Headline { get; init; }
 
         [JsonPropertyName("capturedUtc")] public DateTimeOffset CapturedUtc { get; init; }
 

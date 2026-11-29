@@ -24,9 +24,36 @@ namespace Handlers.Collections
                 .ThenBy(capture => capture.CapturedUtc)
                 .ToList();
 
-        // A capture's settings as the collection window lists them - "This capture: T/DIV 50us | V/DIV 2V | Trigger level 1V".
-        public static string SettingsLine(string whose, string? timePerDivision, string? voltsPerDivision, string? triggerLevel) =>
-            $"{whose}: T/DIV {timePerDivision ?? "not read"} | V/DIV {voltsPerDivision ?? "not read"} | Trigger level {triggerLevel ?? "not read"}";
+        // ###########################################################################################
+        // A capture's settings as the collection window lists them, THE VALUES BOLD (owner request, 2026-11-29: "do bold the values
+        // for "T/DIV" + "V/DIV" + "Trigger level"") - "T/DIV <b>50us</b> | V/DIV <b>2V</b> | Trigger level <b>1V</b> | Expected
+        // reading: <b>Pulsing</b>", marked for BoldRuns; one not read back says so, plain. (It began "This capture:" until then,
+        // from when the board's baseline stood beside it.)
+        // ###########################################################################################
+        public static string SettingsMarked(LocalCapture capture)
+        {
+            ArgumentNullException.ThrowIfNull(capture);
+
+            static string Value(string? value) => value is null ? "not read" : $"<b>{value}</b>";
+
+            return $"T/DIV {Value(capture.TimePerDivision)} | V/DIV {Value(capture.VoltsPerDivision)} | Trigger level {Value(capture.TriggerLevel)}" +
+                   (capture.ExpectedReading is { } reading ? $" | Expected reading: <b>{reading}</b>" : string.Empty);
+        }
+
+        // ###########################################################################################
+        // Its component as CRT names a component's page, and as its page says it under the capture seen large (CollectionPages
+        // .ComponentLineOf): "Component: <b>U21</b> | <b>VIC-II</b> | <b>8566</b>" - its label alone for a capture taken before CRT
+        // kept its component's facts (2026-11-27). Marked for BoldRuns.
+        // ###########################################################################################
+        public static string ComponentLineOf(LocalCapture capture)
+        {
+            ArgumentNullException.ThrowIfNull(capture);
+
+            string[] parts = (capture.Component?.Title ?? string.Empty)
+                .Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+            return "Component: " + string.Join(" | ", (parts.Length > 0 ? parts : [capture.ComponentLabel.Trim()]).Select(part => $"<b>{part}</b>"));
+        }
 
         // ###########################################################################################
         // When the server is to delete it, sent with EVERY share: the "Delete in" chosen, counted from `now` (owner decision,
@@ -90,7 +117,8 @@ namespace Handlers.Collections
                 capture.TriggerLevel,
                 capture.Caption,
                 capture.CapturedUtc,
-                capture.PinoutSha256);
+                capture.PinoutSha256,
+                capture.Headline);
 
         // ###########################################################################################
         // What was shared, as a checksum of the request - the same collection is the same checksum, so a change since it was
@@ -121,9 +149,10 @@ namespace Handlers.Collections
 
         // ###########################################################################################
         // "COPY LINK": the link with a line saying what it is, in the format picked (owner decision, 2026-11-28 - by format, never
-        // a button per forum; CRT.Data's CollectionLinkFormats, as the page's "Link" panel writes it): its title as the link's
-        // words and the line after it, or - a plain link - the title and the line, then the address. ("Copy for forum" and "Copy
-        // for Reddit" until then.)
+        // a button per forum; CRT.Data's CollectionLinkFormats): its title as the link's words and the line after it, or - a plain
+        // link - the title and the line, then the address. ("Copy for forum" and "Copy for Reddit" until then.) The line names no
+        // CRT (owner request, 2026-11-29: ", shared with Classic Repair Toolbox" - "this sounds like advertising, and I do not like
+        // that"); the page says where it comes from.
         // ###########################################################################################
         public static string ForumText(LocalCollection collection, CollectionLinkFormat format)
         {
@@ -136,7 +165,6 @@ namespace Handlers.Collections
                 .Append($" - {collection.Captures.Count} oscilloscope capture{(collection.Captures.Count == 1 ? string.Empty : "s")} of ")
                 .Append($"{collection.HardwareName} {collection.BoardName}")
                 .Append(collection.Region is { } region ? $" ({region})" : string.Empty)
-                .Append(", shared with Classic Repair Toolbox")
                 .ToString();
 
             return format switch
@@ -178,6 +206,10 @@ namespace Handlers.Collections
             }
 
             string where = CollectionRules.WhereOf(CollectionSharing.EntryOf(capture));
+
+            // Its own headline first, as its page heads it (owner request, 2026-11-29).
+            if (!string.IsNullOrWhiteSpace(capture.Headline))
+                Line((capture.Headline.Trim(), true));
 
             Line((where, true), (capture.SignalName is { } signal ? $" - {signal}" : string.Empty, false));
             Line(CollectionSharing.SettingsRuns("This capture", capture.TimePerDivision, capture.VoltsPerDivision, capture.TriggerLevel));

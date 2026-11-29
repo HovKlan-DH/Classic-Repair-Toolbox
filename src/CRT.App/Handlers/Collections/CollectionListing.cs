@@ -80,7 +80,7 @@ namespace Handlers.Collections
         public const string UnfinishedShare = "Its share was not finished - should it have reached the server, its page is there; \"Share\" again finds it.";
 
         private static string OldPageStays((DateTimeOffset Goes, string? Url)? old) =>
-            old is { } earlier ? $" Its old page stays on the server until {CollectionRules.DateText(earlier.Goes)}." : string.Empty;
+            old is { } earlier ? $" Its old page stays on the server until {CollectionRules.DeleteDateText(earlier.Goes)}." : string.Empty;
 
         public static string StateOf(LocalCollection collection, DateTimeOffset? now = null)
         {
@@ -99,7 +99,7 @@ namespace Handlers.Collections
                     return CollectionListing.UnfinishedShare + CollectionListing.OldPageStays(old);
 
                 if (old is { } earlier)
-                    return $"Shared before - its old page stays on the server until {CollectionRules.DateText(earlier.Goes)}, and CRT can no longer change it.";
+                    return $"Shared before - its old page stays on the server until {CollectionRules.DeleteDateText(earlier.Goes)}, and CRT can no longer change it.";
 
                 return "Not shared - it is on this computer only.";
             }
@@ -113,7 +113,7 @@ namespace Handlers.Collections
                 state += ", and changed since";
 
             if (collection.DeleteAtUtc is { } deleteAt)
-                state += $" - its page is deleted on {CollectionRules.DateText(deleteAt)}";
+                state += $" - its page is deleted on {CollectionRules.DeleteDateText(deleteAt)}";
 
             return state + "." + CollectionListing.OldPageStays(old);
         }

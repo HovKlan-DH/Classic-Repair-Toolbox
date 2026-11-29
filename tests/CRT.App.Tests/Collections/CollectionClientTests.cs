@@ -85,7 +85,9 @@ public sealed class CollectionClientTests
         CollectionContentRequest sent = JsonSerializer.Deserialize<CollectionContentRequest>(body, ReviewApiContract.WireSettings)!;
 
         Assert.Equal(["U7", "U8"], sent.Images.Select(image => image.ComponentLabel));
-        Assert.Equal(Now.AddYears(1), sent.DeleteAtUtc);
+
+        // A year from the share's day, gone once that day has ended (owner request, 2026-11-29).
+        Assert.Equal(new DateTimeOffset(2027, 11, 27, 0, 0, 0, TimeSpan.Zero), sent.DeleteAtUtc);
         Assert.Equal(CollectionSharing.ContentHash(sent), result.SharedContentHash);
 
         // The date SENT is what the collection keeps - never the server's echo, whose database keeps milliseconds only.

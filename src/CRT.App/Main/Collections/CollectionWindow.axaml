@@ -1,6 +1,8 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:CRT"
+        xmlns:theme="clr-namespace:Handlers.Theming"
+        xmlns:data="clr-namespace:Handlers.DataHandling;assembly=CRT.Data"
         x:Class="CRT.CollectionWindow"
         x:DataType="local:CollectionWindow"
         Title="Oscilloscope collection"
@@ -87,8 +89,31 @@
 											   Tapped="OnThumbnailTapped" />
 
 										<StackPanel Grid.Column="2" Spacing="4">
-											<TextBlock Text="{Binding Heading}" FontWeight="SemiBold" TextWrapping="Wrap" />
-											<TextBlock Text="{Binding Settings}" FontSize="12" TextWrapping="Wrap" />
+											<!-- Its own headline, over it on its page (owner request, 2026-11-29: "For each image, then do have an
+											     editable headline") - one line. -->
+											<TextBox Text="{Binding Headline}"
+													 PlaceholderText="A headline for this capture - shown over it on its page"
+													 MaxLength="{x:Static data:CollectionRules.MaximumHeadlineLength}"
+													 FontWeight="SemiBold"
+													 LostFocus="OnEditLeft" />
+
+											<!-- Its component as its page names it, "Component: U21 | VIC-II | 8566", the parts bold. -->
+											<TextBlock theme:BoldRuns.MarkedText="{Binding ComponentLine}" TextWrapping="Wrap" />
+
+											<!-- Its pin, typed when it was taken over a picture or the wrong baseline (owner request, 2026-11-29:
+											     "make that pin number editable in the collection") - its signal follows it. -->
+											<StackPanel Orientation="Horizontal" Spacing="6">
+												<TextBlock Text="Pin" VerticalAlignment="Center" />
+												<TextBox Text="{Binding Pin}"
+														 Width="90"
+														 PlaceholderText="None"
+														 MaxLength="{x:Static data:CollectionRules.MaximumNameLength}"
+														 LostFocus="OnEditLeft" />
+												<TextBlock Text="{Binding Signal}" VerticalAlignment="Center" />
+											</StackPanel>
+
+											<!-- The values bold (owner request, 2026-11-29). -->
+											<TextBlock theme:BoldRuns.MarkedText="{Binding Settings}" FontSize="12" TextWrapping="Wrap" />
 											<!-- Several lines from the start, and growing with what is typed (owner request, 2026-11-27: "a textarea that
 											     auto-expands") - no height of its own, so the list scrolls instead. -->
 											<TextBox Text="{Binding Caption}"

@@ -18,7 +18,8 @@ namespace Handlers.DataHandling
     //     account"): its page is owned by a key kept with it on that computer (IsOwnerKey).
     //   - Its page is https://classic-repair-toolbox.dk/collections/<id> - anybody with the link sees it, nobody gets a list of
     //     them, no search engine is asked to keep it, and it names nobody (owner decision, 2026-11-25).
-    //   - "Delete in" 1 day, 1 week, 1 month or 1 year (the default), counted from every share - never past a year ahead.
+    //   - "Delete in" 1 day, 1 week, 1 month or 1 year (the default), counted from every share - never past a year ahead - and
+    //     the page goes once the day it names has ENDED (DeleteAt).
     // ###########################################################################################
     public static class CollectionRules
     {
@@ -81,17 +82,39 @@ namespace Handlers.DataHandling
             CollectionRules.Lifetimes.FirstOrDefault(lifetime => string.Equals(lifetime.Key, key, StringComparison.Ordinal)) ??
             CollectionRules.Lifetimes.First(lifetime => lifetime.Key == CollectionRules.DefaultLifetimeKey);
 
+        // ###########################################################################################
+        // *** A PAGE GOES ONCE ITS DELETION DATE HAS ENDED, NEVER DURING IT (owner request, 2026-11-29: "if the deletion date says
+        // 2026-Nov-20, then it should be deleted at earliest at 2026-Nov-21 (e.g. 2026-Nov-21 00:00 or alike)"). *** The date a
+        // person reads is the page's LAST DAY (DeleteDateText) - the "Delete in" counted from the share, as UTC, as every date of a
+        // collection is written (DateText) - and the moment kept is the midnight after it, UTC. Until 2026-11-29 it was the moment
+        // of the share plus the choice, so a page shared at 14:37 went at 14:37 on the very day it said.
+        // ###########################################################################################
         public static DateTimeOffset DeleteAt(DateTimeOffset from, string? lifetimeKey)
         {
             Lifetime lifetime = CollectionRules.LifetimeOf(lifetimeKey);
+            DateTime lastDay = from.UtcDateTime.AddMonths(lifetime.Months).AddDays(lifetime.Days).Date;
 
-            return from.ToUniversalTime().AddMonths(lifetime.Months).AddDays(lifetime.Days);
+            return new DateTimeOffset(lastDay.AddDays(1), TimeSpan.Zero);
         }
 
-        // The latest a deletion may be set to from `now` - a day of room, so a date worked out on a computer whose clock is a
-        // little ahead is not refused.
+        // A moment of deletion moved to the end of its day - the midnight after it, UTC; a midnight stays. The server keeps every
+        // date sent so (CollectionFlows), whichever CRT sent it.
+        public static DateTimeOffset AtTheEndOfItsDay(DateTimeOffset deleteAt)
+        {
+            DateTime utc = deleteAt.UtcDateTime;
+
+            return utc.TimeOfDay == TimeSpan.Zero ? new DateTimeOffset(utc, TimeSpan.Zero) : new DateTimeOffset(utc.Date.AddDays(1), TimeSpan.Zero);
+        }
+
+        // The deletion date a person reads - the page's last day, the day before the midnight it goes at: "2026-November-20" for a
+        // page that goes at 2026-11-21 00:00. A moment that is no midnight (kept by a CRT before 2026-11-29) reads as its own day.
+        public static string DeleteDateText(DateTimeOffset deleteAt) =>
+            CollectionRules.DateText(CollectionRules.AtTheEndOfItsDay(deleteAt).AddTicks(-1));
+
+        // The latest a deletion may be set to from `now` - the end of a year from now's day, and a day of room on top, so a date
+        // worked out on a computer whose clock is a little ahead, just past midnight, is not refused.
         public static DateTimeOffset LatestDeleteAt(DateTimeOffset now) =>
-            now.ToUniversalTime().AddYears(CollectionRules.MaximumYearsAhead).AddDays(1);
+            now.ToUniversalTime().AddYears(CollectionRules.MaximumYearsAhead).AddDays(2);
 
         // ---------------------------------------------------------------------------------------
         // WHAT A COLLECTION MAY HOLD. A 40-pin chip is 40 captures; a whole board's worth of chips a few hundred.
@@ -103,6 +126,10 @@ namespace Handlers.DataHandling
         public const int MaximumDescriptionLength = 4000;
 
         public const int MaximumCaptionLength = 1000;
+
+        // A capture's own headline, typed in CRT's collection window (owner request, 2026-11-29: "For each image, then do have an
+        // editable headline") - one line, as long as a collection's title may be.
+        public const int MaximumHeadlineLength = 120;
 
         public const int MaximumNameLength = 100;
 
@@ -214,6 +241,10 @@ namespace Handlers.DataHandling
                 CollectionRules.AtMost(problems, image.VoltsPerDivision, CollectionRules.MaximumSettingLength, $"{where}: V/DIV");
                 CollectionRules.AtMost(problems, image.TriggerLevel, CollectionRules.MaximumSettingLength, $"{where}: the trigger level");
                 CollectionRules.AtMost(problems, image.Caption, CollectionRules.MaximumCaptionLength, $"{where}: the note");
+                CollectionRules.AtMost(problems, image.Headline, CollectionRules.MaximumHeadlineLength, $"{where}: the headline");
+
+                if (image.Headline is { } headline && headline.Contains('\n', StringComparison.Ordinal))
+                    problems.Add($"{where}: the headline is one line.");
 
                 if (image.PinoutSha256 is not null && !DataTreeLayout.IsSha256(image.PinoutSha256))
                     problems.Add($"{where}: the pinout drawing's checksum is not one.");

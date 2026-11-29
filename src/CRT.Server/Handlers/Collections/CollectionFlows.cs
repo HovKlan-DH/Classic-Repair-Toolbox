@@ -771,7 +771,9 @@ namespace CRT.Server.Handlers.Collections
                 (content.ForumLinks ?? []).Select(link => link.Trim()).ToList(),
                 createdUtc,
                 now,
-                CollectionFlows.WholeMilliseconds(content.DeleteAtUtc.ToUniversalTime()),
+                // At the end of its day whatever moment was sent (owner request, 2026-11-29: "if the deletion date says 2026-Nov-20,
+                // then it should be deleted at earliest at 2026-Nov-21") - a midnight, CRT's since then, stays as it is.
+                CollectionFlows.WholeMilliseconds(CollectionRules.AtTheEndOfItsDay(content.DeleteAtUtc)),
                 DeletedUtc: null,
                 DeletedReason: null,
                 images,
@@ -806,7 +808,8 @@ namespace CRT.Server.Handlers.Collections
                 VoltsPerDivision = CollectionFlows.Blank(image.VoltsPerDivision),
                 TriggerLevel = CollectionFlows.Blank(image.TriggerLevel),
                 Caption = CollectionFlows.Blank(image.Caption),
-                PinoutSha256 = CollectionFlows.Blank(image.PinoutSha256)
+                PinoutSha256 = CollectionFlows.Blank(image.PinoutSha256),
+                Headline = CollectionFlows.Blank(image.Headline)
             };
 
         private static string? Blank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();

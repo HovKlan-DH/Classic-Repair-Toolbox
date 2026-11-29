@@ -38,13 +38,18 @@ namespace CRT
         Action<CollectionLinkFormat>? RememberLinkFormat = null);
 
     // ###########################################################################################
-    // ONE CAPTURE AS THE WINDOW LISTS IT - a view of the collection's capture; the note is what the window writes back
-    // (CollectionWindow.EditedFrom). Its thumbnail CHANGES IN PLACE as it arrives (code review, 2026-11-27: each thumbnail
-    // decoded built the whole list again).
+    // ONE CAPTURE AS THE WINDOW LISTS IT - a view of the collection's capture; its headline, pin and note are what the window
+    // writes back (CollectionWindow.EditedFrom). Its thumbnail CHANGES IN PLACE as it arrives (code review, 2026-11-27: each
+    // thumbnail decoded built the whole list again), and so do the words that follow its pin (Follow) - never the boxes, which
+    // hold what is typed.
     // ###########################################################################################
     public sealed class CollectionCaptureRow : INotifyPropertyChanged
     {
         private Bitmap? thisThumbnail;
+
+        private string thisSignal = string.Empty;
+
+        private string thisSettings = string.Empty;
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -59,21 +64,62 @@ namespace CRT
                     return;
 
                 this.thisThumbnail = value;
-                this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(this.Thumbnail)));
+                this.Changed(nameof(this.Thumbnail));
             }
         }
 
-        public string Heading { get; init; } = string.Empty;
+        // "Component: <b>U21</b> | <b>VIC-II</b> | <b>8566</b>" (CollectionSharing.ComponentLineOf), marked for BoldRuns.
+        public string ComponentLine { get; init; } = string.Empty;
 
-        public string Settings { get; init; } = string.Empty;
+        // The signal of the pin - "- /RAS" - beside the pin's box; empty for none.
+        public string Signal
+        {
+            get => this.thisSignal;
+            private set
+            {
+                if (this.thisSignal == value)
+                    return;
+
+                this.thisSignal = value;
+                this.Changed(nameof(this.Signal));
+            }
+        }
+
+        // "T/DIV <b>50us</b> | ..." (CollectionSharing.SettingsMarked), marked for BoldRuns.
+        public string Settings
+        {
+            get => this.thisSettings;
+            private set
+            {
+                if (this.thisSettings == value)
+                    return;
+
+                this.thisSettings = value;
+                this.Changed(nameof(this.Settings));
+            }
+        }
+
+        public string? Headline { get; set; }
+
+        public string? Pin { get; set; }
 
         public string? Caption { get; set; }
+
+        // The words worked out from the capture as kept - its pin's signal and reading follow a pin typed.
+        internal void Follow(LocalCapture capture)
+        {
+            this.Signal = capture.SignalName is { } signal ? $"- {signal}" : string.Empty;
+            this.Settings = CollectionSharing.SettingsMarked(capture);
+        }
+
+        private void Changed(string property) => this.PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
     }
 
     // ###########################################################################################
     // AN OSCILLOSCOPE COLLECTION'S WINDOW (2026-11-26; "Show collection" in the component info window). Here it is named and
-    // described, its captures noted - a thumbnail clicked opens the capture large in the worklogs' zooming viewer - or taken
-    // out, and it is SHARED:
+    // described, each capture given its own headline, its pin and a note (owner requests, 2026-11-29: "For each image, then do
+    // have an editable headline", "make that pin number editable") - a thumbnail clicked opens the capture large in the
+    // worklogs' zooming viewer - or taken out, and it is SHARED:
     //
     //   - "Share" sends it as it is now (CollectionClient) - the first time a page is made, its address kept; later - the button
     //     then reading "Update share" (owner request, 2026-11-28) - the page follows the change, and a page whose sharing was
@@ -217,6 +263,8 @@ namespace CRT
                 if (!ReferenceEquals(this.CapturesList.ItemsSource, this.thisRows))
                     this.CapturesList.ItemsSource = this.thisRows;
 
+                this.FollowInRows(captures);
+
                 this.LoadThumbnails(collection.LocalId);
             }
             finally
@@ -232,14 +280,34 @@ namespace CRT
             var row = new CollectionCaptureRow
             {
                 Sha256 = capture.Sha256,
-                Heading = CollectionRules.WhereOf(CollectionSharing.EntryOf(capture)) + (capture.SignalName is { } signal ? $" - {signal}" : string.Empty),
-                Settings = CollectionSharing.SettingsLine("This capture", capture.TimePerDivision, capture.VoltsPerDivision, capture.TriggerLevel) +
-                           (capture.ExpectedReading is { } reading ? $" | Expected reading: {reading}" : string.Empty),
+                ComponentLine = CollectionSharing.ComponentLineOf(capture),
+                Headline = capture.Headline,
+                Pin = capture.Pin,
                 Caption = capture.Caption,
                 Thumbnail = this.thisThumbnails.GetValueOrDefault(capture.Sha256)
             };
 
+            row.Follow(capture);
+
             return row;
+        }
+
+        // Where a capture was taken, as the zooming viewer titles it - "U7, pin 12 - /RAS".
+        private static string WhereOf(LocalCapture capture) =>
+            CollectionRules.WhereOf(CollectionSharing.EntryOf(capture)) + (capture.SignalName is { } signal ? $" - {signal}" : string.Empty);
+
+        // Each row's words that follow its capture as kept - a pin typed, its signal and reading with it.
+        private void FollowInRows(IEnumerable<LocalCapture> captures)
+        {
+            Dictionary<string, CollectionCaptureRow> rows = this.thisRows
+                .GroupBy(row => row.Sha256, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+
+            foreach (LocalCapture capture in captures)
+            {
+                if (rows.TryGetValue(capture.Sha256, out CollectionCaptureRow? row))
+                    row.Follow(capture);
+            }
         }
 
         internal const string NoAnswerYet = "The server has not answered for a while - still waiting for it to finish.";
@@ -342,9 +410,10 @@ namespace CRT
             if (!collection.IsShared || collection.DeleteAtUtc is not { } deleteAt)
                 return $"Counted from the day it is shared - {CollectionRules.LifetimeOf(collection.Lifetime).Words}.";
 
+            // Its last day - it goes once that day has ended (owner request, 2026-11-29; CollectionRules.DeleteDateText).
             return collection.IsOnline
-                ? $"Its page is deleted on <b>{CollectionRules.DateText(deleteAt)}</b>. Clicking \"Update share\" will update the deletion day."
-                : $"Its page is deleted on <b>{CollectionRules.DateText(deleteAt)}</b>. Clicking \"Share\" again will update the deletion day.";
+                ? $"Its page is deleted on <b>{CollectionRules.DeleteDateText(deleteAt)}</b>. Clicking \"Update share\" will update the deletion day."
+                : $"Its page is deleted on <b>{CollectionRules.DeleteDateText(deleteAt)}</b>. Clicking \"Share\" again will update the deletion day.";
         }
 
         // ###########################################################################################
@@ -372,14 +441,14 @@ namespace CRT
         // it is not lost once "Share" moved it aside.
         internal static string OldPageLine(DateTimeOffset goes, string? url) =>
             $"Shared before CRT shared collections without an account - that page" + (url is null ? string.Empty : $" ({url})") +
-            $" stays on the server until {CollectionRules.DateText(goes)}, and CRT can no longer change or delete it. \"Share\" " +
+            $" stays on the server until {CollectionRules.DeleteDateText(goes)}, and CRT can no longer change or delete it. \"Share\" " +
             "makes a new page, which only this computer can change or delete.";
 
         // Once it is shared under a key, the old page is said beside its own - it stays on the server (third code review,
         // 2026-11-28: nothing said it once "Share" had made the new page, and "Delete collection" took the new one alone).
         internal static string EarlierPageNote(DateTimeOffset goes, string? url) =>
             "Its old page, shared before CRT shared collections without an account" + (url is null ? string.Empty : $" ({url})") +
-            $", stays on the server until {CollectionRules.DateText(goes)} - CRT can no longer change or delete it.";
+            $", stays on the server until {CollectionRules.DeleteDateText(goes)} - CRT can no longer change or delete it.";
 
         internal static string SharedStateLine(LocalCollection collection, bool changedSinceShared, DateTimeOffset? now = null)
         {
@@ -424,8 +493,9 @@ namespace CRT
         internal void Say(string text) => this.StatusText.Text = text;
 
         // ###########################################################################################
-        // THE COLLECTION AS THE WINDOW HOLDS IT - its boxes, the "Delete in" picked and each capture's note - over `collection`,
-        // the one kept now, inside the store's Update.
+        // THE COLLECTION AS THE WINDOW HOLDS IT - its boxes, the "Delete in" picked and each capture's headline, pin and note -
+        // over `collection`, the one kept now, inside the store's Update. A pin typed takes its signal and reading along
+        // (CollectionCaptures.WithPin).
         // ###########################################################################################
         private LocalCollection EditedFrom(LocalCollection collection)
         {
@@ -444,7 +514,11 @@ namespace CRT
                 Lifetime = lifetime,
                 Captures = collection.Captures
                     .Select(capture => rows.TryGetValue(capture.Sha256, out CollectionCaptureRow? row)
-                        ? capture with { Caption = CollectionWindow.Blank(row.Caption) }
+                        ? CollectionCaptures.WithPin(capture, row.Pin) with
+                        {
+                            Headline = CollectionCaptures.HeadlineOf(row.Headline),
+                            Caption = CollectionWindow.Blank(row.Caption)
+                        }
                         : capture)
                     .ToList()
             };
@@ -482,6 +556,7 @@ namespace CRT
             if (edited is null || ReferenceEquals(edited, before))
                 return true;
 
+            this.FollowInRows(edited.Captures);
             this.Title = $"Oscilloscope collection: {CollectionSharing.NameOf(edited)}";
             this.ShowSharedState(edited);
             host.Changed();
@@ -507,14 +582,13 @@ namespace CRT
         internal void OpenCapture(string sha256)
         {
             if (this.thisHost is not { } host || !DataTreeLayout.IsSha256(sha256) ||
-                this.Collection?.Captures.FirstOrDefault(capture => capture.Sha256 == sha256) is not { } capture ||
-                this.thisRows.FirstOrDefault(row => row.Sha256 == sha256) is not { } row)
+                this.Collection?.Captures.FirstOrDefault(capture => capture.Sha256 == sha256) is not { } capture)
             {
                 return;
             }
 
             var viewer = new WorklogPhotoViewerWindow();
-            viewer.Initialize(row.Heading, CollectionSharing.WorklogCommentOf(capture), host.Store.CapturePath(this.thisLocalId, sha256));
+            viewer.Initialize(CollectionWindow.WhereOf(capture), CollectionSharing.WorklogCommentOf(capture), host.Store.CapturePath(this.thisLocalId, sha256));
             viewer.ClosesWhenLeft = true;
 
             if (this.ShowPictureOverrideForTests is { } show)
@@ -961,8 +1035,9 @@ namespace CRT
 
         // ###########################################################################################
         // "COPY LINK" (owner decision, 2026-11-28: "OK to your proposal for the forum button"): forums differ only in how they
-        // write a link, so a FORMAT is picked, never a forum - CRT.Data's CollectionLinkFormats, as the page's "Link" panel
-        // offers them. A click copies in the one picked last (the host's LinkFormat, UserSettings), which the button names; the
+        // write a link, so a FORMAT is picked, never a forum - CRT.Data's CollectionLinkFormats. (The page's own "Copy link", on a
+        // capture seen large, copies its address alone since 2026-11-29.) A click copies in the one picked last (the host's
+        // LinkFormat, UserSettings), which the button names; the
         // arrow lists all four, each with where it works, and the one picked there is copied and remembered.
         // ###########################################################################################
         private CollectionLinkFormat thisLinkFormat = CollectionLinkFormat.BbCode;
@@ -1065,7 +1140,7 @@ namespace CRT
 
             (DateTimeOffset Goes, string? Url)? old = collection.PageNoKeyOwns(now);
             string oldStays = old is { } earlier
-                ? $" Its old page stays on the server until {CollectionRules.DateText(earlier.Goes)} - CRT can no longer take it down."
+                ? $" Its old page stays on the server until {CollectionRules.DeleteDateText(earlier.Goes)} - CRT can no longer take it down."
                 : string.Empty;
 
             if (collection.IsShared)

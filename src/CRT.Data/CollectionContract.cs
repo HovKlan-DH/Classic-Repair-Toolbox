@@ -61,7 +61,8 @@ namespace Handlers.DataHandling
     //   Title, Description       the owner's words, shown on the page as typed (encoded, never read as markup).
     //   ForumLinks               the threads where it was posted (CollectionRules.IsForumLink).
     //   DeleteAtUtc              when the server deletes it - the "Delete in" chosen, counted from the share (CollectionRules
-    //                            .Lifetimes, at most a year ahead).
+    //                            .Lifetimes, at most a year ahead), the midnight after the day it names (CollectionRules.DeleteAt;
+    //                            the server moves any other moment to the end of its day, server 18.1.0).
     //   Images                   the captures in the order the page shows them.
     //   Components               what CRT's component info window said of each component captured, as it was captured
     //                            (server 16.0.0) - the page shows it beside a capture seen large. Null from a CRT before it.
@@ -85,7 +86,9 @@ namespace Handlers.DataHandling
     // One capture: which pin it is of and what the oscilloscope was set to (read back from it, as a baseline stores them).
     // `PinoutSha256`: CRT's drawing of the component's pinout as its component info window showed it, the capture's pin
     // marked - a picture uploaded as the captures are (server 16.0.0). (CRT's own baseline for the pin went with server 16.0.0
-    // - owner decision, 2026-11-27: "that is not relevant".)
+    // - owner decision, 2026-11-27: "that is not relevant".) `Headline`: the capture's own, one line typed in CRT's collection
+    // window (server 18.1.0; owner request, 2026-11-29: "For each image, then do have an editable headline") - shown over the
+    // capture on its page; null for none, the page then heading it by its component.
     // ###########################################################################################
     public sealed record CollectionImageEntry(
         string Sha256,
@@ -98,7 +101,8 @@ namespace Handlers.DataHandling
         string? TriggerLevel,
         string? Caption,
         DateTimeOffset? CapturedUtc,
-        string? PinoutSha256 = null);
+        string? PinoutSha256 = null,
+        string? Headline = null);
 
     // ###########################################################################################
     // A COMPONENT AS CRT'S COMPONENT INFO WINDOW SHOWED IT (owner request, 2026-11-27: "show something like the component info

@@ -811,19 +811,40 @@ namespace CRT.Server.Tests
             Assert.Single(this.thisStore.Uploads);
         }
 
-        // The deletion date as the database keeps it, whole milliseconds - else the same date shared again read as later than
-        // the stored one (code review, 2026-11-27).
+        // The deletion date as the database keeps it: the MIDNIGHT AFTER ITS DAY (owner request, 2026-11-29: "if the deletion date
+        // says 2026-Nov-20, then it should be deleted at earliest at 2026-Nov-21"), whatever moment a CRT sent - so the same date
+        // shared again is never read as later than the stored one (code review, 2026-11-27, when it was kept to the millisecond).
         [Fact]
-        public async Task The_deletion_date_is_kept_to_the_millisecond_so_the_same_date_again_is_no_later()
+        public async Task The_deletion_date_is_kept_at_the_end_of_its_day_so_the_same_date_again_is_no_later()
         {
             CollectionAnswer shared = await this.SharedAsync(AnnaKey, lifetime: "1y");
             CollectionImageEntry image = this.thisStore.Collections[shared.Id].Images[0].Entry;
-            DateTimeOffset deleteAt = this.thisStore.Collections[shared.Id].DeleteAtUtc.AddTicks(1234);
+            DateTimeOffset kept = this.thisStore.Collections[shared.Id].DeleteAtUtc;
 
-            await this.UpdateAsync(AnnaKey, shared.Id, Content(image) with { DeleteAtUtc = deleteAt });
+            Assert.Equal(new DateTimeOffset(2027, 11, 27, 0, 0, 0, TimeSpan.Zero), kept);
+            Assert.Equal(kept, shared.DeleteAtUtc);
 
-            Assert.Equal(0, this.thisStore.Collections[shared.Id].DeleteAtUtc.UtcTicks % TimeSpan.TicksPerMillisecond);
-            Assert.Equal(CollectionFlows.WholeMilliseconds(deleteAt), this.thisStore.Collections[shared.Id].DeleteAtUtc);
+            // A moment of that last day, as a CRT before 2026-11-29 sent one: the same midnight.
+            await this.UpdateAsync(AnnaKey, shared.Id, Content(image) with { DeleteAtUtc = kept.AddHours(-9).AddTicks(1234) });
+            Assert.Equal(kept, this.thisStore.Collections[shared.Id].DeleteAtUtc);
+
+            // The midnight itself again: no later.
+            await this.UpdateAsync(AnnaKey, shared.Id, Content(image) with { DeleteAtUtc = kept });
+            Assert.Equal(kept, this.thisStore.Collections[shared.Id].DeleteAtUtc);
+        }
+
+        // A capture's own headline (owner request, 2026-11-29) is kept as sent, trimmed - none for blank - and changed by a share.
+        [Fact]
+        public async Task A_capture_s_headline_is_kept_and_changed_by_a_share()
+        {
+            CollectionAnswer shared = await this.SharedAsync(AnnaKey);
+            CollectionImageEntry image = this.thisStore.Collections[shared.Id].Images[0].Entry;
+
+            await this.UpdateAsync(AnnaKey, shared.Id, Content(image with { Headline = "  Stays low  " }));
+            Assert.Equal("Stays low", this.thisStore.Collections[shared.Id].Images[0].Entry.Headline);
+
+            await this.UpdateAsync(AnnaKey, shared.Id, Content(image with { Headline = "   " }));
+            Assert.Null(this.thisStore.Collections[shared.Id].Images[0].Entry.Headline);
         }
 
         // ---- A first share sent again under its key ----------------------------------------------

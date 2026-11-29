@@ -94,11 +94,11 @@ If an account is misused, the administrator can lock it. It can then no longer s
 
 Captures you collect in the component info window, under "Collect captures into", stay on your computer. Nothing is sent until you press **Share** in the collection's window. No account is needed. Sharing sends:
 
-- Each capture: the picture of your oscilloscope's screen, the component and pin it is of, the signal name and the reading it should give, the settings your oscilloscope was read back at, when it was taken and your note on it
+- Each capture: the picture of your oscilloscope's screen, the component and pin it is of, the signal name and the reading it should give, the settings your oscilloscope was read back at, when it was taken, and your headline and note on it
 - For each component captured: what the component info window says of it - its name, category, description, purpose and pins - and a picture of its pinout drawing
 - The make and model of the oscilloscope each capture was taken with
 - The board, and the collection's title, description and links to forum threads, if you gave them
-- When it is to be deleted: in 1 day, 1 week, 1 month or 1 year from that share, as you chose
+- When it is to be deleted: at the end of the day 1 day, 1 week, 1 month or 1 year from that share, as you chose
 - The collection's key (below)
 
 The collection then gets a page of its own at `https://classic-repair-toolbox.dk/collections/` followed by a 12-character code, which anybody with the link can open. **The page does not name you**: not your name, not your email address - it shows the board, the oscilloscope, the captures, your words, the date it was shared and the date it will be deleted. Search engines are asked not to keep it.

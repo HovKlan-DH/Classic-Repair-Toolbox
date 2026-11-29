@@ -38,6 +38,8 @@ namespace CRT.Data.Tests
         [InlineData(null)]
         public void Anything_else_is_no_id(string? id) => Assert.False(CollectionRules.IsId(id));
 
+        // Owner request, 2026-11-29: "if the deletion date says 2026-Nov-20, then it should be deleted at earliest at 2026-Nov-21 (e.g.
+        // 2026-Nov-21 00:00 or alike)": the date said is the page's last day, and it goes at the midnight after it, UTC.
         [Theory]
         [InlineData("1d", 2026, 11, 27)]
         [InlineData("1w", 2026, 12, 3)]
@@ -47,8 +49,38 @@ namespace CRT.Data.Tests
         [InlineData("5y", 2027, 11, 26)]
         [InlineData("2y", 2027, 11, 26)]
         [InlineData(null, 2027, 11, 26)]
-        public void Each_lifetime_counts_from_the_day_it_is_chosen_and_anything_else_is_a_year(string? key, int year, int month, int day) =>
-            Assert.Equal(new DateTimeOffset(year, month, day, 12, 0, 0, TimeSpan.Zero), CollectionRules.DeleteAt(Now, key));
+        public void Each_lifetime_counts_from_the_day_it_is_chosen_to_the_end_of_its_last_day_and_anything_else_is_a_year(string? key, int year, int month, int day)
+        {
+            DateTimeOffset lastDay = new(year, month, day, 0, 0, 0, TimeSpan.Zero);
+
+            Assert.Equal(lastDay.AddDays(1), CollectionRules.DeleteAt(Now, key));
+            Assert.Equal(CollectionRules.DateText(lastDay), CollectionRules.DeleteDateText(CollectionRules.DeleteAt(Now, key)));
+
+            // Shared in the first or the last moment of the day, it goes at the same midnight.
+            Assert.Equal(lastDay.AddDays(1), CollectionRules.DeleteAt(new DateTimeOffset(2026, 11, 26, 0, 0, 0, TimeSpan.Zero), key));
+            Assert.Equal(lastDay.AddDays(1), CollectionRules.DeleteAt(new DateTimeOffset(2026, 11, 26, 23, 59, 59, TimeSpan.Zero), key));
+        }
+
+        // A day of another time zone counts as UTC's, as every date of a collection is written.
+        [Fact]
+        public void A_share_s_day_is_its_UTC_day() =>
+            Assert.Equal(
+                new DateTimeOffset(2026, 11, 28, 0, 0, 0, TimeSpan.Zero),
+                CollectionRules.DeleteAt(new DateTimeOffset(2026, 11, 27, 0, 30, 0, TimeSpan.FromHours(1)), "1d"));
+
+        // A moment of deletion that is no midnight - kept by a CRT before 2026-11-29, or sent by one - goes at the end of its day,
+        // and its date reads as that day; a midnight stays the midnight it is, its date the day before it.
+        [Fact]
+        public void A_moment_of_deletion_goes_at_the_end_of_its_day()
+        {
+            DateTimeOffset during = new(2026, 11, 20, 14, 37, 12, TimeSpan.Zero);
+            DateTimeOffset midnight = new(2026, 11, 21, 0, 0, 0, TimeSpan.Zero);
+
+            Assert.Equal(midnight, CollectionRules.AtTheEndOfItsDay(during));
+            Assert.Equal(midnight, CollectionRules.AtTheEndOfItsDay(midnight));
+            Assert.Equal("2026-November-20", CollectionRules.DeleteDateText(during));
+            Assert.Equal("2026-November-20", CollectionRules.DeleteDateText(midnight));
+        }
 
         // Owner request, 2026-11-28: "Update the "Delete in" list of options to: 1 day, 1 week, 1 month, 1 year".
         [Fact]
@@ -141,10 +173,27 @@ namespace CRT.Data.Tests
 
             Assert.Contains(
                 "A collection is kept at most a year ahead - share it again to keep it longer.",
-                CollectionRules.ProblemsOf(Content(Image(Sha)) with { DeleteAtUtc = Now.AddYears(1).AddDays(2) }, Now));
+                CollectionRules.ProblemsOf(Content(Image(Sha)) with { DeleteAtUtc = Now.AddYears(1).AddDays(3) }, Now));
 
-            // A year to the day is the longest choice - with a day of room for a clock a little ahead.
+            // A year to the day is the longest choice, kept to the end of that day - with room for a clock a little ahead, past
+            // midnight already where the server's is not.
             Assert.Empty(CollectionRules.ProblemsOf(Content(Image(Sha)) with { DeleteAtUtc = CollectionRules.DeleteAt(Now.AddHours(20), "1y") }, Now));
+            Assert.Empty(CollectionRules.ProblemsOf(
+                Content(Image(Sha)) with { DeleteAtUtc = CollectionRules.DeleteAt(new DateTimeOffset(2026, 11, 27, 0, 5, 0, TimeSpan.Zero), "1y") },
+                new DateTimeOffset(2026, 11, 26, 23, 58, 0, TimeSpan.Zero)));
+        }
+
+        // A capture's own headline (owner request, 2026-11-29) is one line, as long as a collection's title may be.
+        [Fact]
+        public void A_capture_s_headline_is_one_line_of_at_most_its_length()
+        {
+            Assert.Empty(CollectionRules.ProblemsOf(Content(Image(Sha) with { Headline = new string('H', CollectionRules.MaximumHeadlineLength) }), Now));
+
+            Assert.Contains(
+                $"U7, pin 12: the headline is at most {CollectionRules.MaximumHeadlineLength} characters.",
+                CollectionRules.ProblemsOf(Content(Image(Sha) with { Headline = new string('H', CollectionRules.MaximumHeadlineLength + 1) }), Now));
+
+            Assert.Contains("U7, pin 12: the headline is one line.", CollectionRules.ProblemsOf(Content(Image(Sha) with { Headline = "Low\nagain" }), Now));
         }
 
         // What CRT's component info window said of a component is held to lengths the page can show, each component once.

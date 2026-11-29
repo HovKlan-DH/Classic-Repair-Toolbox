@@ -2959,7 +2959,12 @@ asking before it sends and the server again (`CollectionFlows`, server 14.1.0). 
 COUNTED FROM EVERY SHARE** (owner decision, 2026-11-27: "The max years a collection can be shared is 1 year, and not 5
 years - however, every time the user shares it again, it resets its time"; `CollectionSharing.DeleteAtFor`, server
 16.0.0): "Share" is always offered while it holds a capture, and sends the date anew; a "5y" an earlier CRT kept reads as
-the year.
+the year. **A PAGE GOES ONCE THE DAY IT NAMES HAS ENDED, NEVER DURING IT** (owner request, 2026-11-29: "if the deletion date says
+2026-Nov-20, then it should be deleted at earliest at 2026-Nov-21 (e.g. 2026-Nov-21 00:00 or alike)"; server 18.1.0):
+`CollectionRules.DeleteAt` is the MIDNIGHT AFTER the last day, UTC - the day's of a share and the choice - the server keeps every
+date sent so (`AtTheEndOfItsDay`, and migration 0033 moved the live ones), and **every date a person reads of a page to come is its
+LAST DAY, `DeleteDateText`, never `DateText` of the moment** - the window, the list, the page's badge, "All collections". A deletion
+that happened (`DeletedUtc`) is said as it happened.
 
 - **ANYBODY SHARES, NO ACCOUNT: A PAGE IS OWNED BY THE KEY KEPT WITH ITS COLLECTION ON THIS COMPUTER** (owner decision,
   2026-11-28: asked who may share once accounts were no longer for everybody, "Anybody, no account"; server 17.0.0, migration
@@ -3006,7 +3011,12 @@ the year.
   (`CollectionCaptures`); the
   banner offers "Take out of the collection" - only for a capture that click ADDED (`CaptureAdded`: the very same screen is
   one capture, and a screen `CollectionPng` refuses is said at the capture). Main hands each popup a `CollectionContext`
-  (`Main.Collections.cs`).
+  (`Main.Collections.cs`). **The pin, signal name and expected reading are a BASELINE'S** shown as the capture is taken - a
+  picture shown (its "Pinout", say) gives none (2026-11-29: the owner's captures over "Pinout" read "U21 - Pinout") - **and the
+  pin is typed in the collection window** (owner request, 2026-11-29: "make that pin number editable in the collection";
+  `CollectionCaptures.WithPin`: its signal and reading follow from the component's pins as captured, else none), **as is a
+  headline of the capture's own** ("For each image, then do have an editable headline"; `LocalCapture.Headline`, one line,
+  `CollectionRules.MaximumHeadlineLength`, sent as `CollectionImageEntry.Headline`, server 18.1.0, migration 0033).
 - **THE "Oscilloscope" TAB'S "Collections" LISTS THEM ALL, NO OSCILLOSCOPE NEEDED** (owner request, 2026-11-27: "where we now
   have the "debug window" ... can we then have two tabs - one for "Debug" (or name this better if you can) and one for
   "Collections" ... we will show all collections and have a management interface for them"; `TabOscilloscope.Collections.cs`,
@@ -3040,8 +3050,9 @@ the year.
   scope only the deleted capture was taken with stays named on the page until then. The popup's "Take out of the collection", for
   a capture just taken, stays local. **"Copy link" is ONE split button by FORMAT, never a button per forum** (owner decision,
   2026-11-28: "OK to your proposal for the forum button"; CRT.Data's `CollectionLinkFormats` - BBCode, Markdown, HTML (owner
-  request, the same day: "add an option of "HTML" ... embed the link in "<a href>"" - its words HTML-encoded), a plain link -
-  which the page's "Link" panel writes by too): a click copies in the format picked last, named on it ("Copy link (BBCode)"),
+  request, the same day: "add an option of "HTML" ... embed the link in "<a href>"" - its words HTML-encoded), a plain link;
+  the line after the link names no CRT - owner request, 2026-11-29: ", shared with Classic Repair Toolbox" "sounds like
+  advertising"): a click copies in the format picked last, named on it ("Copy link (BBCode)"),
   remembered (`UserSettings.CollectionLinkFormat`, `collectionLinkFormat`, handed in as `CollectionWindowHost.LinkFormat`/
   `RememberLinkFormat`); its arrow lists the four, each with where it works. **It opens where it was left, its size too** (`UserSettings.CollectionWindowPlace`, one for every
   collection's window, handed in by `CollectionWindowHost.Place`/`RememberPlace`) - **`KeptWindowPlace`, the ONE way a window keeps
@@ -3061,30 +3072,34 @@ the year.
   component info window ... to get some context for this specific component and pin?", answered "Also the drawn pinout"):
   the collection's `components` (CRT.Data's `CollectionComponent`, ONE per label - the latest capture's, `RequestOf`) and
   each capture's `pinoutSha256` (uploaded and checked as a capture is, and kept while a collection shows it - the sweep and
-  `FindShownImageToAsync` ask both columns), drawn beside the capture large (`CollectionPages.InfoOf`: the pins table with
-  the pin captured marked, Net and Expected reading only when any pin has one).
+  `FindShownImageToAsync` ask both columns), opened by **"Component info" OVER the capture seen large** (owner request,
+  2026-11-29: "Maybe have that as another popup?" - beside it until then; `CollectionPages.InfoOf`, a `<details>` in the picture's
+  area, kept open from one capture to the next by the script: the pins table with the pin captured marked, Net and Expected
+  reading only when any pin has one). A capture taken before CRT kept its component's facts (2026-11-27) has none, so no button.
 - **THE PAGES LOOK AS THE OWNER'S OSCILLOSCOPE NETWORK CAPTURE GALLERY DID** (owner request, 2026-11-27: "find heavy inspiration
   in my other project ... a nice dark view with nice UI functionalities" - the archived `Z:\mydir\http\!OLD\commodore-repair-toolbox.dk\public_html\onc`;
   `CollectionPages.Css`, server 15.1.0): a dark slate page under a frosted bar (CRT, the red "Will be deleted" badge, "Download N
-  captures"), **the board and the oscilloscope under the title** (owner request, 2026-11-28: "the board hardware and model shown in
-  the "top user panel", where the collection headline is (move it there). Also the oscilloscope brand and model"; `p.kit`, server
-  16.1.0 - the bar held the board until then), **each capture headlined by its component, each part bold** ("**U53** | **Dynamic
-  RAM** | **4164**" - `CollectionPages.HeadlineOf`, its label alone without its facts; its pin and signal under it, `PinLineOf`) on
-  its card, its section and its viewer, **and THUMBNAILS ONLY on the page itself** (owner request, the same day: "it should not
-  show any large images - only the thumbnails"): every card one however few, each section's picture a thumbnail beside its
-  settings (`capture-body`) - large only in the viewer. The captures as cards, each capture's VIEWER made of CSS alone (`:target`, ids
-  "view.<anchor>" - a "." no anchor holds), and **ONE small fixed script** - the viewer's keys (Left/Up back, Right/Down on,
-  Esc), its mouse wheel (on, back; not over the component's facts or the link panel, nor with Ctrl, which zooms) and the
-  link panel's copy buttons - allowed by its hash (`CollectionPages.Script`/`ScriptHash` in the Content-Security-Policy) -
-  nothing typed ever goes into it, and nothing else may run. **The viewer goes back and on by FOUR LARGE AREAS** (owner
-  request, 2026-11-27: "a big part of the right-side ... Same also for up/down", answered "Top and bottom areas too"): left
-  and top back, right and bottom on, the side ones showing a light round arrow (dark captures hid a dark one). **"Link"
-  under a capture opened large** (owner request, the same day: "copy a link to either Forum64, Lemon64 or Reddit. The link
-  should then navigate to this exact image, and show it large"): a `<details>` with the address of "#view.<anchor>" and
-  "Copy as BBCode" (`[url=...]...[/url]`), "Copy as Markdown" (`[...](...)`), "Copy as HTML" (`<a href="...">...</a>`, server
-  17.0.0) and "Copy plain link" (`words: address`), each with
-  where it works under it (`CollectionLinkFormats`, square brackets in the words made round - "Copy for Lemon64", "Copy for
-  Forum64" and "Copy for Reddit" until 2026-11-28), the text naming the capture and the board. **The brand in the
+  captures"), **the board as the page's headline, "Board: <b>hardware</b> | <b>board</b>", the collection's title under it, then
+  the oscilloscope** (owner requests, 2026-11-28: "the oscilloscope brand and model"; 2026-11-29: "have "Board: .." as the first
+  top-line headline (biggest text) ... Next line should show the headline from the collection"; `CollectionPages.BoardHeadline`,
+  server 18.1.0 - the title was the headline until then), **and THUMBNAILS ONLY on the page itself** (owner requests, 2026-11-28:
+  "it should not show any large images - only the thumbnails"; 2026-11-29: "it should not show the larger images below. Also, each
+  thumbnail and image should show its headline and description/note"): a card per capture, holding its anchor, **headed by its own
+  headline, else its component, each part bold** ("**U53** | **Dynamic RAM** | **4164**" - `CollectionPages.HeadlineOf`, its label
+  alone without its facts), its component under an own headline (`ComponentLineOf`), its pin and signal (`PinLineOf`) and its note,
+  five lines at most - each capture's section under the grid went on 2026-11-29. Each capture's VIEWER made of CSS alone (`:target`,
+  ids "view.<anchor>" - a "." no anchor holds): under the picture its own headline, **"Component: <b>U21</b> | <b>VIC-II</b> |
+  <b>8566</b>"** ("For the large image, then it should show "Component: <b>U21</b>""), the pin and settings, the values bold, and the
+  note; and **ONE small fixed script** - the viewer's keys (Left/Up back, Right/Down on, Esc), its mouse wheel (on, back - **a capture
+  a turn of it**, a touchpad's small steps added up; owner request, 2026-11-29: "it should work like scrolling in the component info
+  window" - one every 350 ms until then; not over the component's facts, nor with Ctrl, which zooms), "Copy link" and keeping
+  "Component info" open from one capture to the next - allowed by its hash (`CollectionPages.Script`/`ScriptHash` in the
+  Content-Security-Policy) - nothing typed ever goes into it, and nothing else may run. **The viewer goes back and on by FOUR LARGE
+  AREAS** (owner request, 2026-11-27: "a big part of the right-side ... Same also for up/down", answered "Top and bottom areas
+  too"): left and top back, right and bottom on, the side ones showing a light round arrow (dark captures hid a dark one), each
+  titled "Previous image" or "Next image" (owner request, 2026-11-29). **"Copy link" under a capture opened large copies ITS
+  address, "#view.<anchor>", and nothing else** (owner request, 2026-11-29: "it should not show a selection of link options, as
+  this is not required here" - a "Link" panel of the four formats from 2026-11-27 until then). **The brand in the
   top left links to CRT's GitHub project** (`EmailTemplates.CrtProjectUrl`; owner request, the same day), never the
   website. "Download all" (`/collections/<id>/download`, `CollectionDownload`) **goes through
   ASP.NET's `FileBufferingWriteStream`: .NET 10's ZipArchive writes each entry's data descriptor SYNCHRONOUSLY even through its

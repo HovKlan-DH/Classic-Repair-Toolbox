@@ -1234,6 +1234,7 @@ body POST /api/collections | .images[].caption string
 body POST /api/collections | .images[].capturedUtc string
 body POST /api/collections | .images[].componentLabel string
 body POST /api/collections | .images[].expectedReading string
+body POST /api/collections | .images[].headline string
 body POST /api/collections | .images[].pin string
 body POST /api/collections | .images[].pinoutSha256 string
 body POST /api/collections | .images[].sha256 string
@@ -1762,6 +1763,7 @@ body PUT /api/collections/{id} | .images[].caption string
 body PUT /api/collections/{id} | .images[].capturedUtc string
 body PUT /api/collections/{id} | .images[].componentLabel string
 body PUT /api/collections/{id} | .images[].expectedReading string
+body PUT /api/collections/{id} | .images[].headline string
 body PUT /api/collections/{id} | .images[].pin string
 body PUT /api/collections/{id} | .images[].pinoutSha256 string
 body PUT /api/collections/{id} | .images[].sha256 string

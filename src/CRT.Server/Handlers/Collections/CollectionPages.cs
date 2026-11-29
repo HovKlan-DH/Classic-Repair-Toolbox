@@ -33,6 +33,16 @@ namespace CRT.Server.Handlers.Collections
         public static string BoardLine(CollectionRecord collection) =>
             $"{collection.HardwareName} - {collection.BoardName}" + (collection.Region is { } region ? $" ({region})" : string.Empty);
 
+        // ###########################################################################################
+        // THE PAGE'S HEADLINE IS ITS BOARD (owner request, 2026-11-29: "have "Board: .." as the first top-line headline (biggest
+        // text), and do divide the hardware and board with a "|" and have both texts on each side with <b></b> but not the |.
+        // Next line should show the headline from the collection"): "Board: <b>Commodore 64</b> | <b>250407 (PAL)</b>" - its
+        // region, when it has one, with the board. Encoded.
+        // ###########################################################################################
+        public static string BoardHeadline(CollectionRecord collection) =>
+            $"Board: <b>{Encode(collection.HardwareName)}</b> | " +
+            $"<b>{Encode(collection.BoardName + (collection.Region is { } region ? $" ({region})" : string.Empty))}</b>";
+
         public static string ImageUrl(string siteBaseUrl, string id, string sha256) =>
             $"{CollectionRules.PageUrl(siteBaseUrl, id)}/{sha256}.png";
 
@@ -41,12 +51,14 @@ namespace CRT.Server.Handlers.Collections
         //
         // *** THE LOOK IS THE OWNER'S OSCILLOSCOPE NETWORK CAPTURE GALLERY'S (owner request, 2026-11-27: "find heavy inspiration in
         // my other project ... a nice dark view with nice UI functionalities"). *** A dark page under a frosted bar - CRT on the
-        // left, the board and the red "Will be deleted" badge in the middle, "Download all" on the right - then the captures as a
-        // grid of cards, each opening the VIEWER (Viewers). The viewer is the page's own CSS (:target), so it works with no
-        // script at all; the one small script (Script, allowed by its hash) only adds the keys, the wheel and "Copy". Under the
-        // grid each capture's section: the picture, its settings and the note. (The comments under it went with the accounts for
-        // everybody - owner decision, 2026-11-28.) (CRT's own baseline beside each
-        // went on 2026-11-27 - owner decision: "that is not relevant".)
+        // left, the red "Will be deleted" badge in the middle, "Download all" on the right - then the board as the page's headline
+        // and the collection's own under it (BoardHeadline), and the captures as a grid of THUMBNAILS, each with its headline and
+        // note, opening the VIEWER (Viewers) - nothing larger on the page itself (owner request, 2026-11-29: "on the index page of
+        // a collection only show the thumbnails - it should not show the larger images below"; each capture had a section under
+        // the grid until then). The viewer is the page's own CSS (:target), so it works with no script at all; the one small
+        // script (Script, allowed by its hash) only adds the keys, the wheel, "Copy link" and keeping "Component info" open from
+        // one capture to the next. (The comments went with the accounts for everybody - owner decision, 2026-11-28; CRT's own
+        // baseline beside each capture on 2026-11-27 - owner decision: "that is not relevant".)
         // ###########################################################################################
         public static string Page(string siteBaseUrl, CollectionRecord collection, CollectionPageView? view = null)
         {
@@ -57,18 +69,15 @@ namespace CRT.Server.Handlers.Collections
             var body = new StringBuilder();
 
             body.Append("<section class=\"panel intro\">");
-            body.Append($"<h1>{Encode(name)}</h1>");
+            body.Append($"<h1 class=\"board\">{CollectionPages.BoardHeadline(collection)}</h1>");
 
-            // The board and the oscilloscope, under the title (owner request, 2026-11-28: "I want to have the board hardware and model
-            // shown in the "top user panel", where the collection headline is (move it there). Also the oscilloscope brand and model
-            // should be shown there") - the bar over the page keeps the date it goes.
-            body.Append("<p class=\"kit\">")
-                .Append($"<span>Board: <b>{Encode(CollectionPages.BoardLine(collection))}</b></span>");
+            if (collection.Title is { } title)
+                body.Append($"<h2 class=\"headline\">{Encode(title)}</h2>");
 
+            // The oscilloscope, under the headlines (owner request, 2026-11-28: "the oscilloscope brand and model should be shown
+            // there") - the bar over the page keeps the date it goes.
             if (collection.Oscilloscopes is { Count: > 0 } oscilloscopes)
-                body.Append($"<span>Oscilloscope: <b>{Encode(string.Join(", ", oscilloscopes))}</b></span>");
-
-            body.Append("</p>");
+                body.Append($"<p class=\"kit\"><span>Oscilloscope: <b>{Encode(string.Join(", ", oscilloscopes))}</b></span></p>");
 
             body.Append("<p class=\"facts\">")
                 .Append($"Collection <code>{Encode(collection.Id)}</code>")
@@ -108,31 +117,22 @@ namespace CRT.Server.Handlers.Collections
             body.Append("</section>");
 
             body.Append(CollectionPages.Gallery(siteBaseUrl, collection, anchors));
-
-            for (int i = 0; i < collection.Images.Count; i++)
-            {
-                body.Append(CollectionPages.CaptureSection(
-                    siteBaseUrl,
-                    collection,
-                    collection.Images[i],
-                    anchors[i],
-                    previous: i > 0 ? anchors[i - 1] : null,
-                    next: i < collection.Images.Count - 1 ? anchors[i + 1] : null));
-            }
-
             body.Append(CollectionPages.Viewers(siteBaseUrl, collection, anchors));
 
+            // Its last day - it goes once that day has ended (CollectionRules.DeleteDateText; owner request, 2026-11-29).
             string middle =
-                $"<div class=\"meta-line2\"><span class=\"badge-red\">Will be deleted <b>{Encode(CollectionRules.DateText(collection.DeleteAtUtc))}</b></span></div>";
+                $"<div class=\"meta-line2\"><span class=\"badge-red\">Will be deleted <b>{Encode(CollectionRules.DeleteDateText(collection.DeleteAtUtc))}</b></span></div>";
 
             string actions = collection.Images.Count == 0
                 ? string.Empty
                 : $"<a class=\"btn\" href=\"{Encode(CollectionPages.DownloadUrl(siteBaseUrl, collection.Id))}\">" +
                   $"Download {CollectionPages.Counted(collection.Images.Count, "capture")}</a>";
 
+            // A forum's link preview says what it is and nothing more - "shared with Classic Repair Toolbox" read as advertising
+            // (owner request, 2026-11-29); og:site_name names CRT.
             string description2 =
                 $"{collection.Images.Count} oscilloscope capture{(collection.Images.Count == 1 ? string.Empty : "s")} of " +
-                $"{CollectionPages.BoardLine(collection)}, shared with Classic Repair Toolbox.";
+                $"{CollectionPages.BoardLine(collection)}.";
 
             var preview = new StringBuilder()
                 .Append("<meta property=\"og:type\" content=\"website\">")
@@ -159,9 +159,11 @@ namespace CRT.Server.Handlers.Collections
         public static string DownloadUrl(string siteBaseUrl, string id) => $"{CollectionRules.PageUrl(siteBaseUrl, id)}/download";
 
         // ###########################################################################################
-        // THE GRID OF CAPTURES (the gallery's cards): each picture opens the viewer, its headline goes to its section below. Every
-        // card a thumbnail, however few (owner request, 2026-11-28: "For the front page of a collection, then it should not show any
-        // large images - only the thumbnails") - the one or three before were larger cards, as the gallery's few were.
+        // THE GRID OF CAPTURES - THE PAGE'S ONLY PICTURES (owner requests, 2026-11-28: "it should not show any large images - only
+        // the thumbnails"; 2026-11-29: "only show the thumbnails ... each thumbnail and image should show its headline and
+        // description/note"): a card per capture, its thumbnail and its headline opening the viewer - the card holds the capture's
+        // anchor ("#U7-12"), so a link to one lands on it - then its component when its own headline was typed, its pin and
+        // signal, and its note, a few lines of it (the viewer shows it whole).
         // ###########################################################################################
         private static string Gallery(string siteBaseUrl, CollectionRecord collection, IReadOnlyList<string> anchors)
         {
@@ -174,29 +176,51 @@ namespace CRT.Server.Handlers.Collections
             {
                 CollectionImageEntry image = collection.Images[i].Entry;
                 string where = CollectionRules.WhereOf(image);
+                string viewer = CollectionPages.ViewerId(anchors[i]);
 
-                html.Append("<figure class=\"card\">")
-                    .Append($"<a class=\"thumb\" href=\"#{CollectionPages.ViewerId(anchors[i])}\" aria-label=\"{Encode($"Open {where} large")}\">")
+                html.Append($"<figure class=\"card\" id=\"{anchors[i]}\">")
+                    .Append($"<a class=\"thumb\" href=\"#{viewer}\" aria-label=\"{Encode($"Open {where} large")}\">")
                     .Append($"<img class=\"thumb-img\" src=\"{Encode(CollectionPages.ImageUrl(siteBaseUrl, collection.Id, image.Sha256))}\" ")
                     .Append($"width=\"{collection.Images[i].Width}\" height=\"{collection.Images[i].Height}\" loading=\"lazy\" alt=\"{Encode($"Oscilloscope capture of {where}")}\">")
                     .Append("</a><figcaption class=\"caption\">")
-                    .Append($"<a class=\"cap-title\" href=\"#{anchors[i]}\">{CollectionPages.HeadlineOf(collection, image)}</a>")
-                    .Append("<div class=\"cap-sub\">");
+                    .Append($"<a class=\"cap-title\" href=\"#{viewer}\">{CollectionPages.HeadlineOf(collection, image)}</a>");
 
-                html.Append(CollectionPages.PinLineOf(image) is { Length: > 0 } pinLine ? Encode(pinLine) : "&nbsp;")
-                    .Append("</div></figcaption></figure>");
+                if (CollectionPages.HasOwnHeadline(image))
+                    html.Append($"<div class=\"cap-sub\">{CollectionPages.ComponentLineOf(collection, image)}</div>");
+
+                html.Append("<div class=\"cap-sub\">")
+                    .Append(CollectionPages.PinLineOf(image) is { Length: > 0 } pinLine ? Encode(pinLine) : "&nbsp;")
+                    .Append("</div>");
+
+                if (image.Caption is { } note)
+                    html.Append($"<div class=\"cap-note\">{Encode(note)}</div>");
+
+                html.Append("</figcaption></figure>");
             }
 
             return html.Append("</div>").ToString();
         }
 
         // ###########################################################################################
-        // A CAPTURE'S HEADLINE (owner request, 2026-11-28: "For each image I want it to show the component display name as its
-        // headline - e.g. like this: "<b>U53</b> | <b>Dynamic RAM</b> | <b>4164</b>""): its component as CRT's component info window
-        // titles it, each part bold - else its label alone, a capture CRT sent no facts of - with its pin and signal under it
-        // (PinLineOf). Every word encoded.
+        // A CAPTURE'S HEADLINE: its OWN, typed in CRT's collection window (owner request, 2026-11-29: "For each image, then do have
+        // an editable headline") - else its component as CRT's component info window titles it, each part bold (owner request,
+        // 2026-11-28: "the component display name as its headline - e.g. like this: "<b>U53</b> | <b>Dynamic RAM</b> |
+        // <b>4164</b>""), or its label alone for a capture CRT sent no facts of. Every word encoded.
         // ###########################################################################################
         public static string HeadlineOf(CollectionRecord collection, CollectionImageEntry image) =>
+            CollectionPages.HasOwnHeadline(image) ? Encode(image.Headline!.Trim()) : CollectionPages.TitleOf(collection, image);
+
+        private static bool HasOwnHeadline(CollectionImageEntry image) => !string.IsNullOrWhiteSpace(image.Headline);
+
+        // ###########################################################################################
+        // ITS COMPONENT AS CRT NAMES A COMPONENT'S PAGE - "Component: <b>U21</b> | <b>VIC-II</b> | <b>8566</b>" (owner requests,
+        // 2026-11-29: "The header for the image should be (example) "<b>U21</b> | <b>VIC-II</b> | <b>8566</b>"", "For the large image,
+        // then it should show "Component: <b>U21</b>""): under the capture seen large, and over its component info.
+        // ###########################################################################################
+        public static string ComponentLineOf(CollectionRecord collection, CollectionImageEntry image) =>
+            "Component: " + CollectionPages.TitleOf(collection, image);
+
+        private static string TitleOf(CollectionRecord collection, CollectionImageEntry image) =>
             string.Join(" | ", CollectionPages.TitlePartsOf(collection, image).Select(part => $"<b>{Encode(part)}</b>"));
 
         private static IReadOnlyList<string> TitlePartsOf(CollectionRecord collection, CollectionImageEntry image)
@@ -218,8 +242,12 @@ namespace CRT.Server.Handlers.Collections
         // another. Previous and next go round, as the gallery's did - by LARGE AREAS of the picture (owner requests, 2026-11-27:
         // "click in a big part of the right-side for right-navigation and also big part of the left-side ... Same also for
         // up/down"; asked, "Top and bottom areas too"): its left and its top go back, its right and its bottom on, the middle
-        // nothing - and by the arrow keys and the wheel (Script). Beside the picture what CRT's component info window said of its
-        // component (InfoOf), and under it "Link", which offers the viewer's own address ready for Lemon64, Forum64 or Reddit.
+        // nothing, each saying "Previous image" or "Next image" (owner request, 2026-11-29) - and by the arrow keys and the wheel,
+        // a capture a turn of it (Script). Under the picture its headline, its component ("Component: <b>U21</b> | ..."), its pin
+        // and settings, the values bold, and its note; "Component info" opens what CRT's component info window said of its
+        // component OVER the picture (InfoOf; owner request, 2026-11-29: "Maybe have that as another popup?" - beside the picture
+        // until then, taking its room); "Copy link" copies the viewer's own address, nothing else (owner request, 2026-11-29: "it
+        // should not show a selection of link options, as this is not required here" - "Link" offered a format each until then).
         // ###########################################################################################
         public const string ViewerClosed = "viewer.closed";
 
@@ -251,25 +279,33 @@ namespace CRT.Server.Handlers.Collections
                     .Append($"<a class=\"backdrop\" href=\"#{CollectionPages.ViewerClosed}\" aria-label=\"Close\"></a>")
                     .Append("<div class=\"dialog\">")
                     .Append($"<a class=\"close\" href=\"#{CollectionPages.ViewerClosed}\" title=\"Close (Esc)\">&#215;</a>")
-                    .Append(info.Length == 0 ? "<div class=\"vbody wide\">" : "<div class=\"vbody\">")
                     .Append("<div class=\"viewer\">")
                     .Append($"<div class=\"stage\"><img src=\"{Encode(picture)}\" loading=\"lazy\" alt=\"{Encode($"Oscilloscope capture of {CollectionRules.WhereOf(image)}")}\"></div>");
 
                 if (previous is not null && next is not null)
                 {
-                    html.Append($"<a class=\"zone zone-left prev\" href=\"#{Encode(previous)}\" title=\"Previous (left arrow)\"><span>&#8249;</span></a>")
-                        .Append($"<a class=\"zone zone-right next\" href=\"#{Encode(next)}\" title=\"Next (right arrow)\"><span>&#8250;</span></a>")
-                        .Append($"<a class=\"zone zone-top prev\" href=\"#{Encode(previous)}\" title=\"Previous (up arrow)\" tabindex=\"-1\"></a>")
-                        .Append($"<a class=\"zone zone-bottom next\" href=\"#{Encode(next)}\" title=\"Next (down arrow)\" tabindex=\"-1\"></a>");
+                    html.Append($"<a class=\"zone zone-left prev\" href=\"#{Encode(previous)}\" title=\"{CollectionPages.PreviousImage}\"><span>&#8249;</span></a>")
+                        .Append($"<a class=\"zone zone-right next\" href=\"#{Encode(next)}\" title=\"{CollectionPages.NextImage}\"><span>&#8250;</span></a>")
+                        .Append($"<a class=\"zone zone-top prev\" href=\"#{Encode(previous)}\" title=\"{CollectionPages.PreviousImage}\" tabindex=\"-1\"></a>")
+                        .Append($"<a class=\"zone zone-bottom next\" href=\"#{Encode(next)}\" title=\"{CollectionPages.NextImage}\" tabindex=\"-1\"></a>");
                 }
 
-                html.Append("</div>")
-                    .Append(info)
-                    .Append("</div><div class=\"footer\"><div class=\"title\">")
-                    .Append($"<div class=\"m-name\">{CollectionPages.HeadlineOf(collection, image)}</div>")
-                    .Append($"<div class=\"m-time\">{Encode(string.Join(" | ", new[] { CollectionPages.PinLineOf(image), CollectionPages.SettingsText(image.TimePerDivision, image.VoltsPerDivision, image.TriggerLevel) }.Where(part => part.Length > 0)))}</div></div>")
-                    .Append("<div class=\"actions\">")
-                    .Append(CollectionPages.LinkPanel(siteBaseUrl, collection, image, anchors[i]))
+                html.Append(info)
+                    .Append("</div><div class=\"footer\"><div class=\"title\">");
+
+                if (CollectionPages.HasOwnHeadline(image))
+                    html.Append($"<div class=\"m-headline\">{Encode(image.Headline!.Trim())}</div>");
+
+                html.Append($"<div class=\"m-name\">{CollectionPages.ComponentLineOf(collection, image)}</div>");
+
+                if (CollectionPages.DetailsOf(image) is { Length: > 0 } details)
+                    html.Append($"<div class=\"m-time\">{details}</div>");
+
+                if (image.Caption is { } note)
+                    html.Append($"<div class=\"m-note\">{Encode(note)}</div>");
+
+                html.Append("</div><div class=\"actions\">")
+                    .Append($"<button type=\"button\" class=\"btn\" data-copy=\"{Encode(CollectionPages.ViewerUrl(siteBaseUrl, collection.Id, anchors[i]))}\">{CollectionPages.CopyLink}</button>")
                     .Append($"<a class=\"btn\" href=\"{Encode(picture)}\" download=\"{Encode(CollectionPages.CaptureFileName(i, anchors[i]))}\">Download</a>")
                     .Append($"<span class=\"counter\">{i + 1} / {count}</span>")
                     .Append("</div></div></div></div>");
@@ -278,49 +314,50 @@ namespace CRT.Server.Handlers.Collections
             return html.ToString();
         }
 
-        // ###########################################################################################
-        // "LINK" (owner request, 2026-11-27: "Every image (when viewing it large) should have a link, and clicking that link will
-        // expand an option to copy a link to either Forum64, Lemon64 or Reddit. The link should then navigate to this exact image,
-        // and show it large"): a <details> - opened with no script - holding the viewer's address and a "Copy" for each way of
-        // writing a link (owner decision, 2026-11-28: by format, never a button per forum - CRT.Data's CollectionLinkFormats, as
-        // CRT's "Copy link" writes it; Script copies the button's data-copy), where each works said under it. The words are the
-        // capture's place and the board.
-        // ###########################################################################################
-        public static string CaptureLinkText(CollectionRecord collection, CollectionImageEntry image) =>
-            CollectionRules.WhereOf(image) + (image.SignalName is { } signal ? $" - {signal}" : string.Empty) +
-            $" ({collection.HardwareName} {collection.BoardName})";
+        public const string PreviousImage = "Previous image";
 
-        // A button's label on the panel - "Copy as BBCode", "Copy as Markdown", "Copy as HTML", "Copy plain link".
-        public static string CopyLabelOf(CollectionLinkFormat format) =>
-            format == CollectionLinkFormat.Plain ? "Copy plain link" : $"Copy as {CollectionLinkFormats.NameOf(format)}";
+        public const string NextImage = "Next image";
 
-        private static string LinkPanel(string siteBaseUrl, CollectionRecord collection, CollectionImageEntry image, string anchor)
+        public const string CopyLink = "Copy link";
+
+        // ###########################################################################################
+        // Under a capture seen large: "Pin 12 - /RAS | T/DIV <b>50us</b> | V/DIV <b>2V</b> | Trigger level <b>1V</b> | Expected
+        // reading: <b>Pulsing</b>" - the values bold, as CRT's collection window lists them (owner request, 2026-11-29); what was
+        // not read back left out. Encoded.
+        // ###########################################################################################
+        private static string DetailsOf(CollectionImageEntry image)
         {
-            string url = CollectionPages.ViewerUrl(siteBaseUrl, collection.Id, anchor);
-            string text = CollectionPages.CaptureLinkText(collection, image);
+            var parts = new List<string>();
 
-            var html = new StringBuilder("<details class=\"share\"><summary class=\"btn\">Link</summary><div class=\"share-panel\">")
-                .Append("<label>A link to this capture, shown large:</label>")
-                .Append($"<input class=\"share-url\" type=\"text\" readonly value=\"{Encode(url)}\" aria-label=\"The capture's link\">");
+            if (CollectionPages.PinLineOf(image) is { Length: > 0 } pinLine)
+                parts.Add(Encode(pinLine));
 
-            foreach (CollectionLinkFormat format in CollectionLinkFormats.All)
+            void Value(string name, string? value)
             {
-                html.Append("<div class=\"share-way\">")
-                    .Append($"<button type=\"button\" class=\"btn\" data-copy=\"{Encode(CollectionLinkFormats.Write(format, url, text))}\">{Encode(CollectionPages.CopyLabelOf(format))}</button>")
-                    .Append($"<span>{Encode(CollectionLinkFormats.WhereOf(format))}</span>")
-                    .Append("</div>");
+                if (value is not null)
+                    parts.Add($"{name} <b>{Encode(value)}</b>");
             }
 
-            return html.Append("</div></details>").ToString();
+            Value("T/DIV", image.TimePerDivision);
+            Value("V/DIV", image.VoltsPerDivision);
+            Value("Trigger level", image.TriggerLevel);
+            Value("Expected reading:", image.ExpectedReading);
+
+            return string.Join(" | ", parts);
         }
 
         // ###########################################################################################
-        // WHAT CRT'S COMPONENT INFO WINDOW SAID OF THE CAPTURE'S COMPONENT (owner request, 2026-11-27: "show something like the
-        // component info window from the CRT application ... to get some context for this specific component and pin"; asked,
-        // "Also the drawn pinout"): its title, category line, description and purpose, CRT's own drawing of its pinout with the
-        // capture's pin marked (a picture CRT uploaded - CollectionImageEntry.PinoutSha256), and its pins with this capture's
-        // highlighted. Every word as CRT sent it, encoded. Empty when CRT sent nothing of it.
+        // "COMPONENT INFO" - WHAT CRT'S COMPONENT INFO WINDOW SAID OF THE CAPTURE'S COMPONENT (owner requests, 2026-11-27: "show
+        // something like the component info window from the CRT application ... to get some context for this specific component
+        // and pin"; asked, "Also the drawn pinout"; 2026-11-29: "Maybe have that as another popup?"): a button over the picture's
+        // top left corner opening a panel over the picture - a <details>, so it opens with no script; the script keeps it open
+        // from one capture to the next. Its headline "Component: <b>U21</b> | ...", its category line, description and purpose,
+        // CRT's own drawing of its pinout with the capture's pin marked (a picture CRT uploaded - CollectionImageEntry
+        // .PinoutSha256), and its pins with this capture's highlighted. Every word as CRT sent it, encoded. Empty - no button -
+        // when CRT sent nothing of it: a capture taken before CRT kept its component's facts (2026-11-27).
         // ###########################################################################################
+        public const string ComponentInfo = "Component info";
+
         private static string InfoOf(string siteBaseUrl, CollectionRecord collection, CollectionImageEntry image)
         {
             CollectionComponent? component = collection.ComponentOf(image);
@@ -328,9 +365,9 @@ namespace CRT.Server.Handlers.Collections
             if (component is null && image.PinoutSha256 is null)
                 return string.Empty;
 
-            var html = new StringBuilder("<aside class=\"info\">");
+            var html = new StringBuilder($"<details class=\"info-pop\"><summary class=\"btn\">{CollectionPages.ComponentInfo}</summary><aside class=\"info\">");
 
-            html.Append($"<h3>{Encode(component?.Title ?? image.ComponentLabel)}</h3>");
+            html.Append($"<h3>{CollectionPages.ComponentLineOf(collection, image)}</h3>");
 
             if (component?.CategoryLine is { } category)
                 html.Append($"<p class=\"muted\">{Encode(category)}</p>");
@@ -373,24 +410,7 @@ namespace CRT.Server.Handlers.Collections
                 html.Append("</tbody></table>");
             }
 
-            return html.Append("</aside>").ToString();
-        }
-
-        // "T/DIV 50us | V/DIV 2V | Trigger level 1V" - what was read back, the rest left out.
-        private static string SettingsText(string? timePerDivision, string? voltsPerDivision, string? triggerLevel)
-        {
-            var parts = new List<string>();
-
-            if (timePerDivision is not null)
-                parts.Add($"T/DIV {timePerDivision}");
-
-            if (voltsPerDivision is not null)
-                parts.Add($"V/DIV {voltsPerDivision}");
-
-            if (triggerLevel is not null)
-                parts.Add($"Trigger level {triggerLevel}");
-
-            return string.Join(" | ", parts);
+            return html.Append("</aside></details>").ToString();
         }
 
         // ###########################################################################################
@@ -456,7 +476,7 @@ namespace CRT.Server.Handlers.Collections
         // ###########################################################################################
         public static string SharingStoppedForGood(CollectionRecord collection) =>
             $"Its sharing was stopped, so its captures are not shown, and it stays so until it is deleted on " +
-            $"{CollectionRules.DateText(collection.DeleteAtUtc)}.";
+            $"{CollectionRules.DeleteDateText(collection.DeleteAtUtc)}.";
 
         private static string SharingStoppedTextOf(CollectionRecord collection) =>
             collection.OwnerKeyHash is null ? CollectionPages.SharingStoppedForGood(collection) : CollectionPages.SharingStoppedText;
@@ -577,7 +597,7 @@ namespace CRT.Server.Handlers.Collections
                     .Append($" | {CollectionPages.Counted(collection.ImageCount, "capture")}")
                     .Append($" | Shared {Encode(CollectionRules.DateText(collection.CreatedUtc))}")
                     // A date to come - as the page's own badge says it (code review, 2026-11-28: "Deleted on" read as gone).
-                    .Append($" | Will be deleted {Encode(CollectionRules.DateText(collection.DeleteAtUtc))}")
+                    .Append($" | Will be deleted {Encode(CollectionRules.DeleteDateText(collection.DeleteAtUtc))}")
                     .Append("</span></li>");
             }
 
@@ -622,68 +642,11 @@ namespace CRT.Server.Handlers.Collections
                    $"<a href=\"{Encode(page)}\">Keep it</a></p></form>";
         }
 
-        // ###########################################################################################
-        // One capture: its headline, its picture as a THUMBNAIL beside its settings, what it should read and the owner's note - no
-        // picture large on the page itself (owner request, 2026-11-28: "it should not show any large images - only the
-        // thumbnails"); the thumbnail opens the viewer.
-        // ###########################################################################################
-        private static string CaptureSection(
-            string siteBaseUrl,
-            CollectionRecord collection,
-            CollectionImageRecord capture,
-            string anchor,
-            string? previous,
-            string? next)
-        {
-            CollectionImageEntry image = capture.Entry;
-            string where = CollectionRules.WhereOf(image);
-            var html = new StringBuilder();
-
-            html.Append($"<section class=\"panel capture\" id=\"{anchor}\">");
-            html.Append($"<h2>{CollectionPages.HeadlineOf(collection, image)}");
-
-            if (CollectionPages.PinLineOf(image) is { Length: > 0 } pinLine)
-                html.Append($" <span class=\"signal\">{Encode(pinLine)}</span>");
-
-            // The thumbnail opens the viewer (Viewers), as the grid's cards do.
-            html.Append("</h2><div class=\"capture-body\">");
-            html.Append($"<a class=\"framed capture-thumb\" href=\"#{CollectionPages.ViewerId(anchor)}\" aria-label=\"{Encode($"Open {where} large")}\">")
-                .Append($"<img src=\"{Encode(CollectionPages.ImageUrl(siteBaseUrl, collection.Id, image.Sha256))}\" width=\"{capture.Width}\" height=\"{capture.Height}\" loading=\"lazy\" alt=\"{Encode($"Oscilloscope capture of {where}")}\">")
-                .Append("</a>");
-
-            html.Append("<div class=\"capture-facts\">");
-            html.Append("<table class=\"settings\"><tbody>");
-            html.Append(CollectionPages.SettingRow("T/DIV", image.TimePerDivision));
-            html.Append(CollectionPages.SettingRow("V/DIV", image.VoltsPerDivision));
-            html.Append(CollectionPages.SettingRow("Trigger level", image.TriggerLevel));
-            html.Append("</tbody></table>");
-
-            if (image.ExpectedReading is { } reading)
-                html.Append($"<p><b>Expected reading:</b> {Encode(reading)}</p>");
-
-            if (image.Caption is { } caption)
-                html.Append($"<p class=\"text\">{Encode(caption)}</p>");
-
-            html.Append("</div></div>");
-
-            html.Append("<p class=\"steps\">");
-            html.Append(previous is null ? "Previous" : $"<a href=\"#{previous}\">Previous</a>");
-            html.Append(" | <a href=\"#top\">Top</a> | ");
-            html.Append(next is null ? "Next" : $"<a href=\"#{next}\">Next</a>");
-            html.Append("</p></section>");
-
-            return html.ToString();
-        }
-
         private static string Hidden(string name, string? value) => $"<input type=\"hidden\" name=\"{name}\" value=\"{Encode(value)}\">";
 
         // The page's path on the site, as a sign-in returns to it ("/crt-test/collections/<id>" on the test instance).
         public static string PagePath(string siteBaseUrl, string id) =>
             $"{Accounts.WebSessions.PathOf(siteBaseUrl)}{CollectionRoutes.PagePath}/{id}";
-
-        // A setting of the capture, as read back from the oscilloscope.
-        private static string SettingRow(string name, string? value) =>
-            $"<tr><th>{Encode(name)}</th><td>{(value is null ? "<span class=\"muted\">not read</span>" : Encode(value))}</td></tr>";
 
         // A forum link as shown: its host and path, no scheme.
         private static string LinkText(string link) =>
@@ -757,6 +720,7 @@ namespace CRT.Server.Handlers.Collections
             ".container{max-width:1200px;margin:0 auto;padding:calc(var(--topbar-h) + 18px) 18px 10px}" +
             ".panel{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px 22px;margin:0 0 18px}" +
             "h1{font-size:1.5em;margin:0 0 6px;line-height:1.25}h2{font-size:1.15em;margin:0 0 10px}h3{font-size:1em;margin:0 0 8px}p{margin:0 0 12px}" +
+            "h1.board{font-size:1.75em;font-weight:400}h1.board b{font-weight:750}h2.headline{font-size:1.25em;font-weight:650;margin:0 0 10px;overflow-wrap:anywhere}" +
             ".lead{font-size:1.1em}.facts{color:var(--muted);font-size:.9em}.muted{color:var(--muted)}" +
             "code{font-size:.95em;background:rgba(2,132,199,.08);border:1px solid rgba(2,132,199,.18);padding:1px 6px;border-radius:999px;color:var(--link)}" +
             ".text{white-space:pre-wrap;overflow-wrap:anywhere}.discussion{overflow-wrap:anywhere}" +
@@ -765,22 +729,19 @@ namespace CRT.Server.Handlers.Collections
             ".card{margin:0;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow);" +
             "transition:transform 140ms ease,box-shadow 140ms ease,border-color 140ms ease}" +
             ".card:hover{transform:translateY(-2px);box-shadow:0 16px 38px rgba(15,23,42,.26);border-color:var(--border2)}" +
-            ".thumb{display:block;padding:12px 12px 0}.framed{display:block}" +
-            ".thumb-img,.framed img{display:block;width:100%;height:auto;aspect-ratio:5/3;object-fit:contain;background:#0b1220;border-radius:12px;" +
+            ".thumb{display:block;padding:12px 12px 0}" +
+            ".thumb-img{display:block;width:100%;height:auto;aspect-ratio:5/3;object-fit:contain;background:#0b1220;border-radius:12px;" +
             "border:1px solid rgba(15,23,42,.18);box-shadow:inset 0 0 0 1px rgba(255,255,255,.35),0 8px 18px rgba(15,23,42,.18)}" +
             ".caption{padding:10px 12px 14px;font-size:13px;color:var(--text);border-top:1px solid var(--border);margin-top:12px}" +
             ".cap-title{display:block;font-weight:650;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text);text-decoration:none}" +
             ".cap-title:hover{text-decoration:underline}" +
             ".cap-sub{display:block;margin-top:4px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
-            ".signal{color:var(--muted);font-weight:normal}" +
+            ".cap-note{margin-top:6px;font-size:12px;line-height:1.35;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;" +
+            "display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;line-clamp:5;overflow:hidden}" +
             ".flag{display:inline-block;font-size:.75em;font-weight:600;color:var(--red);border:1px solid var(--red);border-radius:10px;padding:0 8px;vertical-align:middle}" +
             ".badge{display:inline-block;font-size:.75em;font-weight:600;color:#fff;background:var(--link);border-radius:10px;padding:0 8px;vertical-align:middle}" +
-            "figure{margin:0}.capture-body{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px;margin-bottom:12px}" +
-            ".capture-thumb{flex:0 0 240px;max-width:100%}.capture-facts{flex:1 1 260px;min-width:0}.capture-facts>:last-child{margin-bottom:0}" +
-            ".settings{border-collapse:collapse;margin-bottom:12px}.settings th,.settings td{text-align:left;padding:4px 14px 4px 0}" +
-            ".steps{font-size:.9em;color:var(--muted);margin:0}.signedin{font-size:.9em;color:var(--muted);margin:0 0 12px}" +
+            "figure{margin:0}.signedin{font-size:.9em;color:var(--muted);margin:0 0 12px}" +
             ".actions{font-size:.9em;margin:4px 0 0}" +
-            "label{display:block;font-weight:600;margin:8px 0 4px}" +
             "button{padding:6px 14px;font:inherit;color:#fff;background:var(--go);border:0;border-radius:8px;cursor:pointer}" +
             "button.danger{background:var(--red)}button.link{padding:0;color:var(--link);background:none;text-decoration:underline;border-radius:0}" +
             ".errors{border:1px solid var(--red);color:#8f2f2f;background:rgba(188,84,84,.08);border-radius:8px;padding:8px 12px;margin:8px 0}.errors p{margin:0}" +
@@ -796,9 +757,7 @@ namespace CRT.Server.Handlers.Collections
             ".close{position:absolute;top:10px;right:10px;z-index:1;width:40px;height:40px;display:grid;place-items:center;border-radius:12px;" +
             "border:1px solid var(--border);background:rgba(255,255,255,.9);color:var(--text);font-size:22px;line-height:1;text-decoration:none}" +
             ".close:hover{border-color:var(--border2)}" +
-            ".vbody{display:grid;grid-template-columns:minmax(0,1fr) 380px;grid-template-rows:minmax(0,1fr);flex:1 1 auto;min-height:0}" +
-            ".vbody.wide{grid-template-columns:minmax(0,1fr)}" +
-            ".viewer{position:relative;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);min-height:0;min-width:0}" +
+            ".viewer{position:relative;flex:1 1 auto;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);min-height:0;min-width:0}" +
             ".zone{position:absolute;z-index:1;display:flex;align-items:center;color:rgba(15,23,42,.7);text-decoration:none;transition:background 120ms ease}" +
             ".zone span{display:grid;place-items:center;width:44px;height:44px;padding-bottom:4px;border-radius:50%;font-size:34px;line-height:1;" +
             "color:var(--text);background:rgba(255,255,255,.82);border:1px solid var(--border2);box-shadow:0 4px 14px rgba(0,0,0,.35)}" +
@@ -810,8 +769,14 @@ namespace CRT.Server.Handlers.Collections
             ".zone-right:hover{background:linear-gradient(270deg,rgba(15,23,42,.14),transparent)}" +
             ".zone-top:hover{background:linear-gradient(180deg,rgba(15,23,42,.12),transparent)}" +
             ".zone-bottom:hover{background:linear-gradient(0deg,rgba(15,23,42,.12),transparent)}" +
-            ".info{overflow:auto;padding:16px 18px;border-left:1px solid var(--border);background:var(--card2);font-size:14px}" +
-            ".info h3{font-size:1.05em;margin:0 0 4px;padding-right:46px}.info p{margin:0 0 8px}" +
+            // "Component info": its button over the picture's top left corner, its panel over the picture under it - clear of the
+            // close button in the top right.
+            ".info-pop>summary{position:absolute;top:14px;left:14px;z-index:3;list-style:none;cursor:pointer;background:rgba(255,255,255,.92);" +
+            "box-shadow:0 4px 14px rgba(0,0,0,.25)}.info-pop>summary::-webkit-details-marker{display:none}" +
+            ".info-pop[open]>summary{background:#fff;border-color:rgba(2,132,199,.5)}" +
+            ".info{position:absolute;z-index:3;top:62px;left:14px;bottom:14px;width:min(420px,calc(100% - 28px));overflow:auto;padding:14px 16px;" +
+            "background:var(--card2);border:1px solid var(--border2);border-radius:12px;box-shadow:var(--shadow);font-size:14px}" +
+            ".info h3{font-size:1.05em;font-weight:400;margin:0 0 4px}.info p{margin:0 0 8px}" +
             ".info .pinout{display:block;max-width:100%;height:auto;margin:10px auto;border-radius:8px;border:1px solid var(--border)}" +
             ".pins{border-collapse:collapse;width:100%;font-size:12px;margin-top:6px}" +
             ".pins th,.pins td{text-align:left;padding:3px 6px;border-bottom:1px solid var(--border);vertical-align:top}" +
@@ -820,42 +785,39 @@ namespace CRT.Server.Handlers.Collections
             "background:radial-gradient(900px 600px at 30% 20%,rgba(14,165,233,.14),transparent 60%),linear-gradient(180deg,rgba(2,6,23,.06),rgba(2,6,23,.02))}" +
             ".stage img{width:100%;height:100%;object-fit:contain;border-radius:12px;background:#0b1220;border:1px solid rgba(15,23,42,.22);" +
             "box-shadow:inset 0 0 0 1px rgba(255,255,255,.25),0 18px 45px rgba(15,23,42,.24)}" +
-            ".modal .footer{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px;padding:12px 14px;border-top:1px solid var(--border);color:var(--muted);font-size:13px}" +
-            ".modal .title{grid-column:2;justify-self:center;text-align:center;display:flex;flex-direction:column;gap:2px;min-width:0}" +
-            ".m-name{color:var(--text);font-weight:750;font-size:14px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
-            ".m-time{color:var(--muted);font-size:12px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
-            ".modal .actions{grid-column:3;justify-self:end;display:flex;align-items:center;gap:10px;margin:0;font-size:13px}" +
+            ".modal .footer{display:flex;align-items:flex-start;gap:14px;padding:12px 14px;border-top:1px solid var(--border);color:var(--muted);font-size:13px}" +
+            ".modal .title{flex:1 1 auto;display:flex;flex-direction:column;gap:3px;min-width:0}" +
+            ".m-headline{color:var(--text);font-weight:750;font-size:15px;line-height:1.25;overflow-wrap:anywhere}" +
+            ".m-name{color:var(--text);font-size:14px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+            ".m-time{color:var(--muted);font-size:12px;line-height:1.35}.m-time b{color:var(--text)}" +
+            ".m-note{color:var(--text);font-size:13px;line-height:1.35;white-space:pre-wrap;overflow-wrap:anywhere;max-height:5.4em;overflow:auto}" +
+            ".modal .actions{flex:0 0 auto;display:flex;align-items:center;gap:10px;margin:0;font-size:13px}" +
             "button.btn{font:inherit;font-weight:650;cursor:pointer}" +
-            ".share{position:relative}.share>summary{list-style:none;cursor:pointer}.share>summary::-webkit-details-marker{display:none}" +
-            ".share-panel{position:absolute;right:0;bottom:calc(100% + 8px);z-index:3;width:380px;display:grid;gap:6px;padding:12px;" +
-            "background:#fff;border:1px solid var(--border2);border-radius:12px;box-shadow:var(--shadow)}" +
-            ".share-panel label{margin:0;font-size:12px}" +
-            ".share-url{width:100%;padding:6px 8px;font:12px ui-monospace,Consolas,monospace;color:var(--text);border:1px solid var(--border2);border-radius:6px}" +
-            ".share-way{display:grid;grid-template-columns:150px 1fr;align-items:center;gap:8px}.share-way .btn{width:100%;padding-left:6px;padding-right:6px}" +
-            ".share-way span{font-size:12px;line-height:1.3;color:var(--muted)}" +
             "@media (max-width:720px){.topbar{position:static;height:auto;grid-template-columns:1fr;justify-items:center;padding:10px 14px;gap:8px}" +
             ".brand,.meta,.header-actions{grid-column:1;justify-self:center;align-items:center;text-align:center}.meta{white-space:normal}" +
             ".container{padding:14px 10px 6px}html{scroll-padding-top:12px}.panel{padding:14px}" +
             "footer{width:calc(100% - 20px)}.dialog{width:96vw;height:96vh;margin:2vh auto}.zone span{width:34px;height:34px;font-size:26px}" +
-            ".vbody{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,55%) minmax(0,45%)}.vbody.wide{grid-template-rows:minmax(0,1fr)}" +
-            ".info{border-left:0;border-top:1px solid var(--border)}" +
-            ".modal .footer{grid-template-columns:1fr;justify-items:center}.modal .title,.modal .actions{grid-column:1;justify-self:center}" +
-            // A phone's "Link" stands left of the middle, so a panel centred on it ran off the screen: the screen's middle instead.
-            ".share-panel{position:fixed;left:50%;top:50%;right:auto;bottom:auto;transform:translate(-50%,-50%);width:min(380px,92vw)}}";
+            ".modal .footer{flex-direction:column;align-items:stretch}.modal .actions{justify-content:center;flex-wrap:wrap}}";
 
         public static readonly string StyleHash =
             "sha256-" + Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(CollectionPages.Css)));
 
         // ###########################################################################################
         // THE PAGE'S ONE SCRIPT - what the viewer cannot do in CSS (owner requests, 2026-11-27): Esc closes it; Left and Up go to
-        // the previous capture, Right and Down to the next, and so does the WHEEL - one step per turn, at most one every 350 ms,
-        // never over the component's facts, which scroll; and "Copy as ..." puts its data-copy on the clipboard, saying
-        // "Copied". Nothing else: the viewer itself is CSS (:target) and works without it. Fixed text, nothing anybody typed in
-        // it - the words copied are the button's attribute, encoded on the page - and allowed by its hash alone (ScriptHash).
-        // The address is REPLACED, so the keys and the wheel leave no trail of captures for "Back" to walk through.
+        // the previous capture, Right and Down to the next, and so does the WHEEL, never over the component's facts, which
+        // scroll; "Copy link" puts its data-copy on the clipboard, saying "Copied"; and "Component info" open on one capture
+        // stays open on the next. Nothing else: the viewer itself is CSS (:target) and works without it. Fixed text, nothing
+        // anybody typed in it - the words copied are the button's attribute, encoded on the page - and allowed by its hash alone
+        // (ScriptHash). The address is REPLACED, so the keys and the wheel leave no trail of captures for "Back" to walk through.
+        //
+        // *** THE WHEEL GOES A CAPTURE A TURN OF IT, AS CRT'S COMPONENT INFO WINDOW GOES THROUGH ITS IMAGES (owner request,
+        // 2026-11-29: "If I scroll now an entire scrolldown with the wheel, it will only scroll one image" - one step every 350 ms
+        // until then). *** A mouse's turn is a wheel event of 50 pixels or more in every browser (a line counted as 33, a page as
+        // 600), and steps at once; a touchpad's many small ones are added up, a capture every 120 pixels, the sum started again
+        // after a pause or a turn the other way.
         // ###########################################################################################
         public const string Script =
-            "(function(){var last=0;" +
+            "(function(){var sum=0,last=0,info=false;" +
             "function open(){return document.querySelector(\".modal:target\");}" +
             "function go(m,s){var l=m.querySelector(s);if(!l)return false;location.replace(l.getAttribute(\"href\"));return true;}" +
             "document.addEventListener(\"keydown\",function(e){var m=open();if(!m||e.altKey||e.ctrlKey||e.metaKey)return;" +
@@ -863,8 +825,13 @@ namespace CRT.Server.Handlers.Collections
             "var s=e.key===\"Escape\"?\".close\":(e.key===\"ArrowRight\"||e.key===\"ArrowDown\")?\".next\":(e.key===\"ArrowLeft\"||e.key===\"ArrowUp\")?\".prev\":null;" +
             "if(s&&go(m,s))e.preventDefault();});" +
             "document.addEventListener(\"wheel\",function(e){var m=open();if(!m||e.ctrlKey||e.deltaY===0)return;" +
-            "if(e.target.closest&&e.target.closest(\".info,.share-panel\"))return;e.preventDefault();" +
-            "var now=Date.now();if(now-last<350)return;last=now;go(m,e.deltaY>0?\".next\":\".prev\");},{passive:false});" +
+            "if(e.target.closest&&e.target.closest(\".info\"))return;e.preventDefault();" +
+            "var d=e.deltaY*(e.deltaMode===1?33:e.deltaMode===2?600:1),now=Date.now();" +
+            "if(now-last>300||(d>0)!==(sum>0))sum=0;last=now;" +
+            "if(Math.abs(d)>=50){sum=0;go(m,d>0?\".next\":\".prev\");return;}" +
+            "sum+=d;if(Math.abs(sum)>=120){go(m,sum>0?\".next\":\".prev\");sum=0;}},{passive:false});" +
+            "document.addEventListener(\"toggle\",function(e){var t=e.target;if(t.classList&&t.classList.contains(\"info-pop\"))info=t.open;},true);" +
+            "window.addEventListener(\"hashchange\",function(){var m=open(),p=m&&m.querySelector(\".info-pop\");if(p&&p.open!==info)p.open=info;});" +
             "document.addEventListener(\"click\",function(e){var b=e.target.closest&&e.target.closest(\"[data-copy]\");" +
             "if(!b||!navigator.clipboard)return;var w=b.textContent;navigator.clipboard.writeText(b.getAttribute(\"data-copy\"))" +
             ".then(function(){b.textContent=\"Copied\";setTimeout(function(){b.textContent=w;},1500);});});})();";

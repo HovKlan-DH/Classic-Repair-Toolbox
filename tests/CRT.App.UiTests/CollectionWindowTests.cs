@@ -171,6 +171,56 @@ public sealed class CollectionWindowTests : IDisposable
         });
     }
 
+    // Owner requests, 2026-11-29: "For each image, then do have an editable headline", "make that pin number editable in the
+    // collection", "do bold the values for "T/DIV" + "V/DIV" + "Trigger level"". A capture taken over a picture has no pin: the pin
+    // typed takes its signal and reading from the component's pins, the row's words follow at once, and both go with "Share".
+    [Fact]
+    public void A_capture_s_headline_and_pin_are_typed_its_signal_following_the_pin()
+    {
+        LocalCollection made = this.thisStore.Create("Commodore 128", "310378 (Open128)", null, "VIC", DateTimeOffset.UtcNow)!;
+        CollectionComponent vic = new("U21", "U21 | VIC-II | 8566", null, null, null, [new CollectionPin("12", "/RAS", "Output", null, "Pulsing")]);
+        LocalCollection collection = this.thisStore.AddCapture(
+            made.LocalId,
+            CRT.Data.Tests.TestPng.Rgb(16, 10),
+            new LocalCapture { ComponentLabel = "U21", TimePerDivision = "50us", TriggerLevel = "1.5V", Component = vic, CapturedUtc = DateTimeOffset.UtcNow }).Collection!;
+
+        UiTest.Run(() =>
+        {
+            CollectionWindow window = this.Window(collection);
+            CollectionCaptureRow row = Assert.Single(window.RowsForTests);
+
+            Assert.Equal("Component: <b>U21</b> | <b>VIC-II</b> | <b>8566</b>", row.ComponentLine);
+            Assert.Equal("T/DIV <b>50us</b> | V/DIV not read | Trigger level <b>1.5V</b>", row.Settings);
+            Assert.Equal((null, null, string.Empty), (row.Headline, row.Pin, row.Signal));
+
+            row.Headline = "  Stays low after reset ";
+            row.Pin = "12";
+
+            Assert.True(window.SaveEdits());
+
+            LocalCapture kept = Assert.Single(this.thisStore.Find(collection.LocalId)!.Captures);
+
+            Assert.Equal(("Stays low after reset", "12", "/RAS", "Pulsing"), (kept.Headline, kept.Pin, kept.SignalName, kept.ExpectedReading));
+            Assert.Equal("- /RAS", row.Signal);
+            Assert.EndsWith(" | Expected reading: <b>Pulsing</b>", row.Settings, StringComparison.Ordinal);
+
+            CollectionImageEntry sent = Assert.Single(CollectionSharing.RequestOf(this.thisStore.Find(collection.LocalId)!, DateTimeOffset.UtcNow.AddDays(2)).Images);
+
+            Assert.Equal(("Stays low after reset", "12", "/RAS"), (sent.Headline, sent.Pin, sent.SignalName));
+
+            // The rows draw the settings and the component bold.
+            window.Show();
+            window.UpdateLayout();
+
+            TextBlock settings = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window)
+                .OfType<TextBlock>()
+                .Single(block => BoldRuns.TextOf(block).StartsWith("T/DIV ", StringComparison.Ordinal));
+
+            Assert.Equal(["50us", "1.5V", "Pulsing"], BoldRuns.BoldPiecesOf(settings));
+            window.Close();
+        });
+    }
+
     // ###########################################################################################
     // *** "SHARE" NEEDS NO ACCOUNT: THE COLLECTION'S KEY IS MADE AND KEPT HERE (owner decision, 2026-11-28). *** Sent with the
     // share, the page made kept - and the window says the page is this computer's alone (owner request, the same day: "It must
@@ -206,7 +256,7 @@ public sealed class CollectionWindowTests : IDisposable
             // changed too, as every share counts its time again, the date bold.
             Assert.Equal("Update share", window.ShareButton.Content);
             Assert.True(window.ShareButton.IsEnabled);
-            string deleteAt = CollectionRules.DateText(kept.DeleteAtUtc!.Value);
+            string deleteAt = CollectionRules.DeleteDateText(kept.DeleteAtUtc!.Value);
             Assert.Equal(
                 $"Its page is deleted on {deleteAt}. Clicking \"Update share\" will update the deletion day.",
                 BoldRuns.TextOf(window.DeleteDateText));
@@ -517,7 +567,7 @@ public sealed class CollectionWindowTests : IDisposable
             string note = CollectionWindow.EarlierPageNote(collection.DeleteAtUtc!.Value, collection.PageUrl);
             Assert.EndsWith(note, CollectionWindow.SharedStateLine(kept, changedSinceShared: false), StringComparison.Ordinal);
             Assert.EndsWith(
-                $"and its page from the server? Its old page stays on the server until {CollectionRules.DateText(collection.DeleteAtUtc.Value)} - CRT can no longer take it down.",
+                $"and its page from the server? Its old page stays on the server until {CollectionRules.DeleteDateText(collection.DeleteAtUtc.Value)} - CRT can no longer take it down.",
                 CollectionWindow.DeleteQuestionOf(kept, DateTimeOffset.UtcNow),
                 StringComparison.Ordinal);
         });
@@ -587,7 +637,7 @@ public sealed class CollectionWindowTests : IDisposable
 
             window.AskToDelete();
             Assert.Equal(
-                $"Delete [No picture] from this computer? Its old page stays on the server until {CollectionRules.DateText(collection.DeleteAtUtc!.Value)} - CRT can no longer take it down.",
+                $"Delete [No picture] from this computer? Its old page stays on the server until {CollectionRules.DeleteDateText(collection.DeleteAtUtc!.Value)} - CRT can no longer take it down.",
                 window.DeleteQuestionText.Text);
 
             await window.DeleteAsync();

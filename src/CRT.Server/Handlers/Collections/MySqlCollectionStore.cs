@@ -6,7 +6,7 @@ using MySqlConnector;
 namespace CRT.Server.Handlers.Collections
 {
     // ###########################################################################################
-    // ICollectionStore on MySQL (migrations 0025-0032). An I/O boundary like the other MySql* stores - the rules are
+    // ICollectionStore on MySQL (migrations 0025-0033). An I/O boundary like the other MySql* stores - the rules are
     // CollectionFlows', tested against a fake.
     // ###########################################################################################
     public sealed class MySqlCollectionStore : ICollectionStore
@@ -18,7 +18,7 @@ namespace CRT.Server.Handlers.Collections
 
         private const string ImageColumns =
             "position, sha256, width, height, component_label, pin, signal_name, expected_reading, time_per_division, " +
-            "volts_per_division, trigger_level, caption, captured_utc, pinout_sha256";
+            "volts_per_division, trigger_level, caption, captured_utc, pinout_sha256, headline";
 
         private readonly string thisConnectionString;
 
@@ -540,7 +540,7 @@ namespace CRT.Server.Handlers.Collections
                 insert.Transaction = transaction;
                 insert.CommandText =
                     $"INSERT INTO collection_images (collection_id, {ImageColumns}) VALUES " +
-                    "(@id, @position, @sha, @width, @height, @label, @pin, @signal, @reading, @tdiv, @vdiv, @trigger, @caption, @captured, @pinout);";
+                    "(@id, @position, @sha, @width, @height, @label, @pin, @signal, @reading, @tdiv, @vdiv, @trigger, @caption, @captured, @pinout, @headline);";
                 insert.Parameters.AddWithValue("@id", collection.Id);
                 insert.Parameters.AddWithValue("@position", position);
                 insert.Parameters.AddWithValue("@sha", entry.Sha256);
@@ -556,6 +556,7 @@ namespace CRT.Server.Handlers.Collections
                 insert.Parameters.AddWithValue("@caption", (object?)entry.Caption ?? DBNull.Value);
                 insert.Parameters.AddWithValue("@captured", (object?)entry.CapturedUtc?.UtcDateTime ?? DBNull.Value);
                 insert.Parameters.AddWithValue("@pinout", (object?)entry.PinoutSha256 ?? DBNull.Value);
+                insert.Parameters.AddWithValue("@headline", (object?)entry.Headline ?? DBNull.Value);
 
                 await insert.ExecuteNonQueryAsync(cancellationToken);
             }
@@ -606,7 +607,8 @@ namespace CRT.Server.Handlers.Collections
                 MySqlCollectionStore.Text(reader, 10),
                 MySqlCollectionStore.Text(reader, 11),
                 reader.IsDBNull(12) ? null : MySqlCollectionStore.Utc(reader.GetDateTime(12)),
-                MySqlCollectionStore.Text(reader, 13));
+                MySqlCollectionStore.Text(reader, 13),
+                MySqlCollectionStore.Text(reader, 14));
 
             return new CollectionImageRecord(entry, reader.GetInt32(2), reader.GetInt32(3));
         }

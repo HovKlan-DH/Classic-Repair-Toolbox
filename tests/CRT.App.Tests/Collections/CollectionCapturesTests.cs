@@ -12,11 +12,11 @@ public sealed class CollectionCapturesTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 26, 12, 0, 0, TimeSpan.Zero);
 
-    private static ComponentImageEntry Baseline(string pin = "12") => new()
+    private static ComponentImageEntry Baseline(string pin = "12", string name = "/RAS") => new()
     {
         BoardLabel = " U7 ",
         Pin = pin,
-        Name = "/RAS",
+        Name = name,
         ExpectedOscilloscopeReading = "Pulsing",
         File = "Scope baseline/U7_12_RAS.png",
         TimeDiv = "100us",
@@ -51,10 +51,69 @@ public sealed class CollectionCapturesTests
         Assert.Null(CollectionCaptures.CaptureOf(Baseline(), null, null, null, Now).TimePerDivision);
     }
 
-    // A component's picture (no pin) shown as the capture was taken is of no pin.
+    // A component's picture (no pin) shown as the capture was taken is of no pin - and its name is no signal, nor has it a
+    // reading (2026-11-29: the owner's captures over the "Pinout" picture read "U21 - Pinout").
     [Fact]
-    public void A_capture_taken_over_a_picture_is_of_no_pin() =>
-        Assert.Null(CollectionCaptures.CaptureOf(Baseline(pin: string.Empty), null, null, null, Now).Pin);
+    public void A_capture_taken_over_a_picture_is_of_no_pin_signal_or_reading()
+    {
+        LocalCapture capture = CollectionCaptures.CaptureOf(Baseline(pin: string.Empty, name: "Pinout"), null, null, null, Now);
+
+        Assert.Equal((null, null, null), (capture.Pin, capture.SignalName, capture.ExpectedReading));
+    }
+
+    // ---- The pin typed in the collection window (owner request, 2026-11-29: "make that pin number editable") ------------
+
+    private static readonly CollectionComponent VicWithPins = new(
+        "U7", "U7 | VIC-II | 6569", null, null, null,
+        [new CollectionPin("12", "/RAS", "Output", "RAS", "Pulsing"), new CollectionPin("11", "AEC", "Output", null, "High\nLow [64K]"), new CollectionPin("7", null, "Input", null, null)]);
+
+    // A pin typed takes its signal and reading from what the component's pin list said of it as it was captured.
+    [Fact]
+    public void A_pin_typed_takes_its_signal_and_reading_from_the_component_s_pins()
+    {
+        LocalCapture overPicture = CollectionCaptures.CaptureOf(Baseline(pin: string.Empty), null, VicWithPins, null, Now);
+
+        LocalCapture typed = CollectionCaptures.WithPin(overPicture, " 12 ");
+
+        Assert.Equal(("12", "/RAS", "Pulsing"), (typed.Pin, typed.SignalName, typed.ExpectedReading));
+    }
+
+    // Another pin of a baseline's capture: what belonged to the old pin goes - a pin the list does not name, or names without a
+    // signal, has none; readings that differ (several lines) are no one reading.
+    [Fact]
+    public void Another_pin_lets_go_of_the_old_pin_s_signal_and_reading()
+    {
+        LocalCapture capture = CollectionCaptures.CaptureOf(Baseline(), null, VicWithPins, null, Now);
+
+        Assert.Equal(("11", "AEC", (string?)null), Fields(CollectionCaptures.WithPin(capture, "11")));
+        Assert.Equal(("7", (string?)null, (string?)null), Fields(CollectionCaptures.WithPin(capture, "7")));
+        Assert.Equal(("40", (string?)null, (string?)null), Fields(CollectionCaptures.WithPin(capture, "40")));
+        Assert.Equal(((string?)null, (string?)null, (string?)null), Fields(CollectionCaptures.WithPin(capture, "  ")));
+
+        // No component told of: the pin alone.
+        Assert.Equal(("13", (string?)null, (string?)null), Fields(CollectionCaptures.WithPin(capture with { Component = null }, "13")));
+
+        static (string?, string?, string?) Fields(LocalCapture changed) => (changed.Pin, changed.SignalName, changed.ExpectedReading);
+    }
+
+    // The same pin, however it is typed, changes nothing - a baseline's own signal name stays.
+    [Fact]
+    public void The_same_pin_again_changes_nothing()
+    {
+        LocalCapture capture = CollectionCaptures.CaptureOf(Baseline(pin: "1A"), null, VicWithPins, null, Now);
+
+        Assert.Same(capture, CollectionCaptures.WithPin(capture, " 1a "));
+    }
+
+    // A headline is one line, trimmed, at most what the server takes; nothing typed is none.
+    [Fact]
+    public void A_headline_typed_is_one_line_at_most_its_length()
+    {
+        Assert.Equal("Stays low after reset", CollectionCaptures.HeadlineOf(" Stays low\r\nafter reset "));
+        Assert.Equal("Stays low after", CollectionCaptures.HeadlineOf("Stays low\nafter"));
+        Assert.Null(CollectionCaptures.HeadlineOf("   "));
+        Assert.Equal(CollectionRules.MaximumHeadlineLength, CollectionCaptures.HeadlineOf(new string('H', 500))!.Length);
+    }
 
     // The oscilloscope as the "Oscilloscope" tab lists it - vendor and model - its vendor said once (owner request, 2026-11-28:
     // "the oscilloscope brand and model should be shown").

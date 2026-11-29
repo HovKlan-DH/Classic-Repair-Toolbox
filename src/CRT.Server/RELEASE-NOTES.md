@@ -15,6 +15,19 @@ next push. The sections from 10.4.1 down to 1.0.0 were written from VERSION.md's
 - Plain ASCII punctuation.
 -->
 
+# 18.1.0, 2026-November-29
+--------------------------
+- A collection's page has the board as its headline - "Board:" with the hardware and the board in bold - and the collection's own title under it
+- The page shows only the thumbnails, each with its headline, its pin and its note - the larger pictures under them are gone
+- Each capture may have a headline of its own, typed in CRT, shown over it - else it is headed by its component as before
+- A capture opened large says "Component:" with its component, its pin and settings with the values in bold, and its note
+- "Component info" opens the component's facts and pins over the picture, so the picture keeps the whole width
+- "Copy link" on a capture opened large copies its own link - the choice of four link formats is gone
+- The mouse wheel goes to the next or previous capture a turn at a time, as fast as it is turned
+- The arrows say "Previous image" and "Next image"
+- A collection goes once the deletion date it shows has ended, never during that day - the collections shared already too
+- The link preview a forum shows no longer says "shared with Classic Repair Toolbox"
+
 # 18.0.0, 2026-November-28
 --------------------------
 - For IPv6, the collections' daily limits - and their own and their pages' limits of requests an hour - count a whole household's network, no longer each part of it

@@ -99,18 +99,67 @@ public sealed class CollectionSharingTests
     }
 
     // Owner decision, 2026-11-27: "every time the user shares it again, it resets its time" - counted from every share, whatever
-    // the last share sent.
+    // the last share sent - and gone once its last day has ended (owner request, 2026-11-29: "if the deletion date says
+    // 2026-Nov-20, then it should be deleted at earliest at 2026-Nov-21").
     [Fact]
-    public void The_deletion_date_is_the_choice_counted_from_the_share()
+    public void The_deletion_date_is_the_choice_counted_from_the_share_to_the_end_of_its_last_day()
     {
         LocalCollection collection = Collection() with { Lifetime = "1w" };
+        DateTimeOffset weekOn = new(2026, 12, 4, 0, 0, 0, TimeSpan.Zero);
+        DateTimeOffset yearOn = new(2027, 11, 27, 0, 0, 0, TimeSpan.Zero);
 
-        Assert.Equal(Now.AddDays(7), CollectionSharing.DeleteAtFor(collection, Now));
-        Assert.Equal(Now.AddDays(7), CollectionSharing.DeleteAtFor(collection with { DeleteAtUtc = Now.AddMonths(1) }, Now));
-        Assert.Equal(Now.AddYears(1), CollectionSharing.DeleteAtFor(collection with { Lifetime = "5y" }, Now));
+        Assert.Equal(weekOn, CollectionSharing.DeleteAtFor(collection, Now));
+        Assert.Equal(weekOn, CollectionSharing.DeleteAtFor(collection with { DeleteAtUtc = Now.AddMonths(1) }, Now));
+        Assert.Equal(yearOn, CollectionSharing.DeleteAtFor(collection with { Lifetime = "5y" }, Now));
 
         // "6 months" is no choice since 2026-11-28 (owner request: "1 day, 1 week, 1 month, 1 year") - kept, it reads as a year.
-        Assert.Equal(Now.AddYears(1), CollectionSharing.DeleteAtFor(collection with { Lifetime = "6m" }, Now));
+        Assert.Equal(yearOn, CollectionSharing.DeleteAtFor(collection with { Lifetime = "6m" }, Now));
+    }
+
+    // A capture's own headline goes with it (owner request, 2026-11-29), and a headline typed since it was shared is a change.
+    [Fact]
+    public void A_capture_s_headline_is_sent_and_a_new_one_is_a_change()
+    {
+        LocalCollection collection = Collection(Capture("U7", "12") with { Headline = "Stays low" }) with
+        {
+            OwnerKey = new string('c', CollectionRules.OwnerKeyLength),
+            ServerId = "k7mq3x9vbn2p",
+            DeleteAtUtc = Now.AddYears(1)
+        };
+
+        CollectionContentRequest request = CollectionSharing.RequestOf(collection, Now.AddYears(1));
+
+        Assert.Equal("Stays low", request.Images[0].Headline);
+
+        LocalCollection shared = collection with { SharedContentHash = CollectionSharing.ContentHash(request) };
+
+        Assert.False(CollectionSharing.HasChangesNotShared(shared));
+        Assert.True(CollectionSharing.HasChangesNotShared(shared with { Captures = [shared.Captures[0] with { Headline = "Pulses" }] }));
+        Assert.True(CollectionSharing.HasChangesNotShared(shared with { Captures = [shared.Captures[0] with { Pin = "13" }] }));
+    }
+
+    // Owner request, 2026-11-29: "do bold the values for "T/DIV" + "V/DIV" + "Trigger level"" - and what it should read, on the
+    // same line; one not read back says so, plain.
+    [Fact]
+    public void A_capture_s_settings_are_listed_with_their_values_bold()
+    {
+        Assert.Equal(
+            "T/DIV <b>50us</b> | V/DIV not read | Trigger level <b>1V</b> | Expected reading: <b>Pulsing</b>",
+            CollectionSharing.SettingsMarked(Capture("U7", "12") with { TriggerLevel = "1V", ExpectedReading = "Pulsing" }));
+
+        Assert.Equal("T/DIV <b>50us</b> | V/DIV not read | Trigger level not read", CollectionSharing.SettingsMarked(Capture("U7", "12")));
+    }
+
+    // As its page names it under the capture seen large: "Component: " and the parts of CRT's title, each bold - its label alone
+    // for a capture taken before CRT kept its component's facts.
+    [Fact]
+    public void A_capture_s_component_is_named_as_its_page_names_it()
+    {
+        Assert.Equal(
+            "Component: <b>U21</b> | <b>VIC-II</b> | <b>8566</b>",
+            CollectionSharing.ComponentLineOf(Capture("U21", "12", component: new CollectionComponent("U21", "U21 | VIC-II | 8566", null, null, null, null))));
+
+        Assert.Equal("Component: <b>U21</b>", CollectionSharing.ComponentLineOf(Capture(" U21 ", "12")));
     }
 
     [Fact]
@@ -136,7 +185,8 @@ public sealed class CollectionSharingTests
     }
 
     // The link and a line saying what it is, in each format (owner decision, 2026-11-28) - each capture's own link went with the
-    // "Looks wrong" mark (owner request, 2026-11-27).
+    // "Looks wrong" mark (owner request, 2026-11-27). The line names no CRT (owner request, 2026-11-29: ", shared with Classic
+    // Repair Toolbox" - "this sounds like advertising, and I do not like that").
     [Fact]
     public void Copy_link_is_the_link_and_its_line_in_each_format()
     {
@@ -146,26 +196,29 @@ public sealed class CollectionSharingTests
         };
 
         Assert.Equal(
-            "[url=https://classic-repair-toolbox.dk/collections/k7mq3x9vbn2p]No picture[/url] - 2 oscilloscope captures of Commodore 64 250407 (PAL), shared with Classic Repair Toolbox",
+            "[url=https://classic-repair-toolbox.dk/collections/k7mq3x9vbn2p]No picture[/url] - 2 oscilloscope captures of Commodore 64 250407 (PAL)",
             CollectionSharing.ForumText(shared, CollectionLinkFormat.BbCode));
 
         Assert.Equal(
-            "[No picture](https://classic-repair-toolbox.dk/collections/k7mq3x9vbn2p) - 2 oscilloscope captures of Commodore 64 250407 (PAL), shared with Classic Repair Toolbox",
+            "[No picture](https://classic-repair-toolbox.dk/collections/k7mq3x9vbn2p) - 2 oscilloscope captures of Commodore 64 250407 (PAL)",
             CollectionSharing.ForumText(shared, CollectionLinkFormat.Markdown));
 
         Assert.Equal(
-            "No picture - 2 oscilloscope captures of Commodore 64 250407 (PAL), shared with Classic Repair Toolbox: https://classic-repair-toolbox.dk/collections/k7mq3x9vbn2p",
+            "No picture - 2 oscilloscope captures of Commodore 64 250407 (PAL): https://classic-repair-toolbox.dk/collections/k7mq3x9vbn2p",
             CollectionSharing.ForumText(shared, CollectionLinkFormat.Plain));
 
         Assert.Equal(
-            "<a href=\"https://classic-repair-toolbox.dk/collections/k7mq3x9vbn2p\">No picture</a> - 2 oscilloscope captures of Commodore 64 250407 (PAL), shared with Classic Repair Toolbox",
+            "<a href=\"https://classic-repair-toolbox.dk/collections/k7mq3x9vbn2p\">No picture</a> - 2 oscilloscope captures of Commodore 64 250407 (PAL)",
             CollectionSharing.ForumText(shared, CollectionLinkFormat.Html));
 
         // The line after an HTML link is HTML too.
         Assert.EndsWith(
-            "of Amstrad &amp; Schneider CPC 664 (PAL), shared with Classic Repair Toolbox",
+            "of Amstrad &amp; Schneider CPC 664 (PAL)",
             CollectionSharing.ForumText(shared with { HardwareName = "Amstrad & Schneider", BoardName = "CPC 664" }, CollectionLinkFormat.Html),
             StringComparison.Ordinal);
+
+        foreach (CollectionLinkFormat format in CollectionLinkFormats.All)
+            Assert.DoesNotContain("Classic Repair Toolbox", CollectionSharing.ForumText(shared, format), StringComparison.Ordinal);
     }
 
     // A capture copied into a worklog as a photo (owner decision, 2026-11-27: "A copy of its captures") says where it was taken,
@@ -192,6 +245,11 @@ public sealed class CollectionSharingTests
             "U7, pin 12 - /RAS\nThis capture: T/DIV 50us | V/DIV 2V | Trigger level not read\nExpected reading: Pulsing\nStays low\nafter reset",
             RichNote.PlainOf(comment));
     }
+
+    // Its own headline first, bold, as its page heads it (owner request, 2026-11-29).
+    [Fact]
+    public void A_capture_s_worklog_comment_starts_with_its_headline() =>
+        Assert.StartsWith("**Stays low**\n**U7, pin 12** - /RAS\n", CollectionSharing.WorklogCommentOf(Capture("U7", "12") with { Headline = " Stays low " }), StringComparison.Ordinal);
 
     // A character the note format reads stays a character.
     [Fact]
