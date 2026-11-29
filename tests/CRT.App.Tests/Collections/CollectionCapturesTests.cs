@@ -122,7 +122,10 @@ public sealed class CollectionCapturesTests
     [InlineData("Rigol", "DS2202A", "Rigol | DS2202A")]
     [InlineData("Rigol", "Rigol DS1054Z", "Rigol | DS1054Z")]
     [InlineData("Siglent", "siglent SDS1104X-E", "Siglent | SDS1104X-E")]
-    [InlineData("Rigol", "Rigol", "Rigol | Rigol")]
+    [InlineData("Rigol", "Rigol", "Rigol")]
+    [InlineData("Rigol", " rigol ", "Rigol")]
+    [InlineData("Pico", "PicoScope 2204A", "Pico | PicoScope 2204A")]
+    [InlineData("Rigol", "Rigol-DS2202A", "Rigol | DS2202A")]
     [InlineData(" ", "DS1054Z", "DS1054Z")]
     [InlineData("Rigol", null, "Rigol")]
     [InlineData(null, " ", null)]
@@ -165,5 +168,112 @@ public sealed class CollectionCapturesTests
         Assert.Empty(CollectionRules.ProblemsOf(
             new CollectionContentRequest("C64", "250407", null, null, null, null, Now.AddMonths(1), [new(new string('a', 64), "U7", "12", null, null, null, null, null, null, null)], [long_]),
             Now));
+    }
+
+    // ###########################################################################################
+    // Owner request, 2026-11-29: "Also do show the other information in component info window, like files and links for the
+    // component" - its replacement parts, its files by the checksum their bytes are stored under, and its links: a file under a
+    // name of its own (one just picked in a draft) and a link that is no web address are left out, as the page could open
+    // neither, and what is left is something the server takes.
+    // ###########################################################################################
+    [Fact]
+    public void The_window_s_replacement_parts_files_and_links_go_along_when_the_page_could_open_them()
+    {
+        string sha = new('3', 64);
+        string stored = Path.Combine(Path.GetTempPath(), "Data", "Files", "33", $"{sha}.pdf");
+
+        CollectionComponent component = CollectionCaptures.ComponentOf(
+            "U9",
+            "U9 | Dynamic RAM | 4164",
+            null,
+            null,
+            null,
+            [],
+            replacements: [new ComponentPopupReplacement("4164-15 - Drop-in replacement", "Any speed grade"), new ComponentPopupReplacement(" ", " ")],
+            files: [("Datasheet", "Datasheets/4164.pdf", stored), ("Just picked", "Datasheets/new.pdf", Path.Combine(Path.GetTempPath(), "Datasheets", "new.pdf"))],
+            links: [new ComponentLinkEntry { Name = "Explained", Url = " https://example.com/4164 " }, new ComponentLinkEntry { Name = "Old", Url = "ftp://example.com/4164" }])!;
+
+        Assert.Equal([new CollectionReplacement("4164-15 - Drop-in replacement", "Any speed grade")], component.Replacements);
+        Assert.Equal([new CollectionFile("Datasheet", "Datasheets/4164.pdf", sha)], component.Files);
+        Assert.Equal([new CollectionLink("Explained", "https://example.com/4164")], component.Links);
+        Assert.Empty(CollectionRules.ProblemsOf(
+            new CollectionContentRequest("C64", "250407", null, null, null, null, Now.AddMonths(1), [new(new string('a', 64), "U9", "2", null, null, null, null, null, null, null)], [component]),
+            Now));
+
+        // A component with nothing but a link still has something to tell.
+        Assert.NotNull(CollectionCaptures.ComponentOf("U9", null, null, null, null, [], links: [new ComponentLinkEntry { Name = "Explained", Url = "https://example.com/4164" }]));
+    }
+
+    // Code review, 2026-11-29: a link typed with no scheme is opened by CRT with https:// (LinkTarget), so the page gets it so -
+    // left out, it was missing from the page while the window opened it. A mail address is no web address, and stays off it.
+    [Fact]
+    public void A_component_link_typed_without_its_scheme_is_sent_as_CRT_opens_it()
+    {
+        CollectionComponent component = CollectionCaptures.ComponentOf(
+            "U9", null, null, null, null, [],
+            links:
+            [
+                new ComponentLinkEntry { Name = "Forum", Url = " www.lemon64.com/forum/viewtopic.php?t=1 " },
+                new ComponentLinkEntry { Name = "Mail", Url = "mailto:anna@example.org" }
+            ])!;
+
+        Assert.Equal([new CollectionLink("Forum", "https://www.lemon64.com/forum/viewtopic.php?t=1")], component.Links);
+    }
+
+    [Theory]
+    [InlineData("3f7a000000000000000000000000000000000000000000000000000000000000.pdf", "3f7a000000000000000000000000000000000000000000000000000000000000")]
+    [InlineData("3F7A000000000000000000000000000000000000000000000000000000000000.pdf", null)]
+    [InlineData("4164.pdf", null)]
+    [InlineData("", null)]
+    public void A_file_s_checksum_is_read_off_where_its_bytes_are_stored(string name, string? sha) =>
+        Assert.Equal(sha, CollectionCaptures.ShaOfStoredFile(name.Length == 0 ? name : Path.Combine(Path.GetTempPath(), "Files", "3f", name)));
+
+    // ###########################################################################################
+    // Owner request, 2026-11-29: "it works alike the application, where I both dynamically can choose a pin from the table or
+    // the IC view" - where each pin is on the drawn pinout, as parts of the drawing, so the page lays them over its picture at
+    // any size: cut to the drawing, each pin once, one of no size or past the pins a drawing has left out.
+    // ###########################################################################################
+    [Fact]
+    public void A_pin_s_area_is_told_as_parts_of_the_drawing()
+    {
+        IReadOnlyList<CollectionPinArea> areas = CollectionCaptures.PinAreasOf(
+            [
+                (1, 0, 12, 55, 24),
+                (16, 130, 12, 70, 24),       // past the right edge - cut to it
+                (1, 0, 36, 55, 24),          // pin 1 again
+                (2, 0, 36, 0, 24),           // no width
+                (0, 0, 60, 55, 24),          // no such pin
+                (3, -10, 84, 65, 24)         // past the left edge - cut to it
+            ],
+            width: 184,
+            height: 268);
+
+        Assert.Equal(
+            [
+                new CollectionPinArea(1, 0, 0.0448, 0.2989, 0.0896),
+                new CollectionPinArea(16, 0.7065, 0.0448, 0.2935, 0.0896),
+                new CollectionPinArea(3, 0, 0.3134, 0.2989, 0.0896)
+            ],
+            areas);
+
+        Assert.Empty(CollectionCaptures.PinAreasOf([(1, 0, 0, 10, 10)], width: 0, height: 268));
+    }
+
+    // Code review, 2026-11-29: an area only a sliver inside the drawing has a size before rounding and none after - sent so, the
+    // server refused the whole share. It is left out as one of no size; a later area of the same pin is taken.
+    [Fact]
+    public void A_pin_s_area_that_rounds_to_no_size_is_left_out()
+    {
+        IReadOnlyList<CollectionPinArea> areas = CollectionCaptures.PinAreasOf(
+            [
+                (5, 183.999, 0, 10, 24),     // 0.001 px inside the right edge
+                (6, 0, 0, 55, 0.001),        // 0.001 px high
+                (5, 100, 0, 10, 24)
+            ],
+            width: 184,
+            height: 268);
+
+        Assert.Equal([new CollectionPinArea(5, 0.5435, 0, 0.0543, 0.0896)], areas);
+        Assert.All(areas, area => Assert.True(area.Width > 0 && area.Height > 0));
     }
 }

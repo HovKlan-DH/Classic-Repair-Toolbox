@@ -147,6 +147,118 @@ namespace CRT.Data.Tests
             Assert.Contains(CollectionRules.ProblemsOf(Content(images), Now), problem => problem.StartsWith("A collection holds at most 300 captures", StringComparison.Ordinal));
         }
 
+        // ###########################################################################################
+        // Code review, 2026-11-29, Security: a body of 2 MiB holds some 700,000 empty captures. Each said its own problems - an
+        // answer of a hundred megabytes - and the page's size was worked out over them all, with their anchors made unique in a
+        // square of the time. A list longer than it may be is said as that alone; and of any collection at most
+        // MaximumProblemsSaid problems are said, the rest counted.
+        // ###########################################################################################
+        [Fact]
+        public void A_list_longer_than_it_may_be_is_said_as_that_alone()
+        {
+            CollectionImageEntry[] same = Enumerable.Repeat(Image("not a checksum", "U1", "1"), 50_000).ToArray();
+
+            Assert.Equal(
+                ["A collection holds at most 300 captures - this one has 50000."],
+                CollectionRules.ProblemsOf(Content(same), Now));
+
+            CollectionComponent many = new("U1", null, null, null, null, Enumerable.Repeat<CollectionPin>(null!, 50_000).ToList());
+
+            Assert.Equal(
+                [$"U1: a component lists at most {CollectionRules.MaximumPinsPerComponent} pins."],
+                CollectionRules.ProblemsOf(Content(Image(Sha, "U1", "1")) with { Components = [many] }, Now));
+
+            Assert.Equal(
+                [$"A collection tells of at most {CollectionRules.MaximumImages} components."],
+                CollectionRules.ProblemsOf(Content(Image(Sha, "U1", "1")) with { Components = Enumerable.Repeat<CollectionComponent>(null!, 50_000).ToList() }, Now));
+        }
+
+        // ###########################################################################################
+        // Code-review loop, 2026-11-29, Security: every message named a component's label as sent, and the list was built whole -
+        // 300 pins of a component labelled with two million characters were 1.2 GB of messages for one request. A label, pin or
+        // capture is named shortened, and only the first problems are kept.
+        // ###########################################################################################
+        [Fact]
+        public void A_problem_names_its_component_shortened_however_long_its_label()
+        {
+            string label = new('L', 200_000);
+            CollectionComponent component = new(label, null, null, null, null, Enumerable.Repeat<CollectionPin>(null!, CollectionRules.MaximumPinsPerComponent).ToList());
+
+            IReadOnlyList<string> problems = CollectionRules.ProblemsOf(Content(Image(Sha, "U1", "1")) with { Components = [component] }, Now);
+
+            Assert.Equal(CollectionRules.MaximumProblemsSaid + 1, problems.Count);
+            Assert.All(problems, problem => Assert.True(problem.Length < 200, problem[..Math.Min(problem.Length, 80)]));
+            Assert.Contains($"{new string('L', 57)}...: a pin is empty.", problems);
+
+            // A capture's too.
+            IReadOnlyList<string> ofCapture = CollectionRules.ProblemsOf(Content(Image("bad", label, new string('P', 100_000))), Now);
+
+            Assert.All(ofCapture, problem => Assert.True(problem.Length < 200, problem[..Math.Min(problem.Length, 80)]));
+        }
+
+        // A component's list over its count is said as that alone, as the captures and the pins are.
+        [Fact]
+        public void A_component_s_list_over_its_count_is_said_as_that_alone()
+        {
+            CollectionComponent component = new(
+                "U1", null, null, null, null, null,
+                [.. Enumerable.Repeat(new CollectionPinArea(1, 0, 0, 0.1, 0.1), CollectionRules.MaximumPinsPerComponent), new CollectionPinArea(1, 2, 2, 0.1, 0.1)],
+                Files: [.. Enumerable.Repeat(new CollectionFile("Datasheet", "x.pdf", Sha), CollectionRules.MaximumComponentListLength), new CollectionFile(" ", "x.pdf", "bad")]);
+
+            Assert.Equal(
+                [
+                    $"U1: a drawn pinout has at most {CollectionRules.MaximumPinsPerComponent} pins.",
+                    $"U1: a component lists at most {CollectionRules.MaximumComponentListLength} files."
+                ],
+                CollectionRules.ProblemsOf(Content(Image(Sha, "U1", "1")) with { Components = [component] }, Now));
+        }
+
+        // Code-review loop, 2026-11-29, Security: the page looks each file of the components up on disk at a view, so a collection's
+        // components list at most so many different files - by their bytes, eight RAM chips' one datasheet once.
+        [Fact]
+        public void A_collection_s_components_list_at_most_so_many_different_files()
+        {
+            CollectionComponent Listing(string label, int from, int count) => new(
+                label, null, null, null, null, null,
+                Files: Enumerable.Range(from, count).Select(n => new CollectionFile($"File {n}", "x.pdf", Hex(n))).ToList());
+
+            CollectionComponent[] enough = Enumerable.Range(0, 6).Select(c => Listing($"U{c}", c * 50, 50)).ToArray();
+            CollectionImageEntry[] images = Enumerable.Range(0, 6).Select(c => Image(Hex(10_000 + c), $"U{c}", "1")).ToArray();
+            string tooMany = $"A collection's components list at most {CollectionRules.MaximumFilesPerCollection} different files.";
+
+            Assert.DoesNotContain(tooMany, CollectionRules.ProblemsOf(Content(images) with { Components = enough }, Now));
+
+            // The same bytes listed again are no more files; one more is.
+            Assert.DoesNotContain(tooMany, CollectionRules.ProblemsOf(Content(images) with { Components = [.. enough[..5], Listing("U5", 0, 50)] }, Now));
+            Assert.Contains(tooMany, CollectionRules.ProblemsOf(Content(images) with { Components = [.. enough[..5], Listing("U5", 250, 50), Listing("U6", 300, 1)] }, Now));
+        }
+
+        [Fact]
+        public void At_most_so_many_problems_are_said_and_the_rest_counted()
+        {
+            CollectionImageEntry[] bad = Enumerable.Range(0, 100).Select(i => Image($"bad{i}", "U1", $"{i}")).ToArray();
+
+            IReadOnlyList<string> problems = CollectionRules.ProblemsOf(Content(bad), Now);
+
+            Assert.Equal(CollectionRules.MaximumProblemsSaid + 1, problems.Count);
+            Assert.Equal("U1, pin 0: the capture's checksum is not one.", problems[0]);
+            Assert.Equal($"... and {100 - CollectionRules.MaximumProblemsSaid} more.", problems[^1]);
+        }
+
+        // Many captures of one anchor are told apart as before ("-2", "-3", ...), however many - and an anchor a capture of its
+        // own already has is passed over.
+        [Fact]
+        public void Captures_of_one_anchor_are_told_apart_in_turn()
+        {
+            IReadOnlyList<string> anchors = CollectionRules.AnchorsOf(
+                [Image(Sha, "U7", "12-2"), .. Enumerable.Repeat(Image(Sha, "U7", "12"), 5000), Image(Sha, "u7", "12")]);
+
+            Assert.Equal(["U7-12-2", "U7-12", "U7-12-3", "U7-12-4"], anchors.Take(4));
+            Assert.Equal("U7-12-5001", anchors[^2]);
+            Assert.Equal("u7-12-5002", anchors[^1]);
+            Assert.Equal(anchors.Count, anchors.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        }
+
         [Fact]
         public void The_same_capture_twice_is_refused_naming_where() =>
             Assert.Contains("U8, pin 3: the same capture is in the collection twice.", CollectionRules.ProblemsOf(Content(Image(Sha), Image(Sha, "U8", "3")), Now));
@@ -221,6 +333,40 @@ namespace CRT.Data.Tests
                 CollectionRules.ProblemsOf(Content(Image(Sha)) with { Components = [component with { Label = " " }] }, Now));
         }
 
+        // ###########################################################################################
+        // The rest of the window (server 18.3.0; owner request, 2026-11-29: "it works alike the application ... Also do show the other
+        // information in component info window, like files and links"): each pin's area inside the drawn pinout, a file named by a
+        // checksum, a link a web address, nothing empty - and each list at most so long. The first problem of a list is said.
+        // ###########################################################################################
+        [Fact]
+        public void A_component_s_pin_areas_replacement_parts_files_and_links_are_held_to_their_rules()
+        {
+            CollectionComponent component = new("U9", "U9 | Dynamic RAM | 4164", null, null, null, null,
+                [new CollectionPinArea(1, 0, 0.04, 0.3, 0.09), new CollectionPinArea(16, 0.7, 0.04, 0.3, 0.09)],
+                [new CollectionReplacement("4164-15", null)],
+                [new CollectionFile("Datasheet", "Datasheets/4164.pdf", new string('c', 64))],
+                [new CollectionLink("Explained", "https://example.com/4164")]);
+
+            IReadOnlyList<string> ProblemsWith(CollectionComponent changed) =>
+                CollectionRules.ProblemsOf(Content(Image(Sha)) with { Components = [changed] }, Now);
+
+            Assert.Empty(ProblemsWith(component));
+
+            Assert.Equal(["U9: a pin of the drawn pinout lies outside it."], ProblemsWith(component with { PinoutAreas = [new CollectionPinArea(1, 0.8, 0, 0.3, 0.1)] }));
+            Assert.Equal(["U9: a pin of the drawn pinout lies outside it."], ProblemsWith(component with { PinoutAreas = [new CollectionPinArea(0, 0, 0, 0.3, 0.1)] }));
+            Assert.Equal(["U9: a pin of the drawn pinout lies outside it."], ProblemsWith(component with { PinoutAreas = [new CollectionPinArea(1, double.NaN, 0, 0.3, 0.1)] }));
+            Assert.Equal(["U9: a pin of the drawn pinout lies outside it."], ProblemsWith(component with { PinoutAreas = [new CollectionPinArea(1, 0, 0, 0, 0.1)] }));
+            Assert.Equal(["U9: a replacement part is empty."], ProblemsWith(component with { Replacements = [new CollectionReplacement(" ", null)] }));
+            Assert.Equal(["U9: a file's checksum is not one."], ProblemsWith(component with { Files = [new CollectionFile("Datasheet", "x.pdf", "../x")] }));
+            Assert.Equal(["U9: a file has no name."], ProblemsWith(component with { Files = [new CollectionFile(" ", "x.pdf", new string('c', 64))] }));
+            Assert.Equal(["U9: [javascript:alert(1)] is no web address."], ProblemsWith(component with { Links = [new CollectionLink("Bad", "javascript:alert(1)")] }));
+            Assert.Equal(["U9: one of its links is empty."], ProblemsWith(component with { Links = [null!] }));
+
+            Assert.Equal(
+                [$"U9: a component lists at most {CollectionRules.MaximumComponentListLength} links."],
+                ProblemsWith(component with { Links = Enumerable.Repeat(new CollectionLink("Explained", "https://example.com/4164"), CollectionRules.MaximumComponentListLength + 1).ToList() }));
+        }
+
         [Theory]
         [InlineData("https://www.lemon64.com/forum/viewtopic.php?t=12345", true)]
         [InlineData("http://www.forum64.de/index.php?thread/1/", true)]
@@ -242,10 +388,13 @@ namespace CRT.Data.Tests
                 ForumLinks = [.. Enumerable.Repeat("https://www.lemon64.com/forum", CollectionRules.MaximumForumLinks), "javascript:alert(1)"]
             };
 
-            IReadOnlyList<string> problems = CollectionRules.ProblemsOf(content, Now);
+            // Too many are said as that alone (code review, 2026-11-29: each of 500,000 links said its own problem).
+            // Named by the box CRT's window labels them with (code review, 2026-11-29: "forum threads" named no box).
+            Assert.Equal([$"\"Internet posts where this collection is shared\" holds at most {CollectionRules.MaximumForumLinks} links."], CollectionRules.ProblemsOf(content, Now));
 
-            Assert.Contains($"A collection links to at most {CollectionRules.MaximumForumLinks} forum threads.", problems);
-            Assert.Contains("[javascript:alert(1)] is no web address - a forum thread's link starts with https://.", problems);
+            Assert.Equal(
+                ["[javascript:alert(1)] in \"Internet posts where this collection is shared\" is no web address - a link starts with https:// or http://."],
+                CollectionRules.ProblemsOf(content with { ForumLinks = ["https://www.lemon64.com/forum", "javascript:alert(1)"] }, Now));
         }
 
         [Fact]
@@ -296,5 +445,70 @@ namespace CRT.Data.Tests
 
             Assert.Equal(["capture-COMMENT-12", "capture-Comments-3", "capture-comment-on", "capture-locked", "U7-12"], anchors);
         }
+
+        // ###########################################################################################
+        // Code review, 2026-11-29, Security: the page writes a component's info with EVERY capture of it, so within every other
+        // limit 300 captures of one component of 300 pins with long readings made a page of some 450 million characters at every
+        // view. The info the page would write is bounded and added up over the captures, and a collection over the bound refused -
+        // while a whole board's worth of captures, as people make them, is well within it.
+        // ###########################################################################################
+        [Fact]
+        public void A_collection_whose_page_would_repeat_too_much_component_info_is_refused()
+        {
+            CollectionComponent heavy = new(
+                "U1", "U1", null, null, null,
+                Enumerable.Range(1, CollectionRules.MaximumPinsPerComponent)
+                    .Select(n => new CollectionPin(n.ToString(System.Globalization.CultureInfo.InvariantCulture), "/RAS", "Output", null, new string('<', CollectionRules.MaximumReadingLength)))
+                    .ToList());
+
+            CollectionContentRequest worst = Content(Enumerable.Range(0, CollectionRules.MaximumImages).Select(i => Image(Hex(i), "U1", "1")).ToArray())
+                with { Components = [heavy] };
+
+            Assert.Contains(CollectionRules.PageTooLarge, CollectionRules.ProblemsOf(worst, Now));
+
+            // The same component captured once is nothing to refuse.
+            Assert.DoesNotContain(CollectionRules.PageTooLarge, CollectionRules.ProblemsOf(worst with { Images = [Image(Sha, "U1", "1")] }, Now));
+        }
+
+        [Fact]
+        public void A_whole_board_s_worth_of_captures_is_well_within_the_bound_on_component_info()
+        {
+            // 300 captures of eight 40-pin chips, nearly every pin of each.
+            CollectionContentRequest chips = Content(Enumerable.Range(0, 300).Select(i => Image(Hex(i), $"U{1 + i / 38}", $"{1 + i % 38}")).ToArray())
+                with { Components = Enumerable.Range(1, 8).Select(n => Chip($"U{n}", 40)).ToList() };
+
+            long forChips = CollectionRules.ComponentInfoLengthOf(chips.Images, chips.Components!);
+
+            Assert.InRange(forChips, 5_000_000, 9_000_000);
+            Assert.DoesNotContain(CollectionRules.PageTooLarge, CollectionRules.ProblemsOf(chips, Now));
+
+            // An 84-pin chip captured on every pin among 216 captures of 40-pin chips.
+            CollectionContentRequest board = Content(
+                    Enumerable.Range(0, 216).Select(i => Image(Hex(i), $"U{1 + i / 36}", $"{1 + i % 36}"))
+                        .Concat(Enumerable.Range(1, 84).Select(pin => Image(Hex(1000 + pin), "U20", $"{pin}")))
+                        .ToArray())
+                with { Components = Enumerable.Range(1, 6).Select(n => Chip($"U{n}", 40)).Append(Chip("U20", 84)).ToList() };
+
+            long forBoard = CollectionRules.ComponentInfoLengthOf(board.Images, board.Components!);
+
+            Assert.InRange(forBoard, 7_000_000, 11_000_000);
+            Assert.DoesNotContain(CollectionRules.PageTooLarge, CollectionRules.ProblemsOf(board, Now));
+        }
+
+        private static string Hex(int i) => i.ToString("x64", System.Globalization.CultureInfo.InvariantCulture);
+
+        // A chip as the boards hold them: its pins named and read, each where it is on the drawing, two of each list.
+        internal static CollectionComponent Chip(string label, int pins) =>
+            new(
+                label,
+                $"{label} | VIC-II | 6569",
+                "IC | 6569 | DIP-40",
+                "Video interface chip, PAL",
+                "Makes the picture and refreshes the dynamic RAM. A black screen with a working sound points here first, then at the RAM.",
+                Enumerable.Range(1, pins).Select(n => new CollectionPin($"{n}", $"D{n}", "Output", $"VIC_D{n}", "Pulsing")).ToList(),
+                Enumerable.Range(1, pins).Select(n => new CollectionPinArea(n, 0.05, 0.01 * (n % 90), 0.2, 0.01)).ToList(),
+                [new CollectionReplacement("6569R5", "Any revision of the PAL chip"), new CollectionReplacement("6572", null)],
+                [new CollectionFile("Datasheet", "Datasheets/6569.pdf", new string('1', 64)), new CollectionFile("Pinout", "Datasheets/6569-pins.pdf", new string('2', 64))],
+                [new CollectionLink("Explained", "https://www.c64-wiki.com/wiki/VIC"), new CollectionLink("", "https://example.com/vic")]);
     }
 }

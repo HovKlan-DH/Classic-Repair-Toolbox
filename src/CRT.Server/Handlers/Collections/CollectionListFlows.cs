@@ -94,8 +94,5 @@ namespace CRT.Server.Handlers.Collections
         int Page,
         bool HasOlder,
         CollectionTotals? Totals = null,
-        IReadOnlyList<CollectionsOnDay>? PerDay = null)
-    {
-        public int Days => this.PerDay?.Count ?? DailyBarChart.Ranges[0];
-    }
+        IReadOnlyList<CollectionsOnDay>? PerDay = null);
 }

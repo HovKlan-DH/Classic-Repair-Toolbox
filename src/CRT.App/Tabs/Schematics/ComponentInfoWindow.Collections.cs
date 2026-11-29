@@ -367,13 +367,48 @@ namespace CRT
         {
             ComponentEntry? entry = ComponentImageQueries.PickComponentEntry(this._allComponentEntries, this._localRegion);
 
+            // The rest of the window (server 18.3.0): where its pins are on the drawing pictured with it, and its replacement
+            // parts, files - each as its button opens it (the window found them as it showed them), so by where its bytes are
+            // stored - and links, of the region shown.
             return CollectionCaptures.ComponentOf(
                 this._boardLabel,
                 ComponentPopupContent.TitleOf(this._boardLabel, entry),
                 ComponentPopupContent.CategoryLine(entry),
                 entry?.Description,
                 entry?.Purpose,
-                this._pinRows);
+                this._pinRows,
+                this.PinoutAreasForCollection(),
+                ComponentPopupContent.ReplacementsOf(this._allReplacements, this._boardLabel, this._localRegion),
+                this._filesShown.Select(file => (file.Name, file.File, (string?)file.FullPath)).ToList(),
+                ComponentPopupContent.LinksOf(this._allLinks, this._boardLabel, this._localRegion));
+        }
+
+        // The drawn pinout this window shows - the case, a part drawn as it looks, or a resistor's or capacitor's bands - or null.
+        private Avalonia.Controls.Control? DrawingShownForCollection() =>
+            new Avalonia.Controls.Control[] { this.InfoPinoutDrawing, this.InfoPartDrawing, this.InfoResistorPicture }
+                .FirstOrDefault(control => control.IsEffectivelyVisible && control.Bounds.Width >= 1 && control.Bounds.Height >= 1);
+
+        // ###########################################################################################
+        // WHERE EACH PIN IS ON THE DRAWING PINOUTPICTUREFORCOLLECTION PICTURES (owner request, 2026-11-29: "it works alike the
+        // application, where I both dynamically can choose a pin from the table or the IC view"): each as parts of the drawing
+        // (CollectionCaptures.PinAreasOf), so the page lays them over the picture. None for a resistor's bands, which have no pin
+        // to pick, or no drawing.
+        // ###########################################################################################
+        internal IReadOnlyList<CollectionPinArea> PinoutAreasForCollection()
+        {
+            Avalonia.Controls.Control? drawing = this.DrawingShownForCollection();
+
+            IReadOnlyList<(int Pin, Avalonia.Rect Area)> areas = drawing switch
+            {
+                PinoutDrawing pinout => pinout.PinAreas(),
+                PartPictureDrawing part => part.PinAreas(),
+                _ => []
+            };
+
+            return CollectionCaptures.PinAreasOf(
+                areas.Select(area => (area.Pin, area.Area.X, area.Area.Y, area.Area.Width, area.Area.Height)),
+                drawing?.Bounds.Width ?? 0,
+                drawing?.Bounds.Height ?? 0);
         }
 
         // ###########################################################################################
@@ -383,14 +418,21 @@ namespace CRT
         // screen it would find none of the theme's colors (PinoutDrawing.Brush asks the tree it stands in). On the window's
         // own ground - a picture is opaque on the page - at twice its size for a sharp page, less when that would pass what a
         // collection takes (CollectionPng). Null when no drawing is shown, or it cannot be pictured.
+        //
+        // *** DRAWN AT 96 DPI INTO A PICTURE TWICE ITS SIZE, UNDER A SCALE OF ITS OWN - NEVER A RenderTargetBitmap OF 192 DPI
+        // (owner report, 2026-11-29: the page's pinout showed a part of it, its pins and names larger than its case). *** Avalonia
+        // 12.2.0's Skia context at a DPI above 96 reads back its transform with the DPI scale in it once a clip or an opacity is
+        // popped, and applies the scale again to the next transform pushed (DrawingContextImpl.Transform: `_currentTransform` null
+        // after a Restore, the getter the canvas's whole matrix, the setter times `_postTransform`) - so everything the drawing drew
+        // after its first pop came out at four times its size. At 96 DPI there is no such scale to apply twice. The ground is
+        // filled in the same context first, so the words are smoothed against it, never against nothing.
         // ###########################################################################################
         internal byte[]? PinoutPictureForCollection()
         {
             if (this.PinoutPictureOverrideForTests is { } standIn)
                 return standIn();
 
-            Avalonia.Controls.Control? drawing = new Avalonia.Controls.Control[] { this.InfoPinoutDrawing, this.InfoPartDrawing, this.InfoResistorPicture }
-                .FirstOrDefault(control => control.IsEffectivelyVisible && control.Bounds.Width >= 1 && control.Bounds.Height >= 1);
+            Avalonia.Controls.Control? drawing = this.DrawingShownForCollection();
 
             if (drawing is null)
                 return null;
@@ -398,24 +440,21 @@ namespace CRT
             Avalonia.Size size = drawing.Bounds.Size;
             double scale = Math.Min(2.0, Math.Min(CollectionPng.MaximumWidth / size.Width, CollectionPng.MaximumHeight / size.Height));
             var pixels = new Avalonia.PixelSize(Math.Max(1, (int)Math.Floor(size.Width * scale)), Math.Max(1, (int)Math.Floor(size.Height * scale)));
-            var dpi = new Avalonia.Vector(96 * scale, 96 * scale);
 
             try
             {
-                using var drawn = new Avalonia.Media.Imaging.RenderTargetBitmap(pixels, dpi);
-                drawn.Render(drawing);
+                using var picture = new Avalonia.Media.Imaging.RenderTargetBitmap(pixels, new Avalonia.Vector(96, 96));
 
-                // Rendering clears its bitmap first, so the ground goes on a second one, under the drawing.
-                using var framed = new Avalonia.Media.Imaging.RenderTargetBitmap(pixels, dpi);
-
-                using (Avalonia.Media.DrawingContext context = framed.CreateDrawingContext())
+                using (Avalonia.Media.DrawingContext context = picture.CreateDrawingContext())
                 {
-                    context.FillRectangle(this.Background ?? Avalonia.Media.Brushes.White, new Avalonia.Rect(size));
-                    context.DrawImage(drawn, new Avalonia.Rect(size));
+                    context.FillRectangle(this.Background ?? Avalonia.Media.Brushes.White, new Avalonia.Rect(0, 0, pixels.Width, pixels.Height));
+
+                    using (context.PushTransform(Avalonia.Matrix.CreateScale(scale, scale)))
+                        ComponentInfoWindow.DrawVisual(context, drawing, root: true);
                 }
 
                 using var stream = new MemoryStream();
-                framed.Save(stream, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                picture.Save(stream, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
 
                 return stream.Length == 0 ? null : stream.ToArray();
             }
@@ -423,6 +462,45 @@ namespace CRT
             {
                 Logger.Warning($"Could not picture the pinout of [{this._boardLabel}] for a collection: {ex.Message}");
                 return null;
+            }
+        }
+
+        // ###########################################################################################
+        // A visual and everything in it drawn into `context` as Avalonia's own RenderTargetBitmap.Render draws it - its internal
+        // ImmediateRenderer, 12.2.0's read from its source (code review, 2026-11-29: a copy of part of it would draw a rotated word,
+        // a clip or a ZIndex of a later drawing wrong on the page with nothing to say so): each child at its place, under its
+        // render transform about its origin and its mirror, faded, clipped to its bounds and its own clip, under its opacity mask
+        // and effect, the children in ZIndex order; the root at the context's origin. Left out, as they are Avalonia's internal:
+        // a visual's RenderOptions and TextOptions - none of CRT's drawings sets either - and the round clip of a rounded border.
+        // Compare it with ImmediateRenderer when Avalonia is updated.
+        // ###########################################################################################
+        private static void DrawVisual(Avalonia.Media.DrawingContext context, Avalonia.Visual visual, bool root)
+        {
+            if (!visual.IsVisible || visual.Opacity <= 0)
+                return;
+
+            var rect = new Avalonia.Rect(visual.Bounds.Size);
+            Avalonia.Matrix place = root ? Avalonia.Matrix.Identity : Avalonia.Matrix.CreateTranslation(visual.Bounds.Position);
+
+            if (visual.RenderTransform?.Value is { } turned)
+            {
+                Avalonia.Matrix origin = Avalonia.Matrix.CreateTranslation(visual.RenderTransformOrigin.ToPixels(visual.Bounds.Size));
+                place = (-origin) * turned * origin * place;
+            }
+
+            using (context.PushTransform(place))
+            using (visual.HasMirrorTransform ? context.PushTransform(new Avalonia.Matrix(-1.0, 0.0, 0.0, 1.0, visual.Bounds.Width, 0)) : default(Avalonia.Media.DrawingContext.PushedState?))
+            using (visual.Opacity < 1 ? context.PushOpacity(visual.Opacity) : default(Avalonia.Media.DrawingContext.PushedState?))
+            using (visual.ClipToBounds ? context.PushClip(rect) : default(Avalonia.Media.DrawingContext.PushedState?))
+            using (visual.Clip is { } clip ? context.PushGeometryClip(clip) : default(Avalonia.Media.DrawingContext.PushedState?))
+            using (visual.OpacityMask is { } mask ? context.PushOpacityMask(mask, rect) : default(Avalonia.Media.DrawingContext.PushedState?))
+            using (visual.Effect is { } effect ? context.PushEffect(effect, rect) : default(Avalonia.Media.DrawingContext.PushedState?))
+            {
+                visual.Render(context);
+
+                // ZIndex order, a stable sort as Avalonia's (equal ZIndex keeps the children's order).
+                foreach (Avalonia.Visual child in Avalonia.VisualTree.VisualExtensions.GetVisualChildren(visual).OrderBy(child => child.ZIndex))
+                    ComponentInfoWindow.DrawVisual(context, child, root: false);
             }
         }
 

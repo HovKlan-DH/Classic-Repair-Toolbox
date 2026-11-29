@@ -219,6 +219,71 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
         });
     }
 
+    // ###########################################################################################
+    // Owner request, 2026-11-29: "it works alike the application, where I both dynamically can choose a pin from the table or
+    // the IC view. Also do show the other information in component info window, like files and links for the component" - the
+    // facts a capture takes along hold where each pin is on the drawn pinout, as parts of the drawing, and the replacement parts
+    // and links the window lists. A link that is no web address, and a file whose bytes are stored under no checksum (a name of
+    // its own), are left out: the page could open neither.
+    // ###########################################################################################
+    [Fact]
+    public void A_capture_takes_along_where_the_pins_are_and_the_window_s_replacement_parts_and_links()
+    {
+        UiTest.Run(() =>
+        {
+            var window = new ComponentInfoWindow();
+            List<ComponentPinEntry> pins = Enumerable.Range(1, 16)
+                .Select(pin => new ComponentPinEntry { BoardLabel = "U9", Pin = pin.ToString(System.Globalization.CultureInfo.InvariantCulture), Name = $"P{pin}", Direction = "Input" })
+                .ToList();
+
+            window.SetComponent(
+                "U9",
+                "U9",
+                [new ComponentEntry { BoardLabel = "U9", Category = "IC", TechnicalNameOrValue = "4164", Package = "DIP-16" }],
+                [],
+                [new ComponentLocalFileEntry { BoardLabel = "U9", Name = "Datasheet", File = "Datasheets/4164.pdf" }],
+                [
+                    new ComponentLinkEntry { BoardLabel = "U9", Name = "The 4164 explained", Url = "https://example.com/4164" },
+                    new ComponentLinkEntry { BoardLabel = "U9", Name = "No web address", Url = "ftp://example.com/4164" }
+                ],
+                "PAL",
+                this.thisWorkspace.Path_("data"),
+                [],
+                string.Empty,
+                string.Empty,
+                pins: pins,
+                replacements: [new ComponentReplacementEntry { BoardLabel = "U9", PartNumber = "4164-15", Kind = "Drop-in replacement" }]);
+
+            window.Show();
+
+            try
+            {
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+                CollectionComponent component = window.ComponentShownForCollection()!;
+                IReadOnlyList<CollectionPinArea> areas = component.PinoutAreas!;
+
+                Assert.Equal(Enumerable.Range(1, 16), areas.Select(area => area.Pin).Order());
+                Assert.All(areas, area => Assert.True(area.X >= 0 && area.Y >= 0 && area.X + area.Width <= 1.001 && area.Y + area.Height <= 1.001));
+
+                // Pin 1 at the top of the left side, pin 2 under it, pin 16 across from pin 1 - as the drawing has them.
+                CollectionPinArea one = areas.Single(area => area.Pin == 1), two = areas.Single(area => area.Pin == 2), sixteen = areas.Single(area => area.Pin == 16);
+
+                Assert.True(two.Y > one.Y);
+                Assert.True(sixteen.X > one.X + one.Width);
+                Assert.Equal(one.Y, sixteen.Y, precision: 3);
+
+                Assert.Equal(new CollectionLink("The 4164 explained", "https://example.com/4164"), Assert.Single(component.Links!));
+                Assert.Equal(new CollectionReplacement("4164-15 - Drop-in replacement", null), Assert.Single(component.Replacements!));
+                Assert.Null(component.Files);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     // A new collection is of the region THIS popup shows - its own buttons switch it, and the context's is what Main showed as
     // the popup opened (code review, 2026-11-27: an NTSC popup's collection read "(PAL)" on its page).
     [Fact]

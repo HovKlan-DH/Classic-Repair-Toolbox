@@ -68,6 +68,104 @@ public sealed class CollectionSharingTests
         Assert.Null(CollectionSharing.RequestOf(Collection(Capture("U1", "1")), Now.AddYears(1)).Oscilloscopes);
     }
 
+    // Code review, 2026-11-29: a capture kept before 2026-11-29 names its oscilloscope "Rigol DS2202A", one since "Rigol | DS2202A"
+    // - the same one, named once, by the "|" spelling the page shows each part bold.
+    [Fact]
+    public void An_oscilloscope_named_with_and_without_its_bar_is_named_once()
+    {
+        CollectionContentRequest request = CollectionSharing.RequestOf(
+            Collection(
+                Capture("U1", "1", minute: 1) with { Oscilloscope = "Rigol DS2202A" },
+                Capture("U2", "1", minute: 3) with { Oscilloscope = "Rigol | DS2202A" },
+                Capture("U3", "1", minute: 5) with { Oscilloscope = "Siglent | SDS1104X-E" }),
+            Now.AddYears(1));
+
+        Assert.Equal(["Rigol | DS2202A", "Siglent | SDS1104X-E"], request.Oscilloscopes);
+
+        // A model whose name ran into its vendor's was kept whole before (code review, 2026-11-29): the same one too.
+        CollectionContentRequest ranTogether = CollectionSharing.RequestOf(
+            Collection(
+                Capture("U1", "1", minute: 1) with { Oscilloscope = "PicoScope 2204A" },
+                Capture("U2", "1", minute: 2) with { Oscilloscope = "Pico | PicoScope 2204A" },
+                Capture("U3", "1", minute: 3) with { Oscilloscope = "Rigol-DS1054Z" },
+                Capture("U4", "1", minute: 4) with { Oscilloscope = "Rigol | DS1054Z" }),
+            Now.AddYears(1));
+
+        Assert.Equal(["Pico | PicoScope 2204A", "Rigol | DS1054Z"], ranTogether.Oscilloscopes);
+    }
+
+    // ###########################################################################################
+    // Code review, 2026-11-29: a capture kept from before a rule came never holds the collection back for good - a place the
+    // server refuses (a sliver rounded to nothing, kept before today's fix) takes the places off, and files past the collection's
+    // limit are left off the page; the same bytes again are no other file.
+    // ###########################################################################################
+    [Fact]
+    public void What_the_server_would_refuse_of_older_captures_is_left_off_the_share()
+    {
+        CollectionComponent sliver = new("U7", "U7", null, null, null, null, PinoutAreas: [new CollectionPinArea(1, 0, 0.1, 0.3, 0.05), new CollectionPinArea(2, 0.99, 0.1, 0, 0.05)]);
+
+        CollectionContentRequest request = CollectionSharing.RequestOf(Collection(Capture("U7", "1", component: sliver) with { PinoutSha256 = new string('d', 64) }), Now.AddYears(1));
+
+        Assert.Null(request.Components!.Single().PinoutAreas);
+        Assert.Empty(CollectionRules.ProblemsOf(request, Now));
+
+        static string Hex(int n) => n.ToString("x64", System.Globalization.CultureInfo.InvariantCulture);
+
+        CollectionComponent Listing(string label, int from) =>
+            new(label, label, null, null, null, null, Files: Enumerable.Range(from, 50).Select(n => new CollectionFile($"File {n}", "x.pdf", Hex(n))).ToList());
+
+        LocalCapture[] captures = Enumerable.Range(0, 7)
+            .Select(c => Capture($"U{c + 1}", "1", minute: c, component: Listing($"U{c + 1}", c == 6 ? 0 : c * 50)) with { Sha256 = Hex(1000 + c) })
+            .Append(Capture("U8", "1", minute: 8, component: Listing("U8", 300)) with { Sha256 = Hex(2000) })
+            .ToArray();
+
+        CollectionContentRequest many = CollectionSharing.RequestOf(Collection(captures), Now.AddYears(1));
+        IReadOnlyList<CollectionComponent> sent = many.Components!;
+
+        // U1..U6 list 300 different files, U7 the same as U1, U8 50 more: those are left off.
+        Assert.Equal(CollectionRules.MaximumFilesPerCollection, sent.SelectMany(component => component.Files ?? []).Select(file => file.Sha256).Distinct().Count());
+        Assert.Equal(50, sent.Single(component => component.Label == "U7").Files!.Count);
+        Assert.Null(sent.Single(component => component.Label == "U8").Files);
+        Assert.Empty(CollectionRules.ProblemsOf(many, Now));
+    }
+
+    // ###########################################################################################
+    // Code review, 2026-11-29: the page lays a component's places over every capture's OWN pinout picture, and the component is
+    // told as its latest capture saw it - so the places go only when every capture of it with a picture was measured on the same
+    // drawing (a hair of rounding aside), else the pictures go alone. A capture with no picture says nothing of it.
+    // ###########################################################################################
+    [Fact]
+    public void A_component_s_places_on_its_drawing_go_only_when_every_picture_of_it_has_them()
+    {
+        CollectionComponent Measured(params CollectionPinArea[] areas) =>
+            new("U7", "U7 | VIC-II | 6569", null, null, null, null, PinoutAreas: areas.Length == 0 ? null : areas);
+
+        CollectionPinArea pin1 = new(1, 0, 0.1, 0.3, 0.05), pin2 = new(2, 0, 0.15, 0.3, 0.05);
+        string pinout = new('d', 64);
+
+        CollectionComponent? Sent(params LocalCapture[] captures) =>
+            CollectionSharing.RequestOf(Collection(captures), Now.AddYears(1)).Components?.Single();
+
+        // The same drawing at another size, rounded otherwise: the same places.
+        CollectionComponent? same = Sent(
+            Capture("U7", "1", minute: 1, Measured(pin1 with { X = 0.0001 }, pin2)) with { PinoutSha256 = pinout },
+            Capture("U7", "2", minute: 2, Measured(pin1, pin2)) with { PinoutSha256 = new string('e', 64) },
+            Capture("U7", "3", minute: 0, Measured()));
+
+        Assert.Equal([pin1, pin2], same!.PinoutAreas);
+
+        // A picture from before CRT sent the places, or of a drawing laid out otherwise: none at all.
+        Assert.Null(Sent(
+            Capture("U7", "1", minute: 1, Measured()) with { PinoutSha256 = pinout },
+            Capture("U7", "2", minute: 2, Measured(pin1, pin2)) with { PinoutSha256 = new string('e', 64) })!.PinoutAreas);
+        Assert.Null(Sent(
+            Capture("U7", "1", minute: 1, Measured(pin1)) with { PinoutSha256 = pinout },
+            Capture("U7", "2", minute: 2, Measured(pin1, pin2)) with { PinoutSha256 = new string('e', 64) })!.PinoutAreas);
+        Assert.Null(Sent(
+            Capture("U7", "1", minute: 1) with { PinoutSha256 = pinout },
+            Capture("U7", "2", minute: 2, Measured(pin1, pin2)) with { PinoutSha256 = new string('e', 64) })!.PinoutAreas);
+    }
+
     [Fact]
     public void The_request_carries_every_capture_in_the_page_s_order_and_its_pinout_drawing()
     {

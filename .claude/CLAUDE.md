@@ -3002,9 +3002,16 @@ that happened (`DeletedUtc`) is said as it happened.
   BOARD (`UserSettings.CollectionOfBoard`, "...ByBoard" so a renamed board takes it along), and every capture then goes
   into it too, with the settings READ BACK from the oscilloscope and the baseline shown - and **the component AS THE POPUP
   SHOWS IT** (`CollectionCaptures.ComponentOf`: its title, category line, description, purpose and pins with net and
-  reading) **and a picture of its pinout drawing** (`ComponentInfoWindow.PinoutPictureForCollection` - the popup's ON-SCREEN
-  drawing pictured, as a control drawn off screen finds no theme resources; its ground drawn under it on a second bitmap, as
-  `RenderTargetBitmap.Render` clears; kept by checksum beside the captures, `CollectionStore.AddCapture(..., pinout)`) - **and
+  reading, and since 2026-11-29 its replacement parts, files by checksum and links, and WHERE EACH PIN IS on the drawing -
+  `PinoutAreasForCollection`, as parts of it, from `PinoutDrawing.PinAreas`/`PartPictureDrawing.PinAreas`) **and a picture of its
+  pinout drawing** (`ComponentInfoWindow.PinoutPictureForCollection` - the popup's ON-SCREEN drawing pictured, as a control drawn
+  off screen finds no theme resources; kept by checksum beside the captures, `CollectionStore.AddCapture(..., pinout)`). **It is
+  drawn at 96 DPI into a picture twice its size, under a scale of its own, the ground filled first in the same context
+  (`DrawVisual`) - NEVER a `RenderTargetBitmap` above 96 DPI** (owner report, 2026-11-29: the page showed its top left part, the
+  pins and names larger than the case): Avalonia 12.2.0's Skia context there reads back its transform WITH the DPI scale once a
+  clip or opacity is popped (`DrawingContextImpl.Transform`: `_currentTransform` null after a Restore) and applies the scale
+  again to the next transform pushed - so everything drawn after the first pop came out at 4x. The headless tests draw nothing;
+  the render harness's `--pinout-picture` draws real pixels - **and**
   the oscilloscope it was taken with** (`LocalCapture.Oscilloscope`, the "Oscilloscope" tab's vendor and model while a session is
   open - `TabOscilloscope.ConnectedOscilloscopeName`, `CollectionCaptures.OscilloscopeNameOf`: "Rigol | DS2202A", a "|" between
   brand and model since 2026-11-29 so the page bolds each; sent once each as the request's
@@ -3022,7 +3029,9 @@ that happened (`DeletedUtc`) is said as it happened.
   have the "debug window" ... can we then have two tabs - one for "Debug" (or name this better if you can) and one for
   "Collections" ... we will show all collections and have a management interface for them"; `TabOscilloscope.Collections.cs`,
   every word CRT.App's `CollectionListing`): the log's place is two screen tabs (`ScreenTab`, the "Maintainer" tab's look, its
-  `ModeBadge` App.axaml's since), "Communication log" - the black box, shown first - and "Collections": a card per collection
+  `ModeBadge` App.axaml's since), "Communication log" - shown first, a terminal's monospace and green words on the theme's own
+  ground in a frame set in from the strip (`Log_Bg`, `Log_Fg`, `Log_Border` in both themes; owner request, 2026-11-29: the black
+  box it was "does not match the look of the tabs ... find a "light" version of the "terminal experience"") - and "Collections": a card per collection
   of every board, the newest made first, its first capture, board, captures and where it stands. **Its buttons open the
   collection's window** - "Open collection" (or the picture; "Show collection" until 2026-11-28 - owner request), and "Delete
   collection" opening it ASKING (`Main.OpenCollectionWindowToDelete`, `CollectionWindow.AskToDelete`): the window's delete is
@@ -3056,7 +3065,7 @@ that happened (`DeletedUtc`) is said as it happened.
   2026-11-28: "OK to your proposal for the forum button"; CRT.Data's `CollectionLinkFormats` - BBCode, Markdown, HTML (owner
   request, the same day: "add an option of "HTML" ... embed the link in "<a href>"" - its words HTML-encoded), a plain link;
   the line after the link names no CRT - owner request, 2026-11-29: ", shared with Classic Repair Toolbox" "sounds like
-  advertising"): a click copies in the format picked last, named on it ("Copy link (BBCode)"),
+  advertising"): a click copies in the format picked last, named on it ("Copy shared link (BBCode)"),
   remembered (`UserSettings.CollectionLinkFormat`, `collectionLinkFormat`, handed in as `CollectionWindowHost.LinkFormat`/
   `RememberLinkFormat`); its arrow lists the four, each with where it works. **It opens where it was left, its size too** (`UserSettings.CollectionWindowPlace`, one for every
   collection's window, handed in by `CollectionWindowHost.Place`/`RememberPlace`) - **`KeptWindowPlace`, the ONE way a window keeps
@@ -3082,7 +3091,29 @@ that happened (`DeletedUtc`) is said as it happened.
   **the browser's own `popover`** - no script, no address of its own, its "x", Esc or a click beside it closing it - **hidden by
   the page's CSS until open**, so a browser with no popover shows nothing of it; kept open from one capture to the next by the
   script; the drawing beside the pins table, the pin captured marked, Net and Expected reading only when any pin has one). A
-  capture taken before CRT kept its component's facts (2026-11-27) has none, so no button.
+  capture taken before CRT kept its component's facts (2026-11-27) has none, so no button. **ITS PINS ARE PICKED AS IN CRT'S
+  WINDOW** (owner request, 2026-11-29: "it works alike the application, where I both dynamically can choose a pin from the table or
+  the IC view. Also do show the other information in component info window, like files and links"; server 18.3.0): an SVG over
+  the picture of a rectangle per pin (`CollectionComponent.PinoutAreas`, thousandths of a 1000 by 1000 `viewBox` stretched over
+  it - drawn by attributes, the CSP allowing no style attribute), each area and each row marked by its pin's number (`data-pin`,
+  "2 [64K]" being pin 2 - `ComponentVocabulary.PinNumberOf`); the script lights a pin in both as it is pointed at, and a pin of
+  this component with a capture of its own opens its first (`CapturesOfPins`) - its area and its row's number links, the whole row
+  with the script - the popup kept open on the next capture. Under the pins: replacement parts, **files linked where the server's
+  OWN data trees store their bytes** (`CollectionFileLinks` - stable, then BETA, `Files/<ab>/<sha256>.<ext>` at their public
+  addresses; one only a draft has is left out, nobody could open it) and links, in the window's order. **The popup is written
+  once for EVERY capture of its component** (its picture marks that capture's pin, with no script), **so what it writes is
+  BOUNDED** (code-review loop, 2026-11-29, Security: 300 captures of a 300-pin component made a page of some 450 million
+  characters at every anonymous view): `CollectionRules.ComponentInfoLengthOf` adds up an upper bound of the popups' HTML over
+  the captures, and over `MaximumComponentInfoLength` a collection is refused on both sides (server 19.0.0) - **a new part of
+  the popup, or of what a capture writes of its component elsewhere, is counted there**, or `CollectionPagesTests
+  .The_bound_on_component_info_is_above_what_the_page_writes` fails. What the popups share is worked out once per page
+  (`CollectionPages.ComponentInfoParts`), at most two LARGE pages are put together at once and the anonymous page shared by its
+  views a minute, keyed by the collection's `UpdatedUtc` - so whatever changes what the page shows moves it (`CollectionPageBuilds`), a file's place
+  in the trees is kept five minutes (`CollectionFileLinks`), a collection's components list at most 300 different files, and
+  **a list over its count is said as that alone, every message names its label shortened, and at most 30 problems are said**
+  (`CollectionRules.SaidProblems` - a body is 2 MiB, and each of those once made a refusal of a hundred megabytes or more). **A component's places on its drawing go only when every capture of it with a
+  pinout picture was measured on the same drawing** (`CollectionSharing.WithAreasEveryPictureHas`) - the page lays them over
+  each capture's own picture.
 - **THE PAGES LOOK AS THE OWNER'S OSCILLOSCOPE NETWORK CAPTURE GALLERY DID** (owner request, 2026-11-27: "find heavy inspiration
   in my other project ... a nice dark view with nice UI functionalities" - the archived `Z:\mydir\http\!OLD\commodore-repair-toolbox.dk\public_html\onc`;
   `CollectionPages.Css`, server 15.1.0): a dark slate page under a frosted bar (CRT, the red "Will be deleted" badge, "Download N
@@ -3093,12 +3124,13 @@ that happened (`DeletedUtc`) is said as it happened.
   ONLY on the page itself** (owner requests, 2026-11-28: "it should not show any large images - only the thumbnails"; 2026-11-29:
   "it should not show the larger images below", then "U21 | VIC-II | 8566 / Pin 2 | A14 .. and then the text at the right-side (so
   it has two panels, left and right)"): a card per capture, holding its anchor, under its thumbnail **TWO PANELS - on the left its
-  component, each part bold** ("**U53** | **Dynamic RAM** | **4164**" - `TitleOf`, its label alone without its facts), **and its
+  component, each part bold** ("**U53** | **Dynamic RAM** | **4164**" - `TitleOf`, its label alone without its facts; no link since
+  2026-11-29 - owner request: "the user can click the thumbnail image"), **and its
   pin, "Pin 2 | A14"** (`PinLineOf`); **on the right its own headline over its note**, five lines at most - each capture's section
   under the grid went on 2026-11-29. Each capture's VIEWER made of CSS alone (`:target`, ids "view.<anchor>" - a "." no anchor
   holds), **its footer AS THE OWNER DREW IT** (2026-11-29, a picture "have this information"): on the left a table of its facts -
-  "Component", "Pin" ("**2** | **A14**"), T/DIV, V/DIV, Trigger level, Expected reading - each value bold, what is not known left out
-  (`FactsOf`); in the middle its own headline and note; on the right "Copy link" and "Download", "Component info" under them - no
+  "Component", "Pin" ("**2** | **A14**"), T/DIV, V/DIV, Trigger level - each value bold, what is not known left out (`FactsOf`; never
+  "Expected reading" since 2026-11-29 - owner request: "not guaranteed to be true for the reading the user does"); in the middle its own headline and note; on the right "Copy link" and "Download", "Component info" under them - no
   "1 / 4" (not in the drawing). **ONE small fixed script** - the viewer's keys (Left/Up back, Right/Down on, Esc - or, the popup
   open, only the popup's, which the browser closes), its mouse wheel (on, back - **a capture a turn of it**, a touchpad's small steps
   added up; owner request, 2026-11-29: "it should work like scrolling in the component info window" - one every 350 ms until then;
@@ -3170,7 +3202,8 @@ that happened (`DeletedUtc`) is said as it happened.
   (`ListSignedOut`). **A TABLE, A COLLECTION A LINE, UNDER EVERY COLLECTION COUNTED AND A CHART OF NEW ONES PER DAY** (owner
   request, 2026-11-29: "one collection per line and maybe in a table format ... some kind of total counters ... active ones
   and deleted ones. Maybe also some graphs showing created collections per day"): headline, hardware, board, oscilloscope,
-  images, views, shared, deletion date (`CollectionPages.ListColumns`); tiles of every collection ever shared
+  images, views, shared, deletion date (`CollectionPages.ListColumns`; an oscilloscope "Rigol DS2202A" there, no "|" - owner request,
+  2026-11-29, `BrandAndModel`); tiles of every collection ever shared
   (`ICollectionStore.CountTotalsAsync` - one whose time is up counts as expired, swept or not); the chart
   (`CollectionChart`, inline SVG drawn by CLASSES alone - the Content-Security-Policy allows no style attribute - each day's
   count in its `<title>`) over 30, 90 or 365 UTC days (`?days=`, `CollectionListFlows.DaysOf`), **its scale, bars and dates

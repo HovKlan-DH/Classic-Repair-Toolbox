@@ -1257,6 +1257,48 @@ namespace CRT.Server.Tests
             Assert.NotNull(served);
         }
 
+        // ###########################################################################################
+        // Owner request, 2026-11-29: "it works alike the application ... Also do show the other information in component info
+        // window, like files and links" - where each pin is on the drawn pinout, the replacement parts, files and links are kept
+        // as sent, trimmed; a list with nothing in it is none, so the page shows no empty part.
+        // ###########################################################################################
+        [Fact]
+        public async Task A_component_s_pin_areas_replacement_parts_files_and_links_are_kept()
+        {
+            byte[] capture = TestPng.Rgb(32, 20, 5);
+            string fileSha = new('c', 64);
+
+            CollectionComponent component = new(
+                "U9", "U9 | Dynamic RAM | 4164", null, null, null, null,
+                [new CollectionPinArea(1, 0, 0.04, 0.3, 0.09)],
+                [new CollectionReplacement(" 4164-15 ", "  ")],
+                [new CollectionFile(" Datasheet ", " Datasheets/4164.pdf ", fileSha)],
+                [new CollectionLink(" Explained ", " https://example.com/4164 ")]);
+
+            await this.UploadAsync(AnnaKey, capture);
+
+            CollectionOutcome created = await this.CreateAsync(AnnaKey, Content(Image(ShaOf(capture))) with { Components = [component] });
+            CollectionComponent kept = Assert.Single(this.thisStore.Collections[created.Answer!.Id].Components!);
+
+            Assert.Equal([new CollectionPinArea(1, 0, 0.04, 0.3, 0.09)], kept.PinoutAreas);
+            Assert.Equal([new CollectionReplacement("4164-15", null)], kept.Replacements);
+            Assert.Equal([new CollectionFile("Datasheet", "Datasheets/4164.pdf", fileSha)], kept.Files);
+            Assert.Equal([new CollectionLink("Explained", "https://example.com/4164")], kept.Links);
+
+            // None sent is none kept - never an empty list.
+            string bertKey = new('b', CollectionRules.OwnerKeyLength);
+
+            await this.UploadAsync(bertKey, TestPng.Rgb(32, 20, 6));
+
+            CollectionOutcome bare = await this.CreateAsync(bertKey, Content(Image(ShaOf(TestPng.Rgb(32, 20, 6)))) with
+            {
+                Components = [new CollectionComponent("U9", "U9", null, null, null, null, [], [], [], [])]
+            });
+            CollectionComponent none = Assert.Single(this.thisStore.Collections[bare.Answer!.Id].Components!);
+
+            Assert.Equal((null, null, null, null), (none.PinoutAreas, none.Replacements, none.Files, none.Links));
+        }
+
         // The hourly sweep lets go of a picture no collection shows - a pinout drawing a collection shows stays.
         [Fact]
         public async Task The_sweep_keeps_a_pinout_drawing_a_collection_shows()

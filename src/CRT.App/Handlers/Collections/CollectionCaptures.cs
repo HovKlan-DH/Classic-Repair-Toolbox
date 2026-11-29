@@ -59,8 +59,17 @@ namespace Handlers.Collections
             if (brand is null || series is null)
                 return series ?? brand;
 
-            if (series.StartsWith(brand, StringComparison.OrdinalIgnoreCase) && CollectionCaptures.Blank(series[brand.Length..]) is { } rest)
+            // A model named as its vendor is the vendor said once (code review, 2026-11-29: "Rigol | Rigol").
+            if (string.Equals(series, brand, StringComparison.OrdinalIgnoreCase))
+                return brand;
+
+            // Only as a word of its own - "PicoScope 2204A" by "Pico" is that model's whole name (code review, 2026-11-29: it came out
+            // "Scope 2204A") - and with what parts it from the model: "Rigol-DS2202A" is "DS2202A", never "-DS2202A".
+            if (series.StartsWith(brand, StringComparison.OrdinalIgnoreCase) && !char.IsLetterOrDigit(series[brand.Length]) &&
+                CollectionCaptures.Blank(series[brand.Length..].TrimStart(' ', '-', '_', '.', '/', ':', '|')) is { } rest)
+            {
                 series = rest;
+            }
 
             return $"{brand} | {series}";
         }
@@ -70,6 +79,12 @@ namespace Handlers.Collections
         // there for as plain text (a note with formatting read as its words - the page shows no formatting), and its pins as the
         // window lists them, of the region shown - each held to what the server takes (CollectionRules), cut rather than
         // refused. Null with nothing to tell.
+        //
+        // *** AND THE REST OF THE WINDOW (owner request, 2026-11-29: "it works alike the application, where I both dynamically can
+        // choose a pin from the table or the IC view. Also do show the other information in component info window, like files and
+        // links"; server 18.3.0): where each pin is on its drawn pinout (`pinoutAreas`, PinAreasOf), its replacement parts, its
+        // files - each by the checksum its bytes are stored under (ShaOfStoredFile), one with none left out, as the page could
+        // not open it - and its links, a web address each. Held to the server's limits as the rest is.
         // ###########################################################################################
         public static CollectionComponent? ComponentOf(
             string label,
@@ -77,7 +92,11 @@ namespace Handlers.Collections
             string? categoryLine,
             string? description,
             string? purposeMarkup,
-            IEnumerable<ComponentPopupPin> pins)
+            IEnumerable<ComponentPopupPin> pins,
+            IReadOnlyList<CollectionPinArea>? pinoutAreas = null,
+            IEnumerable<ComponentPopupReplacement>? replacements = null,
+            IEnumerable<(string Name, string FileName, string? StoredAt)>? files = null,
+            IEnumerable<ComponentLinkEntry>? links = null)
         {
             ArgumentNullException.ThrowIfNull(pins);
 
@@ -94,15 +113,102 @@ namespace Handlers.Collections
 
             string? purpose = string.IsNullOrWhiteSpace(purposeMarkup) ? null : RichNote.PlainOf(RichNote.TrimMarkup(purposeMarkup));
 
+            List<CollectionReplacement> replacing = (replacements ?? [])
+                .Select(row => new CollectionReplacement(
+                    CollectionCaptures.Cut(row.Title, CollectionRules.MaximumComponentTextLength) ?? string.Empty,
+                    CollectionCaptures.Cut(row.Note, CollectionRules.MaximumCaptionLength)))
+                .Where(row => row.Title.Length > 0 || row.Note is not null)
+                .Take(CollectionRules.MaximumComponentListLength)
+                .ToList();
+
+            List<CollectionFile> stored = (files ?? [])
+                .Where(file => !string.IsNullOrWhiteSpace(file.Name) && (file.FileName?.Length ?? 0) <= CollectionRules.MaximumLinkLength)
+                .Select(file => (file, Sha: CollectionCaptures.ShaOfStoredFile(file.StoredAt)))
+                .Where(file => file.Sha is not null)
+                .Select(file => new CollectionFile(
+                    CollectionCaptures.Cut(file.file.Name, CollectionRules.MaximumComponentTextLength)!,
+                    file.file.FileName?.Trim() ?? string.Empty,
+                    file.Sha!))
+                .Take(CollectionRules.MaximumComponentListLength)
+                .ToList();
+
+            // Each link as CRT opens it (LinkTarget - "www.lemon64.com/..." gets its https://; code review, 2026-11-29: typed
+            // without one it was left off the page while the window opened it), then only a web address.
+            List<CollectionLink> linked = (links ?? [])
+                .Select(link => (link.Name, Url: LinkTarget.For(link.Url)))
+                .Where(link => CollectionRules.IsForumLink(link.Url))
+                .Select(link => new CollectionLink(CollectionCaptures.Cut(link.Name, CollectionRules.MaximumComponentTextLength) ?? string.Empty, link.Url!))
+                .Take(CollectionRules.MaximumComponentListLength)
+                .ToList();
+
             var component = new CollectionComponent(
                 label.Trim(),
                 CollectionCaptures.Cut(title, CollectionRules.MaximumComponentTextLength),
                 CollectionCaptures.Cut(categoryLine, CollectionRules.MaximumComponentTextLength),
                 CollectionCaptures.Cut(description, CollectionRules.MaximumComponentTextLength),
                 CollectionCaptures.Cut(purpose, CollectionRules.MaximumPurposeLength),
-                listed.Count == 0 ? null : listed);
+                listed.Count == 0 ? null : listed,
+                pinoutAreas is { Count: > 0 } ? pinoutAreas.Take(CollectionRules.MaximumPinsPerComponent).ToList() : null,
+                replacing.Count == 0 ? null : replacing,
+                stored.Count == 0 ? null : stored,
+                linked.Count == 0 ? null : linked);
 
-            return component is { Title: null, CategoryLine: null, Description: null, Purpose: null, Pins: null } ? null : component;
+            return component is { Title: null, CategoryLine: null, Description: null, Purpose: null, Pins: null, Replacements: null, Files: null, Links: null }
+                ? null
+                : component;
+        }
+
+        // ###########################################################################################
+        // The checksum a file's bytes are stored under, read off where it was found: "<data>/Files/3f/3f7a...e1.pdf" is
+        // "3f7a...e1" (DataTreeLayout.StoredFilePath - a draft's store keeps them so too). Null for a file under a name of its own
+        // (one just picked in a draft), which no tree on the server holds.
+        // ###########################################################################################
+        public static string? ShaOfStoredFile(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                return null;
+
+            string name = System.IO.Path.GetFileNameWithoutExtension(path.Trim());
+
+            return DataTreeLayout.IsSha256(name) ? name : null;
+        }
+
+        // ###########################################################################################
+        // WHERE EACH PIN IS ON THE DRAWN PINOUT, as parts of the drawing's width and height - the drawing pictured at any size
+        // keeps them (ComponentInfoWindow.PinoutPictureForCollection): each pin's area as the drawing takes a pointer on it (the
+        // case's PinoutGeometry.AreaOf, a part's lead), cut to the drawing, rounded to a ten-thousandth. Each pin once; an area
+        // outside the drawing, or of no size AS ROUNDED, left out (code review, 2026-11-29: a sliver at the drawing's edge, kept
+        // before rounding, went with a width of 0, and the server refused the whole share for it).
+        // ###########################################################################################
+        public static IReadOnlyList<CollectionPinArea> PinAreasOf(IEnumerable<(int Pin, double X, double Y, double Width, double Height)> areas, double width, double height)
+        {
+            ArgumentNullException.ThrowIfNull(areas);
+
+            if (!(width > 0) || !(height > 0))
+                return [];
+
+            static double Part(double value) => Math.Round(Math.Clamp(value, 0, 1), 4);
+
+            var found = new List<CollectionPinArea>();
+            var seen = new HashSet<int>();
+
+            foreach ((int pin, double x, double y, double w, double h) in areas)
+            {
+                double left = Math.Max(0, x), top = Math.Max(0, y), right = Math.Min(width, x + w), bottom = Math.Min(height, y + h);
+
+                if (pin < 1 || pin > CollectionRules.MaximumPinNumber || right - left <= 0 || bottom - top <= 0 || seen.Contains(pin))
+                    continue;
+
+                var area = new CollectionPinArea(pin, Part(left / width), Part(top / height), Part((right - left) / width), Part((bottom - top) / height));
+
+                if (area.Width <= 0 || area.Height <= 0)
+                    continue;
+
+                seen.Add(pin);
+                found.Add(area);
+            }
+
+            return found.Take(CollectionRules.MaximumPinsPerComponent).ToList();
         }
 
         // ###########################################################################################

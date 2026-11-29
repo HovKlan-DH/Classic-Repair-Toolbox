@@ -78,17 +78,22 @@ namespace Handlers.Collections
                 .Where(capture => capture.Component is not null)
                 .OrderBy(capture => capture.CapturedUtc)
                 .GroupBy(capture => capture.ComponentLabel.Trim(), StringComparer.OrdinalIgnoreCase)
-                .Select(group => group.Last().Component! with { Label = group.Key })
+                .Select(group => CollectionSharing.WithAreasEveryPictureHas(group.Last().Component! with { Label = group.Key }, captures))
                 .OrderBy(component => component.Label, NaturalLabelComparer.Instance)
                 .ToList();
 
-            // The oscilloscopes they were taken with, each once, as first taken (owner request, 2026-11-28) - a few at most.
+            components = CollectionSharing.WithFilesTheCollectionMayList(components);
+
+            // The oscilloscopes they were taken with, each once, as first taken (owner request, 2026-11-28) - a few at most. One
+            // named "Rigol DS2202A" by a capture kept before 2026-11-29 and "Rigol | DS2202A" since is ONE (code review,
+            // 2026-11-29: the page named it twice), told by its "|" spelling, which the page shows each part bold.
             List<string> oscilloscopes = captures
                 .OrderBy(capture => capture.CapturedUtc)
                 .Select(capture => capture.Oscilloscope?.Trim())
                 .OfType<string>()
                 .Where(name => name.Length > 0)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .GroupBy(CollectionSharing.OscilloscopeKeyOf, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.FirstOrDefault(name => name.Contains('|', StringComparison.Ordinal)) ?? group.First())
                 .Take(CollectionRules.MaximumOscilloscopes)
                 .ToList();
 
@@ -103,6 +108,83 @@ namespace Handlers.Collections
                 captures.Select(CollectionSharing.EntryOf).ToList(),
                 components.Count == 0 ? null : components,
                 oscilloscopes.Count == 0 ? null : oscilloscopes);
+        }
+
+        // ###########################################################################################
+        // WHERE A COMPONENT'S PINS ARE ON ITS DRAWING ONLY WHEN THAT IS SO ON EVERY ONE OF ITS PINOUT PICTURES (code review,
+        // 2026-11-29): the page lays the component's places over each capture's OWN pinout picture, and the component is told as its
+        // latest capture saw it - so a capture whose picture was drawn otherwise (one from before CRT sent the places, a drawing of
+        // another region, the enlarged pictures of 2026-11-27 and 28) got places that missed its pins, and a click there opened
+        // another pin. Each capture keeps the places of its own drawing (its Component), so the places go only when every capture
+        // of the component with a picture has the same, a hair of rounding aside; else none, and the pictures are shown alone.
+        // ###########################################################################################
+        private static CollectionComponent WithAreasEveryPictureHas(CollectionComponent component, IReadOnlyList<LocalCapture> captures)
+        {
+            if (component.PinoutAreas is not { Count: > 0 } areas)
+                return component;
+
+            // A capture kept from before a rule came (code review, 2026-11-29: a sliver of an area rounded to nothing, which the
+            // server refuses) is never one that holds the whole collection back for good: places the server would refuse go.
+            if (!areas.All(CollectionRules.IsPlaceOnPicture))
+                return component with { PinoutAreas = null };
+
+            bool everyPicture = captures
+                .Where(capture => capture.PinoutSha256 is not null &&
+                                  string.Equals(capture.ComponentLabel.Trim(), component.Label, StringComparison.OrdinalIgnoreCase))
+                .All(capture => CollectionSharing.SamePlaces(capture.Component?.PinoutAreas, areas));
+
+            return everyPicture ? component : component with { PinoutAreas = null };
+        }
+
+        // ###########################################################################################
+        // At most CollectionRules.MaximumFilesPerCollection different files, in the components' order - the rest left off the page,
+        // never the share refused for them (code review, 2026-11-29: each component is cut to its own limit as it is captured, but
+        // nothing cut the collection's whole). The same bytes listed again are no other file.
+        // ###########################################################################################
+        private static List<CollectionComponent> WithFilesTheCollectionMayList(List<CollectionComponent> components)
+        {
+            var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var kept = new List<CollectionComponent>(components.Count);
+
+            foreach (CollectionComponent component in components)
+            {
+                if (component.Files is not { Count: > 0 } files)
+                {
+                    kept.Add(component);
+                    continue;
+                }
+
+                List<CollectionFile> mayList = files
+                    .Where(file => listed.Contains(file.Sha256) || (listed.Count < CollectionRules.MaximumFilesPerCollection && listed.Add(file.Sha256)))
+                    .ToList();
+
+                kept.Add(mayList.Count == files.Count ? component : component with { Files = mayList.Count == 0 ? null : mayList });
+            }
+
+            return kept;
+        }
+
+        private static bool SamePlaces(IReadOnlyList<CollectionPinArea>? these, IReadOnlyList<CollectionPinArea> those)
+        {
+            static bool Near(double one, double other) => Math.Abs(one - other) <= 0.002;
+
+            return these is not null && these.Count == those.Count &&
+                   these.Zip(those).All(pair => pair.First.Pin == pair.Second.Pin &&
+                                                Near(pair.First.X, pair.Second.X) && Near(pair.First.Y, pair.Second.Y) &&
+                                                Near(pair.First.Width, pair.Second.Width) && Near(pair.First.Height, pair.Second.Height));
+        }
+
+        // ###########################################################################################
+        // An oscilloscope's name as CRT named it before 2026-11-29 - its model alone when that starts with its vendor's name, else
+        // the two - less its separators: "Rigol | DS2202A", "Rigol DS2202A" and "Rigol-DS2202A" are "Rigol DS2202A", "Pico |
+        // PicoScope 2204A" and "PicoScope 2204A" are "PicoScope 2204A" (code review, 2026-11-29: the page named one twice).
+        // ###########################################################################################
+        private static string OscilloscopeKeyOf(string name)
+        {
+            string[] parts = name.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            string named = parts.Length == 2 && parts[1].StartsWith(parts[0], StringComparison.OrdinalIgnoreCase) ? parts[1] : string.Join(" ", parts);
+
+            return string.Join(" ", named.Split([' ', '-', '_'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         }
 
         public static CollectionImageEntry EntryOf(LocalCapture capture) =>

@@ -160,6 +160,18 @@ namespace CRT
         // Where the pointer is on the case as laid out, however small it is drawn.
         private Point Unscaled(PointerEventArgs e) => e.GetPosition(this) / this.thisScale;
 
+        // ###########################################################################################
+        // Where each pin is in the drawing as it stands - the part a pointer on it picks (PinoutGeometry.AreaOf), however small
+        // it is drawn - for a collection's page, which lets each pin of the drawing's picture be pointed at and picked (owner
+        // request, 2026-11-29: "it works alike the application"; ComponentInfoWindow.PinoutAreasForCollection).
+        // ###########################################################################################
+        internal IReadOnlyList<(int Pin, Rect Area)> PinAreas() =>
+            this.thisLayout is not { } layout
+                ? []
+                : layout.Pins
+                    .Select(pin => (pin.Number, PinoutGeometry.AreaOf(layout, pin).TransformToAABB(Matrix.CreateScale(this.thisScale, this.thisScale))))
+                    .ToList();
+
         // The pin of what the host shows - null for none. It stays lit until the host says otherwise.
         public void MarkPin(int? number)
         {

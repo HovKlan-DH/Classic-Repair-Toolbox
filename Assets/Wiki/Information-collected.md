@@ -95,13 +95,14 @@ If an account is misused, the administrator can lock it. It can then no longer s
 Captures you collect in the component info window, under "Collect captures into", stay on your computer. Nothing is sent until you press **Share** in the collection's window. No account is needed. Sharing sends:
 
 - Each capture: the picture of your oscilloscope's screen, the component and pin it is of, the signal name and the reading it should give, the settings your oscilloscope was read back at, when it was taken, and your headline and note on it
-- For each component captured: what the component info window says of it - its name, category, description, purpose and pins - and a picture of its pinout drawing
+- For each component captured: what the component info window says of it - its name, category, description, purpose, pins, replacement parts, links, and its files' names with the checksums that tell their bytes apart - and a picture of its pinout drawing, with where each pin is on it
+  - The page links a file only when the board's published data holds those very bytes; the file itself is never sent.
 - The make and model of the oscilloscope each capture was taken with
-- The board, and the collection's title, description and links to forum threads, if you gave them
+- The board, and the collection's title, its "Oscilloscope image note" and the links to the internet posts where you shared it, if you gave them
 - When it is to be deleted: at the end of the day 1 day, 1 week, 1 month or 1 year from that share, as you chose
 - The collection's key (below)
 
-The collection then gets a page of its own at `https://classic-repair-toolbox.dk/collections/` followed by a 12-character code, which anybody with the link can open. **The page does not name you**: not your name, not your email address - it shows the board, the oscilloscope, the captures, your words, the date it was shared and the date it will be deleted. Search engines are asked not to keep it.
+The collection then gets a page of its own at `https://classic-repair-toolbox.dk/collections/` followed by a 12-character code, which anybody with the link can open. **The page does not name you**: not your name, not your email address - it shows the board, the oscilloscope, the captures, your words, the date it was shared and the date it will be deleted. Search engines are asked not to keep it. The server counts how many times the page is opened - a number only, nothing of who opened it - which the administrator sees.
 
 **The page belongs to the computer it was shared from.** The first time you share a collection, CRT makes a secret key for it and keeps it with the collection on your computer; the key goes with every share, and the server keeps only a scrambled check value of it. Only with that key can the page be changed, taken offline or deleted - so CRT on another computer cannot, and if the collection is gone from your computer, its page stays online until its deletion date.
 
@@ -109,7 +110,7 @@ The server keeps your captures' pictures, each with the scrambled key it was sen
 
 ## Signing in on the website
 
-Only the site's administrator signs in on the website - to see every shared collection, and take one down. The sign-in is then kept by a cookie in the browser, which holds nothing but the sign-in, is sent only to the collection pages, the sign-in and the sign-out of `classic-repair-toolbox.dk` and cannot be read by scripts, and ends at sign-out - or by itself when it has not been used for 30 days. The account and collection pages set no other cookie. The account pages run no scripts; a collection's page runs one small script of its own, for its viewer's keys and for copying a link, and nothing else.
+Only the site's administrator signs in on the website - to see every shared collection, and take one down. The sign-in is then kept by a cookie in the browser, which holds nothing but the sign-in, is sent only to the collection pages, the sign-in and the sign-out of `classic-repair-toolbox.dk` and cannot be read by scripts, and ends at sign-out - or by itself when it has not been used for 30 days. The account and collection pages set no other cookie. The account pages run no scripts; a collection's page runs one small script of its own - for its viewer's keys and mouse wheel, copying a link, finding a pin in "Component info" and opening its capture, and tidying the page's address when the viewer closes - which sends nothing anywhere and keeps nothing.
 
 ## When you discard a draft you have submitted
 

@@ -26,8 +26,9 @@
 				<!-- Grows with what is typed, up to a height that leaves the captures their room - then it scrolls (owner request,
 				     2026-11-27: "a textarea that auto-expands"). -->
 				<!-- Its words "Oscilloscope image note" since 2026-11-29 (owner request; "What is wrong, and what was tried so far"
-				     until then) - the collection's own text, shown under its headlines on its page. -->
-				<TextBlock Text="Oscilloscope image note" FontWeight="SemiBold" Margin="0,8,0,0" />
+				     until then) - the collection's own text, shown under its headlines on its page. Its label and the one below are
+				     CollectionRules', which a refusal names them by. -->
+				<TextBlock Text="{x:Static data:CollectionRules.NoteBox}" FontWeight="SemiBold" Margin="0,8,0,0" />
 				<TextBox x:Name="DescriptionBox"
 						 AcceptsReturn="True"
 						 TextWrapping="Wrap"
@@ -36,7 +37,7 @@
 						 VerticalContentAlignment="Top"
 						 LostFocus="OnEditLeft" />
 
-				<TextBlock Text="Internet posts where this collection is shared - one link per line" FontWeight="SemiBold" Margin="0,8,0,0" />
+				<TextBlock Text="{x:Static data:CollectionRules.PostsBoxLabel}" FontWeight="SemiBold" Margin="0,8,0,0" />
 				<TextBox x:Name="ForumLinksBox"
 						 AcceptsReturn="True"
 						 Height="54"

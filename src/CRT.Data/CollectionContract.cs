@@ -109,6 +109,12 @@ namespace Handlers.DataHandling
     // window from the CRT application ... to get some context for this specific component and pin") - its title ("U7 | VIC-II |
     // 6569"), category line ("IC | 6569 | DIP-40"), short description, what it is there for (plain text), and its pins as the
     // window lists them, of the region shown. Words only, shown on the page as typed (encoded).
+    //
+    // *** AND THE REST OF THE WINDOW, WITH ITS PINS TO PICK (owner request, 2026-11-29: "if possible then it works alike the
+    // application, where I both dynamically can choose a pin from the table or the IC view. Also do show the other information
+    // in component info window, like files and links for the component"; server 18.3.0). *** `PinoutAreas`: where each pin is
+    // on the drawn pinout CRT pictured (CollectionImageEntry.PinoutSha256), as parts of the picture, so the page lets each be
+    // pointed at and picked; `Replacements`, `Files` and `Links` as the window lists them. Null from a CRT before 18.3.0.
     // ###########################################################################################
     public sealed record CollectionComponent(
         string Label,
@@ -116,11 +122,34 @@ namespace Handlers.DataHandling
         string? CategoryLine,
         string? Description,
         string? Purpose,
-        IReadOnlyList<CollectionPin>? Pins);
+        IReadOnlyList<CollectionPin>? Pins,
+        IReadOnlyList<CollectionPinArea>? PinoutAreas = null,
+        IReadOnlyList<CollectionReplacement>? Replacements = null,
+        IReadOnlyList<CollectionFile>? Files = null,
+        IReadOnlyList<CollectionLink>? Links = null);
 
     // One pin as the window lists it: its number or name, its signal name, direction, KiCad net and expected oscilloscope
     // reading (several lines when its baselines differ).
     public sealed record CollectionPin(string Pin, string? Name, string? Direction, string? Net, string? Reading);
+
+    // ###########################################################################################
+    // Where pin `Pin` is on the drawn pinout - the part of it pointing at the pin picks, from its left edge and top, as parts
+    // of the picture's width and height (0 to 1), so the page lays it over the picture whatever size it is shown at.
+    // ###########################################################################################
+    public sealed record CollectionPinArea(int Pin, double X, double Y, double Width, double Height);
+
+    // A replacement part as the window lists it: "8500 - Drop-in replacement", and its note.
+    public sealed record CollectionReplacement(string Title, string? Note);
+
+    // ###########################################################################################
+    // A file of the component as the window lists it: its name, the board's name for the file ("Datasheets/4164.pdf" - its
+    // extension), and its bytes' checksum - the server links it where its own data trees store those bytes, and leaves out
+    // one they do not (a draft's own).
+    // ###########################################################################################
+    public sealed record CollectionFile(string Name, string FileName, string Sha256);
+
+    // A link of the component as the window lists it: its name and its address (http or https).
+    public sealed record CollectionLink(string Name, string Url);
 
     // A collection taken or changed.
     public sealed record CollectionAnswer(

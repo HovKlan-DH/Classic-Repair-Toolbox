@@ -818,7 +818,20 @@ namespace CRT.Server.Handlers.Collections
                         CollectionFlows.Blank(pin.Direction),
                         CollectionFlows.Blank(pin.Net),
                         CollectionFlows.Blank(pin.Reading)))
-                    .ToList());
+                    .ToList(),
+                // The rest of its window (server 18.3.0) - none kept as none, so the page shows no empty part of it.
+                CollectionFlows.NoneAsNull((component.PinoutAreas ?? []).ToList()),
+                CollectionFlows.NoneAsNull((component.Replacements ?? [])
+                    .Select(replacement => new CollectionReplacement(replacement.Title?.Trim() ?? string.Empty, CollectionFlows.Blank(replacement.Note)))
+                    .ToList()),
+                CollectionFlows.NoneAsNull((component.Files ?? [])
+                    .Select(file => new CollectionFile(file.Name.Trim(), file.FileName?.Trim() ?? string.Empty, file.Sha256))
+                    .ToList()),
+                CollectionFlows.NoneAsNull((component.Links ?? [])
+                    .Select(link => new CollectionLink(link.Name?.Trim() ?? string.Empty, link.Url.Trim()))
+                    .ToList()));
+
+        private static IReadOnlyList<T>? NoneAsNull<T>(List<T> rows) => rows.Count == 0 ? null : rows;
 
         private static CollectionImageEntry Tidied(CollectionImageEntry image) =>
             image with

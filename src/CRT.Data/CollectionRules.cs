@@ -175,29 +175,41 @@ namespace Handlers.DataHandling
         // ###########################################################################################
         public static IReadOnlyList<string> ProblemsOf(CollectionContentRequest? content, DateTimeOffset now)
         {
-            var problems = new List<string>();
+            var problems = new SaidProblems();
 
             if (content is null)
             {
                 problems.Add("Nothing was sent.");
-                return problems;
+                return problems.Said();
             }
 
             CollectionRules.Required(problems, content.HardwareName, "the hardware", "The hardware's name");
             CollectionRules.Required(problems, content.BoardName, "the board", "The board's name");
             CollectionRules.AtMost(problems, content.Region, CollectionRules.MaximumNameLength, "The region");
             CollectionRules.AtMost(problems, content.Title, CollectionRules.MaximumTitleLength, "The title");
-            CollectionRules.AtMost(problems, content.Description, CollectionRules.MaximumDescriptionLength, "The description");
+            // The boxes named as CRT's collection window labels them (code review, 2026-11-29: "the description" and "forum threads"
+            // named no box once they were renamed).
+            CollectionRules.AtMost(problems, content.Description, CollectionRules.MaximumDescriptionLength, $"The \"{CollectionRules.NoteBox}\"");
 
+            // ###########################################################################################
+            // A LIST LONGER THAN IT MAY BE IS SAID AS THAT ALONE, ITS ROWS NOT LOOKED AT (code review, 2026-11-29, Security): a body
+            // of 2 MiB holds some 700,000 empty captures, and each said its own problems - a hundred megabytes of answer, built for
+            // one request anybody could send - and the page's size worked out over them took hours. Within every count, at most
+            // MaximumProblemsSaid problems are said, the rest counted.
+            // ###########################################################################################
             IReadOnlyList<string> links = content.ForumLinks ?? [];
 
             if (links.Count > CollectionRules.MaximumForumLinks)
-                problems.Add($"A collection links to at most {CollectionRules.MaximumForumLinks} forum threads.");
-
-            foreach (string link in links)
             {
-                if (!CollectionRules.IsForumLink(link))
-                    problems.Add($"[{CollectionRules.Shortened(link)}] is no web address - a forum thread's link starts with https://.");
+                problems.Add($"\"{CollectionRules.PostsBox}\" holds at most {CollectionRules.MaximumForumLinks} links.");
+            }
+            else
+            {
+                foreach (string link in links)
+                {
+                    if (!CollectionRules.IsForumLink(link))
+                        problems.Add($"[{CollectionRules.Shortened(link)}] in \"{CollectionRules.PostsBox}\" is no web address - a link starts with https:// or http://.");
+                }
             }
 
             if (content.DeleteAtUtc <= now)
@@ -214,7 +226,7 @@ namespace Handlers.DataHandling
 
             var seen = new HashSet<string>(StringComparer.Ordinal);
 
-            foreach (CollectionImageEntry? image in images)
+            foreach (CollectionImageEntry? image in images.Count > CollectionRules.MaximumImages ? [] : images)
             {
                 // "images": [null] in the body - said, never a crash the server answers 500 for (code review, 2026-11-27).
                 if (image is null)
@@ -223,7 +235,7 @@ namespace Handlers.DataHandling
                     continue;
                 }
 
-                string where = CollectionRules.WhereOf(image);
+                string where = CollectionRules.Shortened(CollectionRules.WhereOf(image));
 
                 if (!DataTreeLayout.IsSha256(image.Sha256))
                     problems.Add($"{where}: the capture's checksum is not one.");
@@ -250,23 +262,70 @@ namespace Handlers.DataHandling
                     problems.Add($"{where}: the pinout drawing's checksum is not one.");
             }
 
-            CollectionRules.ComponentProblems(problems, content.Components ?? []);
+            IReadOnlyList<CollectionComponent?> components = content.Components ?? [];
+
+            CollectionRules.ComponentProblems(problems, components);
+
+            // Only of a collection within its counts - each within its own, so the work is too.
+            bool withinCounts =
+                images.Count <= CollectionRules.MaximumImages && components.Count <= CollectionRules.MaximumImages &&
+                components.All(component => (component?.Pins?.Count ?? 0) <= CollectionRules.MaximumPinsPerComponent &&
+                                            (component?.PinoutAreas?.Count ?? 0) <= CollectionRules.MaximumPinsPerComponent &&
+                                            (component?.Replacements?.Count ?? 0) <= CollectionRules.MaximumComponentListLength &&
+                                            (component?.Files?.Count ?? 0) <= CollectionRules.MaximumComponentListLength &&
+                                            (component?.Links?.Count ?? 0) <= CollectionRules.MaximumComponentListLength);
+
+            if (withinCounts && CollectionRules.ComponentInfoLengthOf(images, components) > CollectionRules.MaximumComponentInfoLength)
+                problems.Add(CollectionRules.PageTooLarge);
+
+            if (withinCounts && CollectionRules.FilesOf(components) > CollectionRules.MaximumFilesPerCollection)
+                problems.Add($"A collection's components list at most {CollectionRules.MaximumFilesPerCollection} different files.");
 
             IReadOnlyList<string?> oscilloscopes = content.Oscilloscopes ?? [];
 
             if (oscilloscopes.Count > CollectionRules.MaximumOscilloscopes)
-                problems.Add($"A collection names at most {CollectionRules.MaximumOscilloscopes} oscilloscopes.");
-
-            foreach (string? oscilloscope in oscilloscopes)
             {
-                if (string.IsNullOrWhiteSpace(oscilloscope))
-                    problems.Add("An oscilloscope's name is empty.");
-                else
-                    CollectionRules.AtMost(problems, oscilloscope, CollectionRules.MaximumNameLength, "An oscilloscope's name");
+                problems.Add($"A collection names at most {CollectionRules.MaximumOscilloscopes} oscilloscopes.");
+            }
+            else
+            {
+                foreach (string? oscilloscope in oscilloscopes)
+                {
+                    if (string.IsNullOrWhiteSpace(oscilloscope))
+                        problems.Add("An oscilloscope's name is empty.");
+                    else
+                        CollectionRules.AtMost(problems, oscilloscope, CollectionRules.MaximumNameLength, "An oscilloscope's name");
+                }
             }
 
-            return problems;
+            return problems.Said();
         }
+
+        // How many problems of one collection are said at most - the rest counted.
+        public const int MaximumProblemsSaid = 30;
+
+        // The collection window's boxes a refusal names - their labels in CollectionWindow.axaml are these.
+        public const string NoteBox = "Oscilloscope image note";
+
+        public const string PostsBox = "Internet posts where this collection is shared";
+
+        public const string PostsBoxLabel = CollectionRules.PostsBox + " - one link per line";
+
+        // ###########################################################################################
+        // How many different files the components of one collection list, by their bytes (code-review loop, 2026-11-29, Security):
+        // the page links each where the server's data trees hold it, looked for on disk (the server's CollectionFileLinks) -
+        // 300 components listing 50 made-up checksums each were 30,000 looks at a view. A board's components list a few dozen
+        // (eight RAM chips one datasheet).
+        // ###########################################################################################
+        public const int MaximumFilesPerCollection = 300;
+
+        private static int FilesOf(IReadOnlyList<CollectionComponent?> components) =>
+            components
+                .SelectMany(component => component?.Files ?? [])
+                .Select(file => file?.Sha256)
+                .OfType<string>()
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count();
 
         // ---------------------------------------------------------------------------------------
         // THE COMPONENTS' FACTS (server 16.0.0): one per component captured at most, each as CRT's component info window shows it.
@@ -279,10 +338,20 @@ namespace Handlers.DataHandling
 
         public const int MaximumReadingLength = 1000;
 
-        private static void ComponentProblems(List<string> problems, IReadOnlyList<CollectionComponent?> components)
+        // A component's replacement parts, files and links (server 18.3.0) - each list at most this long, as a component info
+        // window lists them.
+        public const int MaximumComponentListLength = 50;
+
+        // The highest pin number a drawn pinout's area names - a chip of a thousand pins is none CRT draws.
+        public const int MaximumPinNumber = 999;
+
+        private static void ComponentProblems(SaidProblems problems, IReadOnlyList<CollectionComponent?> components)
         {
             if (components.Count > CollectionRules.MaximumImages)
+            {
                 problems.Add($"A collection tells of at most {CollectionRules.MaximumImages} components.");
+                return;
+            }
 
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -294,12 +363,14 @@ namespace Handlers.DataHandling
                     continue;
                 }
 
-                string label = component.Label.Trim();
+                // Named in every message as Shortened - never as sent, which may be as long as the body (SaidProblems).
+                string sent = component.Label.Trim();
+                string label = CollectionRules.Shortened(sent);
 
-                if (!seen.Add(label))
-                    problems.Add($"{CollectionRules.Shortened(label)}: its facts are in the collection twice.");
+                if (!seen.Add(sent))
+                    problems.Add($"{label}: its facts are in the collection twice.");
 
-                CollectionRules.AtMost(problems, label, CollectionRules.MaximumNameLength, "A component's label");
+                CollectionRules.AtMost(problems, sent, CollectionRules.MaximumNameLength, "A component's label");
                 CollectionRules.AtMost(problems, component.Title, CollectionRules.MaximumComponentTextLength, $"{label}: the title");
                 CollectionRules.AtMost(problems, component.CategoryLine, CollectionRules.MaximumComponentTextLength, $"{label}: the category");
                 CollectionRules.AtMost(problems, component.Description, CollectionRules.MaximumComponentTextLength, $"{label}: the description");
@@ -310,7 +381,7 @@ namespace Handlers.DataHandling
                 if (pins.Count > CollectionRules.MaximumPinsPerComponent)
                     problems.Add($"{label}: a component lists at most {CollectionRules.MaximumPinsPerComponent} pins.");
 
-                foreach (CollectionPin? pin in pins)
+                foreach (CollectionPin? pin in pins.Count > CollectionRules.MaximumPinsPerComponent ? [] : pins)
                 {
                     if (pin is null || string.IsNullOrWhiteSpace(pin.Pin))
                     {
@@ -318,13 +389,225 @@ namespace Handlers.DataHandling
                         continue;
                     }
 
+                    string where = $"{label}, pin {CollectionRules.Shortened(pin.Pin)}";
+
                     CollectionRules.AtMost(problems, pin.Pin, CollectionRules.MaximumSettingLength, $"{label}: a pin");
-                    CollectionRules.AtMost(problems, pin.Name, CollectionRules.MaximumNameLength, $"{label}, pin {pin.Pin}: the name");
-                    CollectionRules.AtMost(problems, pin.Direction, CollectionRules.MaximumSettingLength, $"{label}, pin {pin.Pin}: the direction");
-                    CollectionRules.AtMost(problems, pin.Net, CollectionRules.MaximumNameLength, $"{label}, pin {pin.Pin}: the net");
-                    CollectionRules.AtMost(problems, pin.Reading, CollectionRules.MaximumReadingLength, $"{label}, pin {pin.Pin}: the expected reading");
+                    CollectionRules.AtMost(problems, pin.Name, CollectionRules.MaximumNameLength, $"{where}: the name");
+                    CollectionRules.AtMost(problems, pin.Direction, CollectionRules.MaximumSettingLength, $"{where}: the direction");
+                    CollectionRules.AtMost(problems, pin.Net, CollectionRules.MaximumNameLength, $"{where}: the net");
+                    CollectionRules.AtMost(problems, pin.Reading, CollectionRules.MaximumReadingLength, $"{where}: the expected reading");
+                }
+
+                CollectionRules.ComponentWindowProblems(problems, label, component);
+            }
+        }
+
+        // ###########################################################################################
+        // The rest of a component info window (server 18.3.0): where its pins are on the drawn pinout - each inside the picture -
+        // and its replacement parts, files (by checksum) and links (http or https, as a forum thread's link is).
+        // ###########################################################################################
+        private static void ComponentWindowProblems(SaidProblems problems, string label, CollectionComponent component)
+        {
+            IReadOnlyList<CollectionPinArea?> areas = component.PinoutAreas ?? [];
+
+            if (areas.Count > CollectionRules.MaximumPinsPerComponent)
+                problems.Add($"{label}: a drawn pinout has at most {CollectionRules.MaximumPinsPerComponent} pins.");
+
+            foreach (CollectionPinArea? area in areas.Count > CollectionRules.MaximumPinsPerComponent ? [] : areas)
+            {
+                if (!CollectionRules.IsPlaceOnPicture(area))
+                {
+                    problems.Add($"{label}: a pin of the drawn pinout lies outside it.");
+                    break;
                 }
             }
+
+            CollectionRules.ListProblems(problems, label, "replacement parts", component.Replacements, replacement =>
+                string.IsNullOrWhiteSpace(replacement.Title) && string.IsNullOrWhiteSpace(replacement.Note)
+                    ? "a replacement part is empty"
+                    : (replacement.Title?.Length ?? 0) > CollectionRules.MaximumComponentTextLength ||
+                      (replacement.Note?.Length ?? 0) > CollectionRules.MaximumCaptionLength
+                        ? "a replacement part is too long"
+                        : null);
+
+            CollectionRules.ListProblems(problems, label, "files", component.Files, file =>
+                string.IsNullOrWhiteSpace(file.Name) ? "a file has no name"
+                : file.Name.Length > CollectionRules.MaximumComponentTextLength || (file.FileName?.Length ?? 0) > CollectionRules.MaximumLinkLength ? "a file's name is too long"
+                : !DataTreeLayout.IsSha256(file.Sha256) ? "a file's checksum is not one"
+                : null);
+
+            CollectionRules.ListProblems(problems, label, "links", component.Links, link =>
+                (link.Name?.Length ?? 0) > CollectionRules.MaximumComponentTextLength ? "a link's name is too long"
+                : !CollectionRules.IsForumLink(link.Url) ? $"[{CollectionRules.Shortened(link.Url ?? string.Empty)}] is no web address"
+                : null);
+        }
+
+        // ###########################################################################################
+        // HOW MUCH "COMPONENT INFO" THE PAGE WRITES (code review, 2026-11-29, Security). Every capture opened large carries its
+        // component's facts in a popup of its own - its pinout picture marks that capture's pin, and the page works with no
+        // script - so a component's facts are written once for EVERY capture of it. Within every other limit, 300 captures of one
+        // component of 300 pins with long readings made a page of some 450 million characters, built at every view by anybody.
+        // So the popups' HTML is bounded from above - each text as HTML encodes it, each row with its markup, each link with its
+        // capture's real anchor - and added up over the captures; a collection over MaximumComponentInfoLength is refused, in
+        // words, by CRT before it sends and by the server. A whole board's worth of captures is far below it: 300 captures of
+        // 40-pin chips are some 7 million, a board's 84-pin chip captured on every pin among them some 9 million.
+        // (CollectionPagesTests holds the bound above what the page really writes.)
+        // ###########################################################################################
+        public const long MaximumComponentInfoLength = 16_000_000;
+
+        public const string PageTooLarge =
+            "The collection's page would be too large: it shows each component's info with every capture of it. Share fewer " +
+            "captures, or split them into two collections.";
+
+        public static long ComponentInfoLengthOf(IReadOnlyList<CollectionImageEntry?> images, IReadOnlyList<CollectionComponent?> components)
+        {
+            ArgumentNullException.ThrowIfNull(images);
+            ArgumentNullException.ThrowIfNull(components);
+
+            List<CollectionImageEntry> shown = images.OfType<CollectionImageEntry>().ToList();
+            IReadOnlyList<string> anchors = CollectionRules.AnchorsOf(shown);
+
+            // The longest anchor of each component's captures - every link of its popup goes to one of them ("#view.<anchor>").
+            var longestAnchor = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < shown.Count; i++)
+            {
+                string label = (shown[i].ComponentLabel ?? string.Empty).Trim();
+                longestAnchor[label] = Math.Max(longestAnchor.GetValueOrDefault(label), anchors[i].Length + "view.".Length);
+            }
+
+            // Each label's component, the first that names it - as the page finds it (CollectionRecord.ComponentOf).
+            var byLabel = new Dictionary<string, CollectionComponent>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (CollectionComponent? component in components)
+            {
+                if (component?.Label is { } named)
+                    byLabel.TryAdd(named.Trim(), component);
+            }
+
+            var weights = new Dictionary<string, (long Info, long Title)>(StringComparer.OrdinalIgnoreCase);
+            long total = 0;
+
+            for (int i = 0; i < shown.Count; i++)
+            {
+                CollectionImageEntry image = shown[i];
+                string label = (image.ComponentLabel ?? string.Empty).Trim();
+
+                if (!weights.TryGetValue(label, out (long Info, long Title) weight))
+                {
+                    CollectionComponent? component = byLabel.GetValueOrDefault(label);
+
+                    weight = component is null
+                        ? (0, 0)
+                        : (CollectionRules.InfoLengthOf(component, longestAnchor.GetValueOrDefault(label)), CollectionRules.TitleLengthOf(component));
+                    weights[label] = weight;
+                }
+
+                // A capture's popup: its frame, its id twice ("info.<anchor>"), its headline and pinout picture, the facts of its
+                // component - and the component's title, each part bold, on its card and in its viewer's facts as well.
+                total += CollectionRules.InfoFrameLength + 2L * (anchors[i].Length + "info.".Length) +
+                         2L * CollectionRules.Encoded(image.ComponentLabel) + CollectionRules.Encoded(image.Pin) +
+                         weight.Info + 3L * weight.Title;
+            }
+
+            return total;
+        }
+
+        // The popup's own markup round what it holds - its close button, headings, hint, picture and the pins' table head.
+        private const long InfoFrameLength = 1_500;
+
+        // "<b>U7</b> | <b>VIC-II</b> | <b>6569</b>" - each part of the title bold.
+        private static long TitleLengthOf(CollectionComponent component) =>
+            CollectionRules.Encoded(component.Title) + 10L * ((component.Title?.Count(c => c == '|') ?? 0) + 1);
+
+        private static long InfoLengthOf(CollectionComponent component, int anchor)
+        {
+            long length = CollectionRules.Encoded(component.CategoryLine) + CollectionRules.Encoded(component.Description) +
+                          CollectionRules.Encoded(component.Purpose);
+
+            var names = new Dictionary<int, long>();
+
+            foreach (CollectionPin? pin in component.Pins ?? [])
+            {
+                if (pin is null)
+                    continue;
+
+                // Its row: the number twice (and as a link's words), a link to its capture twice, its four fields.
+                length += 200 + 2L * anchor + 2L * CollectionRules.Encoded(pin.Pin) + CollectionRules.Encoded(pin.Name) +
+                          CollectionRules.Encoded(pin.Direction) + CollectionRules.Encoded(pin.Net) + CollectionRules.Encoded(pin.Reading);
+
+                if (ComponentVocabulary.PinNumberOf(pin.Pin) is int number)
+                    names.TryAdd(number, CollectionRules.Encoded(pin.Name));
+            }
+
+            // Each place on the drawing: its rectangle, a link to its capture, and its pin's name.
+            foreach (CollectionPinArea? area in component.PinoutAreas ?? [])
+                length += area is null ? 0 : 250 + anchor + names.GetValueOrDefault(area.Pin);
+
+            foreach (CollectionReplacement? replacement in component.Replacements ?? [])
+                length += replacement is null ? 0 : 80 + CollectionRules.Encoded(replacement.Title) + CollectionRules.Encoded(replacement.Note);
+
+            // A file's address is the server's tree's, "<public data address>/Files/<ab>/<sha256>.<ext>".
+            foreach (CollectionFile? file in component.Files ?? [])
+                length += file is null ? 0 : 400 + CollectionRules.Encoded(file.Name);
+
+            // A link with no name says its address as LinkTextOf writes it - percent-escaped, one character can be nine (code
+            // review, 2026-11-29: counted as the address itself, links of CJK characters wrote a page four times the bound).
+            foreach (CollectionLink? link in component.Links ?? [])
+            {
+                length += link is null
+                    ? 0
+                    : 120 + CollectionRules.Encoded(link.Url) +
+                      (string.IsNullOrEmpty(link.Name) ? CollectionRules.Encoded(CollectionRules.LinkTextOf(link.Url ?? string.Empty)) : CollectionRules.Encoded(link.Name));
+            }
+
+            return length;
+        }
+
+        // ###########################################################################################
+        // A link as the collection's page shows it: its host and path, no scheme - "www.lemon64.com/forum/viewtopic.php?t=1".
+        // The path as Uri writes it, percent-escaped.
+        // ###########################################################################################
+        public static string LinkTextOf(string link) =>
+            Uri.TryCreate(link, UriKind.Absolute, out Uri? uri) ? (uri.Host + uri.PathAndQuery).TrimEnd('/') : link;
+
+        // A text as the page writes it, HTML encoded.
+        private static long Encoded(string? text) => string.IsNullOrEmpty(text) ? 0 : System.Net.WebUtility.HtmlEncode(text).Length;
+
+        // A list of at most MaximumComponentListLength, each row asked `problemOf` - its first problem said.
+        private static void ListProblems<T>(SaidProblems problems, string label, string what, IReadOnlyList<T?>? rows, Func<T, string?> problemOf)
+            where T : class
+        {
+            IReadOnlyList<T?> listed = rows ?? [];
+
+            if (listed.Count > CollectionRules.MaximumComponentListLength)
+            {
+                problems.Add($"{label}: a component lists at most {CollectionRules.MaximumComponentListLength} {what}.");
+                return;
+            }
+
+            foreach (T? row in listed)
+            {
+                if ((row is null ? $"one of its {what} is empty" : problemOf(row)) is { } problem)
+                {
+                    problems.Add($"{label}: {problem}.");
+                    return;
+                }
+            }
+        }
+
+        // A pin's place the page takes: a pin of 1 to MaximumPinNumber, inside its picture and of some size.
+        public static bool IsPlaceOnPicture(CollectionPinArea? area) =>
+            area is not null && area.Pin is >= 1 and <= CollectionRules.MaximumPinNumber && CollectionRules.IsInsidePicture(area);
+
+        // A pin's area lies inside its picture - every number a part of it, a hair over for the rounding of the parts.
+        private static bool IsInsidePicture(CollectionPinArea area)
+        {
+            static bool IsPart(double value) => double.IsFinite(value) && value is >= 0 and <= 1;
+
+            return IsPart(area.X) && IsPart(area.Y) && IsPart(area.Width) && IsPart(area.Height) &&
+                   area.Width > 0 && area.Height > 0 &&
+                   area.X + area.Width <= 1.001 && area.Y + area.Height <= 1.001;
         }
 
         // "U7, pin 12" - a capture as a person names it.
@@ -345,6 +628,10 @@ namespace Handlers.DataHandling
             var anchors = new List<string>(images.Count);
             var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "top" };
 
+            // The next "-<n>" to try for each anchor - every one before it is taken, and stays so (code review, 2026-11-29: tried
+            // from "-2" each time, many captures of one anchor took a square of the time).
+            var nextOf = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
             foreach (CollectionImageEntry image in images)
             {
                 string raw = string.IsNullOrWhiteSpace(image.Pin) ? image.ComponentLabel : $"{image.ComponentLabel}-{image.Pin}";
@@ -360,10 +647,12 @@ namespace Handlers.DataHandling
                 }
 
                 string unique = anchor;
+                int n = nextOf.GetValueOrDefault(anchor, 2);
 
-                for (int n = 2; !taken.Add(unique); n++)
-                    unique = $"{anchor}-{n}";
+                while (!taken.Add(unique))
+                    unique = $"{anchor}-{n++}";
 
+                nextOf[anchor] = n;
                 anchors.Add(unique);
             }
 
@@ -377,7 +666,7 @@ namespace Handlers.DataHandling
         // A collection's page, under the site's address (the public API's address less its "/api").
         public static string PageUrl(string siteBaseUrl, string id) => $"{siteBaseUrl.TrimEnd('/')}{CollectionRoutes.PagePath}/{id}";
 
-        private static void Required(List<string> problems, string? value, string what, string name)
+        private static void Required(SaidProblems problems, string? value, string what, string name)
         {
             if (string.IsNullOrWhiteSpace(value))
                 problems.Add($"The collection does not say {what} it is about.");
@@ -385,7 +674,7 @@ namespace Handlers.DataHandling
                 CollectionRules.AtMost(problems, value, CollectionRules.MaximumNameLength, name);
         }
 
-        private static void AtMost(List<string> problems, string? value, int limit, string what)
+        private static void AtMost(SaidProblems problems, string? value, int limit, string what)
         {
             if (value is not null && value.Trim().Length > limit)
                 problems.Add($"{what} is at most {limit} characters.");
@@ -396,6 +685,30 @@ namespace Handlers.DataHandling
             string value = (text ?? string.Empty).Trim();
 
             return value.Length <= 60 ? value : value[..57] + "...";
+        }
+
+        // ###########################################################################################
+        // THE PROBLEMS SAID: the first MaximumProblemsSaid kept, the rest only counted (code-review loop, 2026-11-29, Security: the
+        // list was built whole and cut after, and every message carried a component's label as sent - 300 pins of a component
+        // labelled with two million characters were 1.2 GB of messages for one request). Every message names its label, pin or
+        // capture Shortened.
+        // ###########################################################################################
+        private sealed class SaidProblems
+        {
+            private readonly List<string> thisSaid = [];
+
+            private int thisMore;
+
+            public void Add(string problem)
+            {
+                if (this.thisSaid.Count < CollectionRules.MaximumProblemsSaid)
+                    this.thisSaid.Add(problem);
+                else
+                    this.thisMore++;
+            }
+
+            public IReadOnlyList<string> Said() =>
+                this.thisMore == 0 ? this.thisSaid : [.. this.thisSaid, $"... and {this.thisMore} more."];
         }
     }
 }

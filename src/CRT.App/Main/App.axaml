@@ -297,6 +297,13 @@
 					<SolidColorBrush x:Key="SubmittedCredit_Fg">#1E5A2B</SolidColorBrush>
 					<SolidColorBrush x:Key="SubmittedCredit_Border">#2E7D3E</SolidColorBrush>
 
+					<!-- Light, the "Oscilloscope" tab's "Communication log" (owner request, 2026-11-29: "I like the view of the
+					     "terminal like" view then it does not match the look of the tabs ... find a "light" version of the
+					     "terminal experience""): a terminal's dark green words in its monospace, on a pale ground in a frame. -->
+					<SolidColorBrush x:Key="Log_Bg">#F4F7F5</SolidColorBrush>
+					<SolidColorBrush x:Key="Log_Fg">#1D6534</SolidColorBrush>
+					<SolidColorBrush x:Key="Log_Border">#888F8B</SolidColorBrush>
+
 					<!-- Light, the changelog on the "About" tab (MarkdownRenderer, 2026-11-06): GitHub's own
 					     light colors - its inline code ground, the bar of a thematic break, the line under
 					     a heading, a quote's bar and muted text, and the five alerts' colors - each alert's a shade deeper
@@ -592,6 +599,12 @@
 				<SolidColorBrush x:Key="SubmittedCredit_Bg">#1D3A24</SolidColorBrush>
 				<SolidColorBrush x:Key="SubmittedCredit_Fg">#CDEBD3</SolidColorBrush>
 				<SolidColorBrush x:Key="SubmittedCredit_Border">#5DB872</SolidColorBrush>
+
+				<!-- Dark, the "Oscilloscope" tab's "Communication log": a terminal's green on a ground a shade under this
+				     theme's inputs, in a frame. -->
+				<SolidColorBrush x:Key="Log_Bg">#221D1B</SolidColorBrush>
+				<SolidColorBrush x:Key="Log_Fg">#8FD8A6</SolidColorBrush>
+				<SolidColorBrush x:Key="Log_Border">#736861</SolidColorBrush>
 
 				<!-- Dark, the changelog on the "About" tab: GitHub's dark alert colors, the grounds and
 				     lines in this theme's own browns. -->

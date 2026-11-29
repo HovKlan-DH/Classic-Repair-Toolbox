@@ -208,13 +208,22 @@ namespace CRT.Server.Handlers.Collections
             {
                 Viewer = viewer is null ? null : new CollectionViewer(viewer.Id, viewer.DisplayName, viewer.IsAdministrator),
                 Csrf = csrfToken is null ? null : WebSessions.Csrf(csrfToken),
-                Offline = shown.Offline
+                Offline = shown.Offline,
+                FileUrl = CollectionFileLinks.Of(options).UrlOf
             };
 
             if (adjust is not null)
                 view = adjust(view);
 
-            return CollectionPageEndpoints.Page(context, CollectionPages.Page(siteBaseUrl, collection, view), viewer is not null, status);
+            // A large page in turn with every other large page's views, and as its bytes - the one everybody but the administrator
+            // sees shared by its views a minute, named by the collection as it now is: a share or a capture taken out moves
+            // UpdatedUtc (CollectionPageBuilds).
+            long size = CollectionRules.ComponentInfoLengthOf(collection.Images.Select(image => image.Entry).ToList(), collection.Components ?? []);
+            string? sharedAs = CollectionPageBuilds.SharedKeyOf(collection, view, status);
+
+            byte[] page = await CollectionPageBuilds.Shared.BuildAsync(() => CollectionPages.Page(siteBaseUrl, collection, view), size, sharedAs, cancellationToken);
+
+            return CollectionPageEndpoints.Page(context, page, viewer is not null, status);
         }
 
         private static async Task<IResult> ImageAsync(
@@ -310,6 +319,33 @@ namespace CRT.Server.Handlers.Collections
         // A page signed in is the reader's own: never kept by anybody between them and the service.
         private static IResult Page(HttpContext context, string html, bool signedIn, int status = StatusCodes.Status200OK)
         {
+            CollectionPageEndpoints.PageHeaders(context, signedIn);
+
+            return Results.Content(html, "text/html; charset=utf-8", System.Text.Encoding.UTF8, status);
+        }
+
+        // A page put together as its UTF-8 bytes (CollectionPageBuilds), written as such.
+        private static IResult Page(HttpContext context, byte[] html, bool signedIn, int status)
+        {
+            CollectionPageEndpoints.PageHeaders(context, signedIn);
+
+            return new HtmlBytes(html, status);
+        }
+
+        private sealed class HtmlBytes(byte[] html, int status) : IResult
+        {
+            public Task ExecuteAsync(HttpContext httpContext)
+            {
+                httpContext.Response.StatusCode = status;
+                httpContext.Response.ContentType = "text/html; charset=utf-8";
+                httpContext.Response.ContentLength = html.Length;
+
+                return httpContext.Response.Body.WriteAsync(html, httpContext.RequestAborted).AsTask();
+            }
+        }
+
+        private static void PageHeaders(HttpContext context, bool signedIn)
+        {
             IHeaderDictionary headers = context.Response.Headers;
 
             headers.ContentSecurityPolicy = CollectionPages.ContentSecurityPolicy();
@@ -320,8 +356,6 @@ namespace CRT.Server.Handlers.Collections
             // A page that writes the session's cookie is the reader's own however it came out - a 404 for a signed-in reader too
             // (code review, 2026-11-27, Security: "no-cache" let a shared cache keep the token).
             headers.CacheControl = signedIn || headers.SetCookie.Count > 0 ? "private, no-store" : "no-cache";
-
-            return Results.Content(html, "text/html; charset=utf-8", System.Text.Encoding.UTF8, status);
         }
     }
 }

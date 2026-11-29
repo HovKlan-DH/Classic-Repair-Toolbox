@@ -117,6 +117,11 @@ namespace CRT
         // region shown, linked under a scope baseline.
         private IReadOnlyList<(string Region, ComponentLocalFileItem Note)> _allMeasuringNotes = [];
         private IReadOnlyList<ComponentLocalFileItem> _measuringNotes = [];
+
+        // The component's files of the region shown, as their buttons open them (RefreshFilesAndLinks) - what a capture into a
+        // collection tells of them, found once, not again at every capture (code review, 2026-11-29: each capture read the
+        // published board file again on the UI thread).
+        private IReadOnlyList<(string Name, string File, string FullPath)> _filesShown = [];
         private bool _suppressThumbnailSelection = false;
         private double _normalWidth = 680.0;
         private double _normalHeight = 420.0;
@@ -932,12 +937,13 @@ namespace CRT
             var listings = new BoardFileListings();
 
             List<ComponentLocalFileEntry> files = ComponentPopupContent.FilesOf(this._allLocalFiles, this._boardLabel, this._localRegion);
+            List<ComponentLocalFileItem> found = files
+                .Select(f => ComponentInfoWindow.FoundFile(f.Name, f.File, this._dataRoot, this._draftBoardFolder, this._boardIdentity, listings))
+                .ToList();
+
+            this._filesShown = files.Zip(found, (file, item) => (file.Name, file.File, item.FullPath)).ToList();
             this.LocalFilesSection.IsVisible = files.Count > 0;
-            this.LocalFilesItemsControl.ItemsSource = files.Count > 0
-                ? files
-                    .Select(f => ComponentInfoWindow.FoundFile(f.Name, f.File, this._dataRoot, this._draftBoardFolder, this._boardIdentity, listings))
-                    .ToList()
-                : null;
+            this.LocalFilesItemsControl.ItemsSource = files.Count > 0 ? found : null;
 
             List<ComponentLinkEntry> links = ComponentPopupContent.LinksOf(this._allLinks, this._boardLabel, this._localRegion);
             this.LinksSection.IsVisible = links.Count > 0;

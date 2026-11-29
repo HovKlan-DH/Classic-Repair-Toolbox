@@ -49,6 +49,10 @@ namespace CRT.Server.Handlers.Collections
         public static string OscilloscopeLine(IReadOnlyList<string> oscilloscopes) =>
             (oscilloscopes.Count == 1 ? "Oscilloscope: " : "Oscilloscopes: ") + string.Join(", ", oscilloscopes.Select(CollectionPages.PartsBold));
 
+        // "Rigol DS2202A" for CRT's "Rigol | DS2202A" - its parts with a space between them, not encoded.
+        public static string BrandAndModel(string oscilloscope) =>
+            string.Join(" ", oscilloscope.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
         // "A | B | C" with each part bold and the "|" between them not - every word encoded.
         private static string PartsBold(string text) =>
             string.Join(" | ", text.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(part => $"<b>{Encode(part)}</b>"));
@@ -129,7 +133,7 @@ namespace CRT.Server.Handlers.Collections
             body.Append("</section>");
 
             body.Append(CollectionPages.Gallery(siteBaseUrl, collection, anchors));
-            body.Append(CollectionPages.Viewers(siteBaseUrl, collection, anchors));
+            CollectionPages.Viewers(body, siteBaseUrl, collection, anchors, view.FileUrl);
 
             // Its last day - it goes once that day has ended (CollectionRules.DeleteDateText; owner request, 2026-11-29).
             string middle =
@@ -175,9 +179,9 @@ namespace CRT.Server.Handlers.Collections
         // the thumbnails"; 2026-11-29: "only show the thumbnails ... each thumbnail and image should show its headline and
         // description/note", then "U21 | VIC-II | 8566 / Pin 2 | A14 .. and then the text at the right-side (so it has two panels,
         // left and right)"): a card per capture, its thumbnail opening the viewer - the card holds the capture's anchor
-        // ("#U7-12"), so a link to one lands on it - and under it two panels: on the left its component, each part bold, also
-        // opening the viewer, and its pin; on the right its own headline and its note, a few lines of it (the viewer shows it
-        // whole). Nothing typed, no right panel.
+        // ("#U7-12"), so a link to one lands on it - and under it two panels: on the left its component, each part bold - no link,
+        // the thumbnail opens the viewer - and its pin; on the right its own headline and its note, a few lines of it (the viewer
+        // shows it whole). Nothing typed, no right panel.
         // ###########################################################################################
         private static string Gallery(string siteBaseUrl, CollectionRecord collection, IReadOnlyList<string> anchors)
         {
@@ -197,7 +201,7 @@ namespace CRT.Server.Handlers.Collections
                     .Append($"<img class=\"thumb-img\" src=\"{Encode(CollectionPages.ImageUrl(siteBaseUrl, collection.Id, image.Sha256))}\" ")
                     .Append($"width=\"{collection.Images[i].Width}\" height=\"{collection.Images[i].Height}\" loading=\"lazy\" alt=\"{Encode($"Oscilloscope capture of {where}")}\">")
                     .Append("</a><figcaption class=\"caption\"><div class=\"cap-left\">")
-                    .Append($"<a class=\"cap-title\" href=\"#{viewer}\">{CollectionPages.TitleOf(collection, image)}</a>");
+                    .Append($"<div class=\"cap-title\">{CollectionPages.TitleOf(collection, image)}</div>");
 
                 if (CollectionPages.PinLineOf(image) is { Length: > 0 } pinLine)
                     html.Append($"<div class=\"cap-sub\">{Encode(pinLine)}</div>");
@@ -283,10 +287,12 @@ namespace CRT.Server.Handlers.Collections
         public static string CaptureFileName(int index, string anchor) =>
             $"{(index + 1).ToString("D3", System.Globalization.CultureInfo.InvariantCulture)}-{anchor}.png";
 
-        private static string Viewers(string siteBaseUrl, CollectionRecord collection, IReadOnlyList<string> anchors)
+        // Written straight into the page's own builder - the viewers are most of a large page, and a copy of them made twice more.
+        private static void Viewers(StringBuilder html, string siteBaseUrl, CollectionRecord collection, IReadOnlyList<string> anchors, Func<CollectionFile, string?>? fileUrl)
         {
-            var html = new StringBuilder();
             int count = collection.Images.Count;
+            var components = new Dictionary<string, ComponentInfoParts>(StringComparer.OrdinalIgnoreCase);
+            Func<CollectionFile, string?>? fileUrlOnce = CollectionPages.AskedOnce(fileUrl);
 
             for (int i = 0; i < count; i++)
             {
@@ -295,7 +301,15 @@ namespace CRT.Server.Handlers.Collections
                 string picture = CollectionPages.ImageUrl(siteBaseUrl, collection.Id, image.Sha256);
                 string? previous = count > 1 ? CollectionPages.ViewerId(anchors[(i - 1 + count) % count]) : null;
                 string? next = count > 1 ? CollectionPages.ViewerId(anchors[(i + 1) % count]) : null;
-                string info = CollectionPages.InfoOf(siteBaseUrl, collection, image, anchors[i]);
+
+                // Keyed as CollectionRecord.ComponentOf finds a component: its label, capitals aside.
+                if (!components.TryGetValue(image.ComponentLabel, out ComponentInfoParts? parts))
+                {
+                    parts = ComponentInfoParts.Of(collection, image, anchors, fileUrlOnce);
+                    components[image.ComponentLabel] = parts;
+                }
+
+                string info = CollectionPages.InfoOf(siteBaseUrl, collection, i, anchors, parts);
 
                 html.Append($"<div class=\"modal\" id=\"{Encode(CollectionPages.ViewerId(anchors[i]))}\" role=\"dialog\" aria-modal=\"true\" aria-label=\"{Encode(where)}\">")
                     .Append($"<a class=\"backdrop\" href=\"#{CollectionPages.ViewerClosed}\" aria-label=\"Close\"></a>")
@@ -314,7 +328,7 @@ namespace CRT.Server.Handlers.Collections
 
                 // ###########################################################################################
                 // THE FOOTER AS THE OWNER DREW IT (2026-11-29, a picture of the viewer "have this information"): on the left the
-                // facts, a name and its value bold on each line - "Component", "Pin", the settings read back, what it should read;
+                // facts, a name and its value bold on each line - "Component", "Pin", the settings read back (FactsOf);
                 // in the middle its own headline and its note; on the right "Copy link" and "Download", "Component info" under
                 // them (opening its popup - InfoOf). (Where it stood in the list, "1 / 4", is not in the picture, and went.)
                 // ###########################################################################################
@@ -339,8 +353,6 @@ namespace CRT.Server.Handlers.Collections
                     .Append(info)
                     .Append("</div></div>");
             }
-
-            return html.ToString();
         }
 
         public const string PreviousImage = "Previous image";
@@ -351,8 +363,9 @@ namespace CRT.Server.Handlers.Collections
 
         // ###########################################################################################
         // The facts of a capture seen large, a line each - its name, its value bold: "Component" (its title's parts), "Pin" ("<b>2</b>
-        // | <b>A14</b>"), "T/DIV", "V/DIV", "Trigger level" and "Expected reading" - what was not read back, or is not known, left
-        // out. Encoded.
+        // | <b>A14</b>"), "T/DIV", "V/DIV" and "Trigger level" - what was not read back, or is not known, left out. Encoded. Never
+        // "Expected reading" (owner request, 2026-11-29: "this is not guaranteed to be true for the reading the user does") - what
+        // the board's baselines expect of the pin is in its row of "Component info".
         // ###########################################################################################
         private static string FactsOf(CollectionRecord collection, CollectionImageEntry image)
         {
@@ -374,7 +387,6 @@ namespace CRT.Server.Handlers.Collections
             Value("T/DIV", image.TimePerDivision);
             Value("V/DIV", image.VoltsPerDivision);
             Value("Trigger level", image.TriggerLevel);
-            Value("Expected reading", image.ExpectedReading);
 
             return html.Append("</tbody></table>").ToString();
         }
@@ -396,14 +408,22 @@ namespace CRT.Server.Handlers.Collections
         // The popup's id - "info.U7-12": a "." no capture's anchor holds, as the viewer's.
         public static string InfoId(string anchor) => $"info.{anchor}";
 
-        private static string InfoOf(string siteBaseUrl, CollectionRecord collection, CollectionImageEntry image, string anchor)
+        private static string InfoOf(
+            string siteBaseUrl,
+            CollectionRecord collection,
+            int index,
+            IReadOnlyList<string> anchors,
+            ComponentInfoParts parts)
         {
-            CollectionComponent? component = collection.ComponentOf(image);
+            CollectionImageEntry image = collection.Images[index].Entry;
+            CollectionComponent? component = parts.Component;
 
             if (component is null && image.PinoutSha256 is null)
                 return string.Empty;
 
-            string id = Encode(CollectionPages.InfoId(anchor));
+            string id = Encode(CollectionPages.InfoId(anchors[index]));
+            IReadOnlyDictionary<int, string> capturesOfPins = parts.CapturesOfPins;
+            int? pinShown = ComponentVocabulary.PinNumberOf(image.Pin);
 
             var html = new StringBuilder($"<div class=\"info\" id=\"{id}\" popover>")
                 .Append($"<button type=\"button\" class=\"pop-close\" popovertarget=\"{id}\" popovertargetaction=\"hide\" title=\"Close (Esc)\">&#215;</button>");
@@ -419,15 +439,26 @@ namespace CRT.Server.Handlers.Collections
             if (component?.Purpose is { } purpose)
                 html.Append($"<p class=\"text\">{Encode(purpose)}</p>");
 
+            IReadOnlyList<CollectionPin> pins = component?.Pins ?? [];
+
+            if (pins.Count > 0)
+            {
+                bool othersCaptured = capturesOfPins.Keys.Any(pin => pin != pinShown);
+
+                // The drawing is named only where there is one to point at - a picture and the pins' places on it (code review,
+                // 2026-11-29: a CRT before 18.3.0 sent no places, and the hint sent the reader to a drawing that did nothing).
+                string? hint = image.PinoutSha256 is not null && component?.PinoutAreas is { Count: > 0 }
+                    ? (othersCaptured ? CollectionPages.PickAPin : CollectionPages.PointAtAPin)
+                    : (othersCaptured ? CollectionPages.OpenAPin : null);
+
+                if (hint is not null)
+                    html.Append($"<p class=\"facts pick-hint\">{hint}</p>");
+            }
+
             html.Append("<div class=\"info-body\">");
 
             if (image.PinoutSha256 is { } pinout)
-            {
-                html.Append($"<img class=\"pinout\" src=\"{Encode(CollectionPages.ImageUrl(siteBaseUrl, collection.Id, pinout))}\" loading=\"lazy\" ")
-                    .Append($"alt=\"{Encode($"The pinout of {image.ComponentLabel}" + (image.Pin is { } marked ? $", pin {marked} marked" : string.Empty))}\">");
-            }
-
-            IReadOnlyList<CollectionPin> pins = component?.Pins ?? [];
+                html.Append(CollectionPages.DrawnPinout(siteBaseUrl, collection, image, pinout, parts, pinShown));
 
             if (pins.Count > 0)
             {
@@ -439,12 +470,35 @@ namespace CRT.Server.Handlers.Collections
                     .Append(readings ? "<th>Expected reading</th>" : string.Empty)
                     .Append("</tr></thead><tbody>");
 
-                foreach (CollectionPin pin in pins)
+                for (int p = 0; p < pins.Count; p++)
                 {
-                    bool here = image.Pin is { } pinOfCapture && string.Equals(pin.Pin.Trim(), pinOfCapture.Trim(), StringComparison.OrdinalIgnoreCase);
+                    CollectionPin pin = pins[p];
+                    int? number = parts.PinNumbers[p];
 
-                    html.Append(here ? "<tr class=\"here\">" : "<tr>")
-                        .Append($"<td>{Encode(pin.Pin)}</td><td>{Encode(pin.Name)}</td><td>{Encode(pin.Direction)}</td>")
+                    // The capture's pin as the drawing marks it - "2 [64K]" is the row "2" (code review, 2026-11-29: matched by its
+                    // words alone, the row went unmarked and offered the capture already shown) - as ComponentVocabulary.IsSamePin.
+                    bool here = image.Pin is { } pinOfCapture && !string.IsNullOrWhiteSpace(pinOfCapture) &&
+                                (string.Equals(pin.Pin.Trim(), pinOfCapture.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                                 (number is int same && pinShown == same));
+                    string? go = !here && number is int n && capturesOfPins.TryGetValue(n, out string? viewer) ? viewer : null;
+
+                    var classes = new List<string>();
+
+                    if (here)
+                        classes.Add("here");
+
+                    if (go is not null)
+                        classes.Add("go");
+
+                    html.Append("<tr")
+                        .Append(classes.Count > 0 ? $" class=\"{string.Join(" ", classes)}\"" : string.Empty)
+                        .Append(number is int pinNumber ? $" data-pin=\"{pinNumber.ToString(System.Globalization.CultureInfo.InvariantCulture)}\"" : string.Empty)
+                        .Append(go is not null ? $" data-go=\"#{Encode(go)}\"" : string.Empty)
+                        .Append('>')
+                        .Append(go is not null
+                            ? $"<td><a href=\"#{Encode(go)}\" title=\"{Encode(CollectionPages.OpenCaptureOf(pin.Pin))}\">{Encode(pin.Pin)}</a></td>"
+                            : $"<td>{Encode(pin.Pin)}</td>")
+                        .Append($"<td>{Encode(pin.Name)}</td><td>{Encode(pin.Direction)}</td>")
                         .Append(nets ? $"<td>{Encode(pin.Net)}</td>" : string.Empty)
                         .Append(readings ? $"<td class=\"reading\">{Encode(pin.Reading)}</td>" : string.Empty)
                         .Append("</tr>");
@@ -453,7 +507,215 @@ namespace CRT.Server.Handlers.Collections
                 html.Append("</tbody></table></div>");
             }
 
-            return html.Append("</div></div>").ToString();
+            html.Append("</div>");
+
+            html.Append(parts.RestOfTheWindow);
+
+            return html.Append("</div>").ToString();
+        }
+
+        // Over the pins, what they do: one with a capture of its own opens it, as CRT's component info window goes to a pin's image.
+        // With no drawing to point at, only that.
+        public const string PickAPin = "Point at a pin in the drawing or the list to find it in both - a pin with a capture of its own opens it.";
+
+        public const string PointAtAPin = "Point at a pin in the drawing or the list to find it in both.";
+
+        public const string OpenAPin = "A pin with a capture of its own opens it.";
+
+        private static string OpenCaptureOf(string pin) => $"Open the capture of pin {pin.Trim()}";
+
+        // ###########################################################################################
+        // WHAT "COMPONENT INFO" SHOWS THE SAME FOR EVERY CAPTURE OF ONE COMPONENT, WORKED OUT ONCE PER PAGE (code review, 2026-11-29,
+        // Security: worked out per capture, a collection of 300 captures of one component with 300 pins and 300 places on its
+        // drawing - all within CollectionRules - had every view look a pin's name up 27 million times, and check each of its files
+        // on disk once per capture): its facts, each pin's number, the name of each number's first pin, the viewer of each pin's
+        // first capture, and the rest of the window. Only what marks the capture's own pin is worked out per capture.
+        // ###########################################################################################
+        private sealed class ComponentInfoParts
+        {
+            public CollectionComponent? Component { get; private init; }
+
+            public IReadOnlyDictionary<int, string> CapturesOfPins { get; private init; } = new Dictionary<int, string>();
+
+            // Each of Component.Pins' numbers, in its order (ComponentVocabulary.PinNumberOf).
+            public IReadOnlyList<int?> PinNumbers { get; private init; } = [];
+
+            // The name of the first pin of each number - what a place on the drawing is called.
+            public IReadOnlyDictionary<int, string?> PinNames { get; private init; } = new Dictionary<int, string?>();
+
+            public string RestOfTheWindow { get; private init; } = string.Empty;
+
+            public static ComponentInfoParts Of(
+                CollectionRecord collection,
+                CollectionImageEntry image,
+                IReadOnlyList<string> anchors,
+                Func<CollectionFile, string?>? fileUrl)
+            {
+                CollectionComponent? component = collection.ComponentOf(image);
+                IReadOnlyList<CollectionPin> pins = component?.Pins ?? [];
+                var numbers = new int?[pins.Count];
+                var names = new Dictionary<int, string?>();
+
+                for (int p = 0; p < pins.Count; p++)
+                {
+                    numbers[p] = ComponentVocabulary.PinNumberOf(pins[p].Pin);
+
+                    if (numbers[p] is int number)
+                        names.TryAdd(number, pins[p].Name);
+                }
+
+                return new ComponentInfoParts
+                {
+                    Component = component,
+                    CapturesOfPins = CollectionPages.CapturesOfPins(collection, image.ComponentLabel, anchors),
+                    PinNumbers = numbers,
+                    PinNames = names,
+                    RestOfTheWindow = component is null ? string.Empty : CollectionPages.RestOfTheWindow(component, fileUrl)
+                };
+            }
+        }
+
+        // Where a component's file is opened, asked once per file on a page - the same bytes listed by two components are looked
+        // for on disk once.
+        private static Func<CollectionFile, string?>? AskedOnce(Func<CollectionFile, string?>? fileUrl)
+        {
+            if (fileUrl is null)
+                return null;
+
+            var answers = new Dictionary<(string, string), string?>();
+
+            return file =>
+            {
+                if (!answers.TryGetValue((file.Sha256, file.FileName), out string? url))
+                {
+                    url = fileUrl(file);
+                    answers[(file.Sha256, file.FileName)] = url;
+                }
+
+                return url;
+            };
+        }
+
+        // ###########################################################################################
+        // Each pin of the component that has a capture in the collection, the viewer of its first - as CRT's component info
+        // window goes to a pin's first image (owner request, 2026-11-29: "it works alike the application, where I both
+        // dynamically can choose a pin from the table or the IC view"). "2 [64K]" is pin 2 (ComponentVocabulary.PinNumberOf).
+        // ###########################################################################################
+        private static IReadOnlyDictionary<int, string> CapturesOfPins(CollectionRecord collection, string label, IReadOnlyList<string> anchors)
+        {
+            var viewers = new Dictionary<int, string>();
+
+            for (int i = 0; i < collection.Images.Count; i++)
+            {
+                CollectionImageEntry other = collection.Images[i].Entry;
+
+                if (string.Equals(other.ComponentLabel.Trim(), label.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                    ComponentVocabulary.PinNumberOf(other.Pin) is int number)
+                {
+                    viewers.TryAdd(number, CollectionPages.ViewerId(anchors[i]));
+                }
+            }
+
+            return viewers;
+        }
+
+        // ###########################################################################################
+        // CRT'S DRAWING OF THE PINOUT, ITS PINS TO POINT AT AND PICK: the picture, and over it an SVG of the same size with a
+        // rectangle where each pin is (CollectionComponent.PinoutAreas, parts of the picture - the SVG's 1000 by 1000 stretched
+        // over it, so they land whatever size it is shown at). A rectangle lights up under the pointer, its row in the list with
+        // it (Script); one of a pin with a capture of its own is a link to it. Drawn by attributes alone - the Content-Security-
+        // Policy allows no style attribute. A CRT before 18.3.0 sent no areas: the picture alone.
+        // ###########################################################################################
+        private static string DrawnPinout(
+            string siteBaseUrl,
+            CollectionRecord collection,
+            CollectionImageEntry image,
+            string pinout,
+            ComponentInfoParts parts,
+            int? pinShown)
+        {
+            var html = new StringBuilder("<div class=\"pinout-wrap\">")
+                .Append($"<img class=\"pinout\" src=\"{Encode(CollectionPages.ImageUrl(siteBaseUrl, collection.Id, pinout))}\" loading=\"lazy\" ")
+                .Append($"alt=\"{Encode($"The pinout of {image.ComponentLabel}" + (image.Pin is { } marked ? $", pin {marked} marked" : string.Empty))}\">");
+
+            IReadOnlyList<CollectionPinArea> areas = parts.Component?.PinoutAreas ?? [];
+
+            if (areas.Count > 0)
+            {
+                html.Append("<svg class=\"pin-areas\" viewBox=\"0 0 1000 1000\" preserveAspectRatio=\"none\">");
+
+                foreach (CollectionPinArea area in areas)
+                {
+                    string number = area.Pin.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    string? name = parts.PinNames.GetValueOrDefault(area.Pin);
+                    string words = $"Pin {number}" + (string.IsNullOrWhiteSpace(name) ? string.Empty : $" | {name.Trim()}");
+                    bool here = pinShown == area.Pin;
+                    string? go = here ? null : parts.CapturesOfPins.GetValueOrDefault(area.Pin);
+
+                    string rect =
+                        $"<rect class=\"pin-area{(here ? " here" : string.Empty)}{(go is null ? string.Empty : " go")}\" data-pin=\"{number}\" " +
+                        $"x=\"{Thousandths(area.X)}\" y=\"{Thousandths(area.Y)}\" width=\"{Thousandths(area.Width)}\" height=\"{Thousandths(area.Height)}\">" +
+                        $"<title>{Encode(go is null ? words : $"{words} - {CollectionPages.OpenCaptureOf(number)}")}</title></rect>";
+
+                    html.Append(go is null ? rect : $"<a href=\"#{Encode(go)}\">{rect}</a>");
+                }
+
+                html.Append("</svg>");
+            }
+
+            return html.Append("</div>").ToString();
+
+            static string Thousandths(double part) =>
+                Math.Round(Math.Clamp(part, 0, 1) * 1000, 1).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        // ###########################################################################################
+        // THE REST OF CRT'S COMPONENT INFO WINDOW, IN ITS ORDER (owner request, 2026-11-29: "Also do show the other information in
+        // component info window, like files and links for the component"): its replacement parts, its files - each a link where the
+        // server's own data trees keep its bytes (CollectionFileLinks), left out where they do not, as nobody could open it - and
+        // its links. A part with nothing in it has no heading.
+        // ###########################################################################################
+        private static string RestOfTheWindow(CollectionComponent component, Func<CollectionFile, string?>? fileUrl)
+        {
+            var html = new StringBuilder();
+
+            if (component.Replacements is { Count: > 0 } replacements)
+            {
+                html.Append("<h4>Replacement parts</h4><ul class=\"info-list\">");
+
+                foreach (CollectionReplacement replacement in replacements)
+                {
+                    html.Append("<li>")
+                        .Append(replacement.Title.Length > 0 ? $"<b>{Encode(replacement.Title)}</b>" : string.Empty)
+                        .Append(replacement.Note is { } note ? $"<div class=\"text\">{Encode(note)}</div>" : string.Empty)
+                        .Append("</li>");
+                }
+
+                html.Append("</ul>");
+            }
+
+            List<(string Name, string Url)> files = (component.Files ?? [])
+                .Select(file => (file.Name, Url: fileUrl?.Invoke(file)))
+                .Where(file => file.Url is not null)
+                .Select(file => (file.Name, file.Url!))
+                .ToList();
+
+            if (files.Count > 0)
+            {
+                html.Append("<h4>Component files</h4><ul class=\"info-list\">")
+                    .Append(string.Concat(files.Select(file => $"<li><a href=\"{Encode(file.Url)}\" rel=\"noopener noreferrer\">{Encode(file.Name)}</a></li>")))
+                    .Append("</ul>");
+            }
+
+            if (component.Links is { Count: > 0 } links)
+            {
+                html.Append("<h4>Component links</h4><ul class=\"info-list\">")
+                    .Append(string.Concat(links.Select(link =>
+                        $"<li><a href=\"{Encode(link.Url)}\" rel=\"nofollow ugc noopener noreferrer\">{Encode(link.Name.Length > 0 ? link.Name : CollectionPages.LinkText(link.Url))}</a></li>")))
+                    .Append("</ul>");
+            }
+
+            return html.ToString();
         }
 
         // ###########################################################################################
@@ -773,10 +1035,12 @@ namespace CRT.Server.Handlers.Collections
                 IReadOnlyList<string> oscilloscopes = collection.Oscilloscopes ?? [];
 
                 // A name broken over two lines ("SDS1104X-" / "E") reads as two; the headline takes what room is left.
+                // An oscilloscope as "Rigol DS2202A" (owner request, 2026-11-29: "do not divide this with an "|" - just show "Brand
+                // Model"") - CRT names one "Rigol | DS2202A" (CollectionPages.OscilloscopeLine bolds each part on the page).
                 html.Append($"</td><td class=\"nowrap\">{Encode(collection.HardwareName)}</td><td class=\"nowrap\">{Encode(board)}</td><td class=\"nowrap\">")
                     .Append(oscilloscopes.Count == 0
                         ? "<span class=\"muted\">-</span>"
-                        : string.Join("<br>", oscilloscopes.Select(oscilloscope => Encode(oscilloscope))))
+                        : string.Join("<br>", oscilloscopes.Select(oscilloscope => Encode(CollectionPages.BrandAndModel(oscilloscope)))))
                     .Append($"</td><td class=\"num\">{collection.ImageCount.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)}</td>")
                     .Append($"<td class=\"num\">{collection.ViewCount.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)}</td>")
                     .Append($"<td class=\"date\">{Encode(CollectionRules.DateText(collection.CreatedUtc))}</td>")
@@ -830,9 +1094,8 @@ namespace CRT.Server.Handlers.Collections
         public static string PagePath(string siteBaseUrl, string id) =>
             $"{Accounts.WebSessions.PathOf(siteBaseUrl)}{CollectionRoutes.PagePath}/{id}";
 
-        // A forum link as shown: its host and path, no scheme.
-        private static string LinkText(string link) =>
-            Uri.TryCreate(link, UriKind.Absolute, out Uri? uri) ? (uri.Host + uri.PathAndQuery).TrimEnd('/') : link;
+        // A forum link as shown: its host and path, no scheme - CollectionRules', which bounds what the page writes by it.
+        private static string LinkText(string link) => CollectionRules.LinkTextOf(link);
 
         // ###########################################################################################
         // Every page of collections: the frosted bar - CRT on the left, `middle` (HTML) in the middle, `actions` (HTML) on the
@@ -920,8 +1183,7 @@ namespace CRT.Server.Handlers.Collections
             ".caption{display:flex;align-items:flex-start;gap:12px;padding:10px 12px 14px;font-size:13px;color:var(--text);border-top:1px solid var(--border);margin-top:12px}" +
             ".cap-left{flex:0 1 auto;min-width:0;max-width:55%}.cap-left:only-child{max-width:none}" +
             ".cap-right{flex:1 1 0;min-width:0;padding-left:12px;border-left:1px solid var(--border)}" +
-            ".cap-title{display:block;line-height:1.25;overflow-wrap:anywhere;color:var(--text);text-decoration:none}" +
-            ".cap-title:hover{text-decoration:underline}" +
+            ".cap-title{display:block;line-height:1.25;overflow-wrap:anywhere;color:var(--text)}" +
             ".cap-sub{display:block;margin-top:4px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}" +
             ".cap-headline{font-weight:700;line-height:1.25;overflow-wrap:anywhere;margin-bottom:3px}" +
             ".cap-note{font-size:12px;line-height:1.35;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;" +
@@ -987,8 +1249,16 @@ namespace CRT.Server.Handlers.Collections
             ".pop-close{position:absolute;top:12px;right:12px;width:38px;height:38px;display:grid;place-items:center;padding:0;border-radius:10px;" +
             "border:1px solid var(--border);background:#fff;color:var(--text);font-size:22px;line-height:1}.pop-close:hover{border-color:var(--border2)}" +
             ".info-body{display:flex;flex-wrap:wrap;align-items:flex-start;gap:18px;margin-top:12px}" +
-            ".info .pinout{display:block;flex:0 1 auto;max-width:min(100%,460px);height:auto;border-radius:8px;border:1px solid var(--border)}" +
+            // CRT's drawing of the pinout at its own size, never larger, and the SVG of its pins stretched over it exactly.
+            ".pinout-wrap{position:relative;flex:0 0 auto;max-width:min(460px,100%);line-height:0;border-radius:8px;border:1px solid var(--border);overflow:hidden}" +
+            ".info .pinout{display:block;max-width:100%;max-height:70vh;width:auto;height:auto}" +
+            ".pin-areas{position:absolute;inset:0;width:100%;height:100%}" +
+            ".pin-area{fill:transparent;stroke:none}.pin-area.lit,.pin-area:hover{fill:rgba(42,120,214,.22)}.pin-area.go{cursor:pointer}" +
             ".pins-wrap{flex:1 1 340px;min-width:0}" +
+            ".pins tr.lit td{background:rgba(42,120,214,.14)}.pins tr.go{cursor:pointer}.pins tr.go a{font-weight:700}" +
+            ".pick-hint{margin:8px 0 0}" +
+            ".info h4{font-size:.95em;margin:16px 0 6px;padding-top:10px;border-top:1px solid var(--border)}" +
+            ".info-list{margin:0;padding:0 0 0 18px}.info-list li{margin:0 0 4px;overflow-wrap:anywhere}" +
             ".pins{border-collapse:collapse;width:100%;font-size:13px}" +
             ".pins th,.pins td{text-align:left;padding:3px 6px;border-bottom:1px solid var(--border);vertical-align:top}" +
             ".pins th{color:var(--muted);font-weight:600}.pins tr.here td{background:var(--diff);font-weight:700}.pins .reading{white-space:pre-line}" +
@@ -1020,10 +1290,18 @@ namespace CRT.Server.Handlers.Collections
         // ###########################################################################################
         // THE PAGE'S ONE SCRIPT - what the viewer cannot do in CSS (owner requests, 2026-11-27): Esc closes it - or, "Component
         // info" open, only that, which the browser does; Left and Up go to the previous capture, Right and Down to the next, and so
-        // does the WHEEL, never over the component's facts, which scroll; "Copy link" puts its data-copy on the clipboard, saying
-        // "Copied"; "Component info" open on one capture stays open on the next; and a viewer closed leaves the page's own address
-        // - "#viewer.closed" closes it, and is then taken off again (owner request, 2026-11-29: "it makes the URL look less clean").
-        // Nothing else: the viewer itself is CSS (:target) and the popup the browser's (popover), both working without it. Fixed
+        // does the WHEEL, never over the component's facts, nor over a note long enough to scroll (code review, 2026-11-29: the
+        // rest of a long note was out of reach of the wheel); "Copy link" puts its data-copy on the clipboard, saying
+        // "Copied"; "Component info" open on one capture stays open on the next - kept as WANTED open until the reader closes it,
+        // so a capture with none in between does not end it (code review, 2026-11-29), and with it open Up and Down scroll it while
+        // it can scroll; and a viewer closed leaves the page's own address
+        // - "#viewer.closed" closes it, and is then taken off again (owner request, 2026-11-29: "it makes the URL look less clean");
+        // and in "Component info" a pin pointed at in the drawing or the list lights up in both, and a row of a pin with a capture
+        // of its own opens it wherever it is clicked (owner request, 2026-11-29: "it works alike the application") - its number is
+        // the link without the script; and a click beside "Component info" only closes it (code review, 2026-11-29: the browser
+        // closes a popover on such a click and lets the click through, so it went on to the next capture, or closed the viewer,
+        // whatever lay under it) - its own button aside, which opens and closes it, and only the click of that very press (a swipe
+        // that ends in no click arms nothing). Nothing else: the viewer itself is CSS (:target) and the popup the browser's (popover), both working without it. Fixed
         // text, nothing anybody typed in it - the words copied are the button's attribute, encoded on the page - and allowed by its
         // hash alone (ScriptHash). The address is REPLACED, so the keys and the wheel leave no trail of captures for "Back".
         //
@@ -1041,20 +1319,35 @@ namespace CRT.Server.Handlers.Collections
             "document.addEventListener(\"keydown\",function(e){var m=open();if(!m||e.altKey||e.ctrlKey||e.metaKey)return;" +
             "if(pop&&e.key===\"Escape\")return;" +
             "if(e.target.closest&&e.target.closest(\"input,textarea\")&&e.key!==\"Escape\")return;" +
+            "if(pop&&(e.key===\"ArrowDown\"||e.key===\"ArrowUp\")&&pop.scrollHeight>pop.clientHeight){pop.scrollBy(0,e.key===\"ArrowDown\"?60:-60);e.preventDefault();return;}" +
             "var s=e.key===\"Escape\"?\".close\":(e.key===\"ArrowRight\"||e.key===\"ArrowDown\")?\".next\":(e.key===\"ArrowLeft\"||e.key===\"ArrowUp\")?\".prev\":null;" +
             "if(s&&go(m,s))e.preventDefault();});" +
             "document.addEventListener(\"wheel\",function(e){var m=open();if(!m||e.ctrlKey||e.deltaY===0)return;" +
-            "if(e.target.closest&&e.target.closest(\".info\"))return;e.preventDefault();" +
+            "if(e.target.closest&&e.target.closest(\".info\"))return;" +
+            "var n=e.target.closest&&e.target.closest(\".m-text\");if(n&&n.scrollHeight>n.clientHeight)return;e.preventDefault();" +
             "var d=e.deltaY*(e.deltaMode===1?33:e.deltaMode===2?600:1),now=Date.now();" +
             "if(now-last>300||(d>0)!==(sum>0))sum=0;last=now;" +
             "if(Math.abs(d)>=50){sum=0;go(m,d>0?\".next\":\".prev\");return;}" +
             "sum+=d;if(Math.abs(sum)>=120){go(m,sum>0?\".next\":\".prev\");sum=0;}},{passive:false});" +
+            "var eat=0,at=null;document.addEventListener(\"pointerdown\",function(e){var t=e.target;" +
+            "eat=pop&&t.closest&&!pop.contains(t)&&!t.closest(\"[popovertarget]\")?Date.now():0;at=eat?t:null;},true);" +
+            "document.addEventListener(\"pointercancel\",function(){eat=0;},true);" +
+            "document.addEventListener(\"click\",function(e){var t=e.target;" +
+            "if(eat&&Date.now()-eat<1500&&at&&(at===t||at.contains(t)||t.contains(at))){eat=0;e.preventDefault();e.stopPropagation();}else eat=0;},true);" +
+            "var want=false,moving=false;" +
+            "document.addEventListener(\"beforetoggle\",function(e){var t=e.target;if(!t.classList||!t.classList.contains(\"info\"))return;" +
+            "if(e.newState===\"open\")want=true;else if(!moving)want=false;},true);" +
             "document.addEventListener(\"toggle\",function(e){var t=e.target;if(!t.classList||!t.classList.contains(\"info\"))return;" +
             "if(e.newState===\"open\")pop=t;else if(pop===t)pop=null;},true);" +
-            "window.addEventListener(\"hashchange\",function(){if(!pop)return;var was=pop,m=open(),p=m&&m.querySelector(\".info\");" +
-            "try{was.hidePopover();if(p)p.showPopover();}catch(x){}});" +
+            "window.addEventListener(\"hashchange\",function(){if(!want)return;var m=open(),p=m&&m.querySelector(\".info\");moving=true;" +
+            "try{if(pop&&pop!==p)pop.hidePopover();if(p&&!p.matches(\":popover-open\"))p.showPopover();}catch(x){}moving=false;if(!m)want=false;});" +
+            "function lit(info,p){var a=info.querySelectorAll(\"[data-pin]\");" +
+            "for(var i=0;i<a.length;i++)a[i].classList.toggle(\"lit\",p!==null&&a[i].getAttribute(\"data-pin\")===p);}" +
+            "document.addEventListener(\"mouseover\",function(e){var t=e.target;if(!t.closest)return;var info=t.closest(\".info\");if(!info)return;" +
+            "var d=t.closest(\"[data-pin]\");lit(info,d?d.getAttribute(\"data-pin\"):null);});" +
             "document.addEventListener(\"click\",function(e){var c=e.target.closest&&e.target.closest(\"a[href='\"+closed+\"']\");" +
             "if(c){e.preventDefault();shut();return;}" +
+            "var r=e.target.closest&&e.target.closest(\"tr[data-go]\");if(r&&!e.target.closest(\"a\")){location.href=r.getAttribute(\"data-go\");return;}" +
             "var b=e.target.closest&&e.target.closest(\"[data-copy]\");" +
             "if(!b||!navigator.clipboard)return;var w=b.textContent;navigator.clipboard.writeText(b.getAttribute(\"data-copy\"))" +
             ".then(function(){b.textContent=\"Copied\";setTimeout(function(){b.textContent=w;},1500);});});})();";
@@ -1091,6 +1384,10 @@ namespace CRT.Server.Handlers.Collections
         // Why the administrator's delete was refused (code review, 2026-11-27: the page came back with an error status and no
         // words).
         public IReadOnlyList<string> PageErrors { get; init; } = [];
+
+        // Where a component's file can be opened - the server's own data trees (CollectionFileLinks) - or null where it cannot,
+        // and it is left out. Null: no file is linked.
+        public Func<CollectionFile, string?>? FileUrl { get; init; }
     }
 
     // The reader signed in - never the account's address or anything else of it.

@@ -86,6 +86,13 @@ namespace CRT
             this.InvalidateVisual();
         }
 
+        // Where each lead is in the picture as it stands - the part a pointer on it picks, however small it is drawn - for a
+        // collection's page (PinoutDrawing.PinAreas says why).
+        internal IReadOnlyList<(int Pin, Rect Area)> PinAreas() =>
+            this.thisLayout is not { } layout
+                ? []
+                : layout.Leads.Select(lead => (lead.Number, lead.Area.TransformToAABB(Matrix.CreateScale(this.thisScale, this.thisScale)))).ToList();
+
         // The pin of what the host shows - null for none. It stays lit until the host says otherwise.
         public void MarkPin(int? number)
         {

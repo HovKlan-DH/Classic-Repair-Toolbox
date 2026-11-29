@@ -1216,7 +1216,20 @@ body POST /api/collections | .boardName string
 body POST /api/collections | .components array of object
 body POST /api/collections | .components[].categoryLine string
 body POST /api/collections | .components[].description string
+body POST /api/collections | .components[].files array of object
+body POST /api/collections | .components[].files[].fileName string
+body POST /api/collections | .components[].files[].name string
+body POST /api/collections | .components[].files[].sha256 string
 body POST /api/collections | .components[].label string
+body POST /api/collections | .components[].links array of object
+body POST /api/collections | .components[].links[].name string
+body POST /api/collections | .components[].links[].url string
+body POST /api/collections | .components[].pinoutAreas array of object
+body POST /api/collections | .components[].pinoutAreas[].height number
+body POST /api/collections | .components[].pinoutAreas[].pin number
+body POST /api/collections | .components[].pinoutAreas[].width number
+body POST /api/collections | .components[].pinoutAreas[].x number
+body POST /api/collections | .components[].pinoutAreas[].y number
 body POST /api/collections | .components[].pins array of object
 body POST /api/collections | .components[].pins[].direction string
 body POST /api/collections | .components[].pins[].name string
@@ -1224,6 +1237,9 @@ body POST /api/collections | .components[].pins[].net string
 body POST /api/collections | .components[].pins[].pin string
 body POST /api/collections | .components[].pins[].reading string
 body POST /api/collections | .components[].purpose string
+body POST /api/collections | .components[].replacements array of object
+body POST /api/collections | .components[].replacements[].note string
+body POST /api/collections | .components[].replacements[].title string
 body POST /api/collections | .components[].title string
 body POST /api/collections | .deleteAtUtc string
 body POST /api/collections | .description string
@@ -1745,7 +1761,20 @@ body PUT /api/collections/{id} | .boardName string
 body PUT /api/collections/{id} | .components array of object
 body PUT /api/collections/{id} | .components[].categoryLine string
 body PUT /api/collections/{id} | .components[].description string
+body PUT /api/collections/{id} | .components[].files array of object
+body PUT /api/collections/{id} | .components[].files[].fileName string
+body PUT /api/collections/{id} | .components[].files[].name string
+body PUT /api/collections/{id} | .components[].files[].sha256 string
 body PUT /api/collections/{id} | .components[].label string
+body PUT /api/collections/{id} | .components[].links array of object
+body PUT /api/collections/{id} | .components[].links[].name string
+body PUT /api/collections/{id} | .components[].links[].url string
+body PUT /api/collections/{id} | .components[].pinoutAreas array of object
+body PUT /api/collections/{id} | .components[].pinoutAreas[].height number
+body PUT /api/collections/{id} | .components[].pinoutAreas[].pin number
+body PUT /api/collections/{id} | .components[].pinoutAreas[].width number
+body PUT /api/collections/{id} | .components[].pinoutAreas[].x number
+body PUT /api/collections/{id} | .components[].pinoutAreas[].y number
 body PUT /api/collections/{id} | .components[].pins array of object
 body PUT /api/collections/{id} | .components[].pins[].direction string
 body PUT /api/collections/{id} | .components[].pins[].name string
@@ -1753,6 +1782,9 @@ body PUT /api/collections/{id} | .components[].pins[].net string
 body PUT /api/collections/{id} | .components[].pins[].pin string
 body PUT /api/collections/{id} | .components[].pins[].reading string
 body PUT /api/collections/{id} | .components[].purpose string
+body PUT /api/collections/{id} | .components[].replacements array of object
+body PUT /api/collections/{id} | .components[].replacements[].note string
+body PUT /api/collections/{id} | .components[].replacements[].title string
 body PUT /api/collections/{id} | .components[].title string
 body PUT /api/collections/{id} | .deleteAtUtc string
 body PUT /api/collections/{id} | .description string

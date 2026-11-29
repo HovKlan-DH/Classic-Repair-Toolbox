@@ -15,6 +15,31 @@ next push. The sections from 10.4.1 down to 1.0.0 were written from VERSION.md's
 - Plain ASCII punctuation.
 -->
 
+# 19.0.0, 2026-November-29
+--------------------------
+- A collection whose page would repeat too much of its components' info with its captures is refused, saying so - a whole board's worth of captures is far from it
+- A collection sent with more captures, components, pins or links than it may have is told only that, and a refusal names at most 30 problems, counting the rest
+- A collection's components may list at most 300 different files
+- Large collection pages are put together two at a time and shared by their views for a minute, so many views at once no longer run the server out of memory - and other pages never wait behind them
+- On a phone, the pins' places in "Component info" stay over the drawn pinout
+- A click beside an open "Component info" only closes it, and no longer also goes to another capture
+- "Component info" stays open through a capture that has none, and opens again on the next that has it
+- With "Component info" open, Up and Down scroll it; Left and Right still go through the captures
+- A refused collection names the boxes "Oscilloscope image note" and "Internet posts where this collection is shared" as they are labelled
+- A collection's page with many captures of one component is built far faster
+- A component's file in "Component info" is linked up to five minutes after it is published
+- In "Component info" the capture's own pin is marked in the list when it is written with its variant, as "2 [64K]"
+- "Component info" mentions pointing at the drawing only when there are pins to point at on it
+- Seen large, the mouse wheel over a note long enough to scroll scrolls it, instead of going to another capture
+
+# 18.3.0, 2026-November-29
+--------------------------
+- "Component info" works as CRT's component info window: pointing at a pin in the drawing or the list highlights it in both, and a pin with a capture of its own opens it
+- "Component info" also lists the component's replacement parts, its files - each opening from the published data - and its links
+- A capture opened large no longer says what it should read - the pin's row in "Component info" still does
+- The component on a thumbnail is no longer a link - the thumbnail opens the capture
+- "All collections" names an oscilloscope by its brand and model with a space between them, "Rigol DS2202A"
+
 # 18.2.0, 2026-November-29
 --------------------------
 - A capture opened large lists its component, pin and settings on the left, each value in bold, its headline and note in the middle, and its buttons on the right

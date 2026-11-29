@@ -154,7 +154,7 @@ namespace CRT.Server.Tests
             CollectionListPage odd = (await CollectionListFlows.ListForAsync(Administrator, this.thisStore, Now, CancellationToken.None, days: 31))!;
 
             Assert.Equal((365, 5), (year.PerDay!.Count, year.PerDay.Sum(day => day.Count)));
-            Assert.Equal(30, odd.Days);
+            Assert.Equal(30, odd.PerDay!.Count);
         }
 
         [Theory]

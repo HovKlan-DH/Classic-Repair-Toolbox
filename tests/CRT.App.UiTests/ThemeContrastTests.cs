@@ -59,6 +59,12 @@ public class ThemeContrastTests
         foreach (var pair in On("Chart_Label", Text, "Bg", "Card_Bg")) yield return pair;
         foreach (var pair in On("Changelog_Quote_Fg", Text, "Bg")) yield return pair;
 
+        // The "Oscilloscope" tab's "Communication log", a terminal's green on its own ground (owner request, 2026-11-29) - in a
+        // frame that is an input's edge, seen on the log's ground and on the window's around it (code review, 2026-11-29: 1.5:1).
+        yield return ("Log_Fg", "Log_Bg", Text);
+        yield return ("Log_Border", "Log_Bg", Edge);
+        yield return ("Log_Border", "Bg", Edge);
+
         foreach (string alert in new[] { "Note", "Tip", "Important", "Warning", "Caution" })
             foreach (var pair in On($"Changelog_Alert_{alert}", Text, "Bg")) yield return pair;
 

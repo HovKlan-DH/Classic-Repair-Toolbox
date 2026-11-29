@@ -113,11 +113,11 @@ namespace CRT.Server.Tests
             string html = Page(Collection(Capture(ShaA, "U53", "2"), Capture(ShaB, "U8", "3")) with { Components = [component] });
 
             Assert.Contains(
-                "<figcaption class=\"caption\"><div class=\"cap-left\"><a class=\"cap-title\" href=\"#view.U53-2\"><b>U53</b> | <b>Dynamic &lt;RAM&gt;</b> | <b>4164</b></a>" +
+                "<figcaption class=\"caption\"><div class=\"cap-left\"><div class=\"cap-title\"><b>U53</b> | <b>Dynamic &lt;RAM&gt;</b> | <b>4164</b></div>" +
                 "<div class=\"cap-sub\">Pin 2 | /RAS</div></div></figcaption>",
                 html,
                 StringComparison.Ordinal);
-            Assert.Contains("<a class=\"cap-title\" href=\"#view.U8-3\"><b>U8</b></a>", html, StringComparison.Ordinal);
+            Assert.Contains("<div class=\"cap-title\"><b>U8</b></div>", html, StringComparison.Ordinal);
             Assert.DoesNotContain("<div class=\"cap-right\">", html, StringComparison.Ordinal);
         }
 
@@ -188,7 +188,7 @@ namespace CRT.Server.Tests
             Assert.DoesNotContain("class=\"counter\"", html, StringComparison.Ordinal);
         }
 
-        // A capture with only its label and nothing read back: the component alone, an expected reading when there is one.
+        // A capture with only its label and nothing read back: the component alone.
         [Fact]
         public void A_capture_seen_large_leaves_out_what_is_not_known()
         {
@@ -198,8 +198,7 @@ namespace CRT.Server.Tests
             string html = Page(Collection(capture with { Entry = bare }));
 
             Assert.Contains(
-                "<table class=\"m-facts\"><tbody><tr><th>Component</th><td><b>U8</b></td></tr>" +
-                "<tr><th>Expected reading</th><td><b>Pulsing</b></td></tr></tbody></table><div class=\"m-text\"></div>",
+                "<table class=\"m-facts\"><tbody><tr><th>Component</th><td><b>U8</b></td></tr></tbody></table><div class=\"m-text\"></div>",
                 html,
                 StringComparison.Ordinal);
         }
@@ -314,11 +313,16 @@ namespace CRT.Server.Tests
 
             Assert.Contains(
                 "<tr><th>Pin</th><td><b>12</b> | <b>/RAS</b></td></tr><tr><th>T/DIV</th><td><b>100us</b></td></tr><tr><th>V/DIV</th><td><b>2V</b></td></tr>" +
-                "<tr><th>Expected reading</th><td><b>&lt;High&gt;</b></td></tr></tbody></table>",
+                "</tbody></table>",
                 html,
                 StringComparison.Ordinal);
             Assert.DoesNotContain("<th>Trigger level</th>", html, StringComparison.Ordinal);
             Assert.DoesNotContain("aseline", html, StringComparison.Ordinal);
+
+            // Never what it should read (owner request, 2026-11-29: "remove the "Expected reading", as this is not guaranteed to be
+            // true for the reading the user does") - that is the pin's row of "Component info".
+            Assert.DoesNotContain("<th>Expected reading</th>", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("&lt;High&gt;", html, StringComparison.Ordinal);
         }
 
         // ---- The viewer and "Download all" (owner request, 2026-11-27: the owner's capture gallery's look) -------------------
@@ -330,8 +334,9 @@ namespace CRT.Server.Tests
         {
             string html = Page(Collection(Capture(ShaA, "U7", "12"), Capture(ShaB, "U8", "3")));
 
-            // Its card's picture and headline, and the other capture's viewer's four areas.
-            Assert.Equal(6, html.Split("href=\"#view.U7-12\"").Length - 1);
+            // Its card's picture, and the other capture's viewer's four areas - never its card's component (owner request,
+            // 2026-11-29: "remove the link on the component - no need for that as the user can click the thumbnail image").
+            Assert.Equal(5, html.Split("href=\"#view.U7-12\"").Length - 1);
             Assert.Contains("<div class=\"modal\" id=\"view.U7-12\"", html, StringComparison.Ordinal);
 
             // Owner requests, 2026-11-27: a big part of the left and the top goes back, of the right and the bottom on - and
@@ -409,16 +414,268 @@ namespace CRT.Server.Tests
             int footer = html.IndexOf("<div class=\"footer\">", StringComparison.Ordinal);
             Assert.True(html.IndexOf("<div class=\"info\" id=", StringComparison.Ordinal) > footer);
             Assert.DoesNotContain("<details", html, StringComparison.Ordinal);
-            Assert.Contains($"<div class=\"info-body\"><img class=\"pinout\" src=\"{Site}/collections/k7mq3x9vbn2p/{PinoutSha}.png\"", html, StringComparison.Ordinal);
+            Assert.Contains($"<div class=\"info-body\"><div class=\"pinout-wrap\"><img class=\"pinout\" src=\"{Site}/collections/k7mq3x9vbn2p/{PinoutSha}.png\"", html, StringComparison.Ordinal);
             Assert.Contains("<div class=\"pins-wrap\"><table class=\"pins\">", html, StringComparison.Ordinal);
 
             // Shown only when open, so a browser with no popover shows nothing of it under the picture.
             Assert.Contains(".info{display:none;", CollectionPages.Css, StringComparison.Ordinal);
             Assert.Contains(".info:popover-open{display:block}", CollectionPages.Css, StringComparison.Ordinal);
+
+            // The picture is never wider than its frame, which the pins' places over it fill (code review, 2026-11-29: on a phone
+            // the picture was cut off at the frame's edge while the places were squeezed into it).
+            Assert.Contains(".pinout-wrap{position:relative;flex:0 0 auto;max-width:min(460px,100%);", CollectionPages.Css, StringComparison.Ordinal);
+            Assert.Contains(".info .pinout{display:block;max-width:100%;", CollectionPages.Css, StringComparison.Ordinal);
             Assert.Contains("alt=\"The pinout of U7, pin 12 marked\"", html, StringComparison.Ordinal);
-            Assert.Contains("<tr class=\"here\"><td>12</td><td>/RAS</td><td>Output</td><td>RAS</td><td class=\"reading\">Pulsing\nLow [64K]</td></tr>", html, StringComparison.Ordinal);
-            Assert.Contains("<tr><td>11</td><td>AEC</td><td>Output</td><td></td><td class=\"reading\"></td></tr>", html, StringComparison.Ordinal);
+            Assert.Contains("<tr class=\"here\" data-pin=\"12\"><td>12</td><td>/RAS</td><td>Output</td><td>RAS</td><td class=\"reading\">Pulsing\nLow [64K]</td></tr>", html, StringComparison.Ordinal);
+            Assert.Contains("<tr data-pin=\"11\"><td>11</td><td>AEC</td><td>Output</td><td></td><td class=\"reading\"></td></tr>", html, StringComparison.Ordinal);
         }
+
+        // ###########################################################################################
+        // Owner request, 2026-11-29: "if possible then it works alike the application, where I both dynamically can choose a pin
+        // from the table or the IC view" - every pin of the drawing an area over its picture, in thousandths of it, and a row in
+        // the list, both marked by the pin's number so pointing at one lights the other (Script); a pin with a capture of its own
+        // opens it from either, the capture shown's pin opening nothing, and a pin with none is only pointed at.
+        // ###########################################################################################
+        [Fact]
+        public void In_component_info_a_pin_is_picked_from_the_drawing_or_the_list()
+        {
+            CollectionComponent component = new(
+                "U7", "U7 | VIC-II | 6569", null, null, null,
+                [new CollectionPin("11", "AEC", "Output", null, null), new CollectionPin("12", "/RAS", "Output", null, null), new CollectionPin("13", "/CAS", "Output", null, null)],
+                PinoutAreas: [new CollectionPinArea(11, 0, 0.1, 0.3, 0.05), new CollectionPinArea(12, 0, 0.15, 0.3, 0.05), new CollectionPinArea(13, 0.7, 0.15, 0.3, 0.05)]);
+
+            string html = Page(Collection(
+                Capture(ShaA, "U7", "12", pinout: PinoutSha),
+                Capture(ShaB, "U7", "11 [64K]", pinout: PinoutSha),
+                Capture(new string('e', 64), "U8", "13")) with { Components = [component] });
+
+            string info = html[html.IndexOf("<div class=\"info\" id=\"info.U7-12\"", StringComparison.Ordinal)..];
+            info = info[..info.IndexOf("</div></div></div>", StringComparison.Ordinal)];
+
+            Assert.Contains($"<p class=\"facts pick-hint\">{CollectionPages.PickAPin}</p>", info, StringComparison.Ordinal);
+            Assert.Contains("<svg class=\"pin-areas\" viewBox=\"0 0 1000 1000\" preserveAspectRatio=\"none\">", info, StringComparison.Ordinal);
+
+            // Pin 11 has a capture of its own ("11 [64K]" is pin 11): a link from its area and its row.
+            Assert.Contains(
+                "<a href=\"#view.U7-11--64K\"><rect class=\"pin-area go\" data-pin=\"11\" x=\"0\" y=\"100\" width=\"300\" height=\"50\">" +
+                "<title>Pin 11 | AEC - Open the capture of pin 11</title></rect></a>",
+                info,
+                StringComparison.Ordinal);
+            Assert.Contains(
+                "<tr class=\"go\" data-pin=\"11\" data-go=\"#view.U7-11--64K\"><td><a href=\"#view.U7-11--64K\" title=\"Open the capture of pin 11\">11</a></td>",
+                info,
+                StringComparison.Ordinal);
+
+            // The capture shown's pin: marked, no link. Pin 13 is U8's capture's, not this component's: pointed at only.
+            Assert.Contains("<rect class=\"pin-area here\" data-pin=\"12\" x=\"0\" y=\"150\" width=\"300\" height=\"50\"><title>Pin 12 | /RAS</title></rect>", info, StringComparison.Ordinal);
+            Assert.Contains("<tr class=\"here\" data-pin=\"12\"><td>12</td>", info, StringComparison.Ordinal);
+            Assert.Contains("<rect class=\"pin-area\" data-pin=\"13\" x=\"700\" y=\"150\" width=\"300\" height=\"50\"><title>Pin 13 | /CAS</title></rect>", info, StringComparison.Ordinal);
+            Assert.Contains("<tr data-pin=\"13\"><td>13</td>", info, StringComparison.Ordinal);
+
+            // The script lights a pin in both, and a row of a pin with a capture opens it wherever it is clicked.
+            Assert.Contains("a[i].classList.toggle(\"lit\",p!==null&&a[i].getAttribute(\"data-pin\")===p)", CollectionPages.Script, StringComparison.Ordinal);
+            Assert.Contains("e.target.closest(\"tr[data-go]\")", CollectionPages.Script, StringComparison.Ordinal);
+
+            // A click beside the open popup only closes it - the browser lets that click through to what lies under it (code
+            // review, 2026-11-29: it went on to the next capture) - its own button aside, which opens and closes it.
+            // Only the click of that very press - a swipe ending in no click arms nothing (code review, 2026-11-29).
+            Assert.Contains("eat=pop&&t.closest&&!pop.contains(t)&&!t.closest(\"[popovertarget]\")?Date.now():0;at=eat?t:null;},true);", CollectionPages.Script, StringComparison.Ordinal);
+            Assert.Contains("document.addEventListener(\"pointercancel\",function(){eat=0;},true);", CollectionPages.Script, StringComparison.Ordinal);
+            Assert.Contains(
+                "if(eat&&Date.now()-eat<1500&&at&&(at===t||at.contains(t)||t.contains(at))){eat=0;e.preventDefault();e.stopPropagation();}else eat=0;},true);",
+                CollectionPages.Script,
+                StringComparison.Ordinal);
+            Assert.Contains(".pin-area.lit,.pin-area:hover{fill:", CollectionPages.Css, StringComparison.Ordinal);
+        }
+
+        // No other pin with a capture: what pointing does, and nothing of opening.
+        [Fact]
+        public void A_pin_with_no_capture_of_its_own_is_only_pointed_at()
+        {
+            CollectionComponent component = new(
+                "U7", null, null, null, null, [new CollectionPin("12", "/RAS", "Output", null, null)],
+                PinoutAreas: [new CollectionPinArea(12, 0, 0.15, 0.3, 0.05)]);
+
+            string html = Page(Collection(Capture(ShaA, "U7", "12", pinout: PinoutSha)) with { Components = [component] });
+
+            Assert.Contains($"<p class=\"facts pick-hint\">{CollectionPages.PointAtAPin}</p>", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("data-go=", html, StringComparison.Ordinal);
+        }
+
+        // ###########################################################################################
+        // A CRT before 18.3.0 sent no areas: the picture alone, nothing over it - and no word of pointing at a drawing that does
+        // nothing (code review, 2026-11-29); with a capture of another pin, only that a row opens it. No drawing at all, the same.
+        // ###########################################################################################
+        [Fact]
+        public void With_no_places_on_the_drawing_the_hint_names_no_drawing()
+        {
+            CollectionComponent component = new(
+                "U7", null, null, null, null, [new CollectionPin("11", "AEC", "Output", null, null), new CollectionPin("12", "/RAS", "Output", null, null)]);
+
+            string alone = Page(Collection(Capture(ShaA, "U7", "12", pinout: PinoutSha)) with { Components = [component] });
+
+            Assert.DoesNotContain("class=\"facts pick-hint\"", alone, StringComparison.Ordinal);
+            Assert.DoesNotContain("<svg class=\"pin-areas\"", alone, StringComparison.Ordinal);
+            Assert.Contains($"<div class=\"pinout-wrap\"><img class=\"pinout\" src=\"{Site}/collections/k7mq3x9vbn2p/{PinoutSha}.png\" loading=\"lazy\" alt=\"The pinout of U7, pin 12 marked\"></div>", alone, StringComparison.Ordinal);
+
+            string two = Page(Collection(Capture(ShaA, "U7", "12"), Capture(ShaB, "U7", "11")) with { Components = [component] });
+
+            Assert.Contains($"<p class=\"facts pick-hint\">{CollectionPages.OpenAPin}</p>", two, StringComparison.Ordinal);
+            Assert.DoesNotContain(CollectionPages.PointAtAPin, two, StringComparison.Ordinal);
+        }
+
+        // ###########################################################################################
+        // The capture's pin is its row in the list as the drawing marks it - "2 [64K]" is pin 2 (code review, 2026-11-29: matched by
+        // its words alone, the row "2" went unmarked and was a link to the very capture shown).
+        // ###########################################################################################
+        [Fact]
+        public void A_capture_of_a_pin_written_with_its_variant_marks_the_pin_s_row()
+        {
+            CollectionComponent component = new("U7", null, null, null, null, [new CollectionPin("2", "A14", "Output", null, null)]);
+
+            string html = Page(Collection(Capture(ShaA, "U7", "2 [64K]", pinout: PinoutSha)) with { Components = [component] });
+
+            Assert.Contains("<tr class=\"here\" data-pin=\"2\"><td>2</td><td>A14</td>", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("data-go=", html, StringComparison.Ordinal);
+        }
+
+        // ###########################################################################################
+        // Code review, 2026-11-29, Security: CollectionRules refuses a collection whose page would write too much component info -
+        // by a BOUND on what the page writes, which must stay above what it really writes whatever the text: so the page with its
+        // components grows by no more than the bound says, even with every character as long as HTML makes it, and every list
+        // full. With plain words the bound is no more than twice what is written, or it would refuse collections it need not.
+        // ###########################################################################################
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void The_bound_on_component_info_is_above_what_the_page_writes(bool hardToEncode)
+        {
+            string Text(int length) => hardToEncode
+                ? string.Concat(Enumerable.Repeat("\"<&'é", (length / 5) + 1))[..length]
+                : string.Concat(Enumerable.Repeat("Pulsing ", (length / 8) + 1))[..length].Trim();
+
+            CollectionComponent Component(string label) => new(
+                label,
+                $"{label} | {Text(40)} | 6569",
+                Text(100),
+                Text(200),
+                Text(1000),
+                Enumerable.Range(1, 40).Select(n => new CollectionPin($"{n}", Text(20), Text(10), Text(30), Text(100))).ToList(),
+                Enumerable.Range(1, 40).Select(n => new CollectionPinArea(n, 0.123, 0.456, 0.0789, 0.0123)).ToList(),
+                Enumerable.Range(1, 5).Select(_ => new CollectionReplacement(Text(50), Text(200))).ToList(),
+                Enumerable.Range(1, 5).Select(n => new CollectionFile(Text(50), $"Datasheets/{n}.pdf", new string((char)('0' + n), 64))).ToList(),
+                [
+                    new CollectionLink(Text(50), "https://example.com/x?a=1&b=2&c=\"3\""),
+                    new CollectionLink("", "https://example.com/plain?a=1&b=2"),
+                    // A link with no name shows its path percent-escaped: a CJK character is nine (code review, 2026-11-29).
+                    .. Enumerable.Range(0, hardToEncode ? 5 : 1).Select(n =>
+                        new CollectionLink("", hardToEncode ? $"https://example.com/{n}{new string('中', 470)}{{}}" : "https://example.com/vic"))
+                ]);
+
+            CollectionComponent u7 = Component("U7"), u10 = Component("U10");
+            var captures = new List<(string Sha, string Label, string Pin)>();
+
+            for (int i = 0; i < 12; i++)
+                captures.Add((i.ToString("x64", System.Globalization.CultureInfo.InvariantCulture), i < 8 ? "U7" : "U10", i < 8 ? $"{1 + i} [64K]" : $"{i}"));
+
+            var view = new CollectionPageView { FileUrl = file => $"{Site}/app-data-v4-test-BETA/Data/Files/{file.Sha256[..2]}/{file.Sha256}.pdf" };
+
+            CollectionRecord withInfo = Collection(captures.Select(c => Capture(c.Sha, c.Label, c.Pin, pinout: PinoutSha)).ToArray()) with { Components = [u7, u10] };
+            CollectionRecord withoutInfo = Collection(captures.Select(c => Capture(c.Sha, c.Label, c.Pin)).ToArray());
+
+            long written = Page(withInfo, view).Length - Page(withoutInfo, view).Length;
+            long bound = CollectionRules.ComponentInfoLengthOf(withInfo.Images.Select(image => image.Entry).ToList(), [u7, u10]);
+
+            Assert.True(written > 0);
+            Assert.True(written <= bound, $"The page wrote {written} characters of component info, over the bound of {bound}.");
+
+            if (!hardToEncode)
+                Assert.True(bound <= 2 * written, $"The bound of {bound} is more than twice the {written} characters the page wrote.");
+        }
+
+        // ###########################################################################################
+        // Code review, 2026-11-29, Security: what "Component info" shows the same for every capture of a component is worked out
+        // ONCE per page - its files looked for on disk once each, not once per capture (300 captures of a component of 50 files
+        // were 30,000 looks a view). Bytes two components list are looked for once.
+        // ###########################################################################################
+        [Fact]
+        public void Each_file_of_the_components_is_looked_for_once_per_page()
+        {
+            string shared = new('1', 64), own = new('2', 64);
+            CollectionFile datasheet = new("Datasheet", "Datasheets/4164.pdf", shared);
+
+            CollectionComponent u9 = new("U9", "U9 | Dynamic RAM | 4164", null, null, null, null, Files: [datasheet, new CollectionFile("Notes", "Notes/u9.pdf", own)]);
+            CollectionComponent u10 = new("U10", "U10 | Dynamic RAM | 4164", null, null, null, null, Files: [datasheet]);
+
+            var asked = new List<string>();
+            var view = new CollectionPageView
+            {
+                FileUrl = file =>
+                {
+                    asked.Add(file.Sha256);
+                    return $"{Site}/app-data-v4/Data/Files/{file.Sha256[..2]}/{file.Sha256}.pdf";
+                }
+            };
+
+            string html = Page(
+                Collection(Capture(ShaA, "U9", "1"), Capture(ShaB, "U9", "2"), Capture(new string('e', 64), "U9", "3"), Capture(new string('f', 64), "U10", "1"))
+                    with { Components = [u9, u10] },
+                view);
+
+            Assert.Equal([shared, own], asked);
+
+            // Every capture's "Component info" still lists them.
+            Assert.Equal(4, html.Split($"Files/11/{shared}.pdf\"").Length - 1);
+        }
+
+        // ###########################################################################################
+        // Owner request, 2026-11-29: "Also do show the other information in component info window, like files and links for the
+        // component" - in the window's order, under the pins: replacement parts, files - a link where the server's trees keep their
+        // bytes, left out where they do not - and links, which carry nothing of the page. Every word encoded; a part with nothing in
+        // it has no heading.
+        // ###########################################################################################
+        [Fact]
+        public void Component_info_lists_the_replacement_parts_files_and_links_of_the_component()
+        {
+            string published = new('1', 64), draftOnly = new('2', 64);
+
+            CollectionComponent component = new(
+                "U9", "U9 | Dynamic RAM | 4164", null, null, null, null,
+                Replacements: [new CollectionReplacement("4164-15 <fast>", "Any speed\ngrade")],
+                Files: [new CollectionFile("Datasheet <A>", "Datasheets/4164.pdf", published), new CollectionFile("Draft notes", "Notes/x.pdf", draftOnly)],
+                Links: [new CollectionLink("The 4164 <explained>", "https://example.com/4164?a=1&b=2"), new CollectionLink("", "https://example.com/plain")]);
+
+            var view = new CollectionPageView { FileUrl = file => file.Sha256 == published ? $"{Site}/app-data-v4/Data/Files/11/{published}.pdf" : null };
+
+            string html = Page(Collection(Capture(ShaA, "U9", "2", pinout: PinoutSha)) with { Components = [component] }, view);
+
+            Assert.Contains(
+                "<h4>Replacement parts</h4><ul class=\"info-list\"><li><b>4164-15 &lt;fast&gt;</b><div class=\"text\">Any speed\ngrade</div></li></ul>" +
+                $"<h4>Component files</h4><ul class=\"info-list\"><li><a href=\"{Site}/app-data-v4/Data/Files/11/{published}.pdf\" rel=\"noopener noreferrer\">Datasheet &lt;A&gt;</a></li></ul>" +
+                "<h4>Component links</h4><ul class=\"info-list\">" +
+                "<li><a href=\"https://example.com/4164?a=1&amp;b=2\" rel=\"nofollow ugc noopener noreferrer\">The 4164 &lt;explained&gt;</a></li>" +
+                "<li><a href=\"https://example.com/plain\" rel=\"nofollow ugc noopener noreferrer\">example.com/plain</a></li></ul>",
+                html,
+                StringComparison.Ordinal);
+            Assert.DoesNotContain("Draft notes", html, StringComparison.Ordinal);
+
+            // No file anybody could open, and no lists at all: no headings.
+            string bare = Page(Collection(Capture(ShaA, "U9", "2", pinout: PinoutSha)) with
+            {
+                Components = [component with { Replacements = null, Links = null }]
+            });
+
+            Assert.DoesNotContain("<h4>", bare, StringComparison.Ordinal);
+        }
+
+        // Owner request, 2026-11-29: "for the oscilloscope and model, then do not divide this with an "|" - just show "Brand
+        // Model"" - in "All collections".
+        [Theory]
+        [InlineData("Rigol | DS2202A", "Rigol DS2202A")]
+        [InlineData("Rigol DS1054Z", "Rigol DS1054Z")]
+        [InlineData(" Siglent |  SDS1104X-E ", "Siglent SDS1104X-E")]
+        public void An_oscilloscope_in_the_list_is_its_brand_and_model(string name, string shown) =>
+            Assert.Equal(shown, CollectionPages.BrandAndModel(name));
 
         // A capture of a component CRT told nothing of (one taken before 2026-11-27) has no "Component info" to open; a column no
         // pin has is left out.
@@ -427,7 +684,8 @@ namespace CRT.Server.Tests
         {
             string bare = Page(Collection(Capture(ShaA, "U7", "12")));
 
-            Assert.DoesNotContain("popovertarget", bare, StringComparison.Ordinal);
+            // No element opens one - the page's script names the attribute (a click beside the popup, code review 2026-11-29).
+            Assert.DoesNotContain("popovertarget=\"", bare, StringComparison.Ordinal);
             Assert.DoesNotContain("<div class=\"info\"", bare, StringComparison.Ordinal);
             Assert.DoesNotContain($">{CollectionPages.ComponentInfo}</button>", bare, StringComparison.Ordinal);
 
@@ -590,10 +848,21 @@ namespace CRT.Server.Tests
         {
             Assert.DoesNotContain("350", CollectionPages.Script, StringComparison.Ordinal);
             Assert.Contains("if(Math.abs(d)>=50){sum=0;go(m,d>0?\".next\":\".prev\");return;}", CollectionPages.Script, StringComparison.Ordinal);
-            Assert.Contains("try{was.hidePopover();if(p)p.showPopover();}catch(x){}", CollectionPages.Script, StringComparison.Ordinal);
+            // Kept WANTED open until the reader closes it - a capture with none in between does not end it (code review,
+            // 2026-11-29) - and let go of with the viewer.
+            Assert.Contains("if(e.newState===\"open\")want=true;else if(!moving)want=false;},true);", CollectionPages.Script, StringComparison.Ordinal);
+            Assert.Contains(
+                "try{if(pop&&pop!==p)pop.hidePopover();if(p&&!p.matches(\":popover-open\"))p.showPopover();}catch(x){}moving=false;if(!m)want=false;",
+                CollectionPages.Script,
+                StringComparison.Ordinal);
 
-            // Esc with the popup open is the popup's - the browser closes it, and the capture stays open.
+            // Esc with the popup open is the popup's - the browser closes it, and the capture stays open; Up and Down scroll it while
+            // it can scroll, Left and Right still go through the captures.
             Assert.Contains("if(pop&&e.key===\"Escape\")return;", CollectionPages.Script, StringComparison.Ordinal);
+            Assert.Contains(
+                "if(pop&&(e.key===\"ArrowDown\"||e.key===\"ArrowUp\")&&pop.scrollHeight>pop.clientHeight){pop.scrollBy(0,e.key===\"ArrowDown\"?60:-60);e.preventDefault();return;}",
+                CollectionPages.Script,
+                StringComparison.Ordinal);
         }
 
         // The script is the page's own fixed text, exactly as its hash allows it - nothing anybody typed reaches it.
@@ -709,7 +978,7 @@ namespace CRT.Server.Tests
 
             Assert.Contains(
                 $"<tr><td class=\"headline-cell\"><a href=\"{Site}/collections/annafirst222\">My PLA</a></td><td class=\"nowrap\">Commodore 64</td>" +
-                "<td class=\"nowrap\">250407 (PAL)</td><td class=\"nowrap\">Rigol | DS2202A<br>Siglent | SDS1104X-E</td><td class=\"num\">1</td><td class=\"num\">1,234</td>" +
+                "<td class=\"nowrap\">250407 (PAL)</td><td class=\"nowrap\">Rigol DS2202A<br>Siglent SDS1104X-E</td><td class=\"num\">1</td><td class=\"num\">1,234</td>" +
                 "<td class=\"date\">2026-November-26</td><td class=\"date\">2027-November-26</td></tr>", html, StringComparison.Ordinal);
 
             // No region, no oscilloscope known (a capture taken before CRT kept it).

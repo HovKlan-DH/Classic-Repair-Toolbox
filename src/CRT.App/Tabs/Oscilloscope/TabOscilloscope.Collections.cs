@@ -62,8 +62,9 @@ namespace CRT
     // "debug window", or what to call it, can we then have two tabs - one for "Debug" (or name this better if you can) and one
     // for "Collections". In the new "Collections" tab we will show all collections and have a management interface for them").
     //
-    //   - "Communication log" is the black box it always was - what CRT and the oscilloscope said to each other - and the tab
-    //     shown first.
+    //   - "Communication log" - what CRT and the oscilloscope said to each other - and the tab shown first: a terminal's look in
+    //     the theme's colors since 2026-11-29 (the black box it was "does not match the look of the tabs" - owner request; Log_Bg,
+    //     Log_Fg, Log_Border).
     //   - "Collections" lists every collection on this computer, of every board, the newest made first (CollectionListing): a
     //     card each with its first capture, its board, how many captures and where it stands. "Open collection" ("Show
     //     collection" until 2026-11-28 - owner request) or its picture clicked opens its window, where it is named and shared;

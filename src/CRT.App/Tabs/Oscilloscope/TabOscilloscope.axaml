@@ -559,9 +559,15 @@
 						</ScrollViewer>
 					</Grid>
 
+				<!-- "Communication log" - A TERMINAL'S LOOK IN THE TAB'S OWN (owner request, 2026-11-29: "I like the view of the
+				     "terminal like" view then it does not match the look of the tabs and that underline for the tab, so please see if
+				     you can find a "light" version of the "terminal experience""): a terminal's monospace and green words, on the
+				     theme's pale ground (Log_Bg, Log_Fg) in a frame of its own, set in from the tab strip as "Collections" is - black
+				     and flush under the strip until then. The same under the pointer and with the keyboard in it. -->
 				<TextBox Grid.Row="1"
 					 x:Name="OutputTextBox"
-					 Margin="0,0,0,0"
+					 Margin="16,12,16,12"
+					 Padding="10,8"
 					 IsReadOnly="True"
 					 AcceptsReturn="True"
 					 TextWrapping="WrapWithOverflow"
@@ -571,28 +577,26 @@
 					 FontSize="12"
 					 ScrollViewer.VerticalScrollBarVisibility="Auto"
 					 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-					 Background="Black"
-					 Foreground="#69de85">
+					 CornerRadius="4"
+					 BorderThickness="1"
+					 BorderBrush="{DynamicResource Log_Border}"
+					 Background="{DynamicResource Log_Bg}"
+					 Foreground="{DynamicResource Log_Fg}">
 
 					<TextBox.Styles>
-						<!-- Prevent hover background change -->
 						<Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement">
-							<Setter Property="Background" Value="Black" />
+							<Setter Property="Background" Value="{DynamicResource Log_Bg}" />
+							<Setter Property="BorderBrush" Value="{DynamicResource Log_Border}" />
 						</Style>
 
-						<!-- Prevent focus background change -->
 						<Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
-							<Setter Property="Background" Value="Black" />
+							<Setter Property="Background" Value="{DynamicResource Log_Bg}" />
+							<Setter Property="BorderBrush" Value="{DynamicResource Log_Border}" />
+							<Setter Property="BorderThickness" Value="1" />
 						</Style>
 
-						<!-- Keep text color on hover -->
-						<Style Selector="TextBox:pointerover">
-							<Setter Property="Foreground" Value="LightGreen" />
-						</Style>
-
-						<!-- Keep text color on focus -->
-						<Style Selector="TextBox:focus">
-							<Setter Property="Foreground" Value="LightGreen" />
+						<Style Selector="TextBox:pointerover, TextBox:focus">
+							<Setter Property="Foreground" Value="{DynamicResource Log_Fg}" />
 						</Style>
 					</TextBox.Styles>
 				</TextBox>
