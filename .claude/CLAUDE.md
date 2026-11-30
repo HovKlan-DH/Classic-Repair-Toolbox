@@ -407,9 +407,21 @@ Avalonia's headless platform - no display, so they run on CI. `TestAppBuilder.cs
   older xunit v3 extensibility API, untried against the 4.x this suite runs. `UiTest` drives the same
   session API directly.
 - **A seam handing out the task a handler ALSO awaits does not wait for the handler** (2026-11-01: three tests failed at
-  random, under load). `LastModelSaveForTests`, `SaveInFlightForTests` and the like are the inner save: already done, the
+  random, under load). `LastModelSaveForTests` and the like are the inner save: already done, the
   test's `await` carries on before the handler's continuation - posted to the dispatcher, perhaps not yet - has run, and
-  `RunJobs` does not close that gap. Poll for what the continuation does. Never prove "off this thread" by comparing thread ids
+  `RunJobs` does not close that gap. Poll for what the continuation does. **And a seam never reads a field that holds work
+  only WHILE it runs** (CI, 2026-11-30: `SaveInFlightForTests`, deleted since): pool work can finish before the UI thread
+  reaches its `await`, the whole operation then ends inside the very call that started it, the field is let go of again, and
+  the test awaited null. A seam that starts work RETURNS what it started, its handler's ending included
+  (`BoardTableEditor.SaveIfDueForTests`). Both failures came only on CI's 4-vCPU runner with five test processes and
+  coverage - this machine is fast enough to hide them.
+- **THE FLAKE HUNT FINDS WHAT ONLY CI MEETS** (owner question, 2026-11-30: "this is happening quite frequently recently ... Can
+  it be fixed for good"): [tests/flake-hunt.ps1](../tests/flake-hunt.ps1) runs the five built test executables at once, as CI
+  does, pinned to two cores, round after round (some six minutes a round; build first, build nothing while it runs). Its first
+  two rounds found what CI had not yet: the column showing "Board status" while "UI" or "Table" opened, a test failing one time in
+  two. **Run it after writing or changing a UI test that waits for anything, and whenever CI fails a test this machine passes** -
+  and fix what it names to wait for what it means, checking the state at every step if the state must hold throughout
+  (`MainContributeListsTests.UI_and_Table_keep_the_entry_shown`), never with a longer pause. Never prove "off this thread" by comparing thread ids
   (a pool thread free at its await runs the work itself - 7,258 of 20,000 when measured), and wait for a background read
   before deleting its file (Windows refuses). **A wait that gives up says so** (the tabs' `Until` asserts): half a second and
   silence failed later as something else.

@@ -167,8 +167,43 @@ namespace CRT
 
         // ###########################################################################################
         // An entry picked, as the view picked shows it: its table, else its page.
+        //
+        // *** THE ENTRY STAYS SELECTED WHILE IT OPENS (CI's 2-core rerun, 2026-11-30). *** Opening closes what is open first,
+        // then reads the draft off the UI thread - under "please wait", a second or two on a large board - and with nothing open
+        // the column showed "Board status" meanwhile: "UI" or "Table" pressed on "Files" jumped to it and back, the very jump of
+        // the owner's report of 2026-11-07 ("it should keep the same menu, and not jump to "Overview""), only on a slow machine.
+        // So the entry asked for is the one the column shows until the open ends (ShowNavSelection) - then what is open again,
+        // so an open refused or failed shows what stayed. EntryOpen still says only what IS open: it decides elsewhere too.
         // ###########################################################################################
         internal async Task ShowEntryAsync(ContributeEntry entry)
+        {
+            int ask = ++this.thisEntryOpeningAsk;
+            this.thisEntryOpening = entry;
+
+            try
+            {
+                await this.OpenEntryAsync(entry);
+            }
+            finally
+            {
+                // Only the latest open lets go - an earlier one ending after it leaves its entry shown.
+                if (ask == this.thisEntryOpeningAsk)
+                {
+                    this.thisEntryOpening = null;
+                }
+
+                this.ShowNavSelection();
+            }
+        }
+
+        // The entry being opened by ShowEntryAsync - selected in the column meanwhile - and which open set it.
+        private ContributeEntry? thisEntryOpening;
+
+        private int thisEntryOpeningAsk;
+
+        internal bool IsOpeningEntryForTests => this.thisEntryOpening is not null;
+
+        private async Task OpenEntryAsync(ContributeEntry entry)
         {
             if (this.thisTableMode && ContributeEntries.TableOf(entry) is not null)
             {

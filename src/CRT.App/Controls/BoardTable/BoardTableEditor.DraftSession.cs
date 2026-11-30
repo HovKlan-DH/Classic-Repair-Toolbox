@@ -158,7 +158,7 @@ namespace CRT
 
         private void WireDraftSession()
         {
-            this.thisSaveTimer.Tick += (_, _) => this.SaveIfDue();
+            this.thisSaveTimer.Tick += (_, _) => _ = this.SaveIfDue();
 
             // After OnBeginningEdit, so an edit it refused (a red ghost) never counts as one.
             this.TableGrid.BeginningEdit += (_, e) => this.thisIsEditingCell = !e.Cancel;
@@ -420,12 +420,13 @@ namespace CRT
 
         // ---- saving -----------------------------------------------------------------------------
 
-        // What the timer does: a change not handed over yet goes to the session, and a save due runs.
-        private void SaveIfDue()
+        // What the timer does: a change not handed over yet goes to the session, and a save due runs - its outcome, or null when
+        // no save was started.
+        private async Task<DraftWorkbookEditOutcome?> SaveIfDue()
         {
             if (this.thisDraftSession is not { } session || this.thisSaveInFlight is not null)
             {
-                return;
+                return null;
             }
 
             if (this.thisDocument?.HasUnsavedChanges == true)
@@ -433,14 +434,17 @@ namespace CRT
                 this.PushToSession();
             }
 
-            if (this.AutoSave && session.IsSaveDueNow)
-            {
-                _ = this.SaveDraftSessionAsync();
-            }
+            return this.AutoSave && session.IsSaveDueNow ? await this.SaveDraftSessionAsync() : null;
         }
 
-        // Runs the timer's check now - for a test, whose session clock it moves itself.
-        internal void SaveIfDueForTests() => this.SaveIfDue();
+        // ###########################################################################################
+        // Runs the timer's check now - for a test, whose session clock it moves itself - and hands back the save it started, its
+        // own ending (AfterDraftSave) included. *** NEVER A FIELD HOLDING THE SAVE WHILE IT RUNS (CI, 2026-11-30). *** The test read
+        // the save from one (SaveInFlightForTests, deleted since): the write is on the pool, and on a loaded machine it finished
+        // before this thread reached its await - the whole save then ended inside this very call, the field already let go of, and
+        // the test awaited null.
+        // ###########################################################################################
+        internal Task<DraftWorkbookEditOutcome?> SaveIfDueForTests() => this.SaveIfDue();
 
         // ###########################################################################################
         // Saves the session off the UI thread, after any save already running. Never throws: a save
@@ -611,9 +615,6 @@ namespace CRT
 
             this.NoteUnsavedState();
         }
-
-        // The save running on the pool now - for a test to wait for.
-        internal Task<DraftWorkbookEditOutcome>? SaveInFlightForTests => this.thisSaveInFlight;
 
         // "Try again": the failed content saved again now.
         internal async Task<DraftWorkbookEditOutcome> TryAgainAsync()

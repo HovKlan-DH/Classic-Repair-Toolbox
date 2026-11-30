@@ -1961,13 +1961,34 @@ public sealed class MainContributeListsTests : IDisposable
                 Press(tab, navButton);
                 await Until(() => tab.SelectedNavEntryForTests == navButton, "The entry never opened.");
 
+                // ###########################################################################################
+                // The entry selected at EVERY step of the switch, until it is done - the button picked and no open under way -
+                // never once after a guessed pause (CI's 2-core rerun, 2026-11-30: 50 ms after "Table" looked picked, the table
+                // was still reading the draft and the column showed "Board status" - which a person on a slow machine saw too).
+                // ###########################################################################################
+                async Task SwitchKeepsTheEntry(string viewButton)
+                {
+                    Press(tab, viewButton);
+
+                    for (int attempt = 0; attempt < 3000; attempt++)
+                    {
+                        Assert.Equal(navButton, tab.SelectedNavEntryForTests);
+
+                        if (tab.GetControl<Button>(viewButton).Classes.Contains("Selected") && !tab.IsOpeningEntryForTests)
+                        {
+                            return;
+                        }
+
+                        Dispatcher.UIThread.RunJobs();
+                        await Task.Delay(10);
+                    }
+
+                    Assert.Fail($"\"{viewButton}\" never finished switching.");
+                }
+
                 for (int round = 0; round < 3; round++)
                 {
-                    Press(tab, "TableViewButton");
-                    await Until(() => tab.GetControl<Button>("TableViewButton").Classes.Contains("Selected"), "Table never came.");
-                    await Task.Delay(50);
-                    Dispatcher.UIThread.RunJobs();
-                    Assert.Equal(navButton, tab.SelectedNavEntryForTests);
+                    await SwitchKeepsTheEntry("TableViewButton");
 
                     // The last round with a search typed, as it was when the owner met it: a search finding rows on
                     // another sheet moves the table there, and the entry with it - the entry UI then keeps.
@@ -1979,11 +2000,7 @@ public sealed class MainContributeListsTests : IDisposable
                         Assert.NotEqual("StatusNavButton", navButton);
                     }
 
-                    Press(tab, "UiViewButton");
-                    await Until(() => tab.GetControl<Button>("UiViewButton").Classes.Contains("Selected"), "UI never came.");
-                    await Task.Delay(50);
-                    Dispatcher.UIThread.RunJobs();
-                    Assert.Equal(navButton, tab.SelectedNavEntryForTests);
+                    await SwitchKeepsTheEntry("UiViewButton");
                 }
             }
             finally

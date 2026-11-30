@@ -1295,9 +1295,6 @@ namespace CRT
             }
         }
 
-        // Runs the timer's check now - for a test, whose session clock it moves itself.
-        internal void SaveIfDueForTests() => this.SaveIfDue();
-
         // ###########################################################################################
         // Saves the draft off the UI thread, after any save already running. Never throws: a save that
         // fails is Failed, which the draft's header says with its reason.

@@ -900,7 +900,8 @@ namespace CRT
 
             this.FollowPickedComponent();
 
-            ContributeEntry? current = this.EntryOpen();
+            // An entry on its way stays selected while it opens (ShowEntryAsync) - else the column showed "Board status" meanwhile.
+            ContributeEntry? current = this.thisEntryOpening ?? this.EntryOpen();
 
             foreach ((Button button, ContributeEntry entry) in this.NavEntries())
             {

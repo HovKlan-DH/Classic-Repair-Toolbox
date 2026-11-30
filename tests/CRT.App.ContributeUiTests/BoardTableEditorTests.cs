@@ -947,20 +947,13 @@ public sealed class BoardTableEditorTests : IDisposable
             Assert.True(editor.HasUnsavedChanges);
 
             // Not within the second ...
-            editor.SaveIfDueForTests();
-            Assert.Null(editor.SaveInFlightForTests);
+            Assert.Null(await editor.SaveIfDueForTests());
 
-            // ... and once it has passed.
+            // ... and once it has passed: the save the check started, awaited whole - its write and the table's own ending
+            // (CI, 2026-11-30: the test read the save in flight from a field the save lets go of as it ends, and on a loaded
+            // runner the write was done before the check returned - the test awaited null).
             this.thisNow += DraftSession.SaveDelay;
-            editor.SaveIfDueForTests();
-            Assert.Equal(DraftWorkbookEditOutcome.Saved, await editor.SaveInFlightForTests!);
-
-            // The table goes on after the very save awaited here, queued on this thread - and an await
-            // that finds the save already done comes back before it has run.
-            for (int attempt = 0; attempt < 500 && saved == 0; attempt++)
-            {
-                await Task.Delay(2);
-            }
+            Assert.Equal(DraftWorkbookEditOutcome.Saved, await editor.SaveIfDueForTests());
 
             Assert.Equal("CPU 6510", this.NameOnDisk("U1"));
             Assert.Equal(DraftSaveWording.Saved, SaveState(editor));
@@ -3207,7 +3200,7 @@ public sealed class BoardTableEditorTests : IDisposable
             ReleaseAt(window, overU2);
 
             // Let go, the next tick of the save timer hands it over.
-            editor.SaveIfDueForTests();
+            _ = editor.SaveIfDueForTests();
             Assert.Equal(["U2", "U1", "U3"], session.Content.Board.Components.Select(component => component.BoardLabel));
 
             window.Close();
