@@ -98,7 +98,7 @@ Captures you collect in the component info window, under "Collect captures into"
 - For each component captured: what the component info window says of it - its name, category, description, purpose, pins, replacement parts, links, and its files' names with the checksums that tell their bytes apart - and a picture of its pinout drawing, with where each pin is on it
   - The page links a file only when the board's published data holds those very bytes; the file itself is never sent.
 - The make and model of the oscilloscope each capture was taken with
-- The board, and the collection's title, its "Oscilloscope image note" and the links to the internet posts where you shared it, if you gave them
+- The board, and the collection's title, its "Oscilloscope image note" and the links to the internet posts where you shared it, if you gave them - the links only while "Show these links on the shared page" is checked
 - When it is to be deleted: at the end of the day 1 day, 1 week, 1 month or 1 year from that share, as you chose
 - The collection's key (below)
 
@@ -106,7 +106,9 @@ The collection then gets a page of its own at `https://classic-repair-toolbox.dk
 
 **The page belongs to the computer it was shared from.** The first time you share a collection, CRT makes a secret key for it and keeps it with the collection on your computer; the key goes with every share, and the server keeps only a scrambled check value of it. Only with that key can the page be changed, taken offline or deleted - so CRT on another computer cannot, and if the collection is gone from your computer, its page stays online until its deletion date.
 
-The server keeps your captures' pictures, each with the scrambled key it was sent with, so a collection only ever shows pictures sent with its own key. It also notes the internet connection a collection was first shared from and each picture was sent from - the IP address, or of an IPv6 address only its network part - to limit how many can be shared from one internet connection in a day, and forgets it again a day later. It deletes the collection when its time is up, or when you press **Delete collection** in CRT; a picture no collection shows any more is deleted a day later. The administrator can see every collection and can delete one that should not be there. A deleted collection's page only says when and why it went.
+The server keeps your captures' pictures, each with the scrambled key it was sent with, so a collection only ever shows pictures sent with its own key. It also notes the internet connection a collection was first shared from and each picture was sent from - the IP address, or of an IPv6 address only its network part - to limit how many can be shared from one internet connection in a day, and forgets it again a day later. It deletes the collection when its time is up, or when you press **Delete collection** in CRT; a picture no collection shows any more is deleted a day later. The administrator can see every collection and can delete one that should not be there - and can also choose that it may not be shared again: the server then keeps the checksums of its captures and marks its key, so that neither those captures nor that collection can be shared again. A deleted collection's page only says when and why it went.
+
+Anybody reading a collection's page can press **Report content** at its foot, if something on the page should not be there. The administrator is then mailed the page's link - nothing about who pressed it. To keep the button from being used to flood the administrator with mail, the server notes the internet connection the press came from, only in its memory, and forgets it a day later.
 
 ## Signing in on the website
 

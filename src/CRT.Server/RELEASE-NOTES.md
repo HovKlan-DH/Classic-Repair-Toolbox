@@ -15,6 +15,16 @@ next push. The sections from 10.4.1 down to 1.0.0 were written from VERSION.md's
 - Plain ASCII punctuation.
 -->
 
+# 20.0.0, 2026-November-30
+--------------------------
+- A collection's page has "Report content" at its foot - pressing it mails the administrators the page's link, with nothing about who pressed it, and no mail address is shown on the page any more
+- A page is reported to the administrators at most once a day, and one internet connection can report at most 10 times a day
+- The administrator's "Delete this collection" can also choose "Do not allow it to be shared again" - its captures are then refused whoever shares them, and so is the collection from the computer that shared it
+- Sharing a collection that holds a capture of such a collection is refused, naming the captures
+- A collection's page no longer shows the administrator "Signed in as ... | All collections | Sign out" - "All collections" still does
+- "Component info" no longer has an "Expected reading" column
+- The other collection pages - not found, deleted, not shared at the moment, "All collections" - no longer have a footer
+
 # 19.0.0, 2026-November-29
 --------------------------
 - A collection whose page would repeat too much of its components' info with its captures is refused, saying so - a whole board's worth of captures is far from it

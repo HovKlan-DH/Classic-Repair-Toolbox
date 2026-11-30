@@ -3,7 +3,7 @@ using Handlers.DataHandling;
 namespace CRT.Server.Handlers.Collections
 {
     // ###########################################################################################
-    // Where shared oscilloscope collections are kept (migrations 0025-0034, CollectionFlows). MySqlCollectionStore is the
+    // Where shared oscilloscope collections are kept (migrations 0025-0035, CollectionFlows). MySqlCollectionStore is the
     // database; the tests use a fake. The pictures' bytes are CollectionFiles', on disk.
     //
     // Since server 17.0.0 a collection is owned by the HASH OF ITS KEY (owner decision, 2026-11-28: no accounts for everybody;
@@ -53,6 +53,19 @@ namespace CRT.Server.Handlers.Collections
         // Deletes a collection: its captures' rows go, its words are emptied, and the row stays so the page can say when it
         // went. False when it was deleted already.
         Task<bool> MarkDeletedAsync(string id, string reason, DateTimeOffset whenUtc, CancellationToken cancellationToken = default);
+
+        // ###########################################################################################
+        // The administrator deletes a collection FOR GOOD (migration 0035; owner request, 2026-11-30): deleted as MarkDeletedAsync
+        // deletes it - reason "administrator" - and, as one step with it, its key marked (resharing_blocked_utc) and every
+        // capture it shows listed among the blocked captures, never their pinout drawings. False when it was deleted already.
+        // ###########################################################################################
+        Task<bool> MarkDeletedForGoodAsync(string id, DateTimeOffset whenUtc, CancellationToken cancellationToken = default);
+
+        // Those of `sha256s` that a collection deleted for good showed - none may be shown again.
+        Task<IReadOnlyCollection<string>> FindBlockedCapturesAsync(IReadOnlyCollection<string> sha256s, CancellationToken cancellationToken = default);
+
+        // Whether the key `ownerKeyHash` owned a collection deleted for good - it may make none again.
+        Task<bool> IsOwnerBlockedAsync(string ownerKeyHash, CancellationToken cancellationToken = default);
 
         // The ids of the collections whose time is up at `nowUtc` and that are not deleted yet.
         Task<IReadOnlyList<string>> ListExpiredAsync(DateTimeOffset nowUtc, CancellationToken cancellationToken = default);
@@ -123,6 +136,8 @@ namespace CRT.Server.Handlers.Collections
     // `Components`: what CRT's component info window said of each component captured (migration 0029).
     // `Oscilloscopes`: the oscilloscopes the captures were taken with, each once (migration 0030).
     // `ViewCount`: how often its page was shown to anybody but the administrator (migration 0034).
+    // `ResharingBlockedUtc`: when the administrator deleted it for good - its key and captures may not be shared again
+    // (migration 0035).
     // ###########################################################################################
     public sealed record CollectionRecord(
         string Id,
@@ -144,9 +159,12 @@ namespace CRT.Server.Handlers.Collections
         DateTimeOffset? UnsharedUtc = null,
         IReadOnlyList<CollectionComponent>? Components = null,
         IReadOnlyList<string>? Oscilloscopes = null,
-        long ViewCount = 0)
+        long ViewCount = 0,
+        DateTimeOffset? ResharingBlockedUtc = null)
     {
         public bool IsDeleted => this.DeletedUtc is not null;
+
+        public bool IsResharingBlocked => this.ResharingBlockedUtc is not null;
 
         public bool IsSharingStopped => this.UnsharedUtc is not null;
 

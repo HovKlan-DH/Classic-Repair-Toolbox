@@ -42,6 +42,11 @@
 						 AcceptsReturn="True"
 						 Height="54"
 						 LostFocus="OnEditLeft" />
+				<!-- Whether "Share" lists the links on the page (owner request, 2026-11-30: "it should be optional, if the user wants
+				     this listed or not when sharing") - kept here either way. -->
+				<CheckBox x:Name="ListPostsCheckBox"
+						  Content="Show these links on the shared page"
+						  IsCheckedChanged="OnListPostsChanged" />
 			</StackPanel>
 
 			<StackPanel Grid.Column="2" Spacing="4">

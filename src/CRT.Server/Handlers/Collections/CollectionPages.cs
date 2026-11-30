@@ -18,6 +18,7 @@ namespace CRT.Server.Handlers.Collections
     //     drawing of its pinout with the pin marked (InfoOf).
     //   - Every capture has its own anchor ("#U7-12") and its own address seen large ("#view.U7-12"), so a forum reply can
     //     point at one pin.
+    //   - Its footer is "Report content" (ReportForm), which mails the administrators the page (CollectionReports).
     //
     // PURE: a collection in, a page out. Every word anybody typed is HTML-ENCODED here (Encode); the page's one style block and
     // its one small script - the viewer's keys, fixed text with nothing typed in it - are allowed by their hashes (StyleHash,
@@ -101,10 +102,9 @@ namespace CRT.Server.Handlers.Collections
                 .Append($" | {CollectionPages.Counted(collection.Images.Count, "capture")}")
                 .Append("</p>");
 
-            // The website's one signed-in reader is the administrator (owner decision, 2026-11-28).
-            if (view.Viewer is { IsAdministrator: true } viewer)
-                body.Append(CollectionPages.SignedInLine(siteBaseUrl, viewer, view.Csrf, CollectionPages.PagePath(siteBaseUrl, collection.Id), onList: false));
-
+            // No "Signed in as ... | All collections | Sign out" here (owner request, 2026-11-30: "When viewing a collection on web,
+            // and I am the admin, then I do not want to see these texts and links") - "All collections" keeps it; the page shows
+            // the administrator only the way to delete it.
             if (view.PageErrors.Count > 0)
                 body.Append("<div class=\"errors\" role=\"alert\">" + string.Concat(view.PageErrors.Select(error => $"<p>{Encode(error)}</p>")) + "</div>");
 
@@ -168,8 +168,66 @@ namespace CRT.Server.Handlers.Collections
                     .Append("<meta name=\"twitter:card\" content=\"summary_large_image\">");
             }
 
-            return CollectionPages.Layout(name, body.ToString(), preview.ToString(), middle: middle, actions: actions, panelled: false);
+            return CollectionPages.Layout(
+                name, body.ToString(), preview.ToString(), middle: middle, actions: actions, panelled: false,
+                footer: CollectionPages.ReportForm(siteBaseUrl, collection.Id));
         }
+
+        // ###########################################################################################
+        // "REPORT CONTENT" (owner request, 2026-11-30: 'change this to "If there is something on this page that should not be here,
+        // then report it by a click [Report content]" - and then it should send an email to me'; "Something on this page that
+        // should not be here? Mail <address> with its address." until then): the page's footer, a form posting to this service
+        // (CollectionReports) - no script, and no mail address on the page to harvest. Only a collection's own page has it: the
+        // others have nothing on them anybody put there.
+        // ###########################################################################################
+        public const string ReportLine = "If there is something on this page that should not be here, then report it by a click";
+
+        public const string ReportButton = "Report content";
+
+        public static string ReportUrl(string siteBaseUrl, string id) => $"{CollectionRules.PageUrl(siteBaseUrl, id)}/report";
+
+        private static string ReportForm(string siteBaseUrl, string id) =>
+            $"<form class=\"report\" method=\"post\" action=\"{Encode(CollectionPages.ReportUrl(siteBaseUrl, id))}\">" +
+            $"<p>{Encode(CollectionPages.ReportLine)} <button type=\"submit\" class=\"report\">{CollectionPages.ReportButton}</button></p></form>";
+
+        // ###########################################################################################
+        // What the reader is answered (CollectionReports.ReportAsync) - the page reported and the way back to it, or why not.
+        // Nothing of the reader is said or sent.
+        // ###########################################################################################
+        public const string ReportedTitle = "Thank you - the page is reported";
+
+        public const string ReportedText =
+            "The site's administrator has been mailed this page's link and will look at it. Nothing about you was sent with it.";
+
+        public const string ToldAlreadyText =
+            "The site's administrator was told about this page earlier today and will look at it - there is nothing more to do.";
+
+        public const string NoMoreReportsTitle = "No more reports today";
+
+        public const string NoMoreReportsText = "No more reports are taken from here today - try again tomorrow.";
+
+        public const string ReportNotSentTitle = "The report was not sent";
+
+        public const string ReportNotSentText = "The report could not be sent just now - nothing was reported. Try again in a moment.";
+
+        public static string Reported(string siteBaseUrl, CollectionRecord collection, bool toldAlready) =>
+            CollectionPages.Layout(
+                CollectionPages.ReportedTitle,
+                $"<p class=\"lead\">{Encode(toldAlready ? CollectionPages.ToldAlreadyText : CollectionPages.ReportedText)}</p>" +
+                CollectionPages.BackToPage(siteBaseUrl, collection));
+
+        public static string NoMoreReports(string siteBaseUrl, CollectionRecord collection) =>
+            CollectionPages.Layout(
+                CollectionPages.NoMoreReportsTitle,
+                $"<p class=\"lead\">{Encode(CollectionPages.NoMoreReportsText)}</p>" + CollectionPages.BackToPage(siteBaseUrl, collection));
+
+        public static string ReportNotSent(string siteBaseUrl, CollectionRecord collection) =>
+            CollectionPages.Layout(
+                CollectionPages.ReportNotSentTitle,
+                $"<p class=\"lead\">{Encode(CollectionPages.ReportNotSentText)}</p>" + CollectionPages.BackToPage(siteBaseUrl, collection));
+
+        private static string BackToPage(string siteBaseUrl, CollectionRecord collection) =>
+            $"<p><a href=\"{Encode(CollectionRules.PageUrl(siteBaseUrl, collection.Id))}\">Back to the collection</a></p>";
 
         // "Download all" - every capture in one ZIP (CollectionPageEndpoints.DownloadAsync).
         public static string DownloadUrl(string siteBaseUrl, string id) => $"{CollectionRules.PageUrl(siteBaseUrl, id)}/download";
@@ -463,11 +521,11 @@ namespace CRT.Server.Handlers.Collections
             if (pins.Count > 0)
             {
                 bool nets = pins.Any(pin => pin.Net is not null);
-                bool readings = pins.Any(pin => pin.Reading is not null);
 
+                // No "Expected reading" column (owner request, 2026-11-30: "this might have been measured in a completely different
+                // scenario") - CRT still sends each pin's, and it is kept, but nothing shows it.
                 html.Append("<div class=\"pins-wrap\"><table class=\"pins\"><thead><tr><th>Pin</th><th>Name</th><th>Direction</th>")
                     .Append(nets ? "<th>Net</th>" : string.Empty)
-                    .Append(readings ? "<th>Expected reading</th>" : string.Empty)
                     .Append("</tr></thead><tbody>");
 
                 for (int p = 0; p < pins.Count; p++)
@@ -500,7 +558,6 @@ namespace CRT.Server.Handlers.Collections
                             : $"<td>{Encode(pin.Pin)}</td>")
                         .Append($"<td>{Encode(pin.Name)}</td><td>{Encode(pin.Direction)}</td>")
                         .Append(nets ? $"<td>{Encode(pin.Net)}</td>" : string.Empty)
-                        .Append(readings ? $"<td class=\"reading\">{Encode(pin.Reading)}</td>" : string.Empty)
                         .Append("</tr>");
                 }
 
@@ -857,7 +914,7 @@ namespace CRT.Server.Handlers.Collections
             string badge = $"<span class=\"badge\">{CollectionPages.AdministratorBadge}</span>";
             int days = perDay?.Count ?? DailyBarChart.Ranges[0];
 
-            body.Append(CollectionPages.SignedInLine(siteBaseUrl, viewer, csrf, CollectionPages.ListPath(siteBaseUrl), onList: true));
+            body.Append(CollectionPages.SignedInLine(siteBaseUrl, viewer, csrf, CollectionPages.ListPath(siteBaseUrl)));
 
             if (totals is not null)
                 body.Append(CollectionPages.Totals(totals));
@@ -985,8 +1042,7 @@ namespace CRT.Server.Handlers.Collections
         // The list asked for by anybody else: it is the administrator's, and the way in back to it.
         public static string ListSignedOut(string siteBaseUrl)
         {
-            string signIn = Accounts.AccountPages.Link(Accounts.AccountPages.BaseUrl(siteBaseUrl), "sign-in") +
-                            "?return=" + Uri.EscapeDataString(CollectionPages.ListPath(siteBaseUrl));
+            string signIn = CollectionPages.SignInBackTo(siteBaseUrl, CollectionPages.ListPath(siteBaseUrl));
 
             return CollectionPages.Layout(
                 CollectionPages.ListTitle,
@@ -1052,13 +1108,12 @@ namespace CRT.Server.Handlers.Collections
 
         private static string Counted(int count, string what) => $"{count} {what}{(count == 1 ? string.Empty : "s")}";
 
-        // Who is signed in, the way to the list (but on the list), and the way out - the form carries its token (WebSessions.Csrf)
-        // and where to come back to.
-        private static string SignedInLine(string siteBaseUrl, CollectionViewer viewer, string? csrf, string returnPath, bool onList) =>
+        // Who is signed in and the way out - on "All collections" alone (owner request, 2026-11-30: not over a collection's page).
+        // The form carries its token (WebSessions.Csrf) and where to come back to.
+        private static string SignedInLine(string siteBaseUrl, CollectionViewer viewer, string? csrf, string returnPath) =>
             "<form class=\"signedin\" method=\"post\" action=\"" +
             Encode(Accounts.AccountPages.Link(Accounts.AccountPages.BaseUrl(siteBaseUrl), "sign-out")) + "\">" +
             $"Signed in as <b>{Encode(viewer.DisplayName)}</b> | " +
-            (onList ? string.Empty : $"<a href=\"{Encode(CollectionPages.ListUrl(siteBaseUrl))}\">{CollectionPages.ListTitle}</a> | ") +
             CollectionPages.Hidden("csrf", csrf) +
             CollectionPages.Hidden("return", returnPath) +
             "<button type=\"submit\" class=\"link\">Sign out</button></form>";
@@ -1067,9 +1122,18 @@ namespace CRT.Server.Handlers.Collections
         // THE ADMINISTRATOR TAKES A COLLECTION DOWN (step 4) - asked first, as a page of its own state (?remove=1), then a form
         // posting to this service. Its page then says it was removed; its captures go. Whoever shared it deletes their own in
         // CRT, which keeps its window in step with the server - so the web offers it to the administrator alone.
+        //
+        // *** "DO NOT ALLOW IT TO BE SHARED AGAIN" (owner request, 2026-11-30: "an option of NOT allowing the user to reshare this
+        // again, as it might then have violated something"). *** Unchecked as it is asked, so a delete is what it always was;
+        // checked (the form's "forGood"), its key and its captures are refused from then on (CollectionFlows.DeleteFromWebAsync).
         // ###########################################################################################
         public const string RemoveQuestion =
             "Delete this collection for everybody? Its page will then say it was removed, and its captures go.";
+
+        public const string ForGoodChoice = "Do not allow it to be shared again";
+
+        public const string ForGoodExplained =
+            "Its captures are then refused whoever shares them, and so is this collection from the computer that shared it.";
 
         private static string RemoveCollection(string siteBaseUrl, CollectionRecord collection, CollectionPageView view)
         {
@@ -1083,10 +1147,16 @@ namespace CRT.Server.Handlers.Collections
 
             return $"<form class=\"admin\" method=\"post\" action=\"{Encode(page + "/delete")}\">" +
                    $"<p>{Encode(CollectionPages.RemoveQuestion)}</p>" +
+                   $"<p class=\"choice\"><label><input type=\"checkbox\" name=\"forGood\" value=\"1\"> {Encode(CollectionPages.ForGoodChoice)}</label>" +
+                   $"<span class=\"facts\">{Encode(CollectionPages.ForGoodExplained)}</span></p>" +
                    CollectionPages.Hidden("csrf", view.Csrf) +
                    "<p class=\"actions\"><button type=\"submit\" class=\"danger\">Delete collection</button> " +
                    $"<a href=\"{Encode(page)}\">Keep it</a></p></form>";
         }
+
+        // The sign-in page, coming back to `path` on this site (WebSessions.ReturnPath decides it may).
+        public static string SignInBackTo(string siteBaseUrl, string path) =>
+            Accounts.AccountPages.Link(Accounts.AccountPages.BaseUrl(siteBaseUrl), "sign-in") + "?return=" + Uri.EscapeDataString(path);
 
         private static string Hidden(string name, string? value) => $"<input type=\"hidden\" name=\"{name}\" value=\"{Encode(value)}\">";
 
@@ -1099,7 +1169,8 @@ namespace CRT.Server.Handlers.Collections
 
         // ###########################################################################################
         // Every page of collections: the frosted bar - CRT on the left, `middle` (HTML) in the middle, `actions` (HTML) on the
-        // right - then the page. `panelled`: the title and `body` in one panel; else `body` is the page's own panels.
+        // right - then the page. `panelled`: the title and `body` in one panel; else `body` is the page's own panels. `footer`
+        // (HTML): the page's footer - a collection's own page has "Report content" there; the others none.
         // ###########################################################################################
         private static string Layout(
             string title,
@@ -1108,7 +1179,8 @@ namespace CRT.Server.Handlers.Collections
             string kind = "Oscilloscope collection",
             string middle = "",
             string actions = "",
-            bool panelled = true)
+            bool panelled = true,
+            string footer = "")
         {
             return "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">" +
                 "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
@@ -1128,8 +1200,7 @@ namespace CRT.Server.Handlers.Collections
                 "</main>" +
                 // No "Shared with Classic Repair Toolbox ... Download it" any more (owner request, 2026-11-29: "this is
                 // advertising") - the name in the top left corner leads to the project.
-                $"<footer><p>Something on this page that should not be here? Mail <a href=\"mailto:{Encode(EmailTemplates.ContactAddress)}\">" +
-                $"{Encode(EmailTemplates.ContactAddress)}</a> with its address.</p></footer>" +
+                (footer.Length == 0 ? string.Empty : $"<footer>{footer}</footer>") +
                 $"<script>{CollectionPages.Script}</script>" +
                 "</body></html>";
         }
@@ -1221,6 +1292,10 @@ namespace CRT.Server.Handlers.Collections
             ".admin{margin:0 0 12px;padding:8px 12px;border:1px dashed var(--border2);border-radius:8px}.admin p{margin:0 0 6px}" +
             "footer{max-width:1164px;width:calc(100% - 36px);margin:0 auto 28px;padding:10px 22px;color:var(--muted);font-size:.85em;" +
             "background:rgba(255,255,255,.72);border:1px solid var(--border);border-radius:var(--radius)}footer p{margin:4px 0}" +
+            // "Report content" - quiet, the footer's own size, so it reads as part of the sentence.
+            "form.report{margin:0}button.report{padding:2px 10px;margin-left:4px;font-size:1em;background:#5b6472}button.report:hover{background:#4a5260}" +
+            // The administrator's "Do not allow it to be shared again", its explanation under it.
+            ".admin .choice label{font-weight:600;cursor:pointer}.admin .choice .facts{display:block;margin:2px 0 0 22px}" +
             ".modal{display:none;position:fixed;inset:0;z-index:2000}.modal:target{display:block}" +
             ".backdrop{position:absolute;inset:0;background:rgba(15,23,42,.6)}" +
             ".dialog{position:relative;width:85vw;max-width:1600px;height:92vh;margin:4vh auto;display:flex;flex-direction:column;" +
@@ -1261,7 +1336,7 @@ namespace CRT.Server.Handlers.Collections
             ".info-list{margin:0;padding:0 0 0 18px}.info-list li{margin:0 0 4px;overflow-wrap:anywhere}" +
             ".pins{border-collapse:collapse;width:100%;font-size:13px}" +
             ".pins th,.pins td{text-align:left;padding:3px 6px;border-bottom:1px solid var(--border);vertical-align:top}" +
-            ".pins th{color:var(--muted);font-weight:600}.pins tr.here td{background:var(--diff);font-weight:700}.pins .reading{white-space:pre-line}" +
+            ".pins th{color:var(--muted);font-weight:600}.pins tr.here td{background:var(--diff);font-weight:700}" +
             ".stage{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:14px;min-height:0;min-width:0;overflow:hidden;" +
             "background:radial-gradient(900px 600px at 30% 20%,rgba(14,165,233,.14),transparent 60%),linear-gradient(180deg,rgba(2,6,23,.06),rgba(2,6,23,.02))}" +
             ".stage img{width:100%;height:100%;object-fit:contain;border-radius:12px;background:#0b1220;border:1px solid rgba(15,23,42,.22);" +
@@ -1357,7 +1432,8 @@ namespace CRT.Server.Handlers.Collections
 
         // Nothing but the style and the script above may run, pictures only from this site (the captures and their pinout
         // drawings - nothing of the published data since the baseline went, server 16.0.0), and forms post only to this site
-        // (the administrator's delete and signing out). The script copies to the clipboard, which asks for nothing more.
+        // ("Report content", the administrator's delete and signing out). The script copies to the clipboard, which asks for
+        // nothing more.
         public static string ContentSecurityPolicy() =>
             $"default-src 'none'; style-src '{CollectionPages.StyleHash}'; script-src '{CollectionPages.ScriptHash}'; " +
             "img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";

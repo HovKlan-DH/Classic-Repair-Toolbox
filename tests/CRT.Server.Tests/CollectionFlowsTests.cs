@@ -636,17 +636,123 @@ namespace CRT.Server.Tests
         {
             CollectionAnswer shared = await this.SharedAsync(AnnaKey);
 
-            CollectionOutcome byMaintainer = await CollectionFlows.DeleteFromWebAsync(AMaintainer, shared.Id, this.thisStore, Now, CancellationToken.None);
-            CollectionOutcome signedOut = await CollectionFlows.DeleteFromWebAsync(null, shared.Id, this.thisStore, Now, CancellationToken.None);
+            CollectionOutcome byMaintainer = await CollectionFlows.DeleteFromWebAsync(AMaintainer, shared.Id, forGood: true, this.thisStore, Now, CancellationToken.None);
+            CollectionOutcome signedOut = await CollectionFlows.DeleteFromWebAsync(null, shared.Id, forGood: true, this.thisStore, Now, CancellationToken.None);
 
             Assert.Equal((CollectionVerdict.Forbidden, CollectionFlows.OnlyTheAdministratorDeletesHere), (byMaintainer.Verdict, byMaintainer.Errors.Single()));
             Assert.Equal(CollectionVerdict.Unauthorized, signedOut.Verdict);
             Assert.False(this.thisStore.Collections[shared.Id].IsDeleted);
+            Assert.Empty(this.thisStore.BlockedCaptures);
 
-            CollectionOutcome byAdministrator = await CollectionFlows.DeleteFromWebAsync(TheAdministrator, shared.Id, this.thisStore, Now, CancellationToken.None);
+            CollectionOutcome byAdministrator = await this.DeleteFromWebAsync(shared.Id, forGood: false);
 
             Assert.Equal(CollectionVerdict.Removed, byAdministrator.Verdict);
             Assert.Equal(CollectionDeletedReasons.Administrator, this.thisStore.Collections[shared.Id].DeletedReason);
+        }
+
+        private Task<CollectionOutcome> DeleteFromWebAsync(string id, bool forGood) =>
+            CollectionFlows.DeleteFromWebAsync(TheAdministrator, id, forGood, this.thisStore, Now, CancellationToken.None);
+
+        // ###########################################################################################
+        // Owner request, 2026-11-30: "when I as admin delete a collection, then I would like an option of NOT allowing the user to
+        // reshare this again, as it might then have violated something". CRT forgets a page it hears is gone, key and all, and
+        // "Share" makes a new page under a new key (CollectionWindow.ForgetPage) - so the CAPTURES are what is refused, under any
+        // key: the owner's next page of them, and another collection showing the same screen. The old key makes none again, and
+        // its CRT is told in the words its window shows (CollectionRules.TakenDownForGood).
+        // ###########################################################################################
+        [Fact]
+        public async Task Deleted_for_good_its_captures_are_refused_under_any_key_and_its_owner_is_told_why()
+        {
+            byte[] png = TestPng.Rgb(32, 20, seed: 1);
+
+            // Bo shows the very same screen in a collection of his own - before the administrator decides.
+            Assert.Equal(CollectionVerdict.Done, (await this.UploadAsync(BoKey, png)).Verdict);
+            CollectionOutcome bos = await this.CreateAsync(BoKey, Content(Image(ShaOf(png), "U9", "3")));
+            Assert.Equal(CollectionVerdict.Created, bos.Verdict);
+
+            CollectionAnswer annas = await this.SharedAsync(AnnaKey, seed: 1);
+            CollectionImageEntry capture = this.thisStore.Collections[annas.Id].Images[0].Entry;
+
+            Assert.Equal(CollectionVerdict.Removed, (await this.DeleteFromWebAsync(annas.Id, forGood: true)).Verdict);
+            Assert.True(this.thisStore.Collections[annas.Id].IsResharingBlocked);
+            Assert.Equal(CollectionDeletedReasons.Administrator, this.thisStore.Collections[annas.Id].DeletedReason);
+            Assert.Equal([capture.Sha256], this.thisStore.BlockedCaptures);
+
+            // Anna's CRT, sharing its page again, hears why it is gone.
+            CollectionOutcome update = await this.UpdateAsync(AnnaKey, annas.Id, Content(capture));
+            Assert.Equal((CollectionVerdict.Gone, CollectionRules.TakenDownForGood), (update.Verdict, update.Errors.Single()));
+
+            // Under a new key, as CRT makes once it forgot the page: refused, the capture named, before anything is uploaded.
+            string newKey = new('c', CollectionRules.OwnerKeyLength);
+            CollectionOutcome again = await this.CreateAsync(newKey, Content(capture));
+
+            Assert.Equal(CollectionVerdict.Forbidden, again.Verdict);
+            Assert.Equal([CollectionFlows.BlockedCapturesLine(["U7, pin 12"])], again.Errors);
+            Assert.Null(again.Missing);
+
+            // The old key makes no collection again, whatever it shows.
+            CollectionOutcome oldKey = await this.CreateAsync(AnnaKey, Content(Image(new string('e', 64))));
+            Assert.Equal((CollectionVerdict.Forbidden, CollectionRules.TakenDownForGood), (oldKey.Verdict, oldKey.Errors.Single()));
+
+            // Bo's collection showing the same screen is refused its next share too - under its own place.
+            CollectionOutcome bosUpdate = await this.UpdateAsync(BoKey, bos.Answer!.Id, Content(Image(ShaOf(png), "U9", "3")));
+            Assert.Equal([CollectionFlows.BlockedCapturesLine(["U9, pin 3"])], bosUpdate.Errors);
+
+            Assert.Equal(2, this.thisStore.Collections.Count);
+        }
+
+        // A pinout drawing is CRT's own drawing of a chip, the same for everybody capturing it - never blocked.
+        [Fact]
+        public async Task A_pinout_drawing_of_a_collection_deleted_for_good_is_not_refused()
+        {
+            byte[] annasCapture = TestPng.Rgb(32, 20, seed: 2);
+            byte[] bosCapture = TestPng.Rgb(32, 20, seed: 3);
+            byte[] pinout = TestPng.Rgb(40, 40, seed: 4);
+
+            foreach ((string key, byte[] bytes) in new[] { (AnnaKey, annasCapture), (AnnaKey, pinout), (BoKey, bosCapture), (BoKey, pinout) })
+                Assert.Equal(CollectionVerdict.Done, (await this.UploadAsync(key, bytes)).Verdict);
+
+            CollectionOutcome annas = await this.CreateAsync(AnnaKey, Content(Image(ShaOf(annasCapture)) with { PinoutSha256 = ShaOf(pinout) }));
+            Assert.Equal(CollectionVerdict.Created, annas.Verdict);
+            Assert.Equal(CollectionVerdict.Removed, (await this.DeleteFromWebAsync(annas.Answer!.Id, forGood: true)).Verdict);
+
+            Assert.Equal([ShaOf(annasCapture)], this.thisStore.BlockedCaptures);
+
+            CollectionOutcome bos = await this.CreateAsync(BoKey, Content(Image(ShaOf(bosCapture)) with { PinoutSha256 = ShaOf(pinout) }));
+            Assert.Equal(CollectionVerdict.Created, bos.Verdict);
+        }
+
+        // Unchecked, the administrator's delete is what it always was: the page is gone, and nothing is held against it.
+        [Fact]
+        public async Task A_plain_delete_lets_its_captures_be_shared_again()
+        {
+            CollectionAnswer annas = await this.SharedAsync(AnnaKey, seed: 5);
+            CollectionImageEntry capture = this.thisStore.Collections[annas.Id].Images[0].Entry;
+
+            Assert.Equal(CollectionVerdict.Removed, (await this.DeleteFromWebAsync(annas.Id, forGood: false)).Verdict);
+            Assert.False(this.thisStore.Collections[annas.Id].IsResharingBlocked);
+            Assert.Empty(this.thisStore.BlockedCaptures);
+
+            CollectionOutcome update = await this.UpdateAsync(AnnaKey, annas.Id, Content(capture));
+            Assert.Equal(["That collection was deleted on 2026-November-26."], update.Errors);
+
+            string newKey = new('c', CollectionRules.OwnerKeyLength);
+            Assert.Equal(CollectionVerdict.Done, (await this.UploadAsync(newKey, TestPng.Rgb(32, 20, seed: 5))).Verdict);
+            Assert.Equal(CollectionVerdict.Created, (await this.CreateAsync(newKey, Content(capture))).Verdict);
+        }
+
+        [Fact]
+        public void The_refusal_names_the_first_captures_and_counts_the_rest()
+        {
+            Assert.Equal(
+                "1 of these captures was in a collection the administrator took down, and may not be shared again: U7, pin 12. " +
+                "Delete it from the collection (\"Delete image\") to share the rest.",
+                CollectionFlows.BlockedCapturesLine(["U7, pin 12"]));
+
+            Assert.Equal(
+                "7 of these captures were in a collection the administrator took down, and may not be shared again: " +
+                "U1; U2; U3; U4; U5 and 2 more. Delete them from the collection (\"Delete image\") to share the rest.",
+                CollectionFlows.BlockedCapturesLine(["U1", "U2", "U3", "U4", "U5", "U6", "U7"]));
         }
 
         // ---- The hourly sweep ----------------------------------------------------------------

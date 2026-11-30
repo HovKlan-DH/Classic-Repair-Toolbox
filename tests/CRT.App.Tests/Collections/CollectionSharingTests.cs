@@ -68,6 +68,23 @@ public sealed class CollectionSharingTests
         Assert.Null(CollectionSharing.RequestOf(Collection(Capture("U1", "1")), Now.AddYears(1)).Oscilloscopes);
     }
 
+    // Owner request, 2026-11-30: 'for the "Internet posts" it should be optional, if the user wants this listed or not when
+    // sharing' - unchecked, the request lists none (and the page shows none); a collection kept before the choice existed has no
+    // field for it, reads as listing them, and so shares exactly what it did - no change since it was shared.
+    [Fact]
+    public void The_internet_posts_are_sent_only_while_they_are_to_be_shown()
+    {
+        LocalCollection collection = Collection(Capture("U1", "1")) with { ForumLinks = ["https://www.lemon64.com/forum/viewtopic.php?t=1"] };
+
+        Assert.Equal(["https://www.lemon64.com/forum/viewtopic.php?t=1"], CollectionSharing.RequestOf(collection, Now.AddYears(1)).ForumLinks);
+        Assert.Empty(CollectionSharing.RequestOf(collection with { ListPostsOnPage = false }, Now.AddYears(1)).ForumLinks!);
+
+        string kept = System.Text.Json.JsonSerializer.Serialize(collection).Replace(",\"listPostsOnPage\":true", string.Empty, StringComparison.Ordinal);
+
+        Assert.DoesNotContain("listPostsOnPage", kept, StringComparison.Ordinal);
+        Assert.True(System.Text.Json.JsonSerializer.Deserialize<LocalCollection>(kept)!.ListPostsOnPage);
+    }
+
     // Code review, 2026-11-29: a capture kept before 2026-11-29 names its oscilloscope "Rigol DS2202A", one since "Rigol | DS2202A"
     // - the same one, named once, by the "|" spelling the page shows each part bold.
     [Fact]

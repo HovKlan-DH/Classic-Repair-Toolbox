@@ -311,6 +311,14 @@ namespace CRT.Server.Handlers.Collections
             if (problems.Count > 0)
                 return CollectionOutcome.Refused(CollectionVerdict.BadRequest, problems);
 
+            // The key of a collection the administrator deleted for good makes none again (migration 0035) - and no collection
+            // shows a capture of one, whatever its key.
+            if (await store.IsOwnerBlockedAsync(owner, cancellationToken))
+                return CollectionOutcome.Refused(CollectionVerdict.Forbidden, CollectionRules.TakenDownForGood);
+
+            if (await CollectionFlows.RefusedForBlockedCapturesAsync(content!, store, cancellationToken) is { } blocked)
+                return blocked;
+
             string from = connection ?? CollectionFlows.UnknownConnection;
 
             // The key looked up, the connection's limit counted, the pictures found and the collection kept under the pictures'
@@ -398,6 +406,10 @@ namespace CRT.Server.Handlers.Collections
             if (problems.Count > 0)
                 return CollectionOutcome.Refused(CollectionVerdict.BadRequest, problems);
 
+            // A capture of a collection the administrator deleted for good is shown by none (migration 0035).
+            if (await CollectionFlows.RefusedForBlockedCapturesAsync(content!, store, cancellationToken) is { } blocked)
+                return blocked;
+
             // As CreateAsync: the pictures found and the collection kept under the pictures' lock.
             await CollectionFlows.PicturesLock.WaitAsync(cancellationToken);
 
@@ -453,10 +465,17 @@ namespace CRT.Server.Handlers.Collections
         // POST /collections/<id>/delete - THE WEBSITE'S DELETE IS THE ADMINISTRATOR'S ALONE (step 4): whoever shared a collection
         // deletes it in CRT, whose window would otherwise not know of a delete made elsewhere until its next send. Anybody else
         // is refused (Forbidden) before anything is looked up. Deleting what is deleted already is done.
+        //
+        // *** `forGood`: AND IT MAY NOT BE SHARED AGAIN (owner request, 2026-11-30: "when I as admin delete a collection, then I
+        // would like an option of NOT allowing the user to reshare this again, as it might then have violated something, since I
+        // am deleting it"; migration 0035). *** Its key may make no collection again, and none of its captures may be shown again
+        // under any key (RefusedForBlockedCapturesAsync) - so a new page of the same captures, which CRT makes once it hears the
+        // old one is gone, is refused too. Its CRT is told so in CollectionRules.TakenDownForGood's words (OwnedAsync).
         // ###########################################################################################
         public static async Task<CollectionOutcome> DeleteFromWebAsync(
             AccountRecord? account,
             string? id,
+            bool forGood,
             ICollectionStore store,
             DateTimeOffset now,
             CancellationToken cancellationToken)
@@ -473,9 +492,59 @@ namespace CRT.Server.Handlers.Collections
                 return CollectionOutcome.Refused(CollectionVerdict.NotFound, "There is no collection with that id.");
 
             if (!existing.IsDeleted)
-                await store.MarkDeletedAsync(existing.Id, CollectionDeletedReasons.Administrator, now, cancellationToken);
+            {
+                if (forGood)
+                    await store.MarkDeletedForGoodAsync(existing.Id, now, cancellationToken);
+                else
+                    await store.MarkDeletedAsync(existing.Id, CollectionDeletedReasons.Administrator, now, cancellationToken);
+            }
 
             return CollectionOutcome.Removed();
+        }
+
+        // ###########################################################################################
+        // *** WHAT THE ADMINISTRATOR DELETED FOR GOOD IS NEVER SHOWN AGAIN (migration 0035). *** A collection holding one of those
+        // captures is refused - under any key, so a new page of them is refused as the old one's update is - naming them by
+        // their place ("U7, pin 12"), the first BlockedCapturesNamed of them. Asked before anything else of the collection, so
+        // nothing is uploaded for it. A capture's pinout drawing is never asked about: it is CRT's own drawing of a chip, the same
+        // for everybody capturing that chip. Null when none is blocked.
+        // ###########################################################################################
+        public const int BlockedCapturesNamed = 5;
+
+        private static async Task<CollectionOutcome?> RefusedForBlockedCapturesAsync(
+            CollectionContentRequest content,
+            ICollectionStore store,
+            CancellationToken cancellationToken)
+        {
+            List<string> captures = content.Images.Select(image => image.Sha256).Distinct(StringComparer.Ordinal).ToList();
+            IReadOnlyCollection<string> blocked = await store.FindBlockedCapturesAsync(captures, cancellationToken);
+
+            if (blocked.Count == 0)
+                return null;
+
+            List<string> named = content.Images
+                .Where(image => blocked.Contains(image.Sha256))
+                .Select(CollectionRules.WhereOf)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            return CollectionOutcome.Refused(CollectionVerdict.Forbidden, CollectionFlows.BlockedCapturesLine(named));
+        }
+
+        // "2 of these captures were in a collection the administrator took down, and may not be shared again: U7, pin 12; U8,
+        // pin 3. Delete them from the collection ("Delete image") to share the rest." - past BlockedCapturesNamed, "and 4 more".
+        public static string BlockedCapturesLine(IReadOnlyList<string> named)
+        {
+            ArgumentNullException.ThrowIfNull(named);
+
+            string list = string.Join("; ", named.Take(CollectionFlows.BlockedCapturesNamed)) +
+                          (named.Count > CollectionFlows.BlockedCapturesNamed ? $" and {named.Count - CollectionFlows.BlockedCapturesNamed} more" : string.Empty);
+
+            return named.Count == 1
+                ? $"1 of these captures was in a collection the administrator took down, and may not be shared again: {list}. " +
+                  "Delete it from the collection (\"Delete image\") to share the rest."
+                : $"{named.Count} of these captures were in a collection the administrator took down, and may not be shared again: {list}. " +
+                  "Delete them from the collection (\"Delete image\") to share the rest.";
         }
 
         // ###########################################################################################
@@ -736,9 +805,15 @@ namespace CRT.Server.Handlers.Collections
             if (existing is null || !CollectionFlows.IsOwnedBy(existing, owner))
                 return (null, null, CollectionOutcome.Refused(CollectionVerdict.NotFound, CollectionFlows.NoSuchCollection));
 
-            // Gone - its time up too, as its page says: CRT then makes a new page, never brings the old one back.
+            // Gone - its time up too, as its page says: CRT then makes a new page, never brings the old one back. Deleted for good
+            // by the administrator, it says so in the words CRT's window shows for it (CollectionRules.TakenDownForGood) - a new
+            // page of its captures would be refused.
             if (CollectionFlows.IsGone(existing, now))
-                return (null, null, CollectionOutcome.Refused(CollectionVerdict.Gone, CollectionFlows.DeletedLine(existing)));
+            {
+                return (null, null, CollectionOutcome.Refused(
+                    CollectionVerdict.Gone,
+                    existing.IsResharingBlocked ? CollectionRules.TakenDownForGood : CollectionFlows.DeletedLine(existing)));
+            }
 
             return (existing, owner, null);
         }

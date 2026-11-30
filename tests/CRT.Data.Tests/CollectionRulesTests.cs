@@ -450,7 +450,8 @@ namespace CRT.Data.Tests
         // Code review, 2026-11-29, Security: the page writes a component's info with EVERY capture of it, so within every other
         // limit 300 captures of one component of 300 pins with long readings made a page of some 450 million characters at every
         // view. The info the page would write is bounded and added up over the captures, and a collection over the bound refused -
-        // while a whole board's worth of captures, as people make them, is well within it.
+        // while a whole board's worth of captures, as people make them, is well within it. (The page writes no reading since
+        // 2026-11-30 - owner request - so the bound counts none: the heavy component is heavy in its pins' names and nets.)
         // ###########################################################################################
         [Fact]
         public void A_collection_whose_page_would_repeat_too_much_component_info_is_refused()
@@ -458,8 +459,18 @@ namespace CRT.Data.Tests
             CollectionComponent heavy = new(
                 "U1", "U1", null, null, null,
                 Enumerable.Range(1, CollectionRules.MaximumPinsPerComponent)
-                    .Select(n => new CollectionPin(n.ToString(System.Globalization.CultureInfo.InvariantCulture), "/RAS", "Output", null, new string('<', CollectionRules.MaximumReadingLength)))
+                    .Select(n => new CollectionPin(
+                        n.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        new string('<', CollectionRules.MaximumNameLength),
+                        "Output",
+                        new string('<', CollectionRules.MaximumNameLength),
+                        new string('<', CollectionRules.MaximumReadingLength)))
                     .ToList());
+
+            // A reading, however long, is nothing the page writes - so nothing the bound counts.
+            Assert.Equal(
+                CollectionRules.ComponentInfoLengthOf([Image(Sha, "U1", "1")], [heavy]),
+                CollectionRules.ComponentInfoLengthOf([Image(Sha, "U1", "1")], [heavy with { Pins = heavy.Pins!.Select(pin => pin with { Reading = null }).ToList() }]));
 
             CollectionContentRequest worst = Content(Enumerable.Range(0, CollectionRules.MaximumImages).Select(i => Image(Hex(i), "U1", "1")).ToArray())
                 with { Components = [heavy] };

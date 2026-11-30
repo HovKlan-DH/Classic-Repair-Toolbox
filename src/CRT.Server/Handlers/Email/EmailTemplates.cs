@@ -664,6 +664,43 @@ namespace CRT.Server.Handlers.Email
         }
 
         // ###########################################################################################
+        // A READER REPORTED A SHARED COLLECTION'S PAGE (owner request, 2026-11-30: "send an email to me with the link and some text
+        // explaining whey I receive the mail"; CollectionReports) - to each administrator: which page and its link, why this mail
+        // came, and what can be done about it - the sign-in coming back to the page, where it is deleted. Nothing of the reader:
+        // anybody with the link can press it.
+        // ###########################################################################################
+        public static EmailMessage CollectionReported(
+            string toAddress,
+            string pageUrl,
+            string signInUrl,
+            string collectionName,
+            string boardLine,
+            int captures,
+            string? recipientName = null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(toAddress);
+
+            return EmailTemplates.Greeted(recipientName)
+                .Paragraph(
+                    "A reader of a shared oscilloscope collection's page pressed \"Report content\" on it - something on the page " +
+                    "should not be there, they say. The page is ",
+                    MailText.Named(collectionName),
+                    $", {captures} capture{(captures == 1 ? string.Empty : "s")} of {boardLine}:")
+                .Paragraph(MailText.Link(pageUrl, pageUrl))
+                .Paragraph(
+                    "You receive this mail because you are an administrator of Classic Repair Toolbox: every shared collection's " +
+                    "page has a \"Report content\" button, which mails the administrators. Who pressed it is not known - anybody " +
+                    "with the link can - and a page is reported to you at most once a day.")
+                .Paragraph(
+                    "Nothing has been changed - the page stays up until you decide. ",
+                    MailText.Link("Sign in as the administrator", signInUrl),
+                    " to open it, and choose \"Delete this collection\" if it should go. Checking \"Do not allow it to be shared " +
+                    "again\" there keeps it and its captures from ever being shared again.")
+                .WithContactLine()
+                .ToMessage(toAddress, "A shared oscilloscope collection was reported");
+        }
+
+        // ###########################################################################################
         // Sent to each MAINTAINER of a board when a submission to it is queued (Phase 6 task 11,
         // 2026-09-25) - or to the administrators, when the board has no maintainers or the
         // submission changes shared files.

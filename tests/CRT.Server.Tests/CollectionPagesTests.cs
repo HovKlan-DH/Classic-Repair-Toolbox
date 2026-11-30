@@ -44,17 +44,63 @@ namespace CRT.Server.Tests
             Assert.Contains("<span class=\"badge-red\">Will be deleted <b>2027-November-26</b></span>", html, StringComparison.Ordinal);
         }
 
-        // Owner request, 2026-11-29: "remove this text - again, this is advertising: "Shared with Classic Repair Toolbox, which helps
-        // hobbyists repair vintage computers. Download it - it is free."" - the footer keeps only where to report the page.
+        // Owner requests, 2026-11-29: "remove this text - again, this is advertising: "Shared with Classic Repair Toolbox, which
+        // helps hobbyists repair vintage computers. Download it - it is free."" - the footer keeps only the way to report the page;
+        // and 2026-11-30: 'change this to "If there is something on this page that should not be here, then report it by a click
+        // [Report content]"' - a form posting to this service, no mail address on the page any more.
         [Fact]
-        public void The_footer_says_nothing_of_Classic_Repair_Toolbox()
+        public void The_footer_is_the_way_to_report_the_page_and_says_nothing_of_Classic_Repair_Toolbox()
         {
             string html = Page(Collection(Capture(ShaA, "U7", "12")));
             string footer = html[html.IndexOf("<footer>", StringComparison.Ordinal)..html.IndexOf("</footer>", StringComparison.Ordinal)];
 
+            Assert.Equal(
+                $"<footer><form class=\"report\" method=\"post\" action=\"{Site}/collections/k7mq3x9vbn2p/report\">" +
+                "<p>If there is something on this page that should not be here, then report it by a click " +
+                "<button type=\"submit\" class=\"report\">Report content</button></p></form>",
+                footer);
             Assert.DoesNotContain("Classic Repair Toolbox", footer, StringComparison.Ordinal);
-            Assert.DoesNotContain("Download it", footer, StringComparison.Ordinal);
-            Assert.Contains("Something on this page that should not be here?", footer, StringComparison.Ordinal);
+            Assert.DoesNotContain("mailto:", html, StringComparison.Ordinal);
+        }
+
+        // The other pages have nothing anybody put on them to report - and no mail address to harvest either.
+        [Fact]
+        public void Only_a_collection_s_own_page_has_a_footer()
+        {
+            CollectionRecord collection = Collection(Capture(ShaA, "U7", "12"));
+
+            foreach (string page in new[]
+            {
+                CollectionPages.NotFound(),
+                CollectionPages.NotSetUp(),
+                CollectionPages.Deleted(collection with { DeletedUtc = Created, DeletedReason = CollectionDeletedReasons.Administrator }),
+                CollectionPages.SharingStopped(collection),
+                CollectionPages.ListSignedOut(Site),
+                CollectionPages.List(Site, Administrator, Token, [collection]),
+                CollectionPages.Reported(Site, collection, toldAlready: false)
+            })
+            {
+                Assert.DoesNotContain("<footer", page, StringComparison.Ordinal);
+                Assert.DoesNotContain("mailto:", page, StringComparison.Ordinal);
+            }
+        }
+
+        // What the reader is answered after "Report content": thanked - or told the administrator knows already, or why not - and
+        // the way back to the page.
+        [Fact]
+        public void The_reader_is_answered_and_led_back_to_the_page()
+        {
+            CollectionRecord collection = Collection(Capture(ShaA, "U7", "12"));
+            string back = $"<p><a href=\"{Site}/collections/k7mq3x9vbn2p\">Back to the collection</a></p>";
+
+            static string Encoded(string text) => System.Net.WebUtility.HtmlEncode(text);
+
+            string reported = CollectionPages.Reported(Site, collection, toldAlready: false);
+            Assert.Contains($"<h1>{CollectionPages.ReportedTitle}</h1><p class=\"lead\">{Encoded(CollectionPages.ReportedText)}</p>{back}", reported, StringComparison.Ordinal);
+
+            Assert.Contains(Encoded(CollectionPages.ToldAlreadyText), CollectionPages.Reported(Site, collection, toldAlready: true), StringComparison.Ordinal);
+            Assert.Contains($"{Encoded(CollectionPages.NoMoreReportsText)}</p>{back}", CollectionPages.NoMoreReports(Site, collection), StringComparison.Ordinal);
+            Assert.Contains($"{Encoded(CollectionPages.ReportNotSentText)}</p>{back}", CollectionPages.ReportNotSent(Site, collection), StringComparison.Ordinal);
         }
 
         // Owner request, 2026-11-29: "if the deletion date says 2026-Nov-20, then it should be deleted at earliest at 2026-Nov-21" -
@@ -426,8 +472,14 @@ namespace CRT.Server.Tests
             Assert.Contains(".pinout-wrap{position:relative;flex:0 0 auto;max-width:min(460px,100%);", CollectionPages.Css, StringComparison.Ordinal);
             Assert.Contains(".info .pinout{display:block;max-width:100%;", CollectionPages.Css, StringComparison.Ordinal);
             Assert.Contains("alt=\"The pinout of U7, pin 12 marked\"", html, StringComparison.Ordinal);
-            Assert.Contains("<tr class=\"here\" data-pin=\"12\"><td>12</td><td>/RAS</td><td>Output</td><td>RAS</td><td class=\"reading\">Pulsing\nLow [64K]</td></tr>", html, StringComparison.Ordinal);
-            Assert.Contains("<tr data-pin=\"11\"><td>11</td><td>AEC</td><td>Output</td><td></td><td class=\"reading\"></td></tr>", html, StringComparison.Ordinal);
+            Assert.Contains("<tr class=\"here\" data-pin=\"12\"><td>12</td><td>/RAS</td><td>Output</td><td>RAS</td></tr>", html, StringComparison.Ordinal);
+            Assert.Contains("<tr data-pin=\"11\"><td>11</td><td>AEC</td><td>Output</td><td></td></tr>", html, StringComparison.Ordinal);
+
+            // No "Expected reading" column (owner request, 2026-11-30: "this might have been measured in a completely different
+            // scenario") - the pin's reading is kept, never shown.
+            Assert.Contains("<thead><tr><th>Pin</th><th>Name</th><th>Direction</th><th>Net</th></tr></thead>", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("Expected reading", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("Pulsing", html, StringComparison.Ordinal);
         }
 
         // ###########################################################################################
@@ -913,15 +965,26 @@ namespace CRT.Server.Tests
         private static CollectionRecord Listed(string id, string title, int captures) =>
             Collection() with { Id = id, Title = title, ImageCount = captures };
 
+        // Owner request, 2026-11-30: "When viewing a collection on web, and I am the admin, then I do not want to see these texts and
+        // links, "Signed in as Dennis@CRT | All collections | Sign out"" - "All collections" keeps who is signed in and the way out.
         [Fact]
-        public void Signed_in_the_administrator_s_page_leads_to_all_collections_and_out()
+        public void The_administrator_s_collection_page_says_nothing_of_signing_in_and_the_list_does()
         {
             string html = Page(Collection(Capture(ShaA, "U7", "12")), view: AsAdministrator);
 
-            Assert.Contains($"<a href=\"{Site}/collections/\">{CollectionPages.ListTitle}</a>", html, StringComparison.Ordinal);
-            Assert.Contains("Signed in as <b>Dennis@CRT</b>", html, StringComparison.Ordinal);
-            Assert.Contains($"action=\"{Site}/account/sign-out\"", html, StringComparison.Ordinal);
-            Assert.Contains($"<input type=\"hidden\" name=\"csrf\" value=\"{Token}\">", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("Signed in as", html, StringComparison.Ordinal);
+            Assert.DoesNotContain($"<a href=\"{Site}/collections/\">{CollectionPages.ListTitle}</a>", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("/account/sign-out", html, StringComparison.Ordinal);
+
+            // Still the administrator's way to delete it.
+            Assert.Contains("Delete this collection</a>", html, StringComparison.Ordinal);
+
+            string list = CollectionPages.List(Site, Administrator, Token, []);
+
+            Assert.Contains("Signed in as <b>Dennis@CRT</b>", list, StringComparison.Ordinal);
+            Assert.Contains($"action=\"{Site}/account/sign-out\"", list, StringComparison.Ordinal);
+            Assert.Contains($"<input type=\"hidden\" name=\"csrf\" value=\"{Token}\">", list, StringComparison.Ordinal);
+            Assert.Contains($"<input type=\"hidden\" name=\"return\" value=\"/collections/\">", list, StringComparison.Ordinal);
         }
 
         // Whoever shared it deletes it in CRT, which keeps its window in step - the web offers it to the administrator alone.
@@ -943,6 +1006,14 @@ namespace CRT.Server.Tests
             Assert.Contains(CollectionPages.RemoveQuestion, asked, StringComparison.Ordinal);
             Assert.Contains($"<form class=\"admin\" method=\"post\" action=\"{Site}/collections/k7mq3x9vbn2p/delete\">", asked, StringComparison.Ordinal);
             Assert.Contains($"<input type=\"hidden\" name=\"csrf\" value=\"{Token}\">", asked, StringComparison.Ordinal);
+
+            // Owner request, 2026-11-30: "an option of NOT allowing the user to reshare this again" - unchecked as asked, so a
+            // delete is what it always was.
+            Assert.Contains(
+                $"<label><input type=\"checkbox\" name=\"forGood\" value=\"1\"> {CollectionPages.ForGoodChoice}</label>" +
+                $"<span class=\"facts\">{CollectionPages.ForGoodExplained}</span>",
+                asked,
+                StringComparison.Ordinal);
         }
 
         // A viewer that is no administrator - a maintainer's session, say - is shown the page as anybody is.

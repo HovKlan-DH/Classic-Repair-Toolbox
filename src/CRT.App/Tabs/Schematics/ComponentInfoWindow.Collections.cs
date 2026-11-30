@@ -40,7 +40,8 @@ namespace CRT
     //     PER BOARD (UserSettings.CollectionOfBoard), so another component's popup, or the same one another day, fills the same;
     //   - every capture taken while one is picked goes into it too - the PNG, its pin, the oscilloscope's settings read back,
     //     and the baseline shown (CollectionCaptures) - the banner saying so, with "Take out of the collection";
-    //   - "Show collection" opens it (CollectionWindow), where it is named, described and shared.
+    //   - "Manage collection" ("Show collection" until 2026-11-30 - owner request) opens it (CollectionWindow), where it is named,
+    //     described and shared.
     //
     // Nothing is sent anywhere from here: a collection stays on this computer until "Share" in its window.
     // ###########################################################################################

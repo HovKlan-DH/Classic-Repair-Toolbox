@@ -158,8 +158,11 @@ namespace CRT.Server.Tests
             { "PUT", "/api/collections/{id}", RequestBodyLimits.CollectionContentBytes },
             { "PUT", "/api/collections/{id}/sharing", RequestBodyLimits.DefaultBytes },
 
-            // The administrator's delete on a collection's page: only its token.
+            // The administrator's delete on a collection's page: only its token and "Do not allow it to be shared again".
             { "POST", "/collections/{id}/delete", RequestBodyLimits.FormBytes },
+
+            // "Report content" on a collection's page (20.0.0): a form with nothing in it.
+            { "POST", "/collections/{id}/report", RequestBodyLimits.FormBytes },
 
             // Signing in and out on the website (step 3) - the administrator's: an address and a password, or a token.
             { "POST", "/account/sign-in", RequestBodyLimits.FormBytes },

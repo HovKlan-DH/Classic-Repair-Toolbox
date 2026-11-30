@@ -97,13 +97,15 @@ namespace Handlers.Collections
                 .Take(CollectionRules.MaximumOscilloscopes)
                 .ToList();
 
+            // The internet posts only while they are to be listed on the page (LocalCollection.ListPostsOnPage) - unchecked, the page
+            // lists none, and a change of the checkbox is a change since it was shared, as the request is what is compared.
             return new(
                 collection.HardwareName,
                 collection.BoardName,
                 collection.Region,
                 collection.Title,
                 collection.Description,
-                collection.ForumLinks,
+                collection.ListPostsOnPage ? collection.ForumLinks : [],
                 deleteAtUtc,
                 captures.Select(CollectionSharing.EntryOf).ToList(),
                 components.Count == 0 ? null : components,

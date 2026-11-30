@@ -6,7 +6,7 @@ using MySqlConnector;
 namespace CRT.Server.Handlers.Collections
 {
     // ###########################################################################################
-    // ICollectionStore on MySQL (migrations 0025-0034). An I/O boundary like the other MySql* stores - the rules are
+    // ICollectionStore on MySQL (migrations 0025-0035). An I/O boundary like the other MySql* stores - the rules are
     // CollectionFlows', tested against a fake.
     // ###########################################################################################
     public sealed class MySqlCollectionStore : ICollectionStore
@@ -14,7 +14,7 @@ namespace CRT.Server.Handlers.Collections
         private const string CollectionColumns =
             "c.id, c.owner_key_hash, c.connection, c.hardware_name, c.board_name, c.region, c.title, c.description, c.forum_links_json, " +
             "c.created_utc, c.updated_utc, c.delete_at_utc, c.deleted_utc, c.deleted_reason, c.unshared_utc, c.components_json, " +
-            "c.oscilloscopes_json, c.view_count";
+            "c.oscilloscopes_json, c.view_count, c.resharing_blocked_utc";
 
         private const string ImageColumns =
             "position, sha256, width, height, component_label, pin, signal_name, expected_reading, time_per_division, " +
@@ -341,7 +341,58 @@ namespace CRT.Server.Handlers.Collections
             return true;
         }
 
-        public async Task<bool> MarkDeletedAsync(string id, string reason, DateTimeOffset whenUtc, CancellationToken cancellationToken = default)
+        public Task<bool> MarkDeletedAsync(string id, string reason, DateTimeOffset whenUtc, CancellationToken cancellationToken = default) =>
+            this.MarkDeletedCoreAsync(id, reason, whenUtc, forGood: false, cancellationToken);
+
+        public Task<bool> MarkDeletedForGoodAsync(string id, DateTimeOffset whenUtc, CancellationToken cancellationToken = default) =>
+            this.MarkDeletedCoreAsync(id, CollectionDeletedReasons.Administrator, whenUtc, forGood: true, cancellationToken);
+
+        public async Task<IReadOnlyCollection<string>> FindBlockedCapturesAsync(IReadOnlyCollection<string> sha256s, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(sha256s);
+
+            var blocked = new HashSet<string>(StringComparer.Ordinal);
+
+            if (sha256s.Count == 0)
+                return blocked;
+
+            await using MySqlConnection connection = await this.OpenAsync(cancellationToken);
+            await using MySqlCommand select = connection.CreateCommand();
+
+            var names = new List<string>();
+            int at = 0;
+
+            foreach (string sha256 in sha256s.Distinct(StringComparer.Ordinal))
+            {
+                string name = $"@s{at++}";
+                names.Add(name);
+                select.Parameters.AddWithValue(name, sha256);
+            }
+
+            select.CommandText = $"SELECT sha256 FROM collection_blocked_captures WHERE sha256 IN ({string.Join(", ", names)});";
+
+            await using MySqlDataReader reader = await select.ExecuteReaderAsync(cancellationToken);
+
+            while (await reader.ReadAsync(cancellationToken))
+                blocked.Add(reader.GetString(0));
+
+            return blocked;
+        }
+
+        public async Task<bool> IsOwnerBlockedAsync(string ownerKeyHash, CancellationToken cancellationToken = default)
+        {
+            await using MySqlConnection connection = await this.OpenAsync(cancellationToken);
+            await using MySqlCommand select = connection.CreateCommand();
+
+            // ix_collections_owner_key (owner_key_hash, deleted_utc) finds the key's few rows.
+            select.CommandText = "SELECT 1 FROM collections WHERE owner_key_hash = @owner AND resharing_blocked_utc IS NOT NULL LIMIT 1;";
+            select.Parameters.AddWithValue("@owner", ownerKeyHash);
+
+            return await select.ExecuteScalarAsync(cancellationToken) is not null;
+        }
+
+        // `forGood`: its key marked and its captures listed among the blocked ones, in the same transaction - before their rows go.
+        private async Task<bool> MarkDeletedCoreAsync(string id, string reason, DateTimeOffset whenUtc, bool forGood, CancellationToken cancellationToken)
         {
             await using MySqlConnection connection = await this.OpenAsync(cancellationToken);
             await using MySqlTransaction transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -351,13 +402,29 @@ namespace CRT.Server.Handlers.Collections
                 update.Transaction = transaction;
                 update.CommandText =
                     "UPDATE collections SET deleted_utc = @when, deleted_reason = @reason, title = NULL, description = NULL, " +
-                    "forum_links_json = NULL, components_json = NULL, oscilloscopes_json = NULL WHERE id = @id AND deleted_utc IS NULL;";
+                    "forum_links_json = NULL, components_json = NULL, oscilloscopes_json = NULL" +
+                    (forGood ? ", resharing_blocked_utc = @when" : string.Empty) +
+                    " WHERE id = @id AND deleted_utc IS NULL;";
                 update.Parameters.AddWithValue("@id", id);
                 update.Parameters.AddWithValue("@when", whenUtc.UtcDateTime);
                 update.Parameters.AddWithValue("@reason", reason);
 
                 if (await update.ExecuteNonQueryAsync(cancellationToken) == 0)
                     return false;
+            }
+
+            // Its captures - never their pinout drawings, CRT's own drawing of a chip, the same for everybody - listed first; one
+            // another collection had blocked already keeps that collection's row.
+            if (forGood)
+            {
+                await using MySqlCommand block = connection.CreateCommand();
+                block.Transaction = transaction;
+                block.CommandText =
+                    "INSERT IGNORE INTO collection_blocked_captures (sha256, collection_id, blocked_utc) " +
+                    "SELECT DISTINCT sha256, @id, @when FROM collection_images WHERE collection_id = @id;";
+                block.Parameters.AddWithValue("@id", id);
+                block.Parameters.AddWithValue("@when", whenUtc.UtcDateTime);
+                await block.ExecuteNonQueryAsync(cancellationToken);
             }
 
             // Its captures go with it - and the comments written before server 17.0.0, which nothing reads any more (migration
@@ -651,7 +718,7 @@ namespace CRT.Server.Handlers.Collections
                 reader.IsDBNull(12) ? null : MySqlCollectionStore.Utc(reader.GetDateTime(12)),
                 MySqlCollectionStore.Text(reader, 13),
                 [],
-                Convert.ToInt32(reader.GetValue(18)),
+                Convert.ToInt32(reader.GetValue(19)),
                 Connection: MySqlCollectionStore.Text(reader, 2),
                 UnsharedUtc: reader.IsDBNull(14) ? null : MySqlCollectionStore.Utc(reader.GetDateTime(14)),
                 Components: MySqlCollectionStore.Text(reader, 15) is { } components
@@ -660,7 +727,8 @@ namespace CRT.Server.Handlers.Collections
                 Oscilloscopes: MySqlCollectionStore.Text(reader, 16) is { } oscilloscopes
                     ? JsonSerializer.Deserialize<List<string>>(oscilloscopes) ?? []
                     : [],
-                ViewCount: Convert.ToInt64(reader.GetValue(17)));
+                ViewCount: Convert.ToInt64(reader.GetValue(17)),
+                ResharingBlockedUtc: reader.IsDBNull(18) ? null : MySqlCollectionStore.Utc(reader.GetDateTime(18)));
         }
 
         // ImageColumns, in order.

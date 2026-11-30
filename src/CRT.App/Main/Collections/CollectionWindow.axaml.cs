@@ -116,7 +116,7 @@ namespace CRT
     }
 
     // ###########################################################################################
-    // AN OSCILLOSCOPE COLLECTION'S WINDOW (2026-11-26; "Show collection" in the component info window). Here it is named and
+    // AN OSCILLOSCOPE COLLECTION'S WINDOW (2026-11-26; "Manage collection" in the component info window). Here it is named and
     // described, each capture given its own headline, its pin and a note (owner requests, 2026-11-29: "For each image, then do
     // have an editable headline", "make that pin number editable") - a thumbnail clicked opens the capture large in the
     // worklogs' zooming viewer - or taken out, and it is SHARED:
@@ -145,7 +145,10 @@ namespace CRT
     //   - It opens where it was left, its size too (KeptWindowPlace; owner request, 2026-11-28), and Esc closes it - or, a delete
     //     being asked, keeps the collection.
     //   - "Delete collection" takes it off this computer and its page off the server, after asking. NOTHING ELSE EVER DELETES
-    //     IT FROM THIS COMPUTER (owner request, 2026-11-27): a page whose time is up only forgets its page (ForgetPage).
+    //     IT FROM THIS COMPUTER (owner request, 2026-11-27): a page whose time is up only forgets its page (ForgetPage) - and
+    //     one the administrator took down for good says so (GoneLine; 2026-11-30).
+    //   - "Show these links on the shared page" under the internet posts (owner request, 2026-11-30): unchecked, "Share" lists
+    //     none of them on the page, and they stay here (LocalCollection.ListPostsOnPage).
     //
     // Every edit is kept on this computer as its box is left (SaveEdits) - nothing goes to the server until "Share". ("Looks
     // wrong", a mark per capture, went on 2026-11-27 - owner request: "No need for the 'Looks wrong' checkbox".)
@@ -185,7 +188,8 @@ namespace CRT
         }
 
         // False when there is no such collection (any more) - the window is then not to be shown: Show(null) closes it, and
-        // Avalonia refuses to show a window closed (code review, 2026-11-27: "Show collection" threw on one deleted elsewhere).
+        // Avalonia refuses to show a window closed (code review, 2026-11-27: "Show collection" - "Manage collection" since 2026-11-30 -
+        // threw on one deleted elsewhere).
         internal bool Initialize(CollectionWindowHost host, string localId)
         {
             this.thisHost = host;
@@ -240,6 +244,7 @@ namespace CRT
                 this.TitleBox.Text = collection.Title ?? string.Empty;
                 this.DescriptionBox.Text = collection.Description ?? string.Empty;
                 this.ForumLinksBox.Text = string.Join("\n", collection.ForumLinks);
+                this.ListPostsCheckBox.IsChecked = collection.ListPostsOnPage;
                 this.BoardText.Text = CollectionListing.BoardOf(collection);
                 this.LifetimeComboBox.SelectedItem = CollectionRules.LifetimeOf(collection.Lifetime).Words;
 
@@ -513,6 +518,7 @@ namespace CRT
                 ForumLinks = (this.ForumLinksBox.Text ?? string.Empty)
                     .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .ToList(),
+                ListPostsOnPage = this.ListPostsCheckBox.IsChecked != false,
                 Lifetime = lifetime,
                 Captures = collection.Captures
                     .Select(capture => rows.TryGetValue(capture.Sha256, out CollectionCaptureRow? row)
@@ -567,6 +573,10 @@ namespace CRT
         }
 
         private void OnEditLeft(object? sender, RoutedEventArgs e) => this.SaveEdits();
+
+        // "Show these links on the shared page" (owner request, 2026-11-30) - kept as it is checked, as a box is as it is left. A
+        // shared collection then reads as changed since, and "Update share" takes the links off its page or puts them back.
+        private void OnListPostsChanged(object? sender, RoutedEventArgs e) => this.SaveEdits();
 
         // ###########################################################################################
         // A THUMBNAIL CLICKED OPENS THE CAPTURE LARGE (owner request, 2026-11-27: "the same possibility as other places where we
@@ -680,7 +690,7 @@ namespace CRT
                         break;
 
                     case CollectionClient.Outcome.GoneFromServer:
-                        this.ForgetPage();
+                        this.ForgetPage(result.Errors);
                         this.DeleteHere(sha256, $"{CollectionWindow.ImageDeleted} {CollectionWindow.PageGone}");
                         break;
 
@@ -881,7 +891,7 @@ namespace CRT
                     break;
 
                 case CollectionClient.Outcome.GoneFromServer:
-                    this.ForgetPage();
+                    this.ForgetPage(result.Errors);
                     break;
 
                 default:
@@ -905,7 +915,13 @@ namespace CRT
         internal const string PageGone =
             "Its page is no longer on the server - its time was up, or it was taken down. \"Share\" makes a new page.";
 
-        private void ForgetPage()
+        // *** TAKEN DOWN FOR GOOD, IT SAYS SO (owner request, 2026-11-30; server 20.0.0). *** The administrator may delete a page
+        // so that it may not be shared again - the server then answers in CollectionRules.TakenDownForGood's words, said here in
+        // place of PageGone's "Share makes a new page", which the server would refuse.
+        internal static string GoneLine(IReadOnlyList<string> serversWords) =>
+            serversWords.Contains(CollectionRules.TakenDownForGood, StringComparer.Ordinal) ? CollectionRules.TakenDownForGood : CollectionWindow.PageGone;
+
+        private void ForgetPage(IReadOnlyList<string> serversWords)
         {
             if (this.thisHost is not { } host ||
                 host.Store.Update(
@@ -929,7 +945,7 @@ namespace CRT
 
             this.ShowSharedState(unshared);
             host.Changed();
-            this.Say(CollectionWindow.PageGone);
+            this.Say(CollectionWindow.GoneLine(serversWords));
         }
 
         // Busy, "Delete in" waits too: the date a share sends is written back over the collection once it is in (code review,
@@ -989,7 +1005,7 @@ namespace CRT
                         break;
 
                     case CollectionClient.Outcome.GoneFromServer:
-                        this.ForgetPage();
+                        this.ForgetPage(result.Errors);
                         break;
 
                     default:

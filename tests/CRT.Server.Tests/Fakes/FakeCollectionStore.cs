@@ -181,6 +181,31 @@ namespace CRT.Server.Tests.Fakes
             return Task.FromResult(true);
         }
 
+        // The captures collections deleted for good showed, by checksum (migration 0035's collection_blocked_captures).
+        public HashSet<string> BlockedCaptures { get; } = new(StringComparer.Ordinal);
+
+        // As the database's: deleted as the administrator deletes it, its key marked and its captures - never their pinout
+        // drawings - listed, as one step.
+        public async Task<bool> MarkDeletedForGoodAsync(string id, DateTimeOffset whenUtc, CancellationToken cancellationToken = default)
+        {
+            if (!this.Collections.TryGetValue(id, out CollectionRecord? existing) || existing.IsDeleted)
+                return false;
+
+            foreach (CollectionImageRecord image in existing.Images)
+                this.BlockedCaptures.Add(image.Entry.Sha256);
+
+            await this.MarkDeletedAsync(id, CollectionDeletedReasons.Administrator, whenUtc, cancellationToken);
+            this.Collections[id] = this.Collections[id] with { ResharingBlockedUtc = whenUtc };
+
+            return true;
+        }
+
+        public Task<IReadOnlyCollection<string>> FindBlockedCapturesAsync(IReadOnlyCollection<string> sha256s, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyCollection<string>>(sha256s.Where(this.BlockedCaptures.Contains).ToHashSet(StringComparer.Ordinal));
+
+        public Task<bool> IsOwnerBlockedAsync(string ownerKeyHash, CancellationToken cancellationToken = default) =>
+            Task.FromResult(this.Collections.Values.Any(collection => collection.OwnerKeyHash == ownerKeyHash && collection.IsResharingBlocked));
+
         public Task<IReadOnlyList<string>> ListExpiredAsync(DateTimeOffset nowUtc, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<string>>(this.Collections.Values
                 .Where(collection => !collection.IsDeleted && collection.DeleteAtUtc <= nowUtc)

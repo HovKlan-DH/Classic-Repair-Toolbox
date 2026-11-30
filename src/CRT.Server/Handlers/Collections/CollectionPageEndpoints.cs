@@ -1,5 +1,6 @@
 using CRT.Server.Configuration;
 using CRT.Server.Handlers.Accounts;
+using CRT.Server.Handlers.Email;
 using Handlers.DataHandling;
 
 namespace CRT.Server.Handlers.Collections
@@ -19,7 +20,10 @@ namespace CRT.Server.Handlers.Collections
     //   GET  /collections/{id}/{sha256}.png                a capture - only one the collection shows, while it is shown (to
     //                                                      this reader)
     //   GET  /collections/{id}/download                    every capture in one ZIP ("Download all", 15.1.0) - as its pictures
-    //   POST /collections/{id}/delete                      the administrator deletes the collection (step 4)
+    //   POST /collections/{id}/delete                      the administrator deletes the collection (step 4) - with "forGood",
+    //                                                      not to be shared again (20.0.0)
+    //   POST /collections/{id}/report                      "Report content": anybody reports the page to the administrators
+    //                                                      (CollectionReports, 20.0.0)
     //
     // Read by anybody with the link. The website's ONE signed-in reader is the administrator (WebSessions - the cookie, and the
     // token every form carries; owner decision, 2026-11-28, as the accounts for everybody went - the comments and the account
@@ -54,6 +58,7 @@ namespace CRT.Server.Handlers.Collections
             pages.MapGet("/", CollectionPageEndpoints.ListAsync);
             pages.MapGet("/{id}", CollectionPageEndpoints.PageAsync);
             pages.MapPost("/{id}/delete", CollectionPageEndpoints.DeleteCollectionAsync).WithBodyLimit(RequestBodyLimits.FormBytes);
+            pages.MapPost("/{id}/report", CollectionPageEndpoints.ReportAsync).WithBodyLimit(RequestBodyLimits.FormBytes);
             pages.MapGet("/{id}/download", CollectionPageEndpoints.DownloadAsync);
             pages.MapGet("/{id}/{file}", CollectionPageEndpoints.ImageAsync);
         }
@@ -130,9 +135,12 @@ namespace CRT.Server.Handlers.Collections
             (AccountRecord? account, string? token) = await CollectionPageEndpoints.ReaderAsync(context, accounts, options, cancellationToken);
 
             if (account is null || token is null || !WebSessions.CsrfMatches(token, AccountPageEndpoints.Field(form, "csrf")))
-                return AccountPageEndpoints.SeeOther(context, CollectionPageEndpoints.SignInBackTo(siteBaseUrl, CollectionPages.PagePath(siteBaseUrl, id)));
+                return AccountPageEndpoints.SeeOther(context, CollectionPages.SignInBackTo(siteBaseUrl, CollectionPages.PagePath(siteBaseUrl, id)));
 
-            CollectionOutcome outcome = await CollectionFlows.DeleteFromWebAsync(account, id, store, DateTimeOffset.UtcNow, cancellationToken);
+            // "Do not allow it to be shared again" checked (CollectionPages.RemoveCollection) - a checkbox sends its value only so.
+            bool forGood = AccountPageEndpoints.Field(form, "forGood") == "1";
+
+            CollectionOutcome outcome = await CollectionFlows.DeleteFromWebAsync(account, id, forGood, store, DateTimeOffset.UtcNow, cancellationToken);
 
             return outcome.Verdict == CollectionVerdict.Removed
                 ? AccountPageEndpoints.SeeOther(context, CollectionPages.ListPath(siteBaseUrl))
@@ -142,9 +150,60 @@ namespace CRT.Server.Handlers.Collections
                     status: CollectionEndpoints.StatusOf(outcome.Verdict));
         }
 
-        // The sign-in page, coming back to `path` (WebSessions.ReturnPath decides it may).
-        private static string SignInBackTo(string siteBaseUrl, string path) =>
-            AccountPages.Link(siteBaseUrl, "sign-in") + "?return=" + Uri.EscapeDataString(path);
+        // ###########################################################################################
+        // POST /collections/{id}/report - "Report content" (CollectionReports): refused from another website first, as every form
+        // here is; the collection must be one everybody sees. The reader is answered with a page of its own - thanked, or told why
+        // not - never the collection's page again (a reload would only report it once more).
+        // ###########################################################################################
+        private static readonly CollectionReportGate ReportGate = new();
+
+        private static async Task<IResult> ReportAsync(
+            string id,
+            HttpContext context,
+            ICollectionStore store,
+            IAccountStore accounts,
+            IEmailSender mailer,
+            ServerOptions options,
+            CancellationToken cancellationToken)
+        {
+            if (AccountPageEndpoints.RefuseFromAnotherSite(context, options) is IResult refused)
+                return refused;
+
+            if (!options.IsCollectionSharingConfigured)
+                return CollectionPageEndpoints.Page(context, CollectionPages.NotSetUp(), signedIn: false, StatusCodes.Status503ServiceUnavailable);
+
+            string siteBaseUrl = AccountPages.BaseUrl(options.PublicApiBaseUrl);
+
+            CollectionReportOutcome outcome = await CollectionReports.ReportAsync(
+                id,
+                CollectionFlows.ConnectionOf(context.Connection.RemoteIpAddress?.ToString()),
+                CollectionPageEndpoints.ReportGate,
+                store,
+                accounts,
+                mailer,
+                siteBaseUrl,
+                DateTimeOffset.UtcNow,
+                context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger(typeof(CollectionReports)),
+                cancellationToken);
+
+            IResult answer = outcome.Verdict switch
+            {
+                CollectionReportVerdict.Reported =>
+                    CollectionPageEndpoints.Page(context, CollectionPages.Reported(siteBaseUrl, outcome.Collection!, toldAlready: false), signedIn: false),
+                CollectionReportVerdict.ToldAlready =>
+                    CollectionPageEndpoints.Page(context, CollectionPages.Reported(siteBaseUrl, outcome.Collection!, toldAlready: true), signedIn: false),
+                CollectionReportVerdict.NoMoreToday =>
+                    CollectionPageEndpoints.Page(context, CollectionPages.NoMoreReports(siteBaseUrl, outcome.Collection!), signedIn: false, StatusCodes.Status429TooManyRequests),
+                CollectionReportVerdict.NotSent =>
+                    CollectionPageEndpoints.Page(context, CollectionPages.ReportNotSent(siteBaseUrl, outcome.Collection!), signedIn: false, StatusCodes.Status503ServiceUnavailable),
+                _ => CollectionPageEndpoints.Page(context, CollectionPages.NotFound(), signedIn: false, StatusCodes.Status404NotFound)
+            };
+
+            // An answer to a form is nobody's to keep.
+            context.Response.Headers.CacheControl = "no-store";
+
+            return answer;
+        }
 
         // ###########################################################################################
         // The page as this reader sees it - `adjust` adds what they are doing (a delete asked, a refusal).

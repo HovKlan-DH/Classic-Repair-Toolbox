@@ -1201,6 +1201,73 @@ public sealed class CollectionWindowTests : IDisposable
         });
     }
 
+    // ###########################################################################################
+    // Owner request, 2026-11-30: the administrator may delete a page so that it may NOT be shared again. Its CRT hears so in the
+    // server's words - never "Share makes a new page", which the server would refuse - and still forgets the page, keeping the
+    // collection here.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_page_taken_down_for_good_says_it_may_not_be_shared_again()
+    {
+        LocalCollection collection = this.SharedCollection();
+        this.thisAnswer = _ => Json(HttpStatusCode.Gone, new CollectionRefusalAnswer([CollectionRules.TakenDownForGood]));
+
+        await UiTest.RunAsync(async () =>
+        {
+            CollectionWindow window = this.Window(collection);
+
+            await window.ShareAsync();
+
+            LocalCollection kept = this.thisStore.Find(collection.LocalId)!;
+
+            Assert.Equal(CollectionRules.TakenDownForGood, window.StatusText.Text);
+            Assert.Null(kept.ServerId);
+            Assert.Null(kept.OwnerKey);
+            Assert.Single(kept.Captures);
+        });
+
+        // Any other words of a page gone: "Share" makes a new one, as before.
+        Assert.Equal(CollectionWindow.PageGone, CollectionWindow.GoneLine(["That collection was deleted on 2026-November-1."]));
+        Assert.Equal(CollectionWindow.PageGone, CollectionWindow.GoneLine([]));
+    }
+
+    // ###########################################################################################
+    // Owner request, 2026-11-30: 'for the "Internet posts" it should be optional, if the user wants this listed or not when
+    // sharing. Have some checkbox for it' - checked as every collection was, unchecked kept at once and the links kept here, and
+    // "Share" then sends none: a shared collection reads as changed since, so the page follows.
+    // ###########################################################################################
+    [Fact]
+    public void Unchecking_show_these_links_keeps_them_here_and_shares_none()
+    {
+        LocalCollection collection = this.SharedCollection();
+
+        this.thisStore.Save(this.thisStore.Find(collection.LocalId)! with { ForumLinks = ["https://www.lemon64.com/forum/viewtopic.php?t=1"] });
+        LocalCollection withLinks = this.thisStore.Find(collection.LocalId)!;
+        this.thisStore.Save(withLinks with { SharedContentHash = CollectionSharing.ContentHash(CollectionSharing.RequestOf(withLinks, withLinks.DeleteAtUtc!.Value)) });
+
+        UiTest.Run(() =>
+        {
+            CollectionWindow window = this.Window(collection);
+
+            Assert.Equal("Show these links on the shared page", window.ListPostsCheckBox.Content);
+            Assert.True(window.ListPostsCheckBox.IsChecked);
+            Assert.Equal(CollectionWindow.ThisComputerOnly, window.SharedStateText.Text);
+
+            window.ListPostsCheckBox.IsChecked = false;
+
+            LocalCollection kept = this.thisStore.Find(collection.LocalId)!;
+
+            Assert.False(kept.ListPostsOnPage);
+            Assert.Equal(["https://www.lemon64.com/forum/viewtopic.php?t=1"], kept.ForumLinks);
+            Assert.Empty(CollectionSharing.RequestOf(kept, kept.DeleteAtUtc!.Value).ForumLinks!);
+            Assert.StartsWith("Changed since it was shared", window.SharedStateText.Text, StringComparison.Ordinal);
+
+            // Shown again from the collection as kept, it stays unchecked.
+            window.ShowAgain();
+            Assert.False(window.ListPostsCheckBox.IsChecked);
+        });
+    }
+
     // ---- "Attach collection to worklog" (owner decision, 2026-11-27: "A copy of its captures") ----------------------------
 
     [Fact]

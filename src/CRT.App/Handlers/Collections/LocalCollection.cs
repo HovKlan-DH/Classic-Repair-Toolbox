@@ -30,6 +30,11 @@ namespace Handlers.Collections
 
         [JsonPropertyName("forumLinks")] public IReadOnlyList<string> ForumLinks { get; init; } = [];
 
+        // Whether "Share" lists ForumLinks on the page (owner request, 2026-11-30: "for the "Internet posts" it should be optional,
+        // if the user wants this listed or not when sharing. Have some checkbox for it") - kept here either way. Listed until it is
+        // unchecked, as every collection kept before was (a file without the field reads as true).
+        [JsonPropertyName("listPostsOnPage")] public bool ListPostsOnPage { get; init; } = true;
+
         // The "Delete in" chosen (CollectionRules.Lifetimes) - counted from the day it is shared, or kept longer.
         [JsonPropertyName("lifetime")] public string Lifetime { get; init; } = CollectionRules.DefaultLifetimeKey;
 

@@ -2998,7 +2998,8 @@ that happened (`DeletedUtc`) is said as it happened.
 
 - **A collection is ONE BOARD'S and stays on this computer until "Share"** (`CollectionStore`: a folder per collection
   under `AppConfig.CollectionsFolder`, its captures by checksum - a test hands it a folder of its own, never the
-  user's). The popup's "Collect captures into" row - shown once an oscilloscope session has been seen - picks one PER
+  user's). The popup's "Collect captures into" row - shown once an oscilloscope session has been seen, its button "Manage
+  collection" ("Show collection" until 2026-11-30 - owner request) - picks one PER
   BOARD (`UserSettings.CollectionOfBoard`, "...ByBoard" so a renamed board takes it along), and every capture then goes
   into it too, with the settings READ BACK from the oscilloscope and the baseline shown - and **the component AS THE POPUP
   SHOWS IT** (`CollectionCaptures.ComponentOf`: its title, category line, description, purpose and pins with net and
@@ -3060,7 +3061,9 @@ that happened (`DeletedUtc`) is said as it happened.
   scope only the deleted capture was taken with stays named on the page until then. The popup's "Take out of the collection", for
   a capture just taken, stays local. **Its boxes' words** (owner requests, 2026-11-29): the collection's text "Oscilloscope image
   note" ("What is wrong, and what was tried so far" until then), its links "Internet posts where this collection is shared - one link
-  per line". **"Copy shared link" ("Copy link" until 2026-11-29 - owner request: "only enable the button, if the collection is
+  per line" - **and under them "Show these links on the shared page"** (owner request, 2026-11-30: "it should be optional, if the
+  user wants this listed or not when sharing"; `LocalCollection.ListPostsOnPage`, true for a collection kept before): unchecked,
+  `RequestOf` sends none, the links staying here, and the change reads as one since it was shared. **"Copy shared link" ("Copy link" until 2026-11-29 - owner request: "only enable the button, if the collection is
   shared") is ONE split button by FORMAT, never a button per forum** (owner decision,
   2026-11-28: "OK to your proposal for the forum button"; CRT.Data's `CollectionLinkFormats` - BBCode, Markdown, HTML (owner
   request, the same day: "add an option of "HTML" ... embed the link in "<a href>"" - its words HTML-encoded), a plain link;
@@ -3090,7 +3093,9 @@ that happened (`DeletedUtc`) is said as it happened.
   (including the drawn IC) from component info window in a new popup" - beside the picture until then; `CollectionPages.InfoOf`,
   **the browser's own `popover`** - no script, no address of its own, its "x", Esc or a click beside it closing it - **hidden by
   the page's CSS until open**, so a browser with no popover shows nothing of it; kept open from one capture to the next by the
-  script; the drawing beside the pins table, the pin captured marked, Net and Expected reading only when any pin has one). A
+  script; the drawing beside the pins table, the pin captured marked, Net only when any pin has one - **never "Expected
+  reading"** (owner request, 2026-11-30: "this might have been measured in a completely different scenario"; server 20.0.0 - CRT
+  still sends each pin's reading and it is kept, and `ComponentInfoLengthOf` counts none)). A
   capture taken before CRT kept its component's facts (2026-11-27) has none, so no button. **ITS PINS ARE PICKED AS IN CRT'S
   WINDOW** (owner request, 2026-11-29: "it works alike the application, where I both dynamically can choose a pin from the table or
   the IC view. Also do show the other information in component info window, like files and links"; server 18.3.0): an SVG over
@@ -3139,7 +3144,17 @@ that happened (`DeletedUtc`) is said as it happened.
   clean": it still closes it, and the script takes it off again, `history.replaceState`) - allowed by its hash
   (`CollectionPages.Script`/`ScriptHash` in the Content-Security-Policy) - nothing typed ever goes into it, and nothing else may run.
   **The footer of every collection page names no CRT** (owner request, 2026-11-29: "Shared with Classic Repair Toolbox ... Download
-  it" - "this is advertising"): only where to report a page. **The viewer goes back and on by FOUR LARGE
+  it" - "this is advertising"). **A COLLECTION'S OWN PAGE'S FOOTER IS "REPORT CONTENT", THE OTHER PAGES HAVE NONE** (owner request,
+  2026-11-30: 'change this to "If there is something on this page that should not be here, then report it by a click [Report
+  content]" - and then it should send an email to me with the link and some text explaining whey I receive the mail'; "Something
+  on this page ... Mail <address>" until then - no mail address is on any page now; server 20.0.0): a form, `POST
+  /collections/{id}/report`, refused from another website first, no token (anybody may report); only a collection everybody sees
+  is reported (`CollectionReports.ReportAsync`, by `FindShownToAsync`), and each administrator is mailed its link, why the mail
+  came and the sign-in that returns to the page (`EmailTemplates.CollectionReported`) - nothing of the reader. **`CollectionReportGate`
+  holds it back, in memory**: a connection at most 10 reports a day, a page mailed about once a day (later readers are told the
+  administrator knows), everybody at most 50 mails a day, and a report no mail could be handed to the outbox for is given back
+  (`LetGo`). The reader is answered with a page of its own and a way back (`CollectionPages.Reported`, `NoMoreReports`,
+  `ReportNotSent`). **The viewer goes back and on by FOUR LARGE
   AREAS** (owner request, 2026-11-27: "a big part of the right-side ... Same also for up/down", answered "Top and bottom areas
   too"): left and top back, right and bottom on, the side ones showing a light round arrow (dark captures hid a dark one), each
   titled "Previous image" or "Next image" (owner request, 2026-11-29). **"Copy link" under a capture opened large copies ITS
@@ -3157,7 +3172,8 @@ that happened (`DeletedUtc`) is said as it happened.
   forever"; `CollectionPages.Deleted`): its row is never deleted - only its words and captures (`MarkDeletedAsync`, and the
   comment rows of one from before 17.0.0).
   **And nothing deletes a collection from THIS COMPUTER but its own "Delete collection"** (owner request, the same day): a page
-  whose time is up, or taken down, only makes CRT forget the page (`CollectionWindow.ForgetPage`); "Share" makes a new one.
+  whose time is up, or taken down, only makes CRT forget the page (`CollectionWindow.ForgetPage`); "Share" makes a new one -
+  unless the administrator took it down FOR GOOD (below), which the window says in the server's words (`GoneLine`).
 - **"Attach collection to worklog" COPIES the captures in** (owner decision, 2026-11-27: "A copy of its captures"; "Attach to
   worklog" until 2026-11-28 - owner request; `CollectionWorklogAttach`,
   `Main.AttachCollectionToWorklogAsync`): each a photo of a worklog of the workbook worked in on the COLLECTION'S board, picked in
@@ -3214,7 +3230,19 @@ that happened (`DeletedUtc`) is said as it happened.
   and never fails the page. **The web deletes a collection for the administrator alone** (`POST /collections/{id}/delete`, asked
   first at `?remove=1`): whoever shared it deletes it in CRT, whose window would not know of a delete made elsewhere until
   its next send (`CollectionClient`'s `GoneFromServer`). There is no administrator's screen for collections in CRT - the web
-  list is it.
+  list is it. **A collection's page shows the administrator only that delete - no "Signed in as ... | All collections | Sign
+  out"** (owner request, 2026-11-30: "I do not want to see these texts and links"); the list keeps it (`SignedInLine`).
+- **"DO NOT ALLOW IT TO BE SHARED AGAIN" - THE ADMINISTRATOR'S DELETE FOR GOOD** (owner request, 2026-11-30: "an option of NOT
+  allowing the user to reshare this again, as it might then have violated something, since I am deleting it"; server 20.0.0,
+  migration 0035): a checkbox in the delete's question, unchecked as asked (the form's `forGood`). Checked,
+  `ICollectionStore.MarkDeletedForGoodAsync` deletes it as the administrator, marks its row (`resharing_blocked_utc`) and lists
+  every capture it showed in `collection_blocked_captures`, one transaction. **The CAPTURES are what is refused, under ANY key**
+  (`CollectionFlows.RefusedForBlockedCapturesAsync`, in `CreateAsync` and `UpdateAsync` before anything else, 403 naming them -
+  `BlockedCapturesLine`): CRT forgets a page it hears is gone, key and all, so its next "Share" is a new key - blocking the key
+  alone would block nothing. The key is refused too (`IsOwnerBlockedAsync`), and its routes answer 410 in CRT.Data's
+  `CollectionRules.TakenDownForGood`, the sentence CRT's window shows. **A pinout drawing is never blocked** - CRT's own drawing
+  of a chip, the same for everybody capturing it. Another collection already showing a blocked capture stays up until its next
+  share or the administrator's delete. Kept through the data reset - the administrator's decision, not anybody's contribution.
 
 #### Schematics (`Tabs/Schematics/`)
 

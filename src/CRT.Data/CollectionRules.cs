@@ -312,6 +312,16 @@ namespace Handlers.DataHandling
         public const string PostsBoxLabel = CollectionRules.PostsBox + " - one link per line";
 
         // ###########################################################################################
+        // A COLLECTION THE ADMINISTRATOR DELETED FOR GOOD (owner request, 2026-11-30: "an option of NOT allowing the user to
+        // reshare this again, as it might then have violated something"; server 20.0.0): what the server answers the CRT that
+        // shared it - its page "gone" (410) in these words - and what that CRT's collection window then says, in place of
+        // "Share makes a new page" (CollectionWindow.ForgetPage). One sentence both sides read, so they cannot disagree.
+        // ###########################################################################################
+        public const string TakenDownForGood =
+            "The administrator took this collection's page down, and it may not be shared again - neither the collection nor its " +
+            "captures.";
+
+        // ###########################################################################################
         // How many different files the components of one collection list, by their bytes (code-review loop, 2026-11-29, Security):
         // the page links each where the server's data trees hold it, looked for on disk (the server's CollectionFileLinks) -
         // 300 components listing 50 made-up checksums each were 30,000 looks at a view. A board's components list a few dozen
@@ -532,9 +542,10 @@ namespace Handlers.DataHandling
                 if (pin is null)
                     continue;
 
-                // Its row: the number twice (and as a link's words), a link to its capture twice, its four fields.
+                // Its row: the number twice (and as a link's words), a link to its capture twice, its three fields - never its
+                // expected reading (owner request, 2026-11-30: measured "in a completely different scenario", not shown).
                 length += 200 + 2L * anchor + 2L * CollectionRules.Encoded(pin.Pin) + CollectionRules.Encoded(pin.Name) +
-                          CollectionRules.Encoded(pin.Direction) + CollectionRules.Encoded(pin.Net) + CollectionRules.Encoded(pin.Reading);
+                          CollectionRules.Encoded(pin.Direction) + CollectionRules.Encoded(pin.Net);
 
                 if (ComponentVocabulary.PinNumberOf(pin.Pin) is int number)
                     names.TryAdd(number, CollectionRules.Encoded(pin.Name));

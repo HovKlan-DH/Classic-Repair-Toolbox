@@ -899,7 +899,7 @@
 							  DropDownClosed="OnCollectionDropDownClosed" />
 					<Button x:Name="ShowCollectionButton"
 							Grid.Column="4"
-							Content="Show collection"
+							Content="Manage collection"
 							FontSize="11"
 							Padding="8,3"
 							Click="OnShowCollectionClick" />
