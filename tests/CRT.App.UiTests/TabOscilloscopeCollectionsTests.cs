@@ -135,7 +135,7 @@ public sealed class TabOscilloscopeCollectionsTests : IDisposable
 
             try
             {
-                tab.ShowOutputTab(collections: true);
+                tab.ShowOutputTab(OscilloscopeScreen.Collections);
 
                 Assert.Empty(tab.CollectionRowsForTests);
                 Assert.Equal(CollectionListing.NoneYet, tab.CollectionsHeadingText.Text);
@@ -162,7 +162,7 @@ public sealed class TabOscilloscopeCollectionsTests : IDisposable
 
             try
             {
-                tab.ShowOutputTab(collections: true);
+                tab.ShowOutputTab(OscilloscopeScreen.Collections);
 
                 List<Button> show = CardButtons(window, "Open collection");
                 List<Button> delete = CardButtons(window, "Delete collection");
@@ -202,7 +202,7 @@ public sealed class TabOscilloscopeCollectionsTests : IDisposable
 
             try
             {
-                tab.ShowOutputTab(collections: true);
+                tab.ShowOutputTab(OscilloscopeScreen.Collections);
 
                 CollectionListRow firstRow = tab.CollectionRowsForTests.Single(row => row.Item.LocalId == first.LocalId);
 

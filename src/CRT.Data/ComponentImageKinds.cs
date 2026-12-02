@@ -17,5 +17,10 @@ namespace Handlers.DataHandling
     {
         public static bool IsScopeBaseline(ComponentImageEntry? entry) =>
             entry != null && !string.IsNullOrWhiteSpace(entry.Pin);
+
+        // What a row's image comes from: its picture, else its recording, which the image is drawn from (owner
+        // decision, 2026-12-01) - empty for a row with neither.
+        public static string ImageSourceOf(ComponentImageEntry entry) =>
+            string.IsNullOrWhiteSpace(entry.File) ? entry.Recording ?? string.Empty : entry.File;
     }
 }

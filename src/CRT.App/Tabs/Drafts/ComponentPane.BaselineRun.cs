@@ -103,6 +103,9 @@ namespace CRT
             return DraftFileResolver.Resolve(DataManager.DataRoot, draftFolder, file, session.ExcelDataFile);
         }
 
+        // Where the picture of `entry` lies: its recording, to be drawn, when that is on this machine, else its image.
+        internal string? ResolvePictureOf(ComponentImageEntry entry) => RecordingPicture.PathOf(entry, this.ResolveFileOfBoard);
+
         // ---- the window -------------------------------------------------------------------------
 
         private void OnRunOpenClick(object? sender, RoutedEventArgs e) => this.OpenBaselineCaptureWindow();
@@ -342,6 +345,40 @@ namespace CRT
         }
 
         // ###########################################################################################
+        // A deep capture kept as TakeCaptureAsync keeps a screen - in the user's OWN app data folder, until it is accepted or let go
+        // of - as a recording, with what the pin of that `direction` reads as. Null, with `sayProblem` told why, when it could not be
+        // written.
+        // ###########################################################################################
+        internal async Task<ScopeCapture?> KeepDeepCaptureAsync(DeepTrace trace, string? direction, Action<string?> sayProblem)
+        {
+            ArgumentNullException.ThrowIfNull(trace);
+            ArgumentNullException.ThrowIfNull(sayProblem);
+
+            string path = Path.Combine(AppConfig.ScopeCaptureWaitFolder, $"{Guid.NewGuid():N}{OscilloscopeRecording.Extension}");
+            string reading;
+
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                (byte[] file, reading) = await Task.Run(() => (RecordingTrace.Write(trace), PinReadingWords.Of(trace, direction)));
+                await File.WriteAllBytesAsync(path, file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                Logger.Warning($"Could not keep the deep capture at [{path}] - [{ex.Message}]");
+                sayProblem(ComponentPaneWording.CaptureFailed);
+                return null;
+            }
+
+            this.CaptureWrittenForTests?.Invoke(path);
+            return new ScopeCapture(
+                path,
+                new ScopeSettingsReading(trace.Settings.SecondsPerDivision, trace.Channel.VoltsPerDivision, trace.Settings.TriggerLevel),
+                trace,
+                reading);
+        }
+
+        // ###########################################################################################
         // A capture ACCEPTED into `row` - its image and the settings read with it, the rest as it was - or, with no row, a new baseline
         // of `pin` named `signal`, in the region a new baseline goes in. ONE step, the draft saved (AddToDraftAsync), under the "please
         // wait" of `anchor`'s window; the screen waiting in the user's folder goes once it is in the draft, and stays when it could not
@@ -390,17 +427,20 @@ namespace CRT
                 (row is null || this.thisBaselines.Contains(row));
 
             // What the window showed before it was accepted, by the same rule.
-            ComponentImageEntry captured = BaselineSettingWords.Captured(row?.ToEntry(), settings, name, pin, signal, machineState, this.RegionForNewBaseline());
+            ComponentImageEntry captured = BaselineSettingWords.Captured(
+                row?.ToEntry(), settings, name, pin, signal, machineState, this.RegionForNewBaseline(), capture.Trace is null ? null : name, capture.Reading);
 
             bool added = await this.AddToDraftAsync([(capture.Path, name)], _ =>
             {
                 if (row is not null)
                 {
                     row.File = captured.File;
+                    row.Recording = captured.Recording;
                     row.Thumbnail = null;
                     row.TimeDiv = captured.TimeDiv;
                     row.VoltsDiv = captured.VoltsDiv;
                     row.TriggerLevel = captured.TriggerLevelVolts;
+                    row.ExpectedReading = captured.ExpectedOscilloscopeReading;
                 }
                 else
                 {
@@ -436,7 +476,8 @@ namespace CRT
             }
         }
 
-        // The screen captured, where it waits, and what the oscilloscope was set to.
-        internal sealed record ScopeCapture(string Path, ScopeSettingsReading Settings);
+        // The screen captured - or the deep capture, as a recording, with what the pin reads as - where it waits, and what the
+        // oscilloscope was set to.
+        internal sealed record ScopeCapture(string Path, ScopeSettingsReading Settings, DeepTrace? Trace = null, string? Reading = null);
     }
 }

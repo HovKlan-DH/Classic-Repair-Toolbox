@@ -70,6 +70,18 @@ public sealed class MainToursTests : IDisposable
         }
     }
 
+    // What holds a tour back waited out - true once nothing does.
+    private static bool WaitedOut(CRT.Main main)
+    {
+        for (int attempt = 0; attempt < 200 && main.TourMustWait(); attempt++)
+        {
+            Thread.Sleep(10);
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        return !main.TourMustWait();
+    }
+
     // CRT's window shown on the board, its first board drawn, the gate open unless asked not to.
     private async Task WithMainAsync(Func<CRT.Main, Task> body, bool openGate = true, bool withRegions = false, bool unreadableBoard = false)
     {
@@ -148,11 +160,7 @@ public sealed class MainToursTests : IDisposable
 
     private static bool Offered(CRT.Main main)
     {
-        for (int attempt = 0; attempt < 200 && main.TourMustWait(); attempt++)
-        {
-            Thread.Sleep(10);
-            Dispatcher.UIThread.RunJobs();
-        }
+        MainToursTests.WaitedOut(main);
 
         // The window's own timer may have offered it already: a tab picked offers its tour TourAfterTabShown later, and
         // Avalonia's RunJobs fires a timer that is due after any other job it runs - so on a slow runner the tour came up
@@ -814,17 +822,18 @@ public sealed class MainToursTests : IDisposable
     {
         await this.WithMainAsync(main =>
         {
-            Assert.False(main.TourMustWait());
+            // The board's own load settles its KiCad data a moment after the board is drawn (the flake hunt, 2026-12-02).
+            Assert.True(MainToursTests.WaitedOut(main), main.TourWaitReasonForTests());
 
             main.TabSchematicsControl.KiCadLoadingForTests();
             Assert.True(main.TourMustWait());
 
             OnTab(main, "ContributeTabItem");
-            Assert.False(main.TourMustWait());
+            Assert.True(MainToursTests.WaitedOut(main), main.TourWaitReasonForTests());
 
             OnTab(main, "SchematicsTabItem");
             main.TabSchematicsControl.KiCadSettled(hasProject: false);
-            Assert.False(main.TourMustWait());
+            Assert.True(MainToursTests.WaitedOut(main), main.TourWaitReasonForTests());
             return Task.CompletedTask;
         });
     }

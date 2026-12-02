@@ -3908,6 +3908,47 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
   board-level "how the baselines were measured" is NOT a field: it is the board's "Scope measurements"
   files (owner decision, 2026-10-26; `ScopeMeasurementFiles`). The popup and the Overview tab show the
   new data since slice 3c (`ComponentPopupContent`, `OverviewHtmlBuilder.BuildRows`).
+- **A BASELINE'S RECORDING** (the deep capture plan's phase 2, 2026-12-02; owner decisions, 2026-12-01: no stored picture for a new
+  capture - "this should be calculated from the data" - and downloading them opt-out; CRT.Data's `OscilloscopeRecording`): an optional
+  `Recording` on a "Component images" row (`recording` in the board file, written only when filled) naming a file of the board, `.crtrec` -
+  every point the oscilloscope measured, lossless, some 240 KB for 1.4 million. **What a file says is never trusted**: its head is checked
+  before anything is stored, its points decoded exactly as many as it says and refused by their checksum. A baseline needs an image OR a
+  recording (`ComponentImageKinds.ImageSourceOf`); another image chosen for a row takes its recording with it, as that was of the capture
+  before. **THE MANIFESTS LIST NONE** (`DataChecksumManifest.Scan`): CRT 4.0 downloads every file its manifest lists and has no opt-out -
+  CRT 4.1 finds them by the board files (`RecordingDownloads`, `DataManager.SyncRecordingsAsync`, "Download oscilloscope recordings"). **So
+  a recording need not be on this computer**: one its board lists is Found (`DiskFileLookup`), is submitted by its listed checksum
+  (`SubmissionClient.HashFilesAsync`), leaves no board without data, and keeps no published draft waiting (`DraftRetirement`) - a new place
+  that needs a file's bytes must not refuse for a recording's. **API REVISION 3 IS FOR THEM** (owner
+  decision, 2026-12-02): CRT 4.0's rows carry none, and a submission is the board's whole intended state - so it is told to update rather
+  than take every recording off a board it changes. Recordings are for EVERYBODY to download (owner decision, same day).
+- **A BASELINE'S PICTURE IS DRAWN FROM ITS RECORDING WHERE THAT IS ON THIS COMPUTER, ELSE ITS IMAGE IS SHOWN, IF ANY** (owner decision,
+  2026-12-01; `RecordingPicture`, the ONE rule - the pane's thumbnails, the component info window, the capture window; drawn into plain
+  pixels on any thread by `RecordingStill`, dark in both themes as a scope's screen is, `ScopeScreenColors`). A baseline is known by its
+  image's file, else its recording's (`ComponentImageKinds.ImageSourceOf`, in `BaselineRunPins` too) - code asking `File` alone takes a
+  baseline with only a recording for one with no image.
+- **DEEP CAPTURE IS THE ADMINISTRATOR'S ALONE for now** (owner decision, 2026-12-02: "only support it for my login";
+  `TabOscilloscope.UseAdministrator` - the server's answer, never a setting), with the padlock, and proven on a Rigol DS2202A only: no scope
+  is recognised by its model and no value is filled in from it (owner decisions - "error prone"). **In "Capture from oscilloscope
+  pin-by-pin"** (the "Virtual oscilloscope" try-out's place, phase 3 - `BaselineCaptureWindow.DeepCapture.cs`) it is there while
+  `IBaselineScope.DeepCapture` is not null and "Deep capture" is checked: the scope LIVE beside the pin's baseline, Enter capturing its
+  memory, REPLAYED beside the old one - the dials and keys turn the replay then, never the scope - and accepted as a recording with NO
+  image. Without it the window is as it was: a test for everybody else leaves `DeepCapture` null. **ONE TRACE AT A TIME, replayed and
+  drawn** (owner decision, 2026-12-02: "There should be no "Persistence" tracing - I do not want any overlay like that").
+  **Over the tab's ONE session, in turn with all else** (`TabOscilloscope.DeepBaselines.cs`) - a second connection knocked a DS2202A off the
+  network. **40 ms between two live readings**: flat out it hardly takes new traces. **A deep capture is called off only BETWEEN two
+  exchanges** (`DeepMemoryReader`): a read given up halfway leaves its answer on the connection for the next question. It is put back as found,
+  step by step (`ScopePutBack`). A capture has its own notice and "Cancel capture", never "please wait": it waits for the probe.
+  **"START AUTOMATIC RUN" GOES ROUND THE PICKED PINS WITH THE PROBE ALONE** (phase 4, owner decisions of 2026-12-01;
+  `BaselineCaptureWindow.AutomaticRun.cs`, what the probe does `ProbeWatch` over `ProbeTouch`, the sounds `CaptureBeep`): touched for 0.3 s a
+  pin is captured, LIFTED it is accepted by itself - a step of the draft each - and the next shown. **The probe is seen in the air before
+  every pin**, so none is captured as the next one; a pin near 0 V cannot be told from the air and takes Enter, which the run says
+  (`PinReadingWords.ReadsAsTheAir`). The live readings go on while a capture is replayed (`IsLiveWanted`), and tell nothing while anything
+  is captured, put in or set. It stops - a low tone, why said - at what it cannot do, at Escape, and as closing asks about what waits.
+  **A STEADY pin that never triggers keeps its SCREEN, not its memory** (`NeverTriggersAsync`: "AUTO" for a second, and a screen swinging
+  less than 0.5 V - seven seconds of memory hold no more; a 1 MHz signal below the trigger level was 1,400 points at 10 MSa/s before its
+  swing was asked). **"TD" is not always a trigger**: a DS2202A says it for some 0.3 s after ":SINGle" with nothing to trigger on, then
+  "WAIT" - taken as one, the force was never sent and the capture waited for ever (`DeepMemoryReader`). **A deep capture fills in an EMPTY expected reading, never a typed one** (`PinReadingWords`, the published words; a regular
+  clock's frequency in six digits).
 - **THE CONVERSION MAKES EVERY BOARD'S PINOUTS** (owner decisions, 2026-11-06: "populate all boards having KiCad data
   with its pinouts", every board's scope baselines too, and "Conversion adds them"; CRT.Data's `ConversionPinouts`, run by
   `DataTreeConversion.WithPinouts`): the pins a board's scope baselines and its KiCad data say, and the package its footprint or

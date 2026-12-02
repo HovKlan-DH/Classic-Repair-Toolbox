@@ -5,10 +5,12 @@
 
 # Wiki pages waiting to be pasted
 
-**2 pages waiting.**
+**4 pages waiting.**
 
 | File in `Assets/Wiki` | Where it is in the Wiki |
 | --- | --- |
+| `Board-JSON.md` | Home > Reference > Data files > Board JSON |
+| `Explanation-of-data-files.md` | Home > Reference > Data files |
 | `Information-collected.md` | Home > Reference > Information collected |
 | `Maintainer-tab.md` | Home > Contributing > Maintainer tab |
 

@@ -305,14 +305,37 @@ namespace Handlers.DataHandling
             {
                 ComponentImageEntry image = context.Rows.ComponentImages[i];
 
-                // A row with a Note and no File is a note, and valid; a row with neither declares
-                // nothing and is still reported.
-                if (!BoardDataChecks.IsNoteOnlyImage(image.File, image.Note))
+                // A row with a Note and no File is a note, and valid, as is one with a recording, which
+                // its image is drawn from; a row with none of them declares nothing and is still reported.
+                if (!BoardDataChecks.IsNoteOnlyImage(image.File, image.Note) &&
+                    !(string.IsNullOrWhiteSpace(image.File) && !string.IsNullOrWhiteSpace(image.Recording)))
                 {
                     context.CheckFileReference(
                         image.File,
                         $"component image for [{image.BoardLabel}]",
                         sheet, i, BoardWorkbookSchema.ColFile);
+                }
+
+                // *** A RECORDING IS A RECORDING, NAMED IN ITS OWN COLUMN (2026-12-02; CheckFileReference refuses one anywhere
+                // else) *** - the server's rule as the table's.
+                if (!string.IsNullOrWhiteSpace(image.Recording))
+                {
+                    if (OscilloscopeRecording.IsRecording(image.Recording))
+                    {
+                        context.CheckFileReference(
+                            image.Recording,
+                            $"oscilloscope recording for [{image.BoardLabel}]",
+                            sheet, i, BoardWorkbookSchema.ColRecording, isRecording: true);
+                    }
+                    else
+                    {
+                        context.Error(
+                            "recording.type",
+                            image.Recording.Trim(),
+                            $"The oscilloscope recording of [{image.BoardLabel}] is [{image.Recording.Trim()}], which is not a recording - " +
+                            $"one is a {OscilloscopeRecording.Extension} file.",
+                            sheet, i, BoardWorkbookSchema.ColRecording);
+                    }
                 }
 
                 if (!string.IsNullOrWhiteSpace(image.BoardLabel) &&
@@ -1247,11 +1270,21 @@ namespace Handlers.DataHandling
             // type are separate classes; they are CALLED here, never restated. One problem per cell:
             // a path that is wrongly shaped is not also reported missing.
             // ###########################################################################################
-            public void CheckFileReference(string? reference, string description, string sheet, int index, string column)
+            public void CheckFileReference(string? reference, string description, string sheet, int index, string column, bool isRecording = false)
             {
                 if (string.IsNullOrWhiteSpace(reference))
                 {
                     this.Error("file.unreferenced", description, $"The {description} does not name a file.", sheet, index, column);
+                    return;
+                }
+
+                if (!isRecording && OscilloscopeRecording.IsRecording(reference))
+                {
+                    this.Error(
+                        "recording.elsewhere",
+                        reference,
+                        $"The {description} names [{reference}], an oscilloscope recording. Only a baseline's Recording can name one.",
+                        sheet, index, column);
                     return;
                 }
 

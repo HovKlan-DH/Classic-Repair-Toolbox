@@ -70,6 +70,7 @@ namespace CRT
 
             this.EnableMiniproExperimentalDemoModeCheckBox.IsCheckedChanged += this.OnEnableMiniproExperimentalDemoModeChanged;
 
+            this.DownloadRecordingsCheckBox.IsChecked = UserSettings.DownloadOscilloscopeRecordings;
             this.UpdateAllowDeletionOfOrphanAndNonUsedFilesCheckBoxState();
 
             this.DownloadDataFromTestSourceCheckBox.IsVisible = true;
@@ -80,6 +81,7 @@ namespace CRT
             this.CheckVersionOnLaunchCheckBox.IsCheckedChanged += this.OnCheckVersionOnLaunchChanged;
             this.CheckDataOnLaunchCheckBox.IsCheckedChanged += this.OnCheckDataOnLaunchChanged;
             this.AllowDeletionOfOrphanAndNonUsedFilesCheckBox.IsCheckedChanged += this.OnAllowDeletionOfOrphanAndNonUsedFilesChanged;
+            this.DownloadRecordingsCheckBox.IsCheckedChanged += this.OnDownloadRecordingsChanged;
             this.DownloadDataFromTestSourceCheckBox.IsCheckedChanged += this.OnDownloadDataFromTestSourceChanged;
             this.ShowDevelopmentVersionNotificationCheckBox.IsCheckedChanged += this.OnShowDevelopmentVersionNotificationChanged;
             this.AllowAlphaVersionNotificationCheckBox.IsCheckedChanged += this.OnAllowAlphaVersionNotificationChanged;
@@ -316,13 +318,37 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // Keeps the orphan/non-used file deletion checkbox enabled only while launch-time data sync
-        // is enabled, without changing the stored deletion preference.
+        // Persists whether a data check downloads the boards' oscilloscope recordings (2026-12-02). Checked again, they are
+        // asked for at once; unchecked, what is on this computer stays.
+        // ###########################################################################################
+        private async void OnDownloadRecordingsChanged(object? sender, RoutedEventArgs e)
+        {
+            // Guarded as a whole, as the other "async void" handlers are.
+            try
+            {
+                bool isEnabled = this.DownloadRecordingsCheckBox.IsChecked == true;
+                UserSettings.DownloadOscilloscopeRecordings = isEnabled;
+
+                if (isEnabled && UserSettings.CheckDataOnLaunch && TopLevel.GetTopLevel(this) is Main mainWindow)
+                {
+                    await mainWindow.CheckForDataUpdatesNowAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Critical($"OnDownloadRecordingsChanged failed - [{ex}]");
+            }
+        }
+
+        // ###########################################################################################
+        // Keeps the orphan/non-used file deletion and the recordings' checkbox enabled only while launch-time
+        // data sync is enabled, without changing the stored preferences.
         // ###########################################################################################
         private void UpdateAllowDeletionOfOrphanAndNonUsedFilesCheckBoxState()
         {
             bool isCheckDataOnLaunchEnabled = this.CheckDataOnLaunchCheckBox.IsChecked == true;
             this.AllowDeletionOfOrphanAndNonUsedFilesCheckBox.IsEnabled = isCheckDataOnLaunchEnabled;
+            this.DownloadRecordingsCheckBox.IsEnabled = isCheckDataOnLaunchEnabled;
         }
 
         // ###########################################################################################

@@ -145,6 +145,7 @@ namespace CRT.Data.Tests
                     ".bmp" => Encoding.ASCII.GetBytes("BM" + new string('x', 30)),
                     ".webp" => Encoding.ASCII.GetBytes("RIFF1234WEBP"),
                     ".pdf" => Encoding.ASCII.GetBytes("%PDF-1.7"),
+                    OscilloscopeRecording.Extension => SubmissionContentRulesTests.Recording(),
                     _ => Encoding.ASCII.GetBytes("plain text")
                 };
 
@@ -152,6 +153,27 @@ namespace CRT.Data.Tests
                     SubmissionContentRulesTests.Matches(path, sample),
                     $"{extension} is allowed but has no content rule that accepts a real file of it.");
             }
+        }
+
+        private static byte[] Recording(int points = 2_000) => OscilloscopeRecording.Write(
+            new OscilloscopeRecordingHeader
+            {
+                Points = points, MemoryPoints = points, SecondsPerPoint = 5e-10, VoltsPerCode = 0.04, ZeroCode = 51,
+                SecondsPerDivision = 5e-5, VoltsPerDivision = 1, ScreenDivisions = 14, Coupling = "DC", TriggerSlope = "POS",
+            },
+            new byte[points]);
+
+        // A recording is told by its own head, from the bytes asked for - never a program or a picture by its name (2026-12-02).
+        [Fact]
+        public void A_recording_is_one_by_its_contents()
+        {
+            byte[] recording = SubmissionContentRulesTests.Recording(200_000);
+            byte[] head = recording[..Math.Min(recording.Length, SubmissionContentRules.BytesNeeded("a.crtrec"))];
+
+            Assert.True(SubmissionContentRulesTests.Matches("a.crtrec", head));
+            Assert.False(SubmissionContentRulesTests.Matches("a.crtrec", SubmissionContentRulesTests.Png));
+            Assert.False(SubmissionContentRulesTests.Matches("a.crtrec", Encoding.ASCII.GetBytes("MZ a program")));
+            Assert.False(SubmissionContentRulesTests.Matches("a.png", head));
         }
 
         // ---------------------------------------------------------------------- KiCad data (2026-09-26)

@@ -111,14 +111,14 @@ namespace Handlers.DataHandling
             bool Of(string? rowLabel) => labels.Contains((rowLabel ?? string.Empty).Trim());
 
             var citedElsewhere = new HashSet<string>(
-                draft.ComponentImages.Where(row => !Of(row.BoardLabel)).Select(row => row.File)
+                draft.ComponentImages.Where(row => !Of(row.BoardLabel)).SelectMany(ComponentRevert.FilesOf)
                     .Concat(draft.ComponentLocalFiles.Where(row => !Of(row.BoardLabel)).Select(row => row.File))
                     .Concat(draft.BoardLocalFiles.Select(row => row.File))
                     .Concat(draft.Schematics.Select(row => row.SchematicImageFile))
                     .Select(BoardFileNames.Normalise),
                 StringComparer.OrdinalIgnoreCase);
 
-            return published.ComponentImages.Where(row => Of(row.BoardLabel)).Select(row => row.File)
+            return published.ComponentImages.Where(row => Of(row.BoardLabel)).SelectMany(ComponentRevert.FilesOf)
                 .Concat(published.ComponentLocalFiles.Where(row => Of(row.BoardLabel)).Select(row => row.File))
                 .Select(BoardFileNames.Normalise)
                 .Where(name => name.Length > 0 &&
@@ -315,5 +315,8 @@ namespace Handlers.DataHandling
 
             return 0;
         }
+
+        // The files an image row cites: its picture, and a baseline's recording.
+        private static IEnumerable<string> FilesOf(ComponentImageEntry row) => [row.File, row.Recording];
     }
 }

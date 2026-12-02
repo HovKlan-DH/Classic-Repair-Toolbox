@@ -41,6 +41,12 @@ namespace CRT
         // ###########################################################################################
         private void ShowPictures(BaselineCaptureTarget target)
         {
+            // The oscilloscope's own screen beside the baseline, where a deep capture is offered (DeepCapture.cs).
+            if (this.ShowScreen(target))
+            {
+                return;
+            }
+
             BaselineRunStep step = target.Step;
             ComponentPaneBaselineRow? row = target.Row;
             bool waiting = target.Waiting is not null;
@@ -94,6 +100,15 @@ namespace CRT
             this.ShowOldPicture(target);
         }
 
+        // No pin shown: no screen of one.
+        private void ShowNoScreen()
+        {
+            this.thisScreen = CaptureScreen.None;
+            this.StopReplay();
+            this.ScreenView.IsVisible = false;
+            this.DeepPanel.IsVisible = false;
+        }
+
         // A capture's frame and strip: amber while it is not yet accepted, green once accepted - a baseline not captured again quiet.
         private static void ShowCaptureState(Border frame, Border header, BaselineRunStep step)
         {
@@ -116,6 +131,8 @@ namespace CRT
         // ###########################################################################################
         private void ShowOldPicture(BaselineCaptureTarget target)
         {
+            this.OldImage.Tag = string.Empty;
+
             if (target.BeforeBytes is not { } bytes)
             {
                 this.OldImage.Source = null;
@@ -203,6 +220,9 @@ namespace CRT
             bool any = this.thisTargets.Count > 0;
 
             this.CaptureButton.IsEnabled = this.thisConnected && any;
+            this.DeepCapturePanel.IsVisible = this.IsDeepOffered;
+            this.RunButton.IsEnabled = any && this.IsDeepWanted;
+            this.RunButton.Content = this.thisRun is null ? VirtualScopeWording.StartRun : VirtualScopeWording.StopRun;
             this.PreviousButton.IsEnabled = any;
             this.AcceptButton.IsEnabled = any;
         }
@@ -218,12 +238,12 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // A baseline's picture, large - read off the UI thread from where the draft keeps it, at most once while the window is
-        // open; its thumbnail stands in until then. Never disposed by hand: one still drawn would take the render thread down.
+        // A baseline's picture, large - read, or its recording drawn, off the UI thread from where the draft keeps it, at most once
+        // while the window is open; its thumbnail stands in until then. Never disposed by hand: one still drawn would take the render thread down.
         // ###########################################################################################
         private void ShowImage(Image image, ComponentPaneBaselineRow? row)
         {
-            string file = row?.Committed.File?.Trim() ?? string.Empty;
+            string file = row is null ? string.Empty : BaselineCaptureWindow.PictureKeyOf(row.Committed);
 
             image.Tag = file;
 
@@ -244,16 +264,22 @@ namespace CRT
             // One read per file at a time: two images may show the same one.
             if (!this.thisImagesBeingRead.TryGetValue(file, out Task? reading) || reading.IsCompleted)
             {
-                this.thisImagesBeingRead[file] = this.ReadImageAsync(file);
+                this.thisImagesBeingRead[file] = this.ReadImageAsync(file, row.Committed);
             }
         }
 
-        // `file`'s big picture read, kept, and shown wherever it is still wanted.
-        private async Task ReadImageAsync(string file)
+        // A baseline's picture by its files - "" for one with neither.
+        private static string PictureKeyOf(ComponentImageEntry baseline) =>
+            ComponentImageKinds.ImageSourceOf(baseline).Trim().Length == 0
+                ? string.Empty
+                : $"{baseline.File?.Trim()}|{baseline.Recording?.Trim()}";
+
+        // `baseline`'s big picture read, kept as `file`, and shown wherever it is still wanted.
+        private async Task ReadImageAsync(string file, ComponentImageEntry baseline)
         {
             try
             {
-                string? path = this.thisPane?.ResolveFileOfBoard(file);
+                string? path = this.thisPane?.ResolvePictureOf(baseline);
                 Bitmap? bitmap = await Task.Run(() => BaselineCaptureWindow.Decode(path), CancellationToken.None);
 
                 if (!this.thisImages.ContainsKey(file))
@@ -269,7 +295,7 @@ namespace CRT
 
                 if (bitmap is not null)
                 {
-                    foreach (Image image in new[] { this.CurrentImage, this.NowImage }.Where(image => string.Equals(image.Tag as string, file, StringComparison.Ordinal)))
+                    foreach (Image image in new[] { this.CurrentImage, this.NowImage, this.OldImage }.Where(image => string.Equals(image.Tag as string, file, StringComparison.Ordinal)))
                     {
                         image.Source = bitmap;
                     }
@@ -281,8 +307,16 @@ namespace CRT
             }
         }
 
+        // How wide a baseline's recording is drawn large.
+        private const int RecordingDrawnWidth = 1400;
+
         private static Bitmap? Decode(string? path)
         {
+            if (OscilloscopeRecording.IsRecording(path))
+            {
+                return RecordingPicture.OfFile(path!, RecordingDrawnWidth);
+            }
+
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || !ContributionPackaging.IsDisplayableImageFile(path))
             {
                 return null;
@@ -309,6 +343,12 @@ namespace CRT
         {
             try
             {
+                // An old baseline with a recording is drawn from it.
+                if (RecordingTrace.Read(bytes, out _) is { } trace)
+                {
+                    return RecordingPicture.Of(trace, RecordingDrawnWidth);
+                }
+
                 using var stream = new MemoryStream(bytes);
                 return bytes.Length > 4_000_000 ? Bitmap.DecodeToWidth(stream, 1600, BitmapInterpolationMode.MediumQuality) : new Bitmap(stream);
             }
@@ -321,9 +361,9 @@ namespace CRT
 
         // The old baseline's picture, read as the run started from it - before a capture accepted replaces it in the draft, whose own
         // file is then listed no more. Null when it is nowhere on this machine.
-        private async Task<byte[]?> ReadOldPictureBytesAsync(string file)
+        private async Task<byte[]?> ReadOldPictureBytesAsync(ComponentImageEntry? baseline)
         {
-            string? path = this.thisPane?.ResolveFileOfBoard(file);
+            string? path = baseline is null ? null : this.thisPane?.ResolvePictureOf(baseline);
 
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             {
@@ -357,6 +397,12 @@ namespace CRT
 
         private void OnShownPicturePressed(object? sender, PointerPressedEventArgs e)
         {
+            // On the oscilloscope's screen a press moves through a replay, or does nothing.
+            if (this.thisScreen != CaptureScreen.None && ReferenceEquals(sender, this.NewPicture))
+            {
+                return;
+            }
+
             if (BaselineCaptureWindow.IsLeftPress(sender, e) && this.CurrentForTests is { } target)
             {
                 this.OpenPicture(target);
@@ -365,7 +411,17 @@ namespace CRT
 
         private void OnOldPicturePressed(object? sender, PointerPressedEventArgs e)
         {
-            if (BaselineCaptureWindow.IsLeftPress(sender, e))
+            if (!BaselineCaptureWindow.IsLeftPress(sender, e))
+            {
+                return;
+            }
+
+            // Beside the live screen it is the baseline as it is.
+            if (this.CurrentForTests is { IsComparable: false } target)
+            {
+                this.OpenPicture(target);
+            }
+            else
             {
                 this.OpenOldPicture();
             }
@@ -422,7 +478,7 @@ namespace CRT
                 var viewer = new WorklogPhotoViewerWindow();
                 string settings = ComponentPaneWording.RunSettingsNamed(entry);
 
-                if (target.WaitingPicture is { } waiting)
+                if ((capture.Trace is { } trace ? RecordingPicture.Of(trace, RecordingDrawnWidth) : target.WaitingPicture) is { } waiting)
                 {
                     viewer.Initialize(title, settings, waiting);
                 }
@@ -435,13 +491,24 @@ namespace CRT
                 return;
             }
 
-            if (row?.Committed.File?.Trim() is not { Length: > 0 } file)
+            if (row is null || BaselineCaptureWindow.PictureKeyOf(row.Committed).Length == 0)
             {
                 return;
             }
 
             var shown = new WorklogPhotoViewerWindow();
-            shown.Initialize(title, ComponentPaneWording.RunSettingsNamed(row.Committed), this.thisPane?.ResolveFileOfBoard(file));
+            string? path = this.thisPane?.ResolvePictureOf(row.Committed);
+            string named = ComponentPaneWording.RunSettingsNamed(row.Committed);
+
+            if (OscilloscopeRecording.IsRecording(path) && RecordingPicture.OfFile(path!, RecordingDrawnWidth) is { } drawn)
+            {
+                shown.Initialize(title, named, drawn);
+            }
+            else
+            {
+                shown.Initialize(title, named, path);
+            }
+
             this.ShowPicture(shown);
         }
 

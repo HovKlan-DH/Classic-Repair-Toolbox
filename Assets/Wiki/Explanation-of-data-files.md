@@ -80,6 +80,10 @@ When CRT starts, and **Check for new or updated data at application launch** is 
 first, everything else in the background while you work. **Delete orphan and non-used files** removes
 files the online data no longer has.
 
+From CRT 4.1 the **oscilloscope recordings** of the boards - the points an oscilloscope measured, in `.crtrec` files -
+are not in that list. CRT finds them by each board's own `files` list and downloads them last, unless **Download
+oscilloscope recordings** is unchecked on the "Configuration" tab; what is on your computer already stays.
+
 "Online data" is the stable source, or the BETA source when **Download data from the BETA source
 instead of the stable source** is checked - the BETA source carries what maintainers have accepted,
 before it is published to everybody.

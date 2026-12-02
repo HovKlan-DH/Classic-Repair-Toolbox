@@ -30,6 +30,20 @@ public sealed class DataSyncScopeTests : IDisposable
 
     private static IReadOnlySet<string> Unchecked(params string[] keys) => new HashSet<string>(keys, CatalogueVisibility.KeyComparer);
 
+    // A board without its recordings has its data all the same - they can be opted out of (2026-12-02).
+    [Fact]
+    public void A_board_without_its_recordings_is_not_without_data()
+    {
+        HardwareBoardEntry board = Board("Commodore 64", "250407");
+        StoredFiles.WriteBoard(
+            this.thisWorkspace.Path_(board.ExcelDataFile.Split('/')),
+            new BoardData(),
+            new BoardDocument.StoredFileRow { Name = "Scope baseline/U8_1.crtrec", Sha256 = new string('a', 64), Size = 5 });
+        DataManager.LoadFrom(this.thisWorkspace.Root, "does-not-exist.json");
+
+        Assert.Empty(DataManager.BoardsWithoutData([board]));
+    }
+
     [Fact]
     public void With_nothing_unchecked_every_published_board_is_downloaded()
     {

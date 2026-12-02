@@ -12,5 +12,7 @@ namespace Handlers.DataHandling
         public const string BetaSourceCheckBox = "Download data from the BETA source instead of the stable source";
 
         public const string CheckDataOnLaunchCheckBox = "Check for new or updated data at application launch";
+
+        public const string DownloadRecordingsCheckBox = "Download oscilloscope recordings";
     }
 }

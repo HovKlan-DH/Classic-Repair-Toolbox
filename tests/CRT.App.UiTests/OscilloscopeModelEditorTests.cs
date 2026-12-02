@@ -357,6 +357,58 @@ public sealed class OscilloscopeModelEditorTests : IDisposable
         });
     }
 
+    // ###########################################################################################
+    // "Send it as" an update of a published model (the deep capture plan, owner decision 2026-12-01): sent under THAT model's
+    // name - which the server publishes in place of it - with the copy's values. A new model to start with, unless the
+    // copy's name says what it is a version of; the note says what an update does.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_copy_sent_as_an_update_goes_under_the_published_model_s_name()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            UserSettings.ContactEmail = "anna@example.com";
+            TabOscilloscope tab = await TabWithOwnModelAsync();
+            (var sent, var send) = Server(Taken);
+            tab.SendOverrideForTests = send;
+
+            Assert.Equal("A new model: Rigol DS1054Z", tab.SubmitModelAsComboBox.SelectedItem);
+            Assert.Null(tab.SendsAsUpdateOf);
+            Assert.False(tab.SubmitModelAsNoteText.IsVisible);
+
+            tab.SubmitModelAsComboBox.SelectedItem = "An update of the published Rigol DS1000Z";
+
+            Assert.True(tab.SubmitModelAsNoteText.IsVisible);
+            Assert.StartsWith("Sent under the name Rigol DS1000Z.", tab.SubmitModelAsNoteText.Text, StringComparison.Ordinal);
+
+            await tab.SendModelAsync();
+
+            (OscilloscopeModelSubmissionRequest request, _) = Assert.Single(sent);
+            Assert.Equal("Rigol", request.Vendor);
+            Assert.Equal("DS1000Z", request.SeriesOrModel);
+            Assert.Equal(":DISP:DATA?", request.Values!["dumpImage"]);
+
+            // The copy is the one said to be sent - the published model is nobody's to edit here.
+            Assert.NotNull(UserSettings.GetOscilloscopeModelSent("Rigol", "DS1054Z"));
+        });
+    }
+
+    // A copy named "<published> (my version)" - as a copy the published list caught up with is named - starts as an update.
+    [Fact]
+    public async Task A_copy_named_as_a_version_of_a_published_model_starts_as_its_update()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            TabOscilloscope tab = TabShowing("Rigol", "DS1000Z");
+            Click(tab.ScopeNotListedButton);
+            tab.NewModelNameTextBox.Text = "DS1000Z (my version)";
+            await tab.CreateModelAsync();
+
+            Assert.Equal("An update of the published Rigol DS1000Z", tab.SubmitModelAsComboBox.SelectedItem);
+            Assert.Equal("DS1000Z", tab.SendsAsUpdateOf?.SeriesOrModel);
+        });
+    }
+
     // The administrator is told whether the suite went through on the model AS SENT - a change
     // since makes it not so.
     [Fact]

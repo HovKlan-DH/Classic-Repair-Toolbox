@@ -1058,6 +1058,79 @@ public sealed class ComponentPaneTests : IDisposable
         });
     }
 
+    // ###########################################################################################
+    // A baseline's recording (2026-12-02) is kept through every edit of its row, and goes with the capture it was of: another
+    // image chosen is another capture.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_baselines_recording_stays_until_another_image_is_chosen()
+    {
+        DraftSession session = this.OpenDraftWithFiles();
+        string screenshot = this.Pickable("IMG_0042.png", ComponentPaneTests.Png);
+
+        await UiTest.RunAsync(async () =>
+        {
+            session.Apply("Recorded", content => content with
+            {
+                Board = content.Board.WithComponentSections(componentImages:
+                    [.. content.Board.ComponentImages.Select(row => row.Pin == "1" ? row.WithRecording("Scope baseline/U8_1.crtrec") : row)]),
+            });
+
+            (ComponentPane pane, Window window) = Shown(session);
+            pane.PickFileOverrideForTests = _ => Task.FromResult<string?>(screenshot);
+
+            Assert.Single(pane.BaselinesForTests).TimeDiv = "20us";
+            pane.CommitHeld();
+
+            ComponentImageEntry kept = Assert.Single(ComponentPaneEdits.BaselinesOf(session.Content.Board, "U8", "PAL"));
+            Assert.Equal(("Scope baseline/U8_1.crtrec", "20us"), (kept.Recording, kept.TimeDiv));
+
+            await pane.ChangeBaselineScreenshotAsync(pane.BaselinesForTests[0]);
+
+            ComponentImageEntry changed = Assert.Single(ComponentPaneEdits.BaselinesOf(session.Content.Board, "U8", "PAL"));
+            Assert.Empty(changed.Recording);
+            Assert.NotEqual(kept.File, changed.File);
+
+            window.Close();
+        });
+    }
+
+    // A baseline with a recording and no image has its thumbnail drawn from the recording.
+    [Fact]
+    public async Task A_baseline_with_only_a_recording_shows_its_picture_drawn()
+    {
+        DraftSession session = this.OpenDraftWithFiles();
+        const string Recording = "Scope baseline/U8_1.crtrec";
+        byte[] bytes = OscilloscopeRecording.Write(
+            new OscilloscopeRecordingHeader
+            {
+                Points = 5_000, MemoryPoints = 5_000, SecondsPerPoint = 1e-8, VoltsPerCode = 0.04, ZeroCode = 100,
+                SecondsPerDivision = 1e-6, VoltsPerDivision = 1, ScreenDivisions = 14, Coupling = "DC", TriggerSlope = "POS",
+            },
+            new byte[5_000]);
+        BoardDocument.StoredFileRow stored = this.Stored(Recording, bytes);
+
+        await UiTest.RunAsync(async () =>
+        {
+            BoardFiles.Change(this.BoardFile, document => document.Files.Add(stored));
+            session.Apply("Recorded", content => content with
+            {
+                Board = content.Board.WithComponentSections(componentImages:
+                    [.. content.Board.ComponentImages.Select(row => row.Pin == "1" ? row.WithCapture("", "50us", "1V", "1V").WithRecording(Recording) : row)]),
+            });
+
+            (ComponentPane pane, Window window) = Shown(session);
+            await pane.ThumbnailsLoadedForTests;
+
+            ComponentPaneBaselineRow baseline = Assert.Single(pane.BaselinesForTests);
+            Assert.Equal((string.Empty, Recording), (baseline.File, baseline.Recording));
+            Assert.False(baseline.HasProblem);
+            Assert.NotNull(baseline.Thumbnail);
+
+            window.Close();
+        });
+    }
+
     // A baseline's field goes into the draft as one step, as every other section's does.
     [Fact]
     public void A_baselines_field_goes_into_the_draft_as_one_step()
@@ -4750,11 +4823,11 @@ public sealed class ComponentPaneTests : IDisposable
     // ticks are not.
     // ###########################################################################################
     [Fact]
-    public void An_image_with_no_KiCad_data_has_its_KiCad_options_off()
+    public async Task An_image_with_no_KiCad_data_has_its_KiCad_options_off()
     {
         DraftSession withoutKiCad = this.OpenDraftWithPictures();
 
-        UiTest.Run(() =>
+        await UiTest.RunAsync(async () =>
         {
             (ComponentPane pane, Window window) = ShownPart(withoutKiCad, PaneBoardPart.Pictures);
 
@@ -4764,12 +4837,14 @@ public sealed class ComponentPaneTests : IDisposable
             Assert.Equal(ComponentPaneWording.TraceColourNeedsKiCadTip, top.TraceColourTip);
             Assert.Equal(ComponentPaneWording.ShowTracesNeedsAlignTip, top.ThisSideTracesTip);
 
+            // The pictures are written again below: Windows refuses that while one is read (the flake hunt, 2026-12-02).
+            await pane.PreviewsLoadedForTests;
             window.Close();
         });
 
         DraftSession notAligned = this.OpenDraftWithPictures(withKiCad: true);
 
-        UiTest.Run(() =>
+        await UiTest.RunAsync(async () =>
         {
             (ComponentPane pane, Window window) = ShownPart(notAligned, PaneBoardPart.Pictures);
 
@@ -4779,6 +4854,7 @@ public sealed class ComponentPaneTests : IDisposable
             Assert.False(pane.BoardPicturesForTests[0].CanShowTraces);
             Assert.False(pane.BoardPicturesForTests[1].HasKiCadData);
 
+            await pane.PreviewsLoadedForTests;
             window.Close();
         });
     }

@@ -168,6 +168,11 @@ namespace Handlers.DataHandling
             if (this.thisFound.ContainsKey(path))
                 return BoardFileLookupResult.Found;
 
+            // A recording need not be on this computer (the "Configuration" tab's "Download oscilloscope recordings"): one its
+            // board file lists is the board's, by its checksum, and is submitted so (SubmissionClient.HashFilesAsync).
+            if (OscilloscopeRecording.IsRecording(path) && this.IsListed(path))
+                return BoardFileLookupResult.Found;
+
             // Asked before and not found: the folders it looks in may have been written since.
             BoardFileLookupResult answer = this.Resolve(path, again: this.thisAskedAndMissed.Contains(path), out string foundAt);
 
@@ -212,6 +217,13 @@ namespace Handlers.DataHandling
                 if (!listedAsFound)
                     this.thisFound.Remove(name);
             }
+        }
+
+        private bool IsListed(string path)
+        {
+            string boardFile = this.BoardFileListing();
+
+            return boardFile.Length > 0 && this.thisBoardFiles.ListedIn(boardFile)?.ContainsKey(BoardFileNames.Normalise(path)) == true;
         }
 
         // The board file whose list names this lookup's files: the draft's when it has one, else the

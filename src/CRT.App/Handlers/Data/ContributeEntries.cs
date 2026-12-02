@@ -137,7 +137,7 @@ namespace Handlers.DataHandling
             // only while the pane was on the component, though Submit refuses it either way).
             bool Refused(ComponentImageEntry row) =>
                 BoardDataChecks.PackageRefusing(board.Components, label, row.Region, row.Pin) is not null ||
-                ComponentPaneWording.BaselineProblem(row.Pin, row.Name, row.File) is not null;
+                ComponentPaneWording.BaselineProblem(row.Pin, row.Name, ComponentImageKinds.ImageSourceOf(row)) is not null;
 
             List<ComponentImageEntry> baselines = ComponentPaneEdits.BaselinesOf(board, label, region);
             List<ComponentPinEntry> pins = ComponentPaneEdits.PinsOf(board, label, region);

@@ -509,6 +509,8 @@ namespace Handlers.DataHandling
 
         public static string CaptureWindowTitle(string label) => $"Capture from oscilloscope pin-by-pin - {label}";
 
+        public static string DeepCaptureFailed(string reason) => $"No deep capture came: {reason.TrimEnd('.')}.";
+
         public const string CaptureWindowIntro =
             "Select the pins to capture, or click them on the case. Probe the pin shown and press Enter to capture the oscilloscope's " +
             "screen and how it is set. Check it - beside the old one, when it had one - then \"Accept and continue to next pin\" makes it " +
@@ -575,7 +577,14 @@ namespace Handlers.DataHandling
         public static string RunCurrent(BaselineRunStep step)
         {
             ArgumentNullException.ThrowIfNull(step);
-            return $"Pin <b>{Handlers.Theming.BoldRuns.Plain(step.PinText)}</b>{ComponentPaneWording.NamePart(step)}";
+            return "P" + ComponentPaneWording.RunPinMarked(step)[1..];
+        }
+
+        // "pin 3 - 1Y" in a sentence, its number and signal name bold.
+        public static string RunPinMarked(BaselineRunStep step)
+        {
+            ArgumentNullException.ThrowIfNull(step);
+            return $"pin <b>{Handlers.Theming.BoldRuns.Plain(step.PinText)}</b>{ComponentPaneWording.NamePart(step)}";
         }
 
         // Under it: what to do with it now, and what the baseline was measured in, so the machine can be put in that state.
@@ -602,7 +611,7 @@ namespace Handlers.DataHandling
         public static string RunNext(BaselineRunStep? next) =>
             next is null
                 ? "Every picked pin is accepted."
-                : $"Next: pin <b>{Handlers.Theming.BoldRuns.Plain(next.PinText)}</b>{ComponentPaneWording.NamePart(next)}";
+                : $"Next: {ComponentPaneWording.RunPinMarked(next)}";
 
         // With none after it, the pin shown picked and not accepted yet.
         public const string RunShownIsLast = "This is the last picked pin to accept.";

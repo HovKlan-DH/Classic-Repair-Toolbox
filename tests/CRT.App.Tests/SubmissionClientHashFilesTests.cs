@@ -62,6 +62,27 @@ public sealed class SubmissionClientHashFilesTests : IDisposable
         Assert.Equal(1, hashed.Hashes["notes.txt"].SizeBytes);
     }
 
+    // ###########################################################################################
+    // A recording opted out of ("Download oscilloscope recordings") is not on this computer, and is sent by what the draft's
+    // board file lists of it - a picture that is not there is still said, and a recording nothing lists too.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_recording_that_is_not_on_this_computer_is_sent_by_its_checksum()
+    {
+        const string Recording = "Scope baseline/U8_1.crtrec";
+        string sha = new('a', 64);
+        StoredFiles.WriteBoard(
+            Path.Combine(this.DraftFolder, DataTreeLayout.BoardFileName),
+            new BoardData(),
+            new BoardDocument.StoredFileRow { Name = Recording, Sha256 = sha, Size = 240_000 },
+            new BoardDocument.StoredFileRow { Name = "Images/top.png", Sha256 = new string('b', 64), Size = 5 });
+
+        FileHashResult hashed = await this.HashAsync(Recording, "Images/top.png", "Scope baseline/other.crtrec");
+
+        Assert.Equal(new SubmissionFileInfo(sha, 240_000), hashed.Hashes[Recording]);
+        Assert.Equal(["Images/top.png", "Scope baseline/other.crtrec"], hashed.Problems.Keys.Order());
+    }
+
     // The manifest is not complete, so nothing is created on the server, and the empty file is said by name
     // while the good one is listed.
     [Fact]

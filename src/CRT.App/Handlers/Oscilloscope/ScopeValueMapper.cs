@@ -307,18 +307,36 @@ namespace Handlers.Oscilloscope
             OscilloscopeEntry oscilloscopeEntry,
             double currentSeconds,
             int offset,
+            out ScopeMappedValue mappedValue) =>
+            TryGetAdjacentValue(oscilloscopeEntry.TimeDivList, TryParseTimeValue, currentSeconds, offset, out mappedValue);
+
+        // ###########################################################################################
+        // The V/DIV value before or after the current one in the oscilloscope definition's own list - the volts per
+        // division stepped as T/DIV is (the dial of "Capture from oscilloscope pin-by-pin", owner request 2026-11-30: numpad 1 and 2's
+        // fixed 1V and 2V "was a temporary solution only ... maybe now we can do it better?").
+        // ###########################################################################################
+        public static bool TryGetAdjacentVoltsDivValue(
+            OscilloscopeEntry oscilloscopeEntry,
+            double currentVolts,
+            int offset,
+            out ScopeMappedValue mappedValue) =>
+            TryGetAdjacentValue(oscilloscopeEntry.VoltsDivList, TryParseVoltageValue, currentVolts, offset, out mappedValue);
+
+        private static bool TryGetAdjacentValue(
+            string supportedValuesCsv,
+            ValueParser parser,
+            double currentValue,
+            int offset,
             out ScopeMappedValue mappedValue)
         {
             mappedValue = new ScopeMappedValue();
 
-            if (offset == 0 || string.IsNullOrWhiteSpace(oscilloscopeEntry.TimeDivList))
+            if (offset == 0 || string.IsNullOrWhiteSpace(supportedValuesCsv))
             {
                 return false;
             }
 
-            var supportedValues = ParseSupportedValues(
-                oscilloscopeEntry.TimeDivList,
-                TryParseTimeValue);
+            var supportedValues = ParseSupportedValues(supportedValuesCsv, parser);
 
             if (supportedValues.Count == 0)
             {
@@ -326,7 +344,7 @@ namespace Handlers.Oscilloscope
             }
 
             int currentIndex = supportedValues.FindIndex(value =>
-                AreEquivalent(currentSeconds, value.NumericValue));
+                AreEquivalent(currentValue, value.NumericValue));
 
             if (currentIndex < 0)
             {

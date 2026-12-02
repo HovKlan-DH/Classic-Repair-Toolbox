@@ -46,7 +46,7 @@ one entry per line, so two versions of a board compare line by line:
 | `componentPins` | Pin of a component | Pin number, its name (`VCC`, `/RESET` - an active-low pin with `/` before it), its direction (Not connected, Input, Output, Input/output, Ground, Power, Other, Unknown) |
 | `componentReplacements` | Replacement part | Its part number, whether it is a drop-in, needs changes or is an improvement, and a note: what to change, and where that is known from |
 | `componentImages` | Picture of a component | A photo, a pinout, a render - with its name and a note. From CRT 4 the note of a picture or an oscilloscope baseline can carry formatting, written as text: `**bold**`, `*italic*`, `__underline__`, `~~strikethrough~~`, and `- ` starting a line for a bullet (two spaces more for each level) |
-| `scopeBaselines` | Oscilloscope reading of one pin | The pin, its signal name, the reading expected, the image, the scope settings it was taken with (`timeDiv`, `voltsDiv`, `triggerLevel` - any of them may be empty), and what the machine was doing |
+| `scopeBaselines` | Oscilloscope reading of one pin | The pin, its signal name, the reading expected, the image, the scope settings it was taken with (`timeDiv`, `voltsDiv`, `triggerLevel` - any of them may be empty), and what the machine was doing. From CRT 4.1 also its `recording`, left out when there is none: a file of the board with every point the oscilloscope measured (`Scope baseline/U1_1_PAL.crtrec`) |
 | `componentFiles`, `componentLinks` | File or web page about a component | A datasheet, an article - from CRT 4, with the `region` it applies to, left out for every region |
 | `boardFiles`, `boardLinks` | File or web page about the board | Service manuals, schematics, forum threads - each with a category and, from CRT 4, the `region` it applies to, left out for every region, and a `note` of one or more lines saying what it is about, which the "Resources" tab shows under it (left out when there is none) |
 | `credits` | Person thanked, and a step in the board's history | What they did, their name or handle, how to reach them, the main contribution (`mainContribution` - the most important updates in a few lines, a note that can carry formatting) and the date it was published (`date`, such as `2026-November-20`, set by the server as it publishes a new credit). Credits from before CRT 4 have no date and come first, then the dated ones, oldest first; both fields are left out when there is none |
@@ -65,7 +65,7 @@ Some entries need fields filled in: a component its category; a board file its c
 category, name and address; a credit what it is for and the name or handle - and, for a credit that is new or changed, its main
 contribution, with what it is for (`category`) and which part of it (`subCategory`) at most 60 characters each, the name or handle 50
 and the contact 100; an important signal its
-name and its KiCad net; an oscilloscope baseline its pin, its signal name and its image. The "Contribute" tab marks an empty one where you type it, "Overview"
+name and its KiCad net; an oscilloscope baseline its pin, its signal name and its image (from CRT 4.1 a recording does instead of an image). The "Contribute" tab marks an empty one where you type it, "Overview"
 lists it, and a board with one cannot be submitted until it is filled in. A link's address must be
 the whole address, starting with `http://` or `https://`. A pin - of a component's pinout or of an oscilloscope
 baseline - must be on the component's package: a DIP-24 has no pin 48.

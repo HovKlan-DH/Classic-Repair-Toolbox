@@ -114,6 +114,64 @@ public sealed class ScopeModelFieldsTests
         Assert.False(ScopeModelFields.IsHeldBackWhenWrong(time));
     }
 
+    // A deep capture's values may be empty - "Test deep capture" says what it needs - but typed, they must read; they are
+    // saved anyway, as a list of steps is.
+    [Theory]
+    [InlineData(ScopeModelFields.FamilyKey, "Rigol DS", null)]
+    [InlineData(ScopeModelFields.FamilyKey, "Owon", "CRT has no way of reading \"Owon\" - write one of Rigol DS.")]
+    [InlineData(ScopeModelFields.DepthsKey, "14k,1.4M", null)]
+    [InlineData(ScopeModelFields.DivisionsKey, "14", null)]
+    [InlineData(ScopeModelFields.DivisionsKey, "many", ScopeModelNumbers.DivisionsProblem)]
+    [InlineData(ScopeModelFields.SampleRateKey, "2GSa/s", null)]
+    [InlineData(ScopeModelFields.SampleRateKey, "fast", ScopeModelNumbers.SampleRateProblem)]
+    [InlineData(ScopeModelFields.PointsPerReadKey, "250k", null)]
+    [InlineData(ScopeModelFields.PointsPerReadKey, "a few", ScopeModelNumbers.PointsProblem)]
+    [InlineData(ScopeModelFields.ReadSpeedKey, "200KB/s", null)]
+    [InlineData(ScopeModelFields.ReadSpeedKey, "quick", ScopeModelNumbers.ReadSpeedProblem)]
+    [InlineData(ScopeModelFields.ForceTriggerKey, ":TFORce", null)]
+    public void A_deep_capture_s_value_may_be_empty_but_typed_must_read(string key, string value, string? problem)
+    {
+        ScopeModelField field = ScopeModelFields.All.Single(field => field.Key == key);
+
+        Assert.Equal(ScopeModelFieldKind.DeepCapture, field.Kind);
+        Assert.Null(ScopeModelFields.ProblemOf(field, ""));
+        Assert.Equal(problem, ScopeModelFields.ProblemOf(field, value));
+        Assert.False(ScopeModelFields.IsHeldBackWhenWrong(field));
+    }
+
+    [Fact]
+    public void Memory_depths_name_the_ones_CRT_cannot_read()
+    {
+        ScopeModelField depths = ScopeModelFields.All.Single(field => field.Key == ScopeModelFields.DepthsKey);
+
+        string? problem = ScopeModelFields.ProblemOf(depths, "14k,lots,1.4M");
+
+        Assert.Contains("\"lots\"", problem);
+        Assert.DoesNotContain("\"14k\"", problem);
+    }
+
+    // A model's deep capture is the profile its values make - none, said why, without them.
+    [Fact]
+    public void A_model_s_deep_capture_is_what_its_values_say()
+    {
+        var model = OscilloscopeEntry.From(new MainDocument.OscilloscopeRow
+        {
+            Brand = "Rigol",
+            SeriesOrModel = "DS2000A",
+            WaveformReading = "Rigol DS",
+            MemoryDepths = "14k,140k,1.4M,14M,56M",
+            ScreenDivisions = "14",
+            FastestSampleRate = "2GSa/s",
+            PointsPerRead = "250k",
+            ReadSpeed = "200KB/s",
+        });
+
+        Assert.Equal(1_400_000, ScopeModelFields.DeepMemoryOf(model, out IReadOnlyList<string> problems)!.PinDepth);
+        Assert.Empty(problems);
+        Assert.Null(ScopeModelFields.DeepMemoryOf(OscilloscopeEntry.From(new MainDocument.OscilloscopeRow()), out problems));
+        Assert.Equal(6, problems.Count);
+    }
+
     // A command is the scope's business: Try it says whether it works.
     [Fact]
     public void A_command_has_no_problem_CRT_can_tell()

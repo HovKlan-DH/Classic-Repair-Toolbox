@@ -161,7 +161,10 @@ namespace Handlers.DataHandling
         }
 
         private static BaselineRunStep StepOf(BaselineRunPin pin, ComponentImageEntry baseline) =>
-            new(pin, (baseline.Pin ?? string.Empty).Trim(), (baseline.Name ?? string.Empty).Trim(), (baseline.File ?? string.Empty).Trim(), hadBaseline: true);
+            new(pin, (baseline.Pin ?? string.Empty).Trim(), (baseline.Name ?? string.Empty).Trim(), BaselineRunPins.FileOf(baseline), hadBaseline: true);
+
+        // What a baseline is known by: its image's file, else its recording's - "" for one with neither yet.
+        private static string FileOf(ComponentImageEntry baseline) => ComponentImageKinds.ImageSourceOf(baseline).Trim();
 
         // ---- the baselines read again under a run (code review, 2026-11-21) ------------------------------------------------------
 
@@ -208,8 +211,8 @@ namespace Handlers.DataHandling
 
             static bool SamePin(BaselineRunStep step, ComponentImageEntry row) => ComponentVocabulary.IsSamePin(row.Pin, step.PinText);
 
-            Pass(step => step.File.Length > 0, (step, row) => SamePin(step, row) && string.Equals(Trimmed(row.File), step.File, StringComparison.Ordinal));
-            Pass(step => step.OriginalFile.Length > 0, (step, row) => SamePin(step, row) && string.Equals(Trimmed(row.File), step.OriginalFile, StringComparison.Ordinal));
+            Pass(step => step.File.Length > 0, (step, row) => SamePin(step, row) && string.Equals(BaselineRunPins.FileOf(row), step.File, StringComparison.Ordinal));
+            Pass(step => step.OriginalFile.Length > 0, (step, row) => SamePin(step, row) && string.Equals(BaselineRunPins.FileOf(row), step.OriginalFile, StringComparison.Ordinal));
 
             static bool OfABaseline(BaselineRunStep step) => step.HadBaseline || step.IsAccepted;
 
@@ -226,7 +229,7 @@ namespace Handlers.DataHandling
                 }
 
                 List<int> imageless = Enumerable.Range(0, baselines.Count)
-                    .Where(row => !taken[row] && Trimmed(baselines[row].File).Length == 0 && SamePin(steps[step], baselines[row]))
+                    .Where(row => !taken[row] && BaselineRunPins.FileOf(baselines[row]).Length == 0 && SamePin(steps[step], baselines[row]))
                     .ToList();
 
                 if (imageless.Count == 1)
@@ -261,7 +264,7 @@ namespace Handlers.DataHandling
             ArgumentNullException.ThrowIfNull(pins);
             ArgumentNullException.ThrowIfNull(baselines);
 
-            var files = baselines.Select(row => (row.File ?? string.Empty).Trim()).Where(file => file.Length > 0).ToHashSet(StringComparer.Ordinal);
+            var files = baselines.Select(BaselineRunPins.FileOf).Where(file => file.Length > 0).ToHashSet(StringComparer.Ordinal);
 
             // Each line accepted as the draft now holds its accepted captures - an "Undo" or a "Redo" moved them.
             foreach (BaselineRunStep step in steps)
@@ -416,8 +419,8 @@ namespace Handlers.DataHandling
     }
 
     // ###########################################################################################
-    // One step of a run: the pin, the baseline's own pin text and signal name, and the file of the baseline it captures again -
-    // "" for a new one. The window notes each capture of it as the run goes (the step is its own, for the run).
+    // One step of a run: the pin, the baseline's own pin text and signal name, and the file of the baseline it captures again - its
+    // image's, or its recording's - "" for a new one. The window notes each capture of it as the run goes (the step is its own, for the run).
     //
     // CAPTURED, THEN ACCEPTED - AND ONLY THEN IN THE DRAFT (owner requests, 2026-11-20: "When I have captured an image ... then it
     // must stay on the pin, so I can check that it is good ... "Accept and continue to next pin". The "Previous pin" should not

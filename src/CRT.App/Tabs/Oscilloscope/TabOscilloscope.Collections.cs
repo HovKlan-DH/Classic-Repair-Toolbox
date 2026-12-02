@@ -119,19 +119,24 @@ namespace CRT
                 : null;
 
         // ###########################################################################################
-        // "Communication log" or "Collections".
+        // "Communication log", "Collections" or "Deep capture test".
         // ###########################################################################################
         private void OnOutputTabClick(object? sender, RoutedEventArgs e) =>
-            this.ShowOutputTab(collections: ReferenceEquals(sender, this.CollectionsTabButton));
+            this.ShowOutputTab(
+                ReferenceEquals(sender, this.CollectionsTabButton) ? OscilloscopeScreen.Collections
+                : ReferenceEquals(sender, this.DeepCaptureTestTabButton) ? OscilloscopeScreen.DeepCaptureTest
+                : OscilloscopeScreen.CommunicationLog);
 
-        internal void ShowOutputTab(bool collections)
+        internal void ShowOutputTab(OscilloscopeScreen screen)
         {
-            this.CollectionsPanel.IsVisible = collections;
-            this.OutputTextBox.IsVisible = !collections;
-            this.CollectionsTabButton.Classes.Set("Selected", collections);
-            this.CommunicationLogTabButton.Classes.Set("Selected", !collections);
+            this.OutputTextBox.IsVisible = screen == OscilloscopeScreen.CommunicationLog;
+            this.CollectionsPanel.IsVisible = screen == OscilloscopeScreen.Collections;
+            this.DeepTestPanel.IsVisible = screen == OscilloscopeScreen.DeepCaptureTest;
+            this.CommunicationLogTabButton.Classes.Set("Selected", screen == OscilloscopeScreen.CommunicationLog);
+            this.CollectionsTabButton.Classes.Set("Selected", screen == OscilloscopeScreen.Collections);
+            this.DeepCaptureTestTabButton.Classes.Set("Selected", screen == OscilloscopeScreen.DeepCaptureTest);
 
-            if (collections)
+            if (screen == OscilloscopeScreen.Collections)
                 this.ShowCollections();
         }
 

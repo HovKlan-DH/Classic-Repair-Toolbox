@@ -417,7 +417,8 @@ namespace Handlers.DataHandling
                 new(BoardWorkbookSchema.ColTimeDiv, entry.TimeDiv),
                 new(BoardWorkbookSchema.ColVoltsDiv, entry.VoltsDiv),
                 new(BoardWorkbookSchema.ColTriggerLevelVolts, entry.TriggerLevelVolts),
-                new(BoardWorkbookSchema.ColMachineState, entry.MachineState)
+                new(BoardWorkbookSchema.ColMachineState, entry.MachineState),
+                new(BoardWorkbookSchema.ColRecording, entry.Recording)
             ],
             ComponentPinEntry entry =>
             [

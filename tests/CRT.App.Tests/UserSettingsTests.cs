@@ -1534,6 +1534,20 @@ public sealed class UserSettingsTests : IDisposable
         }
     }
 
+    // Downloaded unless somebody opts out (owner decision, 2026-12-01: "opt-out"), and kept as chosen.
+    [Fact]
+    public void Oscilloscope_recordings_are_downloaded_until_opted_out_of()
+    {
+        this.LoadSettings("{}");
+        Assert.True(UserSettings.DownloadOscilloscopeRecordings);
+
+        UserSettings.DownloadOscilloscopeRecordings = false;
+        UserSettings.Flush();
+
+        this.LoadSettings("""{"downloadOscilloscopeRecordings": false}""");
+        Assert.False(UserSettings.DownloadOscilloscopeRecordings);
+    }
+
     [Fact]
     public void Changing_check_data_on_launch_raises_its_change_event_with_the_new_value()
     {

@@ -101,6 +101,16 @@ namespace Handlers.Online
                 if (!SubmissionFileLocator.TryLocate(
                         dataRoot, draftBoardFolder, relative, out string absolute, out string reason, boardIdentity))
                 {
+                    // A recording need not be on this computer ("Download oscilloscope recordings"): one the board file lists is
+                    // the board's, and the server has its bytes - sent by its checksum, as the checks found it (DiskFileLookup).
+                    if (OscilloscopeRecording.IsRecording(relative) &&
+                        SubmissionClient.ListedFile(dataRoot, draftBoardFolder, boardIdentity, relative) is { } listed)
+                    {
+                        hashes[relative] = new SubmissionFileInfo(listed.Sha256, listed.Size);
+                        done++;
+                        continue;
+                    }
+
                     problems[relative] = $"[{relative}] cannot be used: {reason}";
                     done++;
                     continue;
@@ -141,6 +151,22 @@ namespace Handlers.Online
             }
 
             return new FileHashResult(hashes, problems);
+        }
+
+        // What the draft's board file, else the published board's, lists under a name - null for neither.
+        private static BoardDocument.StoredFileRow? ListedFile(string dataRoot, string draftBoardFolder, string? boardIdentity, string name)
+        {
+            string draft = string.IsNullOrWhiteSpace(draftBoardFolder) ? string.Empty : Path.Combine(draftBoardFolder, DataTreeLayout.BoardFileName);
+
+            string boardFile = draft.Length > 0 && File.Exists(draft)
+                ? draft
+                : string.IsNullOrWhiteSpace(boardIdentity) ? string.Empty : DraftBoardSource.PublishedPathOf(dataRoot, boardIdentity);
+
+            return DraftFiles.ListedIn(boardFile) is { } listed &&
+                   listed.TryGetValue(BoardFileNames.Normalise(name), out BoardDocument.StoredFileRow? file) &&
+                   DataTreeLayout.IsSha256(file.Sha256) && file.Size > 0
+                ? file
+                : null;
         }
 
         // ###########################################################################################

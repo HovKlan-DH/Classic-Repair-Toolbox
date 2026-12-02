@@ -353,6 +353,10 @@ namespace Handlers.DataHandling
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? AllowDeletionOfOrphanAndNonUsedFiles { get; set; }
 
+        [JsonPropertyName("downloadOscilloscopeRecordings")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? DownloadOscilloscopeRecordings { get; set; }
+
     }
 
     // ###########################################################################################
@@ -415,6 +419,21 @@ namespace Handlers.DataHandling
 
                 _data.AllowDeletionOfOrphanAndNonUsedFiles = value;
                 Logger.Info($"Setting changed: [AllowDeletionOfOrphanAndNonUsedFiles] [{value}]");
+                Save();
+            }
+        }
+
+        // "Download oscilloscope recordings" (2026-12-02) - on unless it is unchecked (owner decision, 2026-12-01).
+        public static bool DownloadOscilloscopeRecordings
+        {
+            get => _data.DownloadOscilloscopeRecordings ?? true;
+            set
+            {
+                if ((_data.DownloadOscilloscopeRecordings ?? true) == value)
+                    return;
+
+                _data.DownloadOscilloscopeRecordings = value;
+                Logger.Info($"Setting changed: [DownloadOscilloscopeRecordings] [{value}]");
                 Save();
             }
         }
@@ -2049,6 +2068,7 @@ namespace Handlers.DataHandling
                 Logger.Info($"        [CheckDataOnLaunch] [{CheckDataOnLaunch}]");
                 Logger.Info($"        [DownloadDataFromTestSource] [{DownloadDataFromTestSource}]");
                 Logger.Info($"        [AllowDeletionOfOrphanAndNonUsedFiles] [{AllowDeletionOfOrphanAndNonUsedFiles}]");
+                Logger.Info($"        [DownloadOscilloscopeRecordings] [{DownloadOscilloscopeRecordings}]");
                 Logger.Info($"        [CheckVersionOnLaunch] [{CheckVersionOnLaunch}]");
                 Logger.Info($"        [AllowBetaNotification] [{ShowDevelopmentVersionNotification}]");
                 Logger.Info($"        [AllowAlphaVersionNotification] [{AllowAlphaVersionNotification}]");

@@ -48,8 +48,19 @@ namespace Handlers.DataHandling
         {
             ArgumentNullException.ThrowIfNull(model);
 
-            OscilloscopeModelValues.PropertyOf(name).SetValue(model, value ?? string.Empty);
+            PropertyInfo property = OscilloscopeModelValues.PropertyOf(name);
+            property.SetValue(model, OscilloscopeModelValues.Stored(property, value));
         }
+
+        // ###########################################################################################
+        // A value as the row keeps it: a value written only when filled (a deep capture's - its JSON is ignored when null) is
+        // null while empty, so a model without it is written as it always was; any other is text, empty or not.
+        // ###########################################################################################
+        private static string? Stored(PropertyInfo property, string? value) =>
+            string.IsNullOrEmpty(value) && OscilloscopeModelValues.IsWrittenOnlyWhenFilled(property) ? null : value ?? string.Empty;
+
+        private static bool IsWrittenOnlyWhenFilled(PropertyInfo property) =>
+            property.GetCustomAttribute<JsonIgnoreAttribute>()?.Condition == JsonIgnoreCondition.WhenWritingNull;
 
         // The row's property a value of `name` lives in - an unknown name is a mistake in the code.
         internal static PropertyInfo PropertyOf(string name) =>
@@ -102,7 +113,7 @@ namespace Handlers.DataHandling
             foreach ((string name, PropertyInfo property) in OscilloscopeModelValues.Known)
             {
                 if (values is not null && values.TryGetValue(name, out string? value))
-                    property.SetValue(model, value ?? string.Empty);
+                    property.SetValue(model, OscilloscopeModelValues.Stored(property, value));
             }
 
             return model;

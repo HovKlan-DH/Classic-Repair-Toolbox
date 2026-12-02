@@ -239,6 +239,35 @@ public class ScopeValueMapperTests
         Assert.False(ScopeValueMapper.TryGetAdjacentTimeDivValue(scope, 3e-3, +1, out _));
     }
 
+    // ------------------------------------------------------ TryGetAdjacentVoltsDivValue
+
+    // The volts per division stepped through the model's own list, as the time per division is (the "Virtual
+    // oscilloscope" try-out's dial, 2026-11-30 - numpad 1 and 2 only ever set 1V and 2V).
+    [Fact]
+    public void TryGetAdjacentVoltsDivValue_steps_forward_and_back_in_the_scopes_own_order()
+    {
+        var scope = Scope(voltsDivList: "200mV, 500mV, 1V, 2V");
+
+        Assert.True(ScopeValueMapper.TryGetAdjacentVoltsDivValue(scope, 1.0, +1, out ScopeMappedValue next));
+        Assert.Equal("2V", next.MatchedDisplayValue);
+        Assert.Equal(2.0, next.NumericValue);
+
+        Assert.True(ScopeValueMapper.TryGetAdjacentVoltsDivValue(scope, 1.0, -2, out ScopeMappedValue down));
+        Assert.Equal("200mV", down.MatchedDisplayValue);
+        Assert.Equal(0.2, down.NumericValue, 12);
+    }
+
+    [Theory]
+    [InlineData(0.2, -1)]  // already at the first entry
+    [InlineData(2.0, +1)]  // already at the last entry
+    [InlineData(1.5, +1)]  // not on the list at all
+    [InlineData(1.0, 0)]   // no step
+    public void TryGetAdjacentVoltsDivValue_returns_false_where_there_is_no_step_to_take(double current, int offset)
+    {
+        var scope = Scope(voltsDivList: "200mV, 500mV, 1V, 2V");
+        Assert.False(ScopeValueMapper.TryGetAdjacentVoltsDivValue(scope, current, offset, out _));
+    }
+
     // ----------------------------------------------------- TryGetSupportedVoltsDivValue
 
     [Fact]

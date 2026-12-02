@@ -22,7 +22,7 @@ namespace CRT
 {
     // ###########################################################################################
     // BaselineCaptureWindow's KEYS (see BaselineCaptureWindow.axaml.cs for the file map): the component info window's keys, the
-    // numpad always the oscilloscope's here, and the number keys going to a pin.
+    // numpad always the oscilloscope's here - the replay's while a deep capture is replayed - and the number keys going to a pin.
     // ###########################################################################################
     public partial class BaselineCaptureWindow
     {
@@ -50,6 +50,12 @@ namespace CRT
         {
             if (this.thisWorking || this.thisPutting)
             {
+                // A deep capture waits for the trigger and reads for seconds: Escape calls it off, "Cancel capture"'s key.
+                if (e.Key == Key.Escape)
+                {
+                    this.thisDeepCancel?.Cancel();
+                }
+
                 e.Handled = true;
                 return;
             }
@@ -89,6 +95,11 @@ namespace CRT
 
             switch (e.Key)
             {
+                // A run is stopped first; pressed again, the window closes.
+                case Key.Escape when this.thisRun is not null:
+                    this.StopRun(null);
+                    break;
+
                 case Key.Escape:
                     this.Close();
                     break;
@@ -114,27 +125,27 @@ namespace CRT
                     break;
 
                 case Key.Up when !inBox:
-                    this.WithScope(scope => scope.StepTriggerLevel(1));
+                    this.Turn(VirtualScopeControl.TriggerLevelUp);
                     break;
 
                 case Key.Down when !inBox:
-                    this.WithScope(scope => scope.StepTriggerLevel(-1));
+                    this.Turn(VirtualScopeControl.TriggerLevelDown);
                     break;
 
                 case Key.Add when !inBox:
-                    this.WithScope(scope => scope.StepTimeDiv(-1));
+                    this.Turn(VirtualScopeControl.TimeDivShorter);
                     break;
 
                 case Key.Subtract when !inBox:
-                    this.WithScope(scope => scope.StepTimeDiv(1));
+                    this.Turn(VirtualScopeControl.TimeDivLonger);
                     break;
 
                 case Key.NumPad1 when !inBox:
-                    this.WithScope(scope => scope.SetVoltsDiv(1.0));
+                    this.Turn(VirtualScopeControl.VoltsDivOne);
                     break;
 
                 case Key.NumPad2 when !inBox:
-                    this.WithScope(scope => scope.SetVoltsDiv(2.0));
+                    this.Turn(VirtualScopeControl.VoltsDivTwo);
                     break;
 
                 case Key.Decimal when !inBox:
@@ -160,7 +171,7 @@ namespace CRT
         {
             try
             {
-                await this.CaptureCurrentAsync();
+                await this.CaptureAsAskedAsync();
             }
             catch (Exception ex)
             {

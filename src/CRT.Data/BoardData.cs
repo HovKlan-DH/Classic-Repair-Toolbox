@@ -157,6 +157,13 @@ namespace Handlers.DataHandling
         // ###########################################################################################
         public string MachineState { get; init; } = string.Empty;
 
+        // ###########################################################################################
+        // A SCOPE BASELINE's recording (2026-12-02) - the points themselves, a file of the board ("....crtrec",
+        // OscilloscopeRecording) - beside its picture or in place of one. A picture leaves it empty, and a board file
+        // writes it only when it is filled.
+        // ###########################################################################################
+        public string Recording { get; init; } = string.Empty;
+
         // This row of a relabelled component, every other value as it was. BoardSchematicEntryTests
         // compares every property by reflection.
         public ComponentImageEntry WithBoardLabel(string boardLabel) => this.FiledAs(boardLabel, this.Region, this.File);
@@ -168,9 +175,14 @@ namespace Handlers.DataHandling
         public ComponentImageEntry FiledAs(string boardLabel, string region, string file) => this.With(boardLabel, region, file, this.ExpectedOscilloscopeReading);
 
         // This baseline with another image and the oscilloscope's settings it was captured with, every other value as it was (a
-        // capture from the oscilloscope - BaselineSettingWords.Captured).
+        // capture from the oscilloscope - BaselineSettingWords.Captured) - but its recording, which was of the capture before.
         public ComponentImageEntry WithCapture(string file, string timeDiv, string voltsDiv, string triggerLevelVolts) =>
-            this.With(this.BoardLabel, this.Region, file, this.ExpectedOscilloscopeReading, timeDiv, voltsDiv, triggerLevelVolts);
+            this.With(
+                this.BoardLabel, this.Region, file, this.ExpectedOscilloscopeReading, timeDiv, voltsDiv, triggerLevelVolts, recording: string.Empty);
+
+        // This row with another recording, every other value as it was.
+        public ComponentImageEntry WithRecording(string recording) =>
+            this.With(this.BoardLabel, this.Region, this.File, this.ExpectedOscilloscopeReading, recording: recording);
 
         // The one copy of the row's every value - a new column is added here once (code review, 2026-11-17).
         private ComponentImageEntry With(
@@ -180,7 +192,8 @@ namespace Handlers.DataHandling
             string reading,
             string? timeDiv = null,
             string? voltsDiv = null,
-            string? triggerLevelVolts = null) => new()
+            string? triggerLevelVolts = null,
+            string? recording = null) => new()
         {
             BoardLabel = boardLabel,
             Region = region,
@@ -193,6 +206,7 @@ namespace Handlers.DataHandling
             VoltsDiv = voltsDiv ?? this.VoltsDiv,
             TriggerLevelVolts = triggerLevelVolts ?? this.TriggerLevelVolts,
             MachineState = this.MachineState,
+            Recording = recording ?? this.Recording,
         };
     }
 
@@ -791,6 +805,15 @@ namespace Handlers.DataHandling
         public string TimeDivList { get; init; } = string.Empty;
         public string VoltsDivList { get; init; } = string.Empty;
         public string DebounceTime { get; init; } = string.Empty;
+
+        // A deep capture of the model's own memory (MainDocument.OscilloscopeRow; the deep capture plan, 2026-12-01).
+        public string WaveformReading { get; init; } = string.Empty;
+        public string MemoryDepths { get; init; } = string.Empty;
+        public string ScreenDivisions { get; init; } = string.Empty;
+        public string FastestSampleRate { get; init; } = string.Empty;
+        public string PointsPerRead { get; init; } = string.Empty;
+        public string ReadSpeed { get; init; } = string.Empty;
+        public string ForceTrigger { get; init; } = string.Empty;
 
         public string DefaultFileExtension { get; init; } = string.Empty;
         public string Notes { get; init; } = string.Empty;

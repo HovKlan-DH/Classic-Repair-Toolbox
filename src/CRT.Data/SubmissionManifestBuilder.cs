@@ -187,7 +187,10 @@ namespace Handlers.DataHandling
                 SubmissionManifestBuilder.AddIfPresent(paths, schematic.SchematicImageFile);
 
             foreach (ComponentImageEntry image in merged.ComponentImages)
+            {
                 SubmissionManifestBuilder.AddIfPresent(paths, image.File);
+                SubmissionManifestBuilder.AddIfPresent(paths, image.Recording);
+            }
 
             foreach (ComponentLocalFileEntry file in merged.ComponentLocalFiles)
                 SubmissionManifestBuilder.AddIfPresent(paths, file.File);

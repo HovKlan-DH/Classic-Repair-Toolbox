@@ -77,8 +77,9 @@ namespace Handlers.DataHandling
 
         // ###########################################################################################
         // AN OSCILLOSCOPE BASELINE'S SIGNAL NAME AND IMAGE (owner request, 2026-11-02: "the Pin + Signal
-        // name + image are mandatory"). Its pin is what makes it one (ComponentImageKinds); a picture needs
-        // neither. BoardDataChecks says these under a code of its own, so they are no part of Of below.
+        // name + image are mandatory") - or its recording, which its image is drawn from (owner decision,
+        // 2026-12-01: no stored picture for a new capture). Its pin is what makes it one
+        // (ComponentImageKinds); a picture needs neither. BoardDataChecks says these under a code of its own, so they are no part of Of below.
         // ###########################################################################################
         public static IReadOnlyList<string> EmptyColumns(ComponentImageEntry row)
         {
@@ -87,7 +88,7 @@ namespace Handlers.DataHandling
             return ComponentImageKinds.IsScopeBaseline(row)
                 ? BoardRowRequired.Empty(
                     (row.Name, BoardWorkbookSchema.ColName),
-                    (row.File, BoardWorkbookSchema.ColFile))
+                    (ComponentImageKinds.ImageSourceOf(row), BoardWorkbookSchema.ColFile))
                 : [];
         }
 

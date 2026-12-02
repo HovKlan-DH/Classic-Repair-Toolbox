@@ -15,6 +15,15 @@ next push. The sections from 10.4.1 down to 1.0.0 were written from VERSION.md's
 - Plain ASCII punctuation.
 -->
 
+# 21.0.0, 2026-December-2
+-------------------------
+- An oscilloscope baseline may carry a recording, a file of its own kind (".crtrec") with every point the oscilloscope measured - taken in with a submission, checked by its contents and published like the board's other files
+- A baseline with a recording needs no image
+- CRT 4.0 and older are told to update before they submit or use the "Maintainer" tab - they know no recordings, and would take them off a board they change
+- Recordings are not in the checksum manifest, so no CRT before 4.1 downloads them
+- An oscilloscope model sent in may carry what a deep capture of its memory needs - how its points are read, its memory depths, its screen's divisions, its fastest sample rate, the points a read gives, its read speed and its "force trigger" command - and publishing it writes them into the published data
+- A model without them is published exactly as before
+
 # 20.0.0, 2026-November-30
 --------------------------
 - A collection's page has "Report content" at its foot - pressing it mails the administrators the page's link, with nothing about who pressed it, and no mail address is shown on the page any more

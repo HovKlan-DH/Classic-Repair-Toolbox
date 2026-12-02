@@ -63,6 +63,11 @@ namespace CRT
             "\"Try it\" sends the command as you typed it and shows the scope's answer under it - and every command sent " +
             "in the output below.";
 
+        internal const string DeepCaptureIntro =
+            "What CRT needs to read your scope's own memory, for a deep capture of a pin. Each box says where its value comes " +
+            "from. Then press \"Test deep capture\": it checks them on your scope, measures how fast it sends its memory, and " +
+            "puts back every setting it touches.";
+
         // While the editor's own refresh of the drop-downs runs: a selection change then is the model
         // being worked on, on the same scope, and keeps the session (see the header).
         private bool thisKeepsSessionThroughListRefresh;
@@ -112,6 +117,8 @@ namespace CRT
                 nameBox.KeyDown += this.OnModelNameKeyDown;
             }
 
+            this.SubmitModelAsComboBox.SelectionChanged += (_, _) => this.ShowSendAsNote();
+
             this.BuildModelFieldRows();
             this.FollowSelectionInModelEditor();
         }
@@ -129,17 +136,27 @@ namespace CRT
                 if (field.Kind != kind)
                 {
                     kind = field.Kind;
-                    this.ModelFieldsPanel.Children.Add(new TextBlock
+
+                    if (field.Kind == ScopeModelFieldKind.DeepCapture)
                     {
-                        Classes = { "ModelHeading" },
-                        Margin = new Thickness(0, 14, 0, 0),
-                        Text = field.Kind switch
+                        // The administrator's alone for now (ShowDeepCapture), so its heading has the padlock.
+                        this.AddDeepCaptureControl(TabOscilloscope.BuildDeepCaptureHeading());
+                        this.AddDeepCaptureControl(new TextBlock { Classes = { "ModelIntro" }, Text = TabOscilloscope.DeepCaptureIntro });
+                    }
+                    else
+                    {
+                        this.ModelFieldsPanel.Children.Add(new TextBlock
                         {
-                            ScopeModelFieldKind.Setting => "Settings",
-                            ScopeModelFieldKind.Command => "Commands",
-                            _ => "Steps",
-                        },
-                    });
+                            Classes = { "ModelHeading" },
+                            Margin = new Thickness(0, 14, 0, 0),
+                            Text = field.Kind switch
+                            {
+                                ScopeModelFieldKind.Setting => "Settings",
+                                ScopeModelFieldKind.Command => "Commands",
+                                _ => "Steps",
+                            },
+                        });
+                    }
 
                     if (field.Kind == ScopeModelFieldKind.Command)
                     {
@@ -191,7 +208,15 @@ namespace CRT
                 panel.Children.Add(row.Problem);
                 panel.Children.Add(row.Reply);
 
-                this.ModelFieldsPanel.Children.Add(panel);
+                if (field.Kind == ScopeModelFieldKind.DeepCapture)
+                {
+                    this.AddDeepCaptureControl(panel);
+                }
+                else
+                {
+                    this.ModelFieldsPanel.Children.Add(panel);
+                }
+
                 this.thisModelFieldRows.Add(row);
             }
         }
@@ -438,7 +463,7 @@ namespace CRT
                 fieldRow.Box.Text = fieldRow.Field.Get(row);
                 fieldRow.Reply.IsVisible = false;
                 ShowTrialMark(fieldRow, null);
-                this.ShowFieldProblem(fieldRow, fieldRow.Field.Kind == ScopeModelFieldKind.StepList ? ScopeModelFields.ProblemOf(fieldRow.Field, fieldRow.Box.Text) : null);
+                this.ShowFieldProblem(fieldRow, TabOscilloscope.IsKeptWhenWrong(fieldRow.Field) ? ScopeModelFields.ProblemOf(fieldRow.Field, fieldRow.Box.Text) : null);
             }
 
             this.ModelEditorHeading.Text = $"{row.Brand.Trim()} {row.SeriesOrModel.Trim()}";
@@ -494,7 +519,7 @@ namespace CRT
             else if (e.Key == Key.Escape && this.EditedModelRow() is MainDocument.OscilloscopeRow model)
             {
                 row.Box.Text = row.Field.Get(model);
-                this.ShowFieldProblem(row, row.Field.Kind == ScopeModelFieldKind.StepList ? ScopeModelFields.ProblemOf(row.Field, row.Box.Text) : null);
+                this.ShowFieldProblem(row, TabOscilloscope.IsKeptWhenWrong(row.Field) ? ScopeModelFields.ProblemOf(row.Field, row.Box.Text) : null);
                 e.Handled = true;
             }
         }
@@ -533,6 +558,11 @@ namespace CRT
                 this.UseModelPort(value);
             }
         }
+
+        // A value saved even when CRT cannot read it - a list of steps, a deep capture's - whose problem stays shown while it
+        // is kept: one held back never is kept wrong, and a command's is the scope's business.
+        private static bool IsKeptWhenWrong(ScopeModelField field) =>
+            field.Kind is ScopeModelFieldKind.StepList or ScopeModelFieldKind.DeepCapture;
 
         private void ShowFieldProblem(ModelFieldRow row, string? problem)
         {

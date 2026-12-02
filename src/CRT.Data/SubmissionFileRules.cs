@@ -49,12 +49,15 @@ namespace Handlers.DataHandling
         // file are .json, written by the publish from the rows and never uploaded. A workbook is
         // what older CRTs read, and no 4.0 board names one.
         //
+        // An oscilloscope recording (2026-12-02) is one only a baseline's "Recording" may name - the rows'
+        // own rule (BoardDataChecks, recording.elsewhere).
+        //
         // SubmissionContentRules must know the signature of every entry here - see its default arm.
         // ###########################################################################################
         public static readonly IReadOnlySet<string> AllowedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp",
-            ".pdf", ".txt", ".html", ".htm"
+            ".pdf", ".txt", ".html", ".htm", OscilloscopeRecording.Extension
         };
 
         // ###########################################################################################

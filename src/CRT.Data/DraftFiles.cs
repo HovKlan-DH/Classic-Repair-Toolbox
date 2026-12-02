@@ -136,6 +136,7 @@ namespace Handlers.DataHandling
         public static IEnumerable<string> CitedNames(BoardData board) =>
             board.Schematics.Select(row => row.SchematicImageFile)
                 .Concat(board.ComponentImages.Select(row => row.File))
+                .Concat(board.ComponentImages.Select(row => row.Recording))
                 .Concat(board.ComponentLocalFiles.Select(row => row.File))
                 .Concat(board.BoardLocalFiles.Select(row => row.File))
                 .Where(name => !string.IsNullOrWhiteSpace(name))

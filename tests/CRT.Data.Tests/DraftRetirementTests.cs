@@ -459,6 +459,29 @@ public sealed class DraftRetirementTests : IDisposable
     }
 
     // ###########################################################################################
+    // A recording opted out of ("Download oscilloscope recordings") never reaches the tree's store, so the draft that sent it
+    // does not wait for it: the published board lists its very checksum. Bytes that are not those keep the draft, and a picture
+    // is waited for as ever.
+    // ###########################################################################################
+    [Theory]
+    [InlineData("Scope baseline/U8_1.crtrec", "the recording", true)]
+    [InlineData("Scope baseline/U8_1.crtrec", "other bytes under that name", false)]
+    [InlineData("Scope baseline/U8_1.png", "the recording", false)]
+    public void A_published_recording_that_is_not_on_this_computer_does_not_keep_the_draft(string name, string bytes, bool retired)
+    {
+        this.WritePublished(DraftRetirementTests.BoardWith("CPU"));
+        this.Publish(name, "the recording");
+        this.WriteDraft(DraftRetirementTests.BoardWith("CPU"));
+
+        BoardDocument.StoredFileRow listed = StoredFiles.Put(this.DraftFolder, name, "the recording");
+        this.ListInDraft(listed);
+        File.WriteAllText(StoredFiles.PathOf(this.DraftFolder, listed), bytes);
+        File.Delete(StoredFiles.PathOf(this.DataRoot, listed));
+
+        Assert.Equal(retired, DraftRetirement.IsRetirable(this.Status()));
+    }
+
+    // ###########################################################################################
     // Bytes the draft's board file no longer lists are no work of the contributor's (code review,
     // 2026-10-26): the draft held in memory keeps them in the store while its history could bring a
     // row back citing them, and the next run's first save tidies them - a run that ended without one

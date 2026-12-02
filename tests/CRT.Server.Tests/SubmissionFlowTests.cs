@@ -255,6 +255,50 @@ namespace CRT.Server.Tests
         }
 
         // ###########################################################################################
+        // *** A BASELINE'S RECORDING TRAVELS AS THE BOARD'S OTHER FILES DO (2026-12-02) *** - a baseline with a recording and no
+        // image among them: the published board's is not asked to be uploaded again, a new one is.
+        // ###########################################################################################
+        [Fact]
+        public async Task A_submission_carries_the_boards_recordings()
+        {
+            const string Recording = "Scope baseline/U8_1.crtrec";
+            const string Picture = "Scope baseline/U8_1.png";
+            byte[] recordingBytes = OscilloscopeRecording.Write(
+                new OscilloscopeRecordingHeader
+                {
+                    Points = 500, MemoryPoints = 500, SecondsPerPoint = 5e-10, VoltsPerCode = 0.04, ZeroCode = 51,
+                    SecondsPerDivision = 5e-5, VoltsPerDivision = 1, ScreenDivisions = 14, Coupling = "DC", TriggerSlope = "POS",
+                },
+                new byte[500]);
+            byte[] pictureBytes = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+
+            DataTreeBuilder.Board(
+                this.BoardFolder(),
+                SubmissionFlowTests.BoardId,
+                new BoardData { ComponentImages = [new ComponentImageEntry { BoardLabel = "U8", Pin = "1", Name = "A0", File = Picture, Recording = Recording }] },
+                [(Picture, pictureBytes), (Recording, recordingBytes)]);
+
+            string sha = Convert.ToHexStringLower(SHA256.HashData(recordingBytes));
+            string newSha = new('e', 64);
+            SubmissionManifest manifest = SubmissionFlowTests.Manifest();
+            manifest.Rows.ComponentImages.Add(new ComponentImageEntry { BoardLabel = "U8", Pin = "1", Name = "A0", File = Picture, Recording = Recording, Note = "Measured warm" });
+            manifest.Rows.ComponentImages.Add(new ComponentImageEntry { BoardLabel = "U8", Pin = "2", Name = "A1", Recording = "Scope baseline/U8_2.crtrec" });
+            manifest.Files.Add(new SubmissionFile { Path = Picture, Sha256 = Convert.ToHexStringLower(SHA256.HashData(pictureBytes)), SizeBytes = pictureBytes.Length });
+            manifest.Files.Add(new SubmissionFile { Path = Recording, Sha256 = sha, SizeBytes = recordingBytes.Length });
+            manifest.Files.Add(new SubmissionFile { Path = "Scope baseline/U8_2.crtrec", Sha256 = newSha, SizeBytes = 240_000 });
+
+            var store = new FakeSubmissionStore();
+            SubmissionCreationOutcome created = await SubmissionFlows.CreateAsync(
+                manifest, SubmissionFlowTests.Contributor(), this.BoardFolder(),
+                store, this.Blobs(), SubmissionFlowTests.Now, CancellationToken.None, this.Tree());
+
+            Assert.True(created.IsAccepted, string.Join("; ", created.Findings.Select(finding => finding.Code + ": " + finding.Message)));
+
+            Assert.Contains(newSha, created.Negotiation!.MissingHashes);
+            Assert.DoesNotContain(sha, created.Negotiation.MissingHashes);
+        }
+
+        // ###########################################################################################
         // *** A NEW BOARD'S NOTES ARE KEPT WITH ITS SUBMISSION (owner request, 2026-10-05). *** What
         // the contributor typed in "Create board" is stored, trimmed, for the maintainer's placement
         // to start with - and from that placement it reaches the main Excel data file. Blank notes

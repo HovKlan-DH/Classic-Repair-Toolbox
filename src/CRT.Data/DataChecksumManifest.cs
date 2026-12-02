@@ -111,6 +111,14 @@ namespace Handlers.DataHandling
                     continue;
                 }
 
+                // *** A RECORDING IS NEVER LISTED (2026-12-02) *** - every CRT before 4.1 downloads every file listed, hundreds of
+                // megabytes it could not show and nobody could opt out of. A CRT that shows one finds it by the board file
+                // naming it: a stored file's address is its checksum (RecordingDownloads).
+                if (OscilloscopeRecording.IsRecording(relative))
+                {
+                    continue;
+                }
+
                 entries.Add(new Entry
                 {
                     File = relative,

@@ -70,6 +70,8 @@ namespace Handlers.Oscilloscope
         // and the pane put it in the region shown). `baseline` as the pane holds it, with the image `file` and what the oscilloscope
         // said it is set to - a setting it did not say keeping the baseline's - or, with none, a new baseline of `pin` named `signal`,
         // measured in `machineState`, in `region` (where a new baseline goes: the region shown on a board with regions, else all).
+        // A deep capture gives `recording` in place of an image: its picture is drawn from that - and `reading`, what the pin reads
+        // as, where the baseline has no expected reading: one typed is never replaced (owner decisions, 2026-12-01).
         // ###########################################################################################
         public static ComponentImageEntry Captured(
             ComponentImageEntry? baseline,
@@ -78,7 +80,9 @@ namespace Handlers.Oscilloscope
             string pin,
             string signal,
             string machineState,
-            string region)
+            string region,
+            string? recording = null,
+            string? reading = null)
         {
             ArgumentNullException.ThrowIfNull(settings);
 
@@ -90,11 +94,18 @@ namespace Handlers.Oscilloscope
                 MachineState = (machineState ?? string.Empty).Trim(),
             };
 
-            return from.WithCapture(
-                file ?? string.Empty,
+            ComponentImageEntry captured = from.WithCapture(
+                recording is null ? file ?? string.Empty : string.Empty,
                 BaselineSettingWords.TimeDiv(settings.TimeDivSeconds) ?? from.TimeDiv,
                 BaselineSettingWords.VoltsDiv(settings.VoltsDivVolts) ?? from.VoltsDiv,
                 BaselineSettingWords.TriggerLevel(settings.TriggerLevelVolts) ?? from.TriggerLevelVolts);
+
+            if (!string.IsNullOrWhiteSpace(reading) && string.IsNullOrWhiteSpace(captured.ExpectedOscilloscopeReading))
+            {
+                captured = captured.WithExpectedReading(reading.Trim());
+            }
+
+            return recording is null ? captured : captured.WithRecording(recording);
         }
     }
 

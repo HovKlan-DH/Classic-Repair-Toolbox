@@ -371,6 +371,9 @@ namespace Handlers.DataHandling
         // `bytesToCome`: the draft is kept only because a file the published board LISTS is not in the
         // tree's store - a download not finished, or a sync that failed part-way. That ends by itself.
         // Bytes the published board names nowhere are the contributor's own, and no download brings them.
+        //
+        // *** A RECORDING OPTED OUT OF NEVER ARRIVES (2026-12-02) ***, so the draft's own copy answers for it: its checksum,
+        // worked out from its bytes, is the one the published board lists (IsThePublishedRecording).
         // ###########################################################################################
         private static bool StoredFilesMatchPublished(DraftStatus status, string draftFolder, out bool bytesToCome)
         {
@@ -426,6 +429,11 @@ namespace Handlers.DataHandling
                         : published.TryGetValue(relative, out BoardDocument.StoredFileRow? listed) && DataTreeLayout.IsSha256(listed.Sha256)
                             ? Path.Combine(treeRoot, DataTreeLayout.StoredFilePath(listed.Sha256, listed.Name).Replace('/', Path.DirectorySeparatorChar))
                             : string.Empty;
+
+                    if (publishedFile.Length > 0 && DraftRetirement.IsThePublishedRecording(draftFile, publishedFile, published.Values))
+                    {
+                        continue;
+                    }
 
                     if (publishedFile.Length == 0 || !DraftRetirement.SameBytes(draftFile, publishedFile))
                     {
@@ -492,6 +500,13 @@ namespace Handlers.DataHandling
 
         private static bool SamePath(string a, string b) =>
             string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+
+        // Whether `draftFile` is a recording the published board lists, its bytes not on this computer.
+        private static bool IsThePublishedRecording(string draftFile, string publishedFile, IEnumerable<BoardDocument.StoredFileRow> published) =>
+            OscilloscopeRecording.IsRecording(draftFile)
+            && !File.Exists(publishedFile)
+            && DataTreeLayout.Sha256Of(draftFile) is { } sha
+            && published.Any(file => OscilloscopeRecording.IsRecording(file.Name) && string.Equals(file.Sha256, sha, StringComparison.OrdinalIgnoreCase));
 
         private static bool SameBytes(string first, string second)
         {

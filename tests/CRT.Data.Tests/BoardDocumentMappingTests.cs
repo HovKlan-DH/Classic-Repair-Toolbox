@@ -47,6 +47,31 @@ public sealed class BoardDocumentMappingTests
         MachineState = $"{tag}.machine state",
     };
 
+    private static ComponentImageEntry Recorded(string recording) => new()
+    {
+        BoardLabel = "U8", Pin = "1", Name = "A0", File = "a.png", Recording = recording,
+    };
+
+    // ###########################################################################################
+    // A baseline's recording (2026-12-02) is a file of the board, named as the board names it, kept on a picture row too -
+    // and written only when there is one, so every board without keeps its rows line for line.
+    // ###########################################################################################
+    [Fact]
+    public void A_recording_is_carried_by_the_boards_name_for_it_and_written_only_when_there_is_one()
+    {
+        ComponentImageEntry picture = new() { BoardLabel = "U8", Name = "Top", File = "top.png", Recording = "top.crtrec" };
+        var content = new BoardContent(new BoardData { ComponentImages = [picture, Recorded("a.crtrec"), Recorded("")] }, [], []);
+
+        BoardDocument document = BoardDocumentMapping.ToDocument(content, NameOf, []);
+        Assert.Equal("name of top.crtrec", document.ComponentImages[0].Recording);
+        Assert.Equal(["name of a.crtrec", null], document.ScopeBaselines.Select(row => row.Recording));
+
+        Assert.Equal(["name of top.crtrec", "name of a.crtrec", ""], RoundTrip(content).Board.ComponentImages.Select(row => row.Recording));
+
+        string plain = DataTreeJson.Write(BoardDocumentMapping.ToDocument(new BoardContent(new BoardData { ComponentImages = [Recorded("")] }, [], []), NameOf, []));
+        Assert.DoesNotContain("\"recording\":", plain, StringComparison.Ordinal);
+    }
+
     private static BoardContent Content()
     {
         var board = new BoardData
@@ -141,8 +166,8 @@ public sealed class BoardDocumentMappingTests
             [typeof(BoardSchematicEntry)] = 11,
             // 9 since 2026-11-09: "Purpose or note" (8 since 2026-11-02: the repair notes went).
             [typeof(ComponentEntry)] = 9,
-            // 11 since 2026-11-01: where a baseline comes from went.
-            [typeof(ComponentImageEntry)] = 11,
+            // 12 since 2026-12-02: a baseline's recording.
+            [typeof(ComponentImageEntry)] = 12,
             [typeof(ComponentPinEntry)] = 5,
             // 5 since 2026-11-01: one Note in place of what to change and where the advice comes from.
             [typeof(ComponentReplacementEntry)] = 5,

@@ -28,6 +28,12 @@ namespace CRT
     // the panel. Sent, its message is emptied and the editor says when (UserSettings, so it is
     // still said after a restart); the outcome comes by mail. Sending again replaces the one still
     // waiting (the server's rule), so a corrected model just goes again.
+    //
+    // "SEND IT AS" A NEW MODEL OR AN UPDATE OF A PUBLISHED ONE (the deep capture plan, owner decision 2026-12-01: the
+    // shipped models' new values come as an own copy sent as an update, reviewed and published in place): an update goes
+    // under the published model's name, which the server already publishes in place of that model, and the Maintainer
+    // tab's card shows beside the published one ("Replaces the published model of this name"). Offered by itself only for
+    // a copy whose name says what it updates (OscilloscopeModelRules.VersionOf) - any other is picked by hand.
     // ###########################################################################################
     public partial class TabOscilloscope
     {
@@ -50,6 +56,18 @@ namespace CRT
 
         internal const string SendNoAnswer =
             "The server did not answer in time. It may have taken your model - if you hear nothing by mail, send it again.";
+
+        // "Send it as": a new model under its own name - null - or an update of each published model, in the list's order.
+        private readonly List<MainDocument.OscilloscopeRow?> thisSendAsChoices = new();
+
+        internal static string SendAsNew(MainDocument.OscilloscopeRow own) => $"A new model: {own.Brand.Trim()} {own.SeriesOrModel.Trim()}";
+
+        internal static string SendAsUpdate(MainDocument.OscilloscopeRow published) =>
+            $"An update of the published {published.Brand.Trim()} {published.SeriesOrModel.Trim()}";
+
+        internal static string UpdateNote(MainDocument.OscilloscopeRow published) =>
+            $"Sent under the name {published.Brand.Trim()} {published.SeriesOrModel.Trim()}. Once published, its values replace that " +
+            "model's for everybody - the administrator sees both side by side first.";
 
         // The Maintainer tab's sign-in, handed over by Main (ShareMaintainerSignIn) - the account
         // a model is sent with, and its address.
@@ -110,16 +128,18 @@ namespace CRT
 
         internal void NoteSuitePassedForTests(OscilloscopeEntry model) => this.NoteSuitePassed(model);
 
-        // The panel filled for the model opened (ShowModelToEdit): its words, the suite's line, the address and the name.
+        // The panel filled for the model opened (ShowModelToEdit): its words, the suite's line, what to send it as, the address
+        // and the name.
         internal void ShowSubmitPanel()
         {
-            if (this.EditedModelRow() is null)
+            if (this.EditedModelRow() is not { } own)
             {
                 return;
             }
 
             this.SubmitModelIntroText.Text = TabOscilloscope.SubmitIntro;
             this.ShowSubmitSuiteLine();
+            this.FillSendAs(own);
             this.FillSubmitAddress();
 
             if (string.IsNullOrWhiteSpace(this.SubmitModelNameTextBox.Text))
@@ -137,6 +157,38 @@ namespace CRT
 
             this.SubmitModelSuiteText.Text = passed ? TabOscilloscope.SuitePassedLine : TabOscilloscope.SuiteNotRunLine;
             this.SubmitModelSuiteText.Classes.Set("FieldProblem", !passed);
+        }
+
+        // ###########################################################################################
+        // "Send it as": a new model, or an update of any published model - the one the copy's name says it is a version of
+        // picked to start with, else a new model.
+        // ###########################################################################################
+        private void FillSendAs(MainDocument.OscilloscopeRow own)
+        {
+            IReadOnlyList<MainDocument.OscilloscopeRow> published = DataManager.PublishedScopeModels;
+            this.thisSendAsChoices.Clear();
+            this.thisSendAsChoices.Add(null);
+            this.thisSendAsChoices.AddRange(published);
+            this.SubmitModelAsComboBox.ItemsSource = this.thisSendAsChoices
+                .Select(choice => choice is null ? TabOscilloscope.SendAsNew(own) : TabOscilloscope.SendAsUpdate(choice))
+                .ToList();
+
+            MainDocument.OscilloscopeRow? version = OscilloscopeModelRules.VersionOf(own, published);
+            this.SubmitModelAsComboBox.SelectedIndex = version is null ? 0 : this.thisSendAsChoices.IndexOf(version);
+            this.ShowSendAsNote();
+        }
+
+        // The published model the panel sends the copy as an update of - null for a new model.
+        internal MainDocument.OscilloscopeRow? SendsAsUpdateOf =>
+            this.SubmitModelAsComboBox.SelectedIndex is int index && index > 0 && index < this.thisSendAsChoices.Count
+                ? this.thisSendAsChoices[index]
+                : null;
+
+        private void ShowSendAsNote()
+        {
+            MainDocument.OscilloscopeRow? updates = this.SendsAsUpdateOf;
+            this.SubmitModelAsNoteText.Text = updates is null ? string.Empty : TabOscilloscope.UpdateNote(updates);
+            this.SubmitModelAsNoteText.IsVisible = updates is not null;
         }
 
         private void FillSubmitAddress()
@@ -177,7 +229,12 @@ namespace CRT
             string message = this.SubmitModelMessageTextBox.Text?.Trim() ?? string.Empty;
             IReadOnlyDictionary<string, string> values = OscilloscopeModelValues.Of(model);
 
-            var problems = OscilloscopeModelRules.SubmissionProblems(model.Brand, model.SeriesOrModel, values, message).ToList();
+            // An update goes under the published model's name - the server publishes it in place of that one.
+            MainDocument.OscilloscopeRow named = this.SendsAsUpdateOf ?? model;
+            string vendor = named.Brand.Trim();
+            string seriesOrModel = named.SeriesOrModel.Trim();
+
+            var problems = OscilloscopeModelRules.SubmissionProblems(vendor, seriesOrModel, values, message).ToList();
 
             if (!address.IsFromAccount)
             {
@@ -202,8 +259,8 @@ namespace CRT
             // model is then taken as sent from the address - without one it was refused, and the
             // read-only box let nobody type one.
             var request = new OscilloscopeModelSubmissionRequest(
-                model.Brand.Trim(),
-                model.SeriesOrModel.Trim(),
+                vendor,
+                seriesOrModel,
                 values,
                 email,
                 name.Length == 0 ? null : name,

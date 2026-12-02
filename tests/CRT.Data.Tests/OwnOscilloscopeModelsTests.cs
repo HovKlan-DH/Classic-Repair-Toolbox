@@ -28,6 +28,17 @@ public sealed class OwnOscilloscopeModelsTests
         Assert.Equal("DOV702", Assert.Single(own).SeriesOrModel);
     }
 
+    // A value written only when filled is null while empty (a deep capture's): the same as an empty one, so a copy holding
+    // "" where the published model has none is the published model, not a version of the user's own.
+    [Fact]
+    public void A_value_never_filled_is_the_same_as_an_empty_one()
+    {
+        MainDocument.OscilloscopeRow copy = Model("Rigol", "DHO800");
+        copy.WaveformReading = "";
+
+        Assert.Empty(OwnOscilloscopeModels.Find([copy], Published));
+    }
+
     // The user may have changed a command to suit their firmware: kept as their own version.
     [Fact]
     public void A_published_model_with_a_value_changed_is_kept_as_the_user_s_version()

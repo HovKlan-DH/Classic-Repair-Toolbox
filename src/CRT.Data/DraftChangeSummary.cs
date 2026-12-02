@@ -480,6 +480,7 @@ namespace Handlers.DataHandling
         // Every file a component's row cites, with its label.
         private static IEnumerable<(string Name, string Label)> ComponentFileNames(BoardData board) =>
             board.ComponentImages.Select(row => (row.File, row.BoardLabel))
+                .Concat(board.ComponentImages.Select(row => (File: row.Recording, row.BoardLabel)))
                 .Concat(board.ComponentLocalFiles.Select(row => (row.File, row.BoardLabel)))
                 .Where(cited => !string.IsNullOrWhiteSpace(cited.File) && !string.IsNullOrWhiteSpace(cited.BoardLabel))
                 .Select(cited => (BoardFileNames.Normalise(cited.File), cited.BoardLabel.Trim()));

@@ -53,7 +53,7 @@ namespace CRT
         public bool IsNotPicked => !this.Step.IsPicked;
 
         // Whether there is a picture to see large - a capture waiting, or the baseline's.
-        public bool HasPicture => this.Waiting is not null || this.thisRow?.Committed.File is { Length: > 0 };
+        public bool HasPicture => this.Waiting is not null || (this.thisRow is { } row && ComponentImageKinds.ImageSourceOf(row.Committed).Length > 0);
 
         // Whether a capture not yet accepted shows in the line, in the baseline's place.
         public bool HasWaitingPicture => this.WaitingPicture is not null;
@@ -104,6 +104,9 @@ namespace CRT
 
         internal Task<Bitmap?>? WaitingPictureRead { get; private set; }
 
+        // The deep capture of it taken in this run - replayed while its step is captured; null for a screen, or none.
+        internal DeepTrace? Trace { get; private set; }
+
         public Bitmap? WaitingPicture => this.WaitingPictureRead is { IsCompletedSuccessfully: true } read ? read.Result : null;
 
         // Captured again in this run, from a baseline it had: the old one is shown beside it.
@@ -122,10 +125,16 @@ namespace CRT
             }
 
             this.Waiting = capture;
-            this.WaitingPictureRead = Task.Run(() => BaselineCaptureTarget.ReadPicture(capture.Path), CancellationToken.None);
+            this.Trace = capture.Trace;
+            this.WaitingPictureRead = capture.Trace is { } trace
+                ? Task.Run<Bitmap?>(() => RecordingPicture.Of(trace, WaitingPictureWidth), CancellationToken.None)
+                : Task.Run(() => BaselineCaptureTarget.ReadPicture(capture.Path), CancellationToken.None);
             this.Step.Captured();
             this.ShowPictures();
         }
+
+        // How wide a deep capture waiting is drawn for the line's thumbnail - seen large, it is drawn large.
+        private const int WaitingPictureWidth = 336;
 
         // Accepted into the draft as `file` - the waiting screen gone with it (ComponentPane.PutCaptureAsync).
         internal void Accepted(string file)
@@ -146,6 +155,7 @@ namespace CRT
 
             this.Waiting = null;
             this.WaitingPictureRead = null;
+            this.Trace = null;
         }
 
         // A capture's picture, as it waits - none for one that cannot be read.
@@ -185,7 +195,9 @@ namespace CRT
             }
 
             ComponentImageEntry? held = row?.ToEntry();
-            return BaselineSettingWords.Captured(held, capture.Settings, held?.File ?? string.Empty, this.Step.PinText, this.Step.Name, machineState, newRegion);
+            return BaselineSettingWords.Captured(
+                held, capture.Settings, held?.File ?? string.Empty, this.Step.PinText, this.Step.Name, machineState, newRegion,
+                capture.Trace is null ? null : string.Empty, capture.Reading);
         }
 
         // How the oscilloscope was set for what the line shows - a capture waiting, else its baseline: "100us, 2V, 1.25V".

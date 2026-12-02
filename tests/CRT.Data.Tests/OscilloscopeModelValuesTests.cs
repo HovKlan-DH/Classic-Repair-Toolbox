@@ -40,6 +40,35 @@ public sealed class OscilloscopeModelValuesTests
         Assert.Equal(DataTreeJson.Write(new MainDocument { Oscilloscopes = [Model()] }), DataTreeJson.Write(new MainDocument { Oscilloscopes = [back] }));
     }
 
+    // ###########################################################################################
+    // A deep capture's values are written only when filled (the deep capture plan, 2026-12-01): a model without them is
+    // written as every model was before, line for line - and an emptied one is gone again; sent, an empty one is "".
+    // ###########################################################################################
+    [Fact]
+    public void A_deep_capture_s_values_are_written_only_when_filled()
+    {
+        MainDocument.OscilloscopeRow model = Model();
+        string without = DataTreeJson.Write(new MainDocument { Oscilloscopes = [model] });
+
+        Assert.DoesNotContain("waveformReading", without);
+        Assert.Equal(string.Empty, OscilloscopeModelValues.Of(model)["memoryDepths"]);
+
+        OscilloscopeModelValues.Set(model, "waveformReading", "Rigol DS");
+        OscilloscopeModelValues.Set(model, "memoryDepths", "14k,140k");
+        string with = DataTreeJson.Write(new MainDocument { Oscilloscopes = [model] });
+
+        Assert.Contains("\"waveformReading\":\"Rigol DS\"", with);
+        Assert.Contains("\"memoryDepths\":\"14k,140k\"", with);
+        Assert.Equal("Rigol DS", DataTreeJson.ReadMain(with).Oscilloscopes[0].WaveformReading);
+
+        OscilloscopeModelValues.Set(model, "waveformReading", "");
+        OscilloscopeModelValues.Set(model, "memoryDepths", null);
+
+        Assert.Null(model.WaveformReading);
+        Assert.Equal(without, DataTreeJson.Write(new MainDocument { Oscilloscopes = [model] }));
+        Assert.Null(OscilloscopeModelValues.ToModel("Voltcraft", "DOV702", OscilloscopeModelValues.Of(model)).WaveformReading);
+    }
+
     // A name the row does not know is left out - the checks refuse it before it gets this far.
     [Fact]
     public void A_value_the_main_file_does_not_know_is_left_out()

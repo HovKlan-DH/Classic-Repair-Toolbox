@@ -143,6 +143,26 @@ namespace Handlers.DataHandling
         }
 
         // ###########################################################################################
+        // THE PUBLISHED MODEL AN OWN MODEL IS A VERSION OF, WHEN ITS NAME SAYS SO - "DS2000A (my version)" of a published
+        // "DS2000A" (Reconciled names a copy so) - which "Submit this model" offers to send it as an UPDATE of (the deep
+        // capture plan, owner decision 2026-12-01: an own copy sent as an update of the published model, reviewed and
+        // published in place). Null for any other name: an update replaces a model everybody uses, so it is offered by
+        // itself only where the name already says what it updates - any other is picked by hand.
+        // ###########################################################################################
+        public static MainDocument.OscilloscopeRow? VersionOf(MainDocument.OscilloscopeRow own, IEnumerable<MainDocument.OscilloscopeRow> published)
+        {
+            ArgumentNullException.ThrowIfNull(own);
+            ArgumentNullException.ThrowIfNull(published);
+
+            string name = own.SeriesOrModel.Trim();
+            if (!name.EndsWith(OwnOscilloscopeModels.MyVersionSuffix.Trim(), StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            string of = name[..^OwnOscilloscopeModels.MyVersionSuffix.Trim().Length].Trim();
+            return published.FirstOrDefault(model => OscilloscopeModelRules.IsNamed(model, own.Brand, of));
+        }
+
+        // ###########################################################################################
         // A new model named `vendor` + `seriesOrModel` with every command, setting and list of
         // `source` - the "similar model" it starts from. Fields this CRT does not know come along.
         // ###########################################################################################

@@ -142,7 +142,7 @@ namespace Handlers.DataHandling
 
         // The note as notes are compared (BoardDataDiffer, [RichNoteMarkup]): a note nested a level deeper is work too.
         private static string ImageKey(ComponentImageEntry row) =>
-            string.Join('\u001F', CreditSuggestions.Key(row.BoardLabel), row.Region?.Trim(), row.Pin?.Trim(), row.Name?.Trim(), row.ExpectedOscilloscopeReading?.Trim(), CreditSuggestions.Key(row.File), RichNote.NormalisedMarkup(row.Note), row.TimeDiv?.Trim(), row.VoltsDiv?.Trim(), row.TriggerLevelVolts?.Trim(), row.MachineState?.Trim());
+            string.Join('\u001F', CreditSuggestions.Key(row.BoardLabel), row.Region?.Trim(), row.Pin?.Trim(), row.Name?.Trim(), row.ExpectedOscilloscopeReading?.Trim(), CreditSuggestions.Key(row.File), RichNote.NormalisedMarkup(row.Note), row.TimeDiv?.Trim(), row.VoltsDiv?.Trim(), row.TriggerLevelVolts?.Trim(), row.MachineState?.Trim(), CreditSuggestions.Key(row.Recording));
 
         // A name or label as rows are matched by - capitals are no change.
         private static string Key(string? value) => value?.Trim().ToUpperInvariant() ?? string.Empty;

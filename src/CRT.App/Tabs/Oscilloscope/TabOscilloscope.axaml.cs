@@ -41,8 +41,13 @@ namespace CRT
         //   TabOscilloscope.ModelSubmit.cs - "Submit this model": an own model sent in for everybody
         //   TabOscilloscope.Baselines.cs   - the oscilloscope for the component pane's baselines (IBaselineScope),
         //                                   and its settings read back
-        //   TabOscilloscope.Collections.cs - the output column's two tabs, "Communication log" and "Collections" - every
-        //                                   oscilloscope collection on this computer, opened and deleted from here
+        //   TabOscilloscope.Collections.cs - the output column's tabs, "Communication log", "Collections" - every
+        //                                   oscilloscope collection on this computer, opened and deleted from here - and
+        //                                   "Deep capture test"
+        //   TabOscilloscope.DeepCaptureTest.cs - "Test deep capture": whether CRT can take a deep capture of a pin on the
+        //                                   scope connected, step by step on the "Deep capture test" screen
+        //   TabOscilloscope.DeepBaselines.cs - the live screen and the deep captures of "Capture from oscilloscope
+        //                                   pin-by-pin" (IBaselineScope), over the tab's one session
         // ###########################################################################################
 
         private double? thisLastTriggerLevelVolts;
@@ -92,6 +97,7 @@ namespace CRT
 
             this.InitializeModelEditor();
             this.InitializeCollectionsTab();
+            this.InitializeDeepCaptureTest();
         }
 
         // ###########################################################################################

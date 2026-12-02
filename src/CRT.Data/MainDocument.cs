@@ -67,6 +67,20 @@ namespace Handlers.DataHandling
             [JsonPropertyName("dumpImage")] public string DumpImage { get; set; } = string.Empty;
             [JsonPropertyName("timeDivList")] public string TimeDivList { get; set; } = string.Empty;
             [JsonPropertyName("voltsDivList")] public string VoltsDivList { get; set; } = string.Empty;
+
+            // A DEEP CAPTURE OF THE MODEL'S OWN MEMORY (the deep capture plan, 2026-12-01): the way CRT reads its trace and
+            // memory (a family CRT knows - Handlers.Oscilloscope.WaveformFamilies), the memory depths it offers with one
+            // channel on, the divisions across its screen, its fastest sample rate with one channel on, the most points one
+            // read gives, how fast it sends them, and its command forcing a trigger. Written only when filled - so every
+            // model of a main file without them is written as it always was, line for line.
+            [JsonPropertyName("waveformReading"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? WaveformReading { get; set; }
+            [JsonPropertyName("memoryDepths"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? MemoryDepths { get; set; }
+            [JsonPropertyName("screenDivisions"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ScreenDivisions { get; set; }
+            [JsonPropertyName("fastestSampleRate"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? FastestSampleRate { get; set; }
+            [JsonPropertyName("pointsPerRead"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PointsPerRead { get; set; }
+            [JsonPropertyName("readSpeed"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ReadSpeed { get; set; }
+            [JsonPropertyName("forceTrigger"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ForceTrigger { get; set; }
+
             [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
         }
     }

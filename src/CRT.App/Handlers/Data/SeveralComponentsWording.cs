@@ -107,7 +107,7 @@ namespace Handlers.DataHandling
 
         public static string Row(ComponentPinEntry row) => SeveralComponentsWording.Joined("pin " + row.Pin?.Trim(), row.Name);
 
-        public static string Row(ComponentImageEntry row) => SeveralComponentsWording.Joined(row.Name, row.File);
+        public static string Row(ComponentImageEntry row) => SeveralComponentsWording.Joined(row.Name, ComponentImageKinds.ImageSourceOf(row));
 
         public static string Row(ComponentLocalFileEntry row) => SeveralComponentsWording.Joined(row.Name, row.File);
 

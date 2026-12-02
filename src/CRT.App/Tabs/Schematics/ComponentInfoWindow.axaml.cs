@@ -85,6 +85,9 @@ namespace CRT
         private readonly List<Bitmap> _loadedBitmaps = new List<Bitmap>();
         private CancellationTokenSource? _loadCts;
 
+        // How wide a baseline's recording is drawn - a DS2202A's own screen is 800 (LoadImagesAsync).
+        private const int RecordingDrawnWidth = 1200;
+
         // How many of a component's images are decoded at once (LoadImagesAsync) - as SchematicThumbnailSet.DecodedAtOnce.
         internal static int ImagesDecodedAtOnce => Math.Clamp(Environment.ProcessorCount, 1, 4);
         private string _pinBuffer = string.Empty;
@@ -1187,7 +1190,8 @@ namespace CRT
 
         // ###########################################################################################
         // Loads component images on a background thread, then populates the gallery and main image.
-        // Entries without a File value are excluded so no empty thumbnail placeholders are shown.
+        // Entries with neither a File nor a recording are excluded so no empty thumbnail placeholders are shown; a baseline
+        // with a recording on this computer is drawn from it (RecordingPicture).
         // ###########################################################################################
         private async void LoadImagesAsync(List<ComponentImageEntry> entries, string dataRoot, string? preservePin = null)
         {
@@ -1235,9 +1239,13 @@ namespace CRT
                                     // An image attached only in a local draft (not yet synced under Data/) is
                                     // resolved via the same official-first/draft-fallback rule every other
                                     // BoardData File value now uses - see DraftFileResolver.
-                                    var fullPath = DraftFileResolver.Resolve(dataRoot, draftBoardFolder, entry.File, boardIdentity) ??
+                                    var fullPath = RecordingPicture.PathOf(entry, name => DraftFileResolver.Resolve(dataRoot, draftBoardFolder, name, boardIdentity)) ??
                                         DraftFileResolver.PathUnderDataRoot(dataRoot, entry.File);
-                                    if (File.Exists(fullPath))
+                                    if (OscilloscopeRecording.IsRecording(fullPath))
+                                    {
+                                        bitmaps[at] = RecordingPicture.OfFile(fullPath!, ComponentInfoWindow.RecordingDrawnWidth);
+                                    }
+                                    else if (File.Exists(fullPath))
                                     {
                                         bitmaps[at] = new Bitmap(fullPath);
                                         paths[at] = fullPath;

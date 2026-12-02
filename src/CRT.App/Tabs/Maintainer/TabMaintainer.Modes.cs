@@ -38,6 +38,18 @@ namespace CRT
         // entries on the Account screen (TabMaintainer.Account.cs).
         private bool thisIsAdministrator;
 
+        // The sign-in the server said it of: another account signed in since is not one until the server says so of it.
+        private string? thisAdministratorToken;
+
+        // Whether the account signed in is an administrator, by the server's own answer - for what CRT shows an administrator
+        // outside this tab (Main.ShareAdministrator). AdministratorChanged when that answer changes; a sign-in or sign-out is
+        // SignedInChanged's.
+        internal bool IsAdministratorSignedIn =>
+            this.thisIsAdministrator && this.thisSession is { } session
+            && string.Equals(session.BearerToken, this.thisAdministratorToken, StringComparison.Ordinal);
+
+        internal event Action? AdministratorChanged;
+
         // The screen on show.
         internal MaintainerMode ShownMode => this.thisMode;
 
@@ -217,9 +229,15 @@ namespace CRT
         // ###########################################################################################
         private void SetAdministrator(bool isAdministrator)
         {
+            bool before = this.IsAdministratorSignedIn;
+
             this.thisIsAdministrator = isAdministrator;
+            this.thisAdministratorToken = isAdministrator ? this.thisSession?.BearerToken : null;
             this.ShowManagementScreen(isAdministrator);
             this.ApplyModeVisibility();
+
+            if (this.IsAdministratorSignedIn != before)
+                this.AdministratorChanged?.Invoke();
         }
 
         // ###########################################################################################

@@ -163,6 +163,30 @@
 							FontSize="12"
 							Padding="4"
 							Click="OnRunFullTestSuiteClick" />
+
+					<!-- Whether CRT can take a deep capture of a pin on the scope connected, with the model's values
+					     (TabOscilloscope.DeepCaptureTest.cs) - its steps on the "Deep capture test" screen. The administrator's
+					     alone for now, as everything of a deep capture is (ShowDeepCapture). -->
+					<Button x:Name="TestDeepCaptureButton"
+							HorizontalAlignment="Stretch"
+							HorizontalContentAlignment="Center"
+							FontSize="12"
+							Padding="4"
+							Margin="0,6,0,0"
+							IsVisible="False"
+							Click="OnTestDeepCaptureClick">
+						<!-- Greyed out with the button: its words are a TextBlock's, which keep the window's text color. -->
+						<Button.Styles>
+							<Style Selector="Button:disabled > StackPanel">
+								<Setter Property="Opacity" Value="0.4" />
+							</Style>
+						</Button.Styles>
+						<StackPanel Orientation="Horizontal" Spacing="6">
+							<TextBlock Text="Test deep capture" VerticalAlignment="Center" />
+							<TextBlock Classes="AdminLock" Text="&#xf023;" />
+						</StackPanel>
+					</Button>
+
 				</StackPanel>
 
 			</Grid>
@@ -370,6 +394,15 @@
 											<TextBlock x:Name="SubmitModelSuiteText"
 													   Classes="FieldHelp"
 													   Margin="0,6,0,0" />
+											<!-- A new model, or an update of a published one sent under its name (TabOscilloscope.ModelSubmit.cs). -->
+											<TextBlock Classes="FieldLabel"
+													   Text="Send it as" />
+											<ComboBox x:Name="SubmitModelAsComboBox"
+													  HorizontalAlignment="Stretch"
+													  FontSize="12" />
+											<TextBlock x:Name="SubmitModelAsNoteText"
+													   Classes="FieldHelp"
+													   IsVisible="False" />
 											<TextBlock Classes="FieldLabel"
 													   Text="Your email address" />
 											<TextBox x:Name="SubmitModelEmailTextBox"
@@ -464,8 +497,127 @@
 										   Text="Collections"
 										   VerticalAlignment="Center" />
 							</Button>
+							<Button x:Name="DeepCaptureTestTabButton"
+									Classes="ScreenTab"
+									IsVisible="False"
+									Click="OnOutputTabClick">
+								<StackPanel Orientation="Horizontal" Spacing="6">
+									<TextBlock Classes="ScreenTabLabel"
+											   Text="Deep capture test"
+											   VerticalAlignment="Center" />
+									<TextBlock Classes="AdminLock" Text="&#xf023;" />
+								</StackPanel>
+							</Button>
 						</WrapPanel>
 					</Border>
+
+					<!-- "Deep capture test": "Test deep capture"'s steps as they end, a mark and what each found (DeepCaptureTest),
+					     the results to copy for the "Feedback" tab, and the read speed measured to keep in a model of the user's own. -->
+					<Grid Grid.Row="1"
+						  x:Name="DeepTestPanel"
+						  IsVisible="False"
+						  RowDefinitions="Auto,*,Auto"
+						  Margin="16,12,4,8">
+						<Grid.Styles>
+							<!-- A 2px top: Font Awesome's marks stand a little above the font's declared height. -->
+							<Style Selector="TextBlock.DeepTestMark">
+								<Setter Property="FontFamily" Value="{DynamicResource FontAwesomeSolid}" />
+								<Setter Property="FontSize" Value="14" />
+								<Setter Property="Padding" Value="0,2,0,0" />
+								<Setter Property="Opacity" Value="0.6" />
+							</Style>
+							<Style Selector="TextBlock.DeepTestMark.Passed">
+								<Setter Property="Foreground" Value="{DynamicResource Text_Success_Fg}" />
+								<Setter Property="Opacity" Value="1" />
+							</Style>
+							<Style Selector="TextBlock.DeepTestMark.Failed">
+								<Setter Property="Foreground" Value="{DynamicResource Text_Fail_Fg}" />
+								<Setter Property="Opacity" Value="1" />
+							</Style>
+						</Grid.Styles>
+
+						<StackPanel Grid.Row="0"
+									Spacing="4"
+									Margin="0,0,12,10">
+							<TextBlock x:Name="DeepTestHeadingText"
+									   FontWeight="SemiBold"
+									   TextWrapping="Wrap" />
+							<TextBlock x:Name="DeepTestIntroText"
+									   FontSize="12"
+									   TextWrapping="Wrap" />
+							<!-- What to do when the model's values are missing or wrong - its next step, right under what it says. -->
+							<WrapPanel x:Name="DeepTestActionsPanel"
+									   Orientation="Horizontal"
+									   ItemSpacing="6"
+									   LineSpacing="6"
+									   Margin="0,6,0,0"
+									   IsVisible="False">
+								<Button x:Name="MakeOwnCopyButton"
+										Classes="Accept"
+										Content="Make my own copy"
+										FontSize="12"
+										Padding="8,4"
+										Click="OnMakeOwnCopyClick" />
+								<Button x:Name="EditMyModelFromTestButton"
+										Content="Edit my model"
+										FontSize="12"
+										Padding="8,4"
+										Click="OnEditMyModelFromTestClick" />
+							</WrapPanel>
+						</StackPanel>
+
+						<ScrollViewer Grid.Row="1"
+									  HorizontalScrollBarVisibility="Disabled"
+									  VerticalScrollBarVisibility="Auto">
+							<ItemsControl x:Name="DeepTestStepsList"
+										  Margin="0,0,12,0">
+								<ItemsControl.ItemTemplate>
+									<DataTemplate x:DataType="local:DeepTestStepRow">
+										<Grid ColumnDefinitions="24,*"
+											  Margin="0,0,0,10">
+											<TextBlock Grid.Column="0"
+													   Classes="DeepTestMark"
+													   Classes.Passed="{Binding IsPassed}"
+													   Classes.Failed="{Binding IsFailed}"
+													   Text="{Binding Mark}" />
+											<StackPanel Grid.Column="1"
+														Spacing="2">
+												<TextBlock Text="{Binding Name}"
+														   FontWeight="SemiBold"
+														   TextWrapping="Wrap" />
+												<TextBlock Text="{Binding Detail}"
+														   IsVisible="{Binding HasDetail}"
+														   FontSize="12"
+														   TextWrapping="Wrap" />
+											</StackPanel>
+										</Grid>
+									</DataTemplate>
+								</ItemsControl.ItemTemplate>
+							</ItemsControl>
+						</ScrollViewer>
+
+						<WrapPanel Grid.Row="2"
+								   Orientation="Horizontal"
+								   ItemSpacing="6"
+								   LineSpacing="6"
+								   Margin="0,8,12,0">
+							<Button x:Name="CopyDeepTestResultsButton"
+									Content="Copy results"
+									IsVisible="False"
+									FontSize="12"
+									Padding="8,4"
+									Click="OnCopyDeepTestResultsClick" />
+							<Button x:Name="UseMeasuredReadSpeedButton"
+									Classes="Accept"
+									IsVisible="False"
+									FontSize="12"
+									Padding="8,4"
+									Click="OnUseMeasuredReadSpeedClick" />
+							<TextBlock x:Name="DeepTestCopiedText"
+									   FontSize="12"
+									   VerticalAlignment="Center" />
+						</WrapPanel>
+					</Grid>
 
 					<!-- "Collections": a card per collection, the newest made first (CollectionListing says every word). -->
 					<Grid Grid.Row="1"

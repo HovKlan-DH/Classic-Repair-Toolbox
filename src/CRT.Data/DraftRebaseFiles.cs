@@ -75,6 +75,7 @@ namespace Handlers.DataHandling
                 Components = based.Components,
                 ComponentImages = based.ComponentImages
                     .Select(row => Cites(row.File) ? DraftRebaseFiles.WithMark(row, nameof(ComponentImageEntry.File), row.File) : row)
+                    .Select(row => Cites(row.Recording) ? DraftRebaseFiles.WithMark(row, nameof(ComponentImageEntry.Recording), row.Recording) : row)
                     .ToList(),
                 ComponentHighlights = based.ComponentHighlights,
                 ComponentLocalFiles = based.ComponentLocalFiles

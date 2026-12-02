@@ -25,6 +25,35 @@ public sealed class BaselineRunPinsTests
     private static List<BaselineRunStep> Steps(IEnumerable<BaselineRunPin> pins, IReadOnlyList<ComponentImageEntry> baselines) =>
         BaselineRunPins.Lines(pins, baselines).Select(line => line.Step).ToList();
 
+    // ###########################################################################################
+    // A baseline with a recording and no image (2026-12-02) is known by its recording: its line captures it again, keeps it as the
+    // draft is read again, and follows an "Undo" of a deep capture accepted in place of an image.
+    // ###########################################################################################
+    [Fact]
+    public void A_baseline_with_a_recording_and_no_image_is_known_by_its_recording()
+    {
+        var recorded = new ComponentImageEntry { BoardLabel = "U27", Pin = "3", Name = "1Y", Recording = "Scope baseline/U27_3.crtrec" };
+        ComponentImageEntry image = Baseline("1", "1A", "Scope baseline/U27_1.png");
+        IReadOnlyList<BaselineRunPin> pins = BaselineRunPins.Of("DIP-14", Pinout, datasheet: null, [image, recorded]);
+        List<BaselineRunStep> steps = Steps(pins, [image, recorded]);
+        BaselineRunStep third = steps.Single(step => step.PinText == "3");
+        BaselineRunStep first = steps.Single(step => step.PinText == "1");
+
+        Assert.Equal(("Scope baseline/U27_3.crtrec", true), (third.OriginalFile, third.IsUpdate));
+
+        first.Captured();
+        Assert.True(first.Accepted("Scope baseline/U27_1_1A.crtrec"));
+        var deep = new ComponentImageEntry { BoardLabel = "U27", Pin = "1", Name = "1A", Recording = "Scope baseline/U27_1_1A.crtrec" };
+
+        IReadOnlyList<BaselineRunLine> after = BaselineRunPins.Follow(steps, pins, [recorded, deep]);
+        Assert.Equal(1, after.Single(line => ReferenceEquals(line.Step, first)).Row);
+        Assert.Equal(0, after.Single(line => ReferenceEquals(line.Step, third)).Row);
+        Assert.True(first.IsAccepted);
+
+        BaselineRunPins.Follow(steps, pins, [image, recorded]);
+        Assert.False(first.IsAccepted);
+    }
+
     // The case's every pin, in number order, each with what the pinout says of it - and how many baselines it has.
     [Fact]
     public void The_pins_are_the_cases_in_number_order_with_the_pinouts_names_and_directions()

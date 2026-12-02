@@ -254,7 +254,11 @@ public sealed class OpenedFilesTests
     [Fact]
     public void Every_type_the_tab_opens_is_one_the_launcher_opens()
     {
+        // An oscilloscope recording is opened by no program, so the tab opens none.
+        Assert.False(OpenedFiles.TryGetOpenName("Scope baseline/a" + Handlers.DataHandling.OscilloscopeRecording.Extension, out _));
+
         IEnumerable<string> types = Handlers.DataHandling.SubmissionFileRules.AllowedExtensions
+            .Where(type => type != Handlers.DataHandling.OscilloscopeRecording.Extension)
             .Concat([".xlsx", ".json", ".kicad_pcb", ".kicad_sch", ".kicad_pro"]);
 
         Assert.All(types, type =>

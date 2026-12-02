@@ -116,5 +116,30 @@ public sealed class BaselineSettingWordsTests
         Assert.Equal(
             ("PAL", "5", "2A", "new.png", "100us", "", "0.8V", "Running"),
             (added.Region, added.Pin, added.Name, added.File, added.TimeDiv, added.VoltsDiv, added.TriggerLevelVolts, added.MachineState));
+
+        // A deep capture: its recording, and no image - a screen captured over a recording: its image, and no recording.
+        Handlers.DataHandling.ComponentImageEntry deep = BaselineSettingWords.Captured(had, settings, "new.png", "9", "X", "Running", "PAL", "new.crtrec");
+        Assert.Equal(("", "new.crtrec", "100us", "**Ringing**"), (deep.File, deep.Recording, deep.TimeDiv, deep.Note));
+        Handlers.DataHandling.ComponentImageEntry screen = BaselineSettingWords.Captured(deep, settings, "screen.png", "9", "X", "Running", "PAL");
+        Assert.Equal(("screen.png", ""), (screen.File, screen.Recording));
+    }
+
+    // What the pin reads as, where the baseline says nothing: a reading typed is never replaced (owner decision, 2026-12-01).
+    [Theory]
+    [InlineData("", "High", "High")]
+    [InlineData("  ", "1.02272 MHz", "1.02272 MHz")]
+    [InlineData("Pulsing, 4 us high", "High", "Pulsing, 4 us high")]
+    [InlineData("", "", "")]
+    [InlineData("Low", null, "Low")]
+    public void A_captures_reading_fills_in_an_empty_expected_reading_alone(string typed, string? read, string reading)
+    {
+        var had = new Handlers.DataHandling.ComponentImageEntry { Pin = "3", File = "old.png", ExpectedOscilloscopeReading = typed };
+        var settings = new ScopeSettingsReading(0.0001, null, 0.8);
+
+        Handlers.DataHandling.ComponentImageEntry captured = BaselineSettingWords.Captured(had, settings, "", "3", "1Y", "", "", "new.crtrec", read);
+
+        Assert.Equal(reading, captured.ExpectedOscilloscopeReading);
+        Assert.Equal(("new.crtrec", "100us"), (captured.Recording, captured.TimeDiv));
+        Assert.Equal(read ?? "", BaselineSettingWords.Captured(null, settings, "", "3", "1Y", "", "", "new.crtrec", read).ExpectedOscilloscopeReading);
     }
 }

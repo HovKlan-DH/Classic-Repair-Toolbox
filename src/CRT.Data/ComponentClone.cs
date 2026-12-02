@@ -200,7 +200,7 @@ namespace Handlers.DataHandling
 
             bool Taken(string? rowLabel, string? rowRegion) => ComponentPaneEdits.IsOfComponent(rowLabel, sourceLabel) && reading.Takes(rowRegion);
 
-            return source.ComponentImages.Where(row => Taken(row.BoardLabel, row.Region)).Select(row => row.File)
+            return source.ComponentImages.Where(row => Taken(row.BoardLabel, row.Region)).SelectMany(row => new[] { row.File, row.Recording })
                 .Concat(source.ComponentLocalFiles.Where(row => Taken(row.BoardLabel, row.Region)).Select(row => row.File))
                 .Select(BoardFileNames.Normalise)
                 .Where(name => name.Length > 0)
@@ -319,6 +319,10 @@ namespace Handlers.DataHandling
             string FileHere(string? file) =>
                 string.IsNullOrWhiteSpace(file) ? string.Empty : fileNames[BoardFileNames.Normalise(file)];
 
+            // A baseline with a picture is its picture's, a recording that did not come being no loss of the row - one that
+            // is only a recording needs it.
+            bool ImageCame(ComponentImageEntry row) => FileCame(ComponentImageKinds.ImageSourceOf(row));
+
             BoardData cloned = target.WithComponentSections(
                 components: ComponentPaneEdits.ReplaceInScope(
                     target.Components,
@@ -331,8 +335,9 @@ namespace Handlers.DataHandling
                 componentImages: ComponentPaneEdits.ReplaceInScope(
                     target.ComponentImages,
                     row => Here(row.BoardLabel),
-                    source.ComponentImages.Where(row => Taken(row.BoardLabel, row.Region) && FileCame(row.File))
-                        .Select(row => row.FiledAs(own, reading.Filed(row.Region), FileHere(row.File)))
+                    source.ComponentImages.Where(row => Taken(row.BoardLabel, row.Region) && ImageCame(row))
+                        .Select(row => row.FiledAs(own, reading.Filed(row.Region), FileHere(row.File))
+                            .WithRecording(FileCame(row.Recording) ? FileHere(row.Recording) : string.Empty))
                         .ToList()),
                 componentLocalFiles: ComponentPaneEdits.ReplaceInScope(
                     target.ComponentLocalFiles,

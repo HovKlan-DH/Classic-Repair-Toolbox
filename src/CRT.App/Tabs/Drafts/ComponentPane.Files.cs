@@ -305,7 +305,7 @@ namespace CRT
 
             if (row is ComponentPaneBaselineRow baseline)
             {
-                return (baseline.File, baseline.Name);
+                return (baseline.File.Length > 0 ? baseline.File : baseline.Recording, baseline.Name);
             }
 
             return row is ComponentPaneBoardFileRow boardFile ? (boardFile.File, boardFile.Name) : null;
@@ -426,7 +426,7 @@ namespace CRT
             foreach (ComponentPaneBaselineRow row in this.thisBaselines)
             {
                 ComponentImageEntry wanted = row.ToEntry();
-                string? problem = ComponentPaneWording.BaselineProblem(wanted.Pin, wanted.Name, wanted.File);
+                string? problem = ComponentPaneWording.BaselineProblem(wanted.Pin, wanted.Name, ComponentImageKinds.ImageSourceOf(wanted));
 
                 row.Problem = problem is null ? string.Empty : ComponentPaneWording.BaselineHeldBack(problem);
                 rows.Add(problem is null ? wanted : row.Committed);
@@ -907,6 +907,9 @@ namespace CRT
             await this.AddToDraftAsync(path, name, () =>
             {
                 row.File = name;
+
+                // Another picture is another capture: the recording was of the one before.
+                row.Recording = string.Empty;
                 row.Thumbnail = null;
                 this.CommitBaselines();
             });
@@ -1141,7 +1144,7 @@ namespace CRT
 
             IEnumerable<IComponentPaneThumbnailRow> rows = this.thisBaselines.Cast<IComponentPaneThumbnailRow>().Concat(this.thisPictures);
 
-            foreach (IComponentPaneThumbnailRow row in rows.Where(row => row.Thumbnail is null && row.File.Length > 0))
+            foreach (IComponentPaneThumbnailRow row in rows.Where(row => row.Thumbnail is null && (row.File.Length > 0 || row.Recording.Length > 0)))
             {
                 this.TrackPreviewLoad(this.LoadThumbnailAsync(row, dataRoot, draftFolder, identity));
             }
@@ -1150,12 +1153,13 @@ namespace CRT
         private async Task LoadThumbnailAsync(IComponentPaneThumbnailRow row, string dataRoot, string draftFolder, string identity)
         {
             string file = row.File;
+            string recording = row.Recording;
             int generation = this.thisImages.Generation;
             Func<string, Task>? decoded = this.ImageDecodedForTests;
 
             (string? path, string? key) = await Task.Run(() =>
             {
-                string? found = DraftFileResolver.Resolve(dataRoot, draftFolder, file, identity);
+                string? found = RecordingPicture.PathOf(file, recording, name => DraftFileResolver.Resolve(dataRoot, draftFolder, name, identity));
                 return (found, PaneImageCache.KeyOf(found, ComponentPane.ThumbnailWidth));
             });
 
@@ -1177,15 +1181,22 @@ namespace CRT
             }
 
             // Not for a row of a component or board shown before (the cache let go since).
-            if (generation == this.thisImages.Generation && string.Equals(row.File, file, StringComparison.Ordinal))
+            if (generation == this.thisImages.Generation &&
+                string.Equals(row.File, file, StringComparison.Ordinal) &&
+                string.Equals(row.Recording, recording, StringComparison.Ordinal))
             {
                 row.Thumbnail = image.Bitmap;
             }
         }
 
-        // A picture decoded small - null for one that is not there or cannot be read.
+        // A picture decoded small - a recording drawn small - null for one that is not there or cannot be read.
         private static Bitmap? DecodeThumbnail(string? path)
         {
+            if (OscilloscopeRecording.IsRecording(path))
+            {
+                return RecordingPicture.OfFile(path!, ComponentPane.ThumbnailWidth);
+            }
+
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || !ContributionPackaging.IsDisplayableImageFile(path))
             {
                 return null;
@@ -1209,6 +1220,9 @@ namespace CRT
     internal interface IComponentPaneThumbnailRow
     {
         string File { get; }
+
+        // Its recording, which its picture is drawn from where it is on this computer - "" without one.
+        string Recording { get; }
 
         Bitmap? Thumbnail { get; set; }
     }
@@ -1234,6 +1248,9 @@ namespace CRT
         private bool thisCaptureOffered;
 
         public ComponentImageEntry Committed { get; set; } = new();
+
+        // Its recording (OscilloscopeRecording), which the pane keeps as it was read.
+        public string Recording { get; set; } = string.Empty;
 
         // "Capture again" offered - while the "Oscilloscope" tab has a session (ComponentPane.ShowCaptureOffer).
         public bool CaptureOffered
@@ -1285,7 +1302,7 @@ namespace CRT
 
         // The draft's baseline lacks its pin, its signal name or its image - an error Submit stops on,
         // typed in the table or held back here (baseline.required_empty).
-        public bool LacksWhatItNeeds => ComponentPaneWording.BaselineProblem(this.Committed.Pin, this.Committed.Name, this.Committed.File) is not null;
+        public bool LacksWhatItNeeds => ComponentPaneWording.BaselineProblem(this.Committed.Pin, this.Committed.Name, ComponentImageKinds.ImageSourceOf(this.Committed)) is not null;
 
         // A pin the component's case does not have - an error, marked on its box (ShowPinProblems).
         public string PinProblem => this.thisPinProblem;
@@ -1327,9 +1344,10 @@ namespace CRT
             MachineState = row.MachineState ?? string.Empty,
             Note = row.Note ?? string.Empty,
             File = row.File ?? string.Empty,
+            Recording = row.Recording ?? string.Empty,
 
             // Said as it is shown, not only once a commit holds an edit back: its tab is marked already.
-            Problem = ComponentPaneWording.BaselineProblem(row.Pin, row.Name, row.File) is { } problem
+            Problem = ComponentPaneWording.BaselineProblem(row.Pin, row.Name, ComponentImageKinds.ImageSourceOf(row)) is { } problem
                 ? ComponentPaneWording.BaselineHeldBack(problem)
                 : string.Empty,
         };
@@ -1346,6 +1364,7 @@ namespace CRT
             VoltsDiv = this.thisVoltsDiv,
             TriggerLevelVolts = this.thisTriggerLevel,
             MachineState = this.thisMachineState,
+            Recording = this.Recording,
         };
     }
 
@@ -1395,6 +1414,8 @@ namespace CRT
 
         public string File { get => this.thisFile; set => this.Set(ref this.thisFile, value ?? string.Empty); }
 
+        public string Recording => this.thisRead.Recording;
+
         public Bitmap? Thumbnail
         {
             get => this.thisThumbnail;
@@ -1429,6 +1450,7 @@ namespace CRT
             VoltsDiv = this.thisRead.VoltsDiv,
             TriggerLevelVolts = this.thisRead.TriggerLevelVolts,
             MachineState = this.thisRead.MachineState,
+            Recording = this.thisRead.Recording,
         };
     }
 

@@ -49,6 +49,22 @@ public sealed class OscilloscopeModelRulesTests
         Assert.Null(OscilloscopeModelRules.NameProblem("Rigol", "DS1054Z", [Model("Rigol", "DS1000Z"), Model("Siglent", "DS1054Z")]));
     }
 
+    // "Submit this model" offers to send a copy as an update of the published model only where its name says which -
+    // "(my version)" of a published name, capitals and spaces aside; any other name is a new model unless picked by hand.
+    [Theory]
+    [InlineData("Rigol", "DS2000A (my version)", "DS2000A")]
+    [InlineData("rigol", " ds2000a  (MY VERSION) ", "DS2000A")]
+    [InlineData("Rigol", "DS2000A", null)]
+    [InlineData("Rigol", "DS2000A deep", null)]
+    [InlineData("Siglent", "DS2000A (my version)", null)]
+    [InlineData("Rigol", "DS9999 (my version)", null)]
+    public void An_own_model_is_a_version_of_the_published_one_its_name_says(string vendor, string model, string? of)
+    {
+        MainDocument.OscilloscopeRow[] published = [Model("Rigol", "DS2000A"), Model("Rigol", "DS1000Z")];
+
+        Assert.Equal(of, OscilloscopeModelRules.VersionOf(Model(vendor, model), published)?.SeriesOrModel);
+    }
+
     [Fact]
     public void A_copy_takes_every_value_of_the_model_it_starts_from_under_its_own_name()
     {

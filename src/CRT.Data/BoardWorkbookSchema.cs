@@ -132,6 +132,9 @@ namespace Handlers.DataHandling
             string.Equals(column, BoardWorkbookSchema.ColDescription, StringComparison.Ordinal) ? BoardWorkbookSchema.DescriptionHeading : column;
 
         public const string ColMachineState = "Machine state";
+
+        // A baseline's recording (2026-12-02; OscilloscopeRecording).
+        public const string ColRecording = "Recording";
         public const string ColDirection = "Direction";
         public const string ColKind = "Kind";
 
@@ -242,7 +245,8 @@ namespace Handlers.DataHandling
                 BoardWorkbookSchema.ColTimeDiv,
                 BoardWorkbookSchema.ColVoltsDiv,
                 BoardWorkbookSchema.ColTriggerLevelVolts,
-                BoardWorkbookSchema.ColMachineState
+                BoardWorkbookSchema.ColMachineState,
+                BoardWorkbookSchema.ColRecording
             ],
             [
                 BoardWorkbookSchema.ColBoardLabel,
@@ -421,7 +425,8 @@ namespace Handlers.DataHandling
                     (BoardWorkbookSchema.ColTimeDiv, entry.TimeDiv),
                     (BoardWorkbookSchema.ColVoltsDiv, entry.VoltsDiv),
                     (BoardWorkbookSchema.ColTriggerLevelVolts, entry.TriggerLevelVolts),
-                    (BoardWorkbookSchema.ColMachineState, entry.MachineState)))];
+                    (BoardWorkbookSchema.ColMachineState, entry.MachineState),
+                    (BoardWorkbookSchema.ColRecording, entry.Recording)))];
             }
 
             if (sheet.SheetName == BoardWorkbookSchema.SheetComponentPins)
@@ -586,7 +591,8 @@ namespace Handlers.DataHandling
                 TimeDiv = Val(r, BoardWorkbookSchema.ColTimeDiv),
                 VoltsDiv = Val(r, BoardWorkbookSchema.ColVoltsDiv),
                 TriggerLevelVolts = Val(r, BoardWorkbookSchema.ColTriggerLevelVolts),
-                MachineState = Val(r, BoardWorkbookSchema.ColMachineState)
+                MachineState = Val(r, BoardWorkbookSchema.ColMachineState),
+                Recording = Val(r, BoardWorkbookSchema.ColRecording)
             }).ToList();
 
         public static List<ComponentPinEntry> MapComponentPins(IEnumerable<IReadOnlyDictionary<string, string>> rows)

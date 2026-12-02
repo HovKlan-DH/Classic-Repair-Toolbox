@@ -25,11 +25,11 @@ namespace Handlers.DataHandling
         }
 
         // ###########################################################################################
-        // An image with no File cannot be shown, whatever else it declares.
+        // An image with neither a File nor a recording it is drawn from cannot be shown, whatever else it declares.
         // ###########################################################################################
         public static bool HasDisplayableImageFile(ComponentImageEntry image)
         {
-            return !string.IsNullOrWhiteSpace(image.File);
+            return !string.IsNullOrWhiteSpace(ComponentImageKinds.ImageSourceOf(image));
         }
 
         // ###########################################################################################

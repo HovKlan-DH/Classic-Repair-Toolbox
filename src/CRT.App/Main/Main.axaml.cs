@@ -293,6 +293,7 @@ namespace CRT
                 boardId => UserSettings.MaintainerLastBoardId = boardId);
             this.TabMaintainer.UseTabBadge(() => this.MaintainerTabBadgeCanBeSeen, this.ShowMaintainerTabBadge);
             this.TabMaintainer.SignedInChanged += this.ShareMaintainerSignIn;
+            this.TabMaintainer.AdministratorChanged += this.ShareAdministrator;
             this.WireAccountWindow();
 
             // The "Oscilloscope" tab's "Collections" list (Main.Collections.cs).

@@ -77,8 +77,13 @@ namespace Handlers.DataHandling
         // scope baseline's or a component picture's `source` went, and api-revision-2.txt was brought in line
         // rather than the number raised. Server 8.0.0. The same on 2026-11-02, by the same decision: a
         // component's `repairNotes` went. Server 9.0.0.
+        //
+        // *** 3 SINCE 2026-12-02 - A BASELINE'S RECORDING, RAISED BY HAND *** (owner decision, asked: "yes", when the first baseline
+        // with a recording and no image is published - CRT 4.1 makes them). A CRT 4.0 knows no recordings: its rows and file list
+        // carry none, and a submission is the board's whole intended state, so it would take every recording off a board it
+        // changes one word of - and its own checks refuse a baseline with no image. Server 21.0.0.
         // ###########################################################################################
-        public const int ApiRevision = 2;
+        public const int ApiRevision = 3;
 
         // The header the review and submission clients send ApiRevision in.
         public const string ApiRevisionHeader = "X-CRT-Api-Revision";

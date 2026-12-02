@@ -30,12 +30,14 @@ public sealed class WaitingCapturesTests : IDisposable
         var now = new DateTime(2026, 11, 21, 12, 0, 0, DateTimeKind.Utc);
         string old = this.Write("0123456789abcdef0123456789abcdef.png", now.AddDays(-2));
         string recent = this.Write("fedcba9876543210fedcba9876543210.png", now.AddHours(-1));
+        string recording = this.Write("0123456789abcdef0123456789abcdea.crtrec", now.AddDays(-2));
         string other = this.Write("notes.png", now.AddDays(-30));
         string notPng = this.Write("0123456789abcdef0123456789abcdee.txt", now.AddDays(-30));
 
-        Assert.Equal(1, WaitingCaptures.Sweep(this.Captures, now, WaitingCaptures.SweptAfter));
+        Assert.Equal(2, WaitingCaptures.Sweep(this.Captures, now, WaitingCaptures.SweptAfter));
 
         Assert.False(File.Exists(old));
+        Assert.False(File.Exists(recording));
         Assert.True(File.Exists(recent));
         Assert.True(File.Exists(other));
         Assert.True(File.Exists(notPng));

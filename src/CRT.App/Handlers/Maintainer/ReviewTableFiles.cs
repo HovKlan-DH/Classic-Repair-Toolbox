@@ -88,6 +88,8 @@ namespace Handlers.MaintainerHandling
         // These are a contributor's bytes; nothing else can arrive in a submission, and nothing else
         // is opened from one.
         //
+        // *** BUT AN OSCILLOSCOPE RECORDING *** - no program opens one (2026-12-02).
+        //
         // *** A WEB PAGE OPENS AS TEXT. *** Opened as .html it would run whatever script the
         // contributor put in it, in the maintainer's browser. Saved as .txt, it is read, which is
         // what a review needs.
@@ -102,7 +104,7 @@ namespace Handlers.MaintainerHandling
             string name = Path.GetFileName((path ?? string.Empty).Replace('\\', '/').Split('/').Last()).Trim();
             string extension = Path.GetExtension(name);
 
-            if (name.Length == 0 || !SubmissionFileRules.AllowedExtensions.Contains(extension))
+            if (name.Length == 0 || !SubmissionFileRules.AllowedExtensions.Contains(extension) || OscilloscopeRecording.IsRecording(name))
                 return false;
 
             foreach (char invalid in Path.GetInvalidFileNameChars())

@@ -170,6 +170,10 @@ namespace Handlers.DataHandling
             [JsonPropertyName("machineState"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
             public string? MachineState { get; set; }
 
+            // A baseline's recording (2026-12-02; OscilloscopeRecording) - written only when filled.
+            [JsonPropertyName("recording"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public string? Recording { get; set; }
+
             [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
         }
 
@@ -190,6 +194,10 @@ namespace Handlers.DataHandling
             // CRT 4.0's own (2026-10-25): what the machine was doing - written only when filled.
             [JsonPropertyName("machineState"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
             public string? MachineState { get; set; }
+
+            // A baseline's recording (2026-12-02; OscilloscopeRecording) - written only when filled.
+            [JsonPropertyName("recording"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public string? Recording { get; set; }
 
             [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
         }

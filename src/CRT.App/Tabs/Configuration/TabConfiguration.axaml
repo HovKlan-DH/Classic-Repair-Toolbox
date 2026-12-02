@@ -179,6 +179,10 @@
 					  Content="{x:Static data:ConfigurationWording.BetaSourceCheckBox}"
 					  ToolTip.Tip="BETA data is newly approved data that has not been released to everybody yet. Check this to try your own submission after a maintainer has approved it, then uncheck it to go back to the stable source" />
 
+			<CheckBox x:Name="DownloadRecordingsCheckBox"
+					  Content="{x:Static data:ConfigurationWording.DownloadRecordingsCheckBox}"
+					  ToolTip.Tip="A recording is an oscilloscope baseline's points themselves, which its image is drawn from. A board can have hundreds of megabytes of them - uncheck this to download none. What is on this computer already stays" />
+
 			<CheckBox x:Name="AllowDeletionOfOrphanAndNonUsedFilesCheckBox"
 					  Content="Delete orphan and non-used files"
 					  IsEnabled="False" />

@@ -564,19 +564,39 @@ namespace Handlers.DataHandling
             if (!scope.SkipsAny)
                 return null;
 
+            List<BoardDocument.StoredFileRow> named = DataManager.FilesNamedIn(scope, dataRoot, out string? unread);
+
+            if (unread is not null)
+            {
+                Logger.Info($"Every stored file is checked: {unread}");
+                return null;
+            }
+
             var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (BoardDocument.StoredFileRow file in named.Where(file => DataTreeLayout.IsSha256(file.Sha256)))
+            {
+                wanted.Add(DataTreeLayout.StoredFilePath(file.Sha256, file.Name));
+            }
+
+            return wanted;
+        }
+
+        // ###########################################################################################
+        // Every file the board files a check downloads and the drafts' name - with `unread` why some of them could not be
+        // told, null when all were. Read from disk - call it off the UI thread.
+        // ###########################################################################################
+        private static List<BoardDocument.StoredFileRow> FilesNamedIn(DataSyncScope scope, string dataRoot, out string? unread)
+        {
+            var named = new List<BoardDocument.StoredFileRow>();
+            unread = null;
 
             foreach (string boardFile in scope.BoardFiles)
             {
-                string path = Path.Combine(dataRoot, boardFile);
-
-                if (DraftFiles.ListedIn(path) is not { } listed)
-                {
-                    Logger.Info($"Every stored file is checked: the board file [{boardFile}] could not be read to tell which it names");
-                    return null;
-                }
-
-                DataManager.AddStoredFiles(wanted, listed.Values);
+                if (DraftFiles.ListedIn(Path.Combine(dataRoot, boardFile)) is { } listed)
+                    named.AddRange(listed.Values);
+                else
+                    unread = $"the board file [{boardFile}] could not be read to tell which it names";
             }
 
             string draftsRoot = DraftManager.DraftsRoot;
@@ -590,28 +610,41 @@ namespace Handlers.DataHandling
                         if (DraftFolderLayout.IsInBookkeepingFolder(Path.GetRelativePath(draftsRoot, boardFile).Replace('\\', '/')))
                             continue;
 
-                        if (DraftFiles.ListedIn(boardFile) is not { } listed)
-                            return null;
-
-                        DataManager.AddStoredFiles(wanted, listed.Values);
+                        if (DraftFiles.ListedIn(boardFile) is { } listed)
+                            named.AddRange(listed.Values);
+                        else
+                            unread = $"the draft's board file [{boardFile}] could not be read to tell which it names";
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    Logger.Warning($"Every stored file is checked: the drafts could not be read - [{ex.Message}]");
-                    return null;
+                    unread = $"the drafts could not be read - [{ex.Message}]";
                 }
             }
 
-            return wanted;
+            return named;
         }
 
-        private static void AddStoredFiles(HashSet<string> wanted, IEnumerable<BoardDocument.StoredFileRow> files)
+        // ###########################################################################################
+        // The oscilloscope recordings of the boards a check downloads, and of the drafts (RecordingDownloads) - none while "Download
+        // oscilloscope recordings" is unchecked. The last of a check: they are the many megabytes, and a board is shown
+        // without them. A board file that cannot be read brings none of its own.
+        // ###########################################################################################
+        private static async Task<int> SyncRecordingsAsync(
+            List<DataFileEntry> manifest,
+            DataSyncScope scope,
+            string dataRoot,
+            Action<string>? onStatus,
+            Action<string>? onFile)
         {
-            foreach (BoardDocument.StoredFileRow file in files.Where(file => DataTreeLayout.IsSha256(file.Sha256)))
-            {
-                wanted.Add(DataTreeLayout.StoredFilePath(file.Sha256, file.Name));
-            }
+            if (!UserSettings.DownloadOscilloscopeRecordings)
+                return 0;
+
+            List<DataFileEntry> recordings = await Task.Run(() => RecordingDownloads.Of(manifest, DataManager.FilesNamedIn(scope, dataRoot, out _)));
+
+            return recordings.Count == 0
+                ? 0
+                : await OnlineServices.SyncFilesAsync(recordings, dataRoot, filter: null, onStatus, onFile, label: "oscilloscope recordings");
         }
 
         // ###########################################################################################
@@ -666,7 +699,9 @@ namespace Handlers.DataHandling
 
                 if (behind ||
                     DraftFiles.ListedIn(Path.Combine(dataRoot, boardFile)) is not { } listed ||
-                    listed.Values.Any(file => DataTreeLayout.IsSha256(file.Sha256) && !File.Exists(Path.Combine(dataRoot, DataTreeLayout.StoredFilePath(file.Sha256, file.Name)))))
+                    listed.Values.Any(file => DataTreeLayout.IsSha256(file.Sha256) &&
+                                              !OscilloscopeRecording.IsRecording(file.Name) &&
+                                              !File.Exists(Path.Combine(dataRoot, DataTreeLayout.StoredFilePath(file.Sha256, file.Name)))))
                 {
                     missing.Add(entry);
                 }
@@ -700,13 +735,15 @@ namespace Handlers.DataHandling
             IReadOnlySet<string>? storedWanted = await Task.Run(() => DataManager.StoredFilesToSync(scope, dataRoot));
             await DataManager.NoteSkippedBoardsBehindAsync(manifest, scope, dataRoot);
 
-            return await OnlineServices.SyncFilesAsync(
+            int changed = await OnlineServices.SyncFilesAsync(
                 manifest,
                 dataRoot,
                 file => DataSyncScope.DownloadsInBackground(thisNormalizeRelativePath(file), DataManager.IsListFile, storedWanted),
                 onStatus,
                 onFile,
                 label: "remaining data files");
+
+            return changed + await DataManager.SyncRecordingsAsync(manifest, scope, dataRoot, onStatus, onFile);
         }
 
         // ###########################################################################################
@@ -884,6 +921,7 @@ namespace Handlers.DataHandling
                 label: "remaining data files");
 
             changedCount += remainingChangedCount;
+            changedCount += await DataManager.SyncRecordingsAsync(manifest, scope, dataRoot, ReportStatus, ReportBoardFile);
 
             if (anyExcelChanged)
             {

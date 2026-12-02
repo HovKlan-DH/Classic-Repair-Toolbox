@@ -145,9 +145,24 @@
 
 		<!-- What it is for, and whether the oscilloscope is there. -->
 		<StackPanel Grid.Row="0" Margin="16,12,16,8" Spacing="6">
-			<Grid ColumnDefinitions="*,Auto">
+			<Grid ColumnDefinitions="*,Auto,Auto">
 				<TextBlock x:Name="ComponentText" Grid.Column="0" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
-				<StackPanel x:Name="ScopeConnectedPanel" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+				<!-- Offered to the administrator alone for now (IBaselineScope.DeepCapture), so it carries the padlock. -->
+				<StackPanel x:Name="DeepCapturePanel" Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="0,0,24,0" VerticalAlignment="Center" IsVisible="False">
+					<CheckBox x:Name="DeepCaptureCheckBox"
+							  Content="Deep capture"
+							  IsChecked="True"
+							  MinHeight="0"
+							  VerticalAlignment="Center"
+							  ToolTip.Tip="Show the oscilloscope live, and capture its memory as a recording - unchecked, its screen is captured as a picture" />
+					<TextBlock Classes="AdminLock" Text="&#xf023;" VerticalAlignment="Center" />
+					<Button x:Name="RunButton"
+							Margin="8,0,0,0"
+							Content="Start automatic run"
+							ToolTip.Tip="Go round the picked pins with the probe alone: touch the pin shown, hold it until the two rising tones, lift it - accepted, and on to the next"
+							Click="OnRunClick" />
+				</StackPanel>
+				<StackPanel x:Name="ScopeConnectedPanel" Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
 					<Ellipse Width="10" Height="10" Fill="{DynamicResource Button_Ok_Bg}" VerticalAlignment="Center" />
 					<TextBlock x:Name="ScopeConnectedText" VerticalAlignment="Center" />
 				</StackPanel>
@@ -213,9 +228,9 @@
 										   PointerPressed="OnThumbnailPressed"
 										   PointerMoved="OnPicturePointerMoved"
 										   PointerExited="OnPicturePointerExited">
-										<Image Source="{Binding Row.Thumbnail}" Stretch="Uniform" IsVisible="{Binding !HasWaitingPicture}" />
+										<Image Source="{Binding Row.Thumbnail}" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" IsVisible="{Binding !HasWaitingPicture}" />
 										<!-- A capture not yet accepted, in the baseline's place. -->
-										<Image Source="{Binding WaitingPicture}" Stretch="Uniform" IsVisible="{Binding HasWaitingPicture}" />
+										<Image Source="{Binding WaitingPicture}" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" IsVisible="{Binding HasWaitingPicture}" />
 									</Panel>
 								</Border>
 								<StackPanel Grid.Column="4" VerticalAlignment="Center" Spacing="1">
@@ -248,7 +263,7 @@
 						BorderBrush="{DynamicResource Form_Border}"
 						BorderThickness="0,1,0,0">
 					<Grid ColumnDefinitions="*,Auto">
-						<StackPanel x:Name="ActionBar" Grid.Column="0" Orientation="Horizontal" Spacing="6">
+						<WrapPanel x:Name="ActionBar" Grid.Column="0" Margin="0,0,6,0" ItemSpacing="6" LineSpacing="6">
 							<!-- Plain, as the pane's "Capture again": a capture changes nothing in the draft until it is accepted (code
 							     review, 2026-11-21) - green is "Accept and continue to next pin"'s. -->
 							<Button x:Name="CaptureButton"
@@ -264,7 +279,7 @@
 									Content="Accept and continue to next pin"
 									ToolTip.Tip="Accept the capture of the pin shown, and go on to the next picked pin not accepted yet (Right)"
 									Click="OnAcceptClick" />
-						</StackPanel>
+						</WrapPanel>
 						<!-- Set apart at the far end: it ends the round (owner request, 2026-11-20) - asking first about a capture not
 						     yet accepted. -->
 						<Button x:Name="CloseCaptureButton"
@@ -299,7 +314,24 @@
 					</Grid>
 				</Border>
 
-				<Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto,Auto">
+				<!-- A deep capture's steps - waiting for the trigger, filling, reading. Over the bar, which stays put. -->
+				<Border x:Name="DeepNotice" DockPanel.Dock="Bottom" Classes="Notice" Margin="0,0,0,8" IsVisible="False">
+					<Grid ColumnDefinitions="Auto,*,Auto">
+						<TextBlock Grid.Column="0" Classes="NoticeIcon" Text="&#xf05a;" />
+						<TextBlock x:Name="DeepNoticeText" Grid.Column="1" Classes="NoticeText" VerticalAlignment="Center" />
+						<Button x:Name="CancelDeepButton"
+								Grid.Column="2"
+								Margin="6,0,0,0"
+								Content="Cancel capture"
+								ToolTip.Tip="Stop this capture - the oscilloscope is put back as it was (Escape)"
+								Click="OnCancelDeepClick" />
+					</Grid>
+				</Border>
+
+				<!-- As high as the room, its pictures taking what the rest leaves - and scrolled once the window is too low for it all
+				     (FitPinColumn): the dials and a wrapped line lay over each other at the window's smallest. -->
+				<ScrollViewer x:Name="PinScroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+				<Grid x:Name="PinGrid" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto,Auto,Auto">
 					<Border x:Name="NextBorder"
 							Grid.Row="0"
 							Margin="0,0,0,8"
@@ -341,7 +373,7 @@
 
 					<!-- The pictures, as tall as the window allows: the baseline alone, or - captured again - the old one framed beside
 					     the new capture. -->
-					<Panel Grid.Row="5" MinHeight="120" Margin="0,0,0,10">
+					<Panel x:Name="PicturesPanel" Grid.Row="5" MinHeight="120" Margin="0,0,0,10">
 						<Border x:Name="SingleFrame" Classes="PictureFrame">
 							<DockPanel>
 								<Border x:Name="SingleHeader" Classes="PictureHeader" DockPanel.Dock="Top">
@@ -363,8 +395,9 @@
 							</DockPanel>
 						</Border>
 
-						<Grid x:Name="ComparePanel" ColumnDefinitions="*,12,*" IsVisible="False">
-							<Border x:Name="OldFrame" Grid.Column="0" Classes="PictureFrame Old">
+						<!-- Two pictures side by side - or the oscilloscope's screen twice as wide as the baseline beside it (ShowBesides). -->
+						<Grid x:Name="ComparePanel" ColumnDefinitions="*,*,*,12,*,*,*" IsVisible="False">
+							<Border x:Name="OldFrame" Grid.Column="0" Grid.ColumnSpan="3" Classes="PictureFrame Old">
 								<DockPanel>
 									<Border x:Name="OldHeader" Classes="PictureHeader Old" DockPanel.Dock="Top">
 										<TextBlock x:Name="OldHeaderText" />
@@ -375,7 +408,7 @@
 										   PointerPressed="OnOldPicturePressed"
 										   PointerMoved="OnPicturePointerMoved"
 										   PointerExited="OnPicturePointerExited">
-										<Image x:Name="OldImage" Stretch="Uniform" />
+										<Image x:Name="OldImage" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
 										<TextBlock x:Name="NoOldImageText"
 												   Classes="Small"
 												   HorizontalAlignment="Center"
@@ -384,7 +417,7 @@
 									</Panel>
 								</DockPanel>
 							</Border>
-							<Border x:Name="NewFrame" Grid.Column="2" Classes="PictureFrame">
+							<Border x:Name="NewFrame" Grid.Column="4" Grid.ColumnSpan="3" Classes="PictureFrame">
 								<DockPanel>
 									<Border x:Name="NewHeader" Classes="PictureHeader" DockPanel.Dock="Top">
 										<TextBlock x:Name="NewHeaderText" />
@@ -396,25 +429,66 @@
 										   PointerMoved="OnPicturePointerMoved"
 										   PointerExited="OnPicturePointerExited">
 										<Image x:Name="NowImage" Stretch="Uniform" />
+										<!-- The oscilloscope live, or a deep capture replayed. -->
+										<local:VirtualScopeView x:Name="ScreenView" IsVisible="False" />
 									</Panel>
 								</DockPanel>
 							</Border>
 						</Grid>
 					</Panel>
 
+					<!-- The screen's dials and readings: on the oscilloscope while live, on the replay while a deep capture is replayed. -->
+					<Grid x:Name="DeepPanel"
+						  Grid.Row="6"
+						  Margin="0,0,0,10"
+						  ColumnDefinitions="Auto,14,Auto,14,Auto,20,*"
+						  IsVisible="False">
+						<StackPanel Grid.Column="0" Spacing="2">
+							<TextBlock Classes="Small" Text="Trigger level" HorizontalAlignment="Center" />
+							<local:ScopeDial x:Name="TriggerDial" Width="52" Height="52" HorizontalAlignment="Center" />
+							<TextBlock x:Name="TriggerDialText" FontWeight="Bold" HorizontalAlignment="Center" />
+						</StackPanel>
+						<StackPanel Grid.Column="2" Spacing="2">
+							<TextBlock Classes="Small" Text="T/DIV" HorizontalAlignment="Center" />
+							<local:ScopeDial x:Name="TimeDial" Width="52" Height="52" HorizontalAlignment="Center" />
+							<TextBlock x:Name="TimeDialText" FontWeight="Bold" HorizontalAlignment="Center" />
+						</StackPanel>
+						<StackPanel Grid.Column="4" Spacing="2">
+							<TextBlock Classes="Small" Text="V/DIV" HorizontalAlignment="Center" />
+							<local:ScopeDial x:Name="VoltsDial" Width="52" Height="52" HorizontalAlignment="Center" />
+							<TextBlock x:Name="VoltsDialText" FontWeight="Bold" HorizontalAlignment="Center" />
+						</StackPanel>
+						<StackPanel Grid.Column="6" Spacing="4" VerticalAlignment="Center">
+							<TextBlock x:Name="ReadingText" FontSize="14" FontWeight="Bold" TextWrapping="Wrap" />
+							<TextBlock x:Name="ReadingNumbersText" Classes="Small" />
+							<TextBlock x:Name="ScreenLineText" Classes="Small" IsVisible="False" />
+							<WrapPanel ItemSpacing="6" LineSpacing="6">
+								<Button x:Name="AsCapturedButton" Content="As captured" IsVisible="False" Click="OnAsCapturedClick" />
+								<Button x:Name="PauseReplayButton"
+										Content="Pause"
+										MinWidth="70"
+										HorizontalContentAlignment="Center"
+										IsVisible="False"
+										Click="OnPauseReplayClick" />
+								<Button x:Name="ShowLiveButton" Content="Show live" IsVisible="False" Click="OnShowLiveClick" />
+							</WrapPanel>
+						</StackPanel>
+					</Grid>
+
 					<!-- Every field the component info window shows of the baseline: the pin's on the left, how the oscilloscope was
 					     set on the right, the names in a column of their own so the values line up (BaselineCaptureWindow.ShowFacts). -->
 					<Grid x:Name="FactsGrid"
-						  Grid.Row="6"
+						  Grid.Row="7"
 						  Margin="0,0,0,8"
 						  ColumnDefinitions="Auto,12,*,32,Auto,12,*"
 						  RowDefinitions="Auto,Auto,Auto,Auto,Auto" />
 
-					<StackPanel Grid.Row="7" Orientation="Horizontal" Margin="0,0,0,8">
+					<StackPanel Grid.Row="8" Orientation="Horizontal" Margin="0,0,0,8">
 						<TextBlock Classes="FieldLabel" Text="Machine state of the new baselines" />
 						<TextBox x:Name="MachineStateBox" PlaceholderText="At the READY prompt, running a game" Width="360" />
 					</StackPanel>
 				</Grid>
+				</ScrollViewer>
 			</DockPanel>
 		</Grid>
 

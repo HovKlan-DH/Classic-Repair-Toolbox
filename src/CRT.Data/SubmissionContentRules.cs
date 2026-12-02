@@ -42,6 +42,7 @@ namespace Handlers.DataHandling
             {
                 ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" or ".webp" => 32,
                 ".pdf" => SubmissionContentRules.PdfHeaderWindow,
+                OscilloscopeRecording.Extension => OscilloscopeRecording.BytesNeeded,
                 _ => SubmissionContentRules.SampleBytes
             };
 
@@ -76,6 +77,10 @@ namespace Handlers.DataHandling
                 ".pdf" => head[..Math.Min(head.Length, SubmissionContentRules.PdfHeaderWindow)].IndexOf("%PDF-"u8) >= 0,
                 ".txt" or ".html" or ".htm" => SubmissionContentRules.LooksLikeText(head),
 
+                // Its whole head: what it says its points are must be what a recording's can be, as every CRT
+                // that downloads it reads it.
+                OscilloscopeRecording.Extension => OscilloscopeRecording.TryReadHeader(head, out _, out _),
+
                 // A board's KiCad data (2026-09-26). The board and schematic files are s-expression
                 // text ("(kicad_pcb ..."), the project file is JSON - so each must be text AND open
                 // with its format's own first character, which refuses a renamed executable and a
@@ -99,6 +104,7 @@ namespace Handlers.DataHandling
                         "It does not look like a text file. Text files must be saved as plain text " +
                         "(UTF-8), not as a document or program.",
                     "" => "It has no file type.",
+                    OscilloscopeRecording.Extension => "Its contents are not an oscilloscope recording, although its name says it is one.",
                     ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" or ".webp" =>
                         "Its contents are not an image, although its name says it is one.",
                     _ => $"Its contents are not a {extension.TrimStart('.').ToUpperInvariant()} file, " +

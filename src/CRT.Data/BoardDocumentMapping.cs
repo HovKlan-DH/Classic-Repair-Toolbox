@@ -96,6 +96,7 @@ namespace Handlers.DataHandling
                         VoltsDiv = BoardDocumentMapping.WhenGiven(row.VoltsDiv),
                         TriggerLevel = BoardDocumentMapping.WhenGiven(row.TriggerLevelVolts),
                         MachineState = BoardDocumentMapping.WhenGiven(row.MachineState),
+                        Recording = BoardDocumentMapping.WhenGiven(Name(row.Recording)),
                     }).ToList(),
                 ScopeBaselines = board.ComponentImages
                     .Where(ComponentImageKinds.IsScopeBaseline)
@@ -112,6 +113,7 @@ namespace Handlers.DataHandling
                         VoltsDiv = row.VoltsDiv,
                         TriggerLevel = row.TriggerLevelVolts,
                         MachineState = BoardDocumentMapping.WhenGiven(row.MachineState),
+                        Recording = BoardDocumentMapping.WhenGiven(Name(row.Recording)),
                     }).ToList(),
                 ComponentFiles = board.ComponentLocalFiles.Select(row => new BoardDocument.ComponentFileRow
                 {
@@ -260,6 +262,7 @@ namespace Handlers.DataHandling
                         VoltsDiv = row.VoltsDiv ?? string.Empty,
                         TriggerLevelVolts = row.TriggerLevel ?? string.Empty,
                         MachineState = row.MachineState ?? string.Empty,
+                        Recording = row.Recording ?? string.Empty,
                     })
                     .Concat(document.ScopeBaselines.Select(row => new ComponentImageEntry
                     {
@@ -274,6 +277,7 @@ namespace Handlers.DataHandling
                         VoltsDiv = row.VoltsDiv,
                         TriggerLevelVolts = row.TriggerLevel,
                         MachineState = row.MachineState ?? string.Empty,
+                        Recording = row.Recording ?? string.Empty,
                     }))
                     .ToList(),
                 ComponentHighlights = document.Highlights.Select(row => new ComponentHighlightEntry

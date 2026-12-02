@@ -73,6 +73,8 @@ namespace CRT
     //   - BaselineCaptureWindow.axaml.cs - opening, the lines following the draft, closing, picking, the pin shown, its fields, the
     //     oscilloscope and capturing.
     //   - BaselineCaptureWindow.Pictures.cs - the pictures, and every picture seen large.
+    //   - BaselineCaptureWindow.DeepCapture.cs - the oscilloscope's live screen, deep captures and their replay, where offered.
+    //   - BaselineCaptureWindow.AutomaticRun.cs - the picked pins gone round with the probe alone.
     //   - BaselineCaptureWindow.Keys.cs - the keys.
     //   - BaselineCaptureTarget.cs - a line of the list (BaselineCaptureTarget) and a key along the foot (BaselineCaptureKey).
     // ###########################################################################################
@@ -148,6 +150,7 @@ namespace CRT
             this.NoOldImageText.Text = ComponentPaneWording.PictureOldUnreadable;
             this.PictureHintText.Text = ComponentPaneWording.PictureHint;
             this.CreateFactCells();
+            this.InitializeDeepCapture();
 
             this.AddHandler(InputElement.KeyDownEvent, this.OnWindowKeyDown, RoutingStrategies.Tunnel);
 
@@ -298,6 +301,17 @@ namespace CRT
             this.ScopeConnectedPanel.IsVisible = connected;
             this.NoScopeNotice.IsVisible = !connected;
             this.ShowButtons();
+
+            if (!connected)
+            {
+                this.StopRun(ComponentPaneWording.ScopeNotConnected, CaptureBeep.Stopped);
+            }
+
+            // Its live screen with it, or gone.
+            if (this.CurrentForTests is { } shown)
+            {
+                this.ShowPictures(shown);
+            }
 
             // Back: set as the pin shown was measured - it was not, while it was gone (code review, 2026-11-21: a pin moved to
             // meanwhile was captured with the oscilloscope as it was set for the pin before).
@@ -475,6 +489,7 @@ namespace CRT
         // The panel over the buttons asking about `waiting` captures not yet accepted - accept, discard, or keep capturing.
         private void ShowCloseQuestion(int waiting)
         {
+            this.StopRun(null);
             BoldRuns.ShowMarked(this.NotAcceptedText, ComponentPaneWording.RunNotAcceptedOnClose(waiting));
             this.NotAcceptedPanel.IsVisible = true;
 
@@ -506,6 +521,7 @@ namespace CRT
         private void OnClosed(object? sender, EventArgs e)
         {
             this.thisClosed = true;
+            this.EndDeepCapture();
 
             // The one being copied into the draft is let go of once that ends (AcceptCaptureAsync).
             foreach (BaselineCaptureTarget target in this.WaitingTargets().Where(target => !ReferenceEquals(target, this.thisPuttingTarget)))
@@ -899,6 +915,7 @@ namespace CRT
             }
 
             this.CommitName();
+            this.thisShowLive &= this.thisCurrentIndex == index;
             this.thisCurrentIndex = index;
             this.ProblemText.IsVisible = false;
 
@@ -923,6 +940,8 @@ namespace CRT
             {
                 this.SetScopeFor(row);
             }
+
+            this.OnRunPinShown();
         }
 
         private void ShowCurrent()
@@ -968,6 +987,7 @@ namespace CRT
             this.CurrentDetails.Text = string.Empty;
             this.NamePanel.IsVisible = false;
             this.ShowFacts(null, null);
+            this.ShowNoScreen();
             this.SingleFrame.IsVisible = false;
             this.ComparePanel.IsVisible = false;
             this.ShowImage(this.CurrentImage, null);
@@ -1049,6 +1069,7 @@ namespace CRT
                 Pin = measured.Pin,
                 Name = measured.Name,
                 File = measured.File,
+                Recording = measured.Recording,
                 TimeDiv = measured.TimeDiv,
                 VoltsDiv = measured.VoltsDiv,
                 TriggerLevelVolts = measured.TriggerLevelVolts,
@@ -1078,6 +1099,7 @@ namespace CRT
             {
                 this.thisScopeWanted = null;
                 await BaselineCaptureWindow.SetScopeAsync(scope, baseline);
+                this.thisLiveSettingsWanted = true;
             }
         }
 
@@ -1100,7 +1122,7 @@ namespace CRT
         {
             try
             {
-                await this.CaptureCurrentAsync();
+                await this.CaptureAsAskedAsync();
             }
             catch (Exception ex)
             {
@@ -1142,11 +1164,13 @@ namespace CRT
 
                     if (step.IsUpdate && target.BeforeBytes is null)
                     {
-                        target.BeforeBytes = await this.ReadOldPictureBytesAsync(step.OriginalFile);
+                        target.BeforeBytes = await this.ReadOldPictureBytesAsync(target.BeforeEntry);
                     }
                 });
 
-                ComponentPane.ScopeCapture? capture = await pane.TakeCaptureAsync(this, this.SayProblem);
+                ComponentPane.ScopeCapture? capture = this.IsDeepWanted && pane.Scope is { } deepScope
+                    ? await this.TakeDeepCaptureAsync(pane, deepScope, step.Pin)
+                    : await pane.TakeCaptureAsync(this, this.SayProblem);
 
                 if (capture is null)
                 {
@@ -1169,6 +1193,7 @@ namespace CRT
                     return;
                 }
 
+                this.thisShowLive = false;
                 target.Hold(capture);
                 this.thisPictureReads.Add(this.ShowOnceReadAsync(target, target.WaitingPictureRead!));
                 target.SetPicked(true);

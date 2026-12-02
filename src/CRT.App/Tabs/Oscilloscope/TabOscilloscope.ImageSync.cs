@@ -244,7 +244,7 @@ namespace CRT
                 componentImageEntry.Region?.Trim() ?? string.Empty,
                 componentImageEntry.Pin?.Trim() ?? string.Empty,
                 componentImageEntry.Name?.Trim() ?? string.Empty,
-                componentImageEntry.File?.Trim() ?? string.Empty,
+                ComponentImageKinds.ImageSourceOf(componentImageEntry).Trim(),
                 mappedTimeDiv?.ScpiValue ?? string.Empty,
                 mappedVoltsDiv?.ScpiValue ?? string.Empty,
                 mappedTriggerLevel?.ScpiValue ?? string.Empty);
@@ -358,7 +358,7 @@ namespace CRT
                         pendingRequest.ComponentImageEntry.Region?.Trim() ?? string.Empty,
                         pendingRequest.ComponentImageEntry.Pin?.Trim() ?? string.Empty,
                         pendingRequest.ComponentImageEntry.Name?.Trim() ?? string.Empty,
-                        pendingRequest.ComponentImageEntry.File?.Trim() ?? string.Empty);
+                        ComponentImageKinds.ImageSourceOf(pendingRequest.ComponentImageEntry).Trim());
 
                     if (string.Equals(lastProcessedRequestSignature, requestSignature, StringComparison.Ordinal))
                     {

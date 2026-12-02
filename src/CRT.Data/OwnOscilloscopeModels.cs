@@ -67,13 +67,14 @@ namespace Handlers.DataHandling
         private static string Key(MainDocument.OscilloscopeRow model) => $"{model.Brand.Trim()}\n{model.SeriesOrModel.Trim()}";
 
         // The commands and lists; the brand and model are what identify a model, and were matched
-        // already (ignoring capitals). OscilloscopeModelRules.Reconciled asks it too.
+        // already (ignoring capitals). OscilloscopeModelRules.Reconciled asks it too. A value written
+        // only when filled is null while empty, and the same as an empty one.
         internal static bool SameValues(MainDocument.OscilloscopeRow a, MainDocument.OscilloscopeRow b) =>
             OwnOscilloscopeModels.Values
                 .Where(property => property.Name is not (nameof(MainDocument.OscilloscopeRow.Brand) or nameof(MainDocument.OscilloscopeRow.SeriesOrModel)))
                 .All(property => string.Equals(
-                    ((string?)property.GetValue(a))?.Trim(),
-                    ((string?)property.GetValue(b))?.Trim(),
+                    ((string?)property.GetValue(a) ?? string.Empty).Trim(),
+                    ((string?)property.GetValue(b) ?? string.Empty).Trim(),
                     StringComparison.Ordinal));
 
         internal static MainDocument.OscilloscopeRow Copy(MainDocument.OscilloscopeRow model)

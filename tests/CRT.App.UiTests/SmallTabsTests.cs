@@ -185,6 +185,38 @@ public class SmallTabsTests : IDisposable
         });
     }
 
+    // The boards' oscilloscope recordings: downloaded until unchecked, and nothing to choose with no launch check.
+    [Fact]
+    public void The_recordings_checkbox_sets_whether_they_are_downloaded()
+    {
+        UiTest.Run(() =>
+        {
+            UserSettings.CheckDataOnLaunch = true;
+            UserSettings.DownloadOscilloscopeRecordings = true;
+
+            try
+            {
+                var tab = new TabConfiguration();
+                CheckBox box = tab.GetControl<CheckBox>("DownloadRecordingsCheckBox");
+
+                Assert.Equal(ConfigurationWording.DownloadRecordingsCheckBox, box.Content);
+                Assert.True(box.IsEnabled && box.IsChecked == true);
+
+                box.IsChecked = false;
+                Assert.False(UserSettings.DownloadOscilloscopeRecordings);
+
+                tab.SetCheckDataOnLaunchCheckBoxValue(false);
+                Assert.False(box.IsEnabled);
+                Assert.False(new TabConfiguration().GetControl<CheckBox>("DownloadRecordingsCheckBox").IsChecked);
+            }
+            finally
+            {
+                UserSettings.CheckDataOnLaunch = true;
+                UserSettings.DownloadOscilloscopeRecordings = true;
+            }
+        });
+    }
+
     // The public setter Main uses to push the value back when the sync banner turns it off.
     [Fact]
     public void Setting_the_data_on_launch_value_updates_the_checkbox()

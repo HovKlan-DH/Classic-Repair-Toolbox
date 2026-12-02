@@ -1,4 +1,5 @@
 using Handlers.DataHandling;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -31,5 +32,37 @@ namespace Handlers.Oscilloscope
         void SetVoltsDiv(double volts);
 
         Task RunCommandAsync(ScopeCommandPalette command, CancellationToken cancellationToken);
+
+        // ###########################################################################################
+        // DEEP CAPTURE (the deep capture plan, phase 3, 2026-12-02) - the memory a pin's capture reads on the oscilloscope connected,
+        // null where none is offered: to the administrator alone for now, and only for a model whose values CRT can read.
+        // ###########################################################################################
+        DeepMemoryProfile? DeepCapture { get; }
+
+        // The model connected, whose steps a replay is turned by - null with none.
+        OscilloscopeEntry? Model { get; }
+
+        // One reading of the live screen, its settings read again first when asked, and the trigger's status after it when asked -
+        // null with no session.
+        Task<LiveReading?> ReadLiveAsync(bool readSettings, bool readStatus, CancellationToken cancellationToken);
+
+        // No more live readings for now: the oscilloscope's waveform reader put back as it was found.
+        Task EndLiveAsync();
+
+        // ###########################################################################################
+        // One deep capture as the oscilloscope is set - or, of a pin that never triggers, the screen's points alone (owner decision,
+        // 2026-12-01) - `progress` told of its steps, on any thread. Called off, it ends at the next
+        // exchange with the oscilloscope put back, and gives neither a capture nor a problem.
+        // ###########################################################################################
+        Task<DeepCaptureResult> CaptureDeepAsync(Action<DeepCaptureProgress> progress, CancellationToken cancellationToken);
+
+        // A sound for whoever has their eyes on the board.
+        void Beep(CaptureBeep beep);
     }
+
+    // The live screen, and the trigger's status ("" when it was not asked).
+    public sealed record LiveReading(VirtualScopeFrame Frame, string TriggerStatus);
+
+    // A deep capture taken, or why none was - neither for one called off.
+    public sealed record DeepCaptureResult(DeepTrace? Trace, string? Problem);
 }
