@@ -135,6 +135,9 @@ namespace Handlers.DataHandling
 
         public const int MaximumSettingLength = 40;
 
+        // A deep capture's view as text (RecordingView.ToText), a pulse trigger's among it.
+        public const int MaximumViewLength = 300;
+
         public const int MaximumForumLinks = 10;
 
         public const int MaximumLinkLength = 500;
@@ -260,6 +263,15 @@ namespace Handlers.DataHandling
 
                 if (image.PinoutSha256 is not null && !DataTreeLayout.IsSha256(image.PinoutSha256))
                     problems.Add($"{where}: the pinout drawing's checksum is not one.");
+
+                if (image.RecordingSha256 is not null && !DataTreeLayout.IsSha256(image.RecordingSha256))
+                    problems.Add($"{where}: the deep capture's checksum is not one.");
+
+                if (!string.IsNullOrWhiteSpace(image.RecordingView) &&
+                    (image.RecordingView.Length > CollectionRules.MaximumViewLength || RecordingView.TryRead(image.RecordingView) is null))
+                {
+                    problems.Add($"{where}: the view of its deep capture is not one.");
+                }
             }
 
             IReadOnlyList<CollectionComponent?> components = content.Components ?? [];

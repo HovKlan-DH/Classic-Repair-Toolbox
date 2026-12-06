@@ -52,15 +52,53 @@ public sealed class ScopeModelFieldsTests
         }
     }
 
+    // Which channel the trigger looks at: commands only a deep capture sends, standing with the trigger types they go with.
+    private static readonly ScopeCommand[] TriggerChannel =
+    [
+        ScopeCommand.QueryEdgeTriggerSource, ScopeCommand.EdgeTriggerOnChannel1, ScopeCommand.QueryPulseTriggerSource, ScopeCommand.PulseTriggerOnChannel1,
+    ];
+
+    // ###########################################################################################
+    // Every command a model sends is one of its values, with "Try it" (owner request, 2026-12-04: "do not use any builtin commands") - and
+    // every one ONLY a deep capture sends is in its part of the editor (owner request, 2026-12-05: "the "normal" scope commands are at top
+    // ... only a few hardcore wants to tackle the commands for the deep scan"; asked, "Into Deep capture"): forcing a trigger, what it
+    // triggers on and on which channel under "Trigger commands", the rest under "Capture commands".
+    // ###########################################################################################
     [Fact]
-    public void Every_command_has_one_field_with_Try_it()
+    public void Every_command_has_one_field_with_Try_it_and_a_deep_capture_s_alone_are_in_its_part()
     {
+        ScopeCommand[] trigger = [ScopeCommand.ForceTrigger, .. ScopeTriggerTypes.All, .. TriggerChannel];
+
         foreach (ScopeCommand command in Enum.GetValues<ScopeCommand>())
         {
-            Assert.Equal(ScopeModelFieldKind.Command, ScopeModelFields.Of(command).Kind);
+            ScopeModelFieldKind expected = trigger.Contains(command) ? ScopeModelFieldKind.DeepCaptureTrigger
+                : DeepCaptureCommands.All.Contains(command) ? ScopeModelFieldKind.DeepCaptureCommand
+                : ScopeModelFieldKind.Command;
+            Assert.Equal(expected, ScopeModelFields.Of(command).Kind);
         }
 
+        Assert.Equal(trigger, ScopeModelFields.All.Where(field => field.Kind == ScopeModelFieldKind.DeepCaptureTrigger).Select(field => field.Command!.Value));
         Assert.Equal(Enum.GetValues<ScopeCommand>().Length, ScopeModelFields.All.Count(field => field.Command is not null));
+
+        // The commands left in the scope's part are those every published model has: what the keys, synchronizing and a screen capture send.
+        Assert.Equal(16, ScopeModelFields.All.Count(field => field.Kind == ScopeModelFieldKind.Command));
+    }
+
+    // The values come part by part and heading by heading, in the editor's order: each kind once, together, the scope's part first.
+    [Fact]
+    public void The_values_come_in_their_parts_each_kind_together()
+    {
+        ScopeModelFieldKind[] kinds = ScopeModelFields.All.Select(field => field.Kind).ToArray();
+        int changes = kinds.Zip(kinds.Skip(1)).Count(pair => pair.First != pair.Second);
+
+        Assert.Equal(Enum.GetValues<ScopeModelFieldKind>(), kinds.Distinct());
+        Assert.Equal(Enum.GetValues<ScopeModelFieldKind>().Length - 1, changes);
+        Assert.Equal(
+            [ScopeModelFields.ScopeGroup, ScopeModelFields.DeepCaptureGroup],
+            kinds.Select(ScopeModelFields.GroupOf).Distinct());
+        Assert.Equal(
+            [ScopeModelFieldKind.Setting, ScopeModelFieldKind.Command, ScopeModelFieldKind.StepList],
+            Enum.GetValues<ScopeModelFieldKind>().Where(kind => ScopeModelFields.GroupOf(kind) == ScopeModelFields.ScopeGroup));
     }
 
     [Theory]
@@ -120,15 +158,12 @@ public sealed class ScopeModelFieldsTests
     [InlineData(ScopeModelFields.FamilyKey, "Rigol DS", null)]
     [InlineData(ScopeModelFields.FamilyKey, "Owon", "CRT has no way of reading \"Owon\" - write one of Rigol DS.")]
     [InlineData(ScopeModelFields.DepthsKey, "14k,1.4M", null)]
-    [InlineData(ScopeModelFields.DivisionsKey, "14", null)]
-    [InlineData(ScopeModelFields.DivisionsKey, "many", ScopeModelNumbers.DivisionsProblem)]
+    [InlineData(ScopeModelFields.DivisionsDownKey, "10", null)]
+    [InlineData(ScopeModelFields.DivisionsDownKey, "many", ScopeModelNumbers.DivisionsDownProblem)]
     [InlineData(ScopeModelFields.SampleRateKey, "2GSa/s", null)]
     [InlineData(ScopeModelFields.SampleRateKey, "fast", ScopeModelNumbers.SampleRateProblem)]
     [InlineData(ScopeModelFields.PointsPerReadKey, "250k", null)]
     [InlineData(ScopeModelFields.PointsPerReadKey, "a few", ScopeModelNumbers.PointsProblem)]
-    [InlineData(ScopeModelFields.ReadSpeedKey, "200KB/s", null)]
-    [InlineData(ScopeModelFields.ReadSpeedKey, "quick", ScopeModelNumbers.ReadSpeedProblem)]
-    [InlineData(ScopeModelFields.ForceTriggerKey, ":TFORce", null)]
     public void A_deep_capture_s_value_may_be_empty_but_typed_must_read(string key, string value, string? problem)
     {
         ScopeModelField field = ScopeModelFields.All.Single(field => field.Key == key);
@@ -150,26 +185,96 @@ public sealed class ScopeModelFieldsTests
         Assert.DoesNotContain("\"14k\"", problem);
     }
 
-    // A model's deep capture is the profile its values make - none, said why, without them.
+    // What "Test deep capture" measured on a DS2202A: 14 divisions across, 200 KB/s (2026-12-01).
+    private static readonly DeepCaptureMeasured Measured = new(14, 200_000);
+
+    // A model's deep capture is the profile its values make, with what the test measured - none, said why, without them or the
+    // commands it sends, each problem naming the boxes it is about.
     [Fact]
     public void A_model_s_deep_capture_is_what_its_values_say()
     {
-        var model = OscilloscopeEntry.From(new MainDocument.OscilloscopeRow
+        var model = OscilloscopeEntry.From(RigolDsCommands.Filled(new MainDocument.OscilloscopeRow
         {
             Brand = "Rigol",
             SeriesOrModel = "DS2000A",
             WaveformReading = "Rigol DS",
             MemoryDepths = "14k,140k,1.4M,14M,56M",
-            ScreenDivisions = "14",
             FastestSampleRate = "2GSa/s",
             PointsPerRead = "250k",
-            ReadSpeed = "200KB/s",
+        }));
+
+        DeepMemoryProfile profile = ScopeModelFields.DeepMemoryOf(model, Measured, out IReadOnlyList<DeepValueProblem> problems)!;
+        Assert.Empty(problems);
+        Assert.Equal((1_400_000L, 14, 200_000d), (profile.PinDepth, profile.ScreenDivisions, profile.ReadBytesPerSecond));
+
+        // Four values, and the commands, said as one line naming each command's box.
+        Assert.Null(ScopeModelFields.DeepMemoryOf(OscilloscopeEntry.From(new MainDocument.OscilloscopeRow()), Measured, out problems));
+        Assert.Equal(
+            [[ScopeModelFields.FamilyKey], [ScopeModelFields.DepthsKey], [ScopeModelFields.SampleRateKey], [ScopeModelFields.PointsPerReadKey]],
+            problems.Take(4).Select(problem => problem.Keys));
+        Assert.Equal(5, problems.Count);
+        Assert.StartsWith("Fill in the commands \"Finished\", ", problems[^1].Text, StringComparison.Ordinal);
+        Assert.Equal(
+            DeepCaptureCommands.Required.Select(command => ScopeModelFields.Of(command).Key),
+            problems[^1].Keys);
+    }
+
+    // Its values without a command it cannot do without: no deep capture, and the command named - a model's own word for it.
+    [Fact]
+    public void A_deep_capture_needs_every_command_it_cannot_do_without()
+    {
+        MainDocument.OscilloscopeRow values = RigolDsCommands.Filled(new MainDocument.OscilloscopeRow
+        {
+            WaveformReading = "Rigol DS",
+            MemoryDepths = "14k,1.4M",
+            FastestSampleRate = "2GSa/s",
+            PointsPerRead = "250k",
         });
 
-        Assert.Equal(1_400_000, ScopeModelFields.DeepMemoryOf(model, out IReadOnlyList<string> problems)!.PinDepth);
+        MainDocument.OscilloscopeRow withoutDepth = OscilloscopeModelRules.With(values, copy => copy.QueryMemoryDepth = " ");
+        Assert.Null(ScopeModelFields.DeepMemoryOf(OscilloscopeEntry.From(withoutDepth), Measured, out IReadOnlyList<DeepValueProblem> problems));
+        Assert.Equal("Fill in the command \"Read memory depth\".", problems.Single().Text);
+        Assert.Equal([ScopeModelFields.Of(ScopeCommand.QueryMemoryDepth).Key], problems.Single().Keys);
+
+        // Those it does without: forcing a trigger, the pulse, the counter.
+        MainDocument.OscilloscopeRow withoutOptional = OscilloscopeModelRules.With(values, copy =>
+        {
+            copy.ForceTrigger = string.Empty;
+            copy.QueryCounterSource = string.Empty;
+            copy.QueryPulseTrigger = string.Empty;
+        });
+        Assert.NotNull(ScopeModelFields.DeepMemoryOf(OscilloscopeEntry.From(withoutOptional), Measured, out problems));
         Assert.Empty(problems);
-        Assert.Null(ScopeModelFields.DeepMemoryOf(OscilloscopeEntry.From(new MainDocument.OscilloscopeRow()), out problems));
-        Assert.Equal(6, problems.Count);
+    }
+
+    // What a deep capture's values are is not known by heart (owner request, 2026-12-03): each says how it is typed - and what its
+    // example says, CRT reads - and where it is found its "Learn more" says. Forcing a trigger is a command as the others since that day,
+    // and every command a deep capture sends is a value of its own (owner request, 2026-12-04) - all of them after its values, in its
+    // part of the editor (owner request, 2026-12-05).
+    [Fact]
+    public void A_deep_capture_s_value_says_how_it_is_typed()
+    {
+        ScopeModelField[] deep = ScopeModelFields.All.Where(field => field.Kind == ScopeModelFieldKind.DeepCapture).ToArray();
+        ScopeModelField[] deepTrigger = ScopeModelFields.All.Where(field => field.Kind == ScopeModelFieldKind.DeepCaptureTrigger).ToArray();
+        ScopeModelField[] deepCommands = ScopeModelFields.All.Where(field => field.Kind == ScopeModelFieldKind.DeepCaptureCommand).ToArray();
+
+        // Five since 2026-12-05: the divisions across and the read speed are measured by "Test deep capture", no values of a model.
+        Assert.Equal(5, deep.Length);
+        Assert.Equal([.. deep, .. deepTrigger, .. deepCommands], ScopeModelFields.All.TakeLast(deep.Length + deepTrigger.Length + deepCommands.Length));
+        Assert.Equal(DeepCaptureCommands.All.Except(TriggerChannel), deepCommands.Select(field => field.Command!.Value));
+        Assert.All(deep, field => Assert.True(field.Key == ScopeModelFields.FamilyKey || field.Example.Length > 0, field.Key));
+
+        foreach (ScopeModelField field in deep)
+        {
+            foreach (string example in field.Example.Split(" or ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                string value = field.Key == ScopeModelFields.DepthsKey ? example.Split(' ')[0] : example.Split(',')[0];
+                Assert.Null(ScopeModelFields.ProblemOf(field, value));
+            }
+        }
+
+        Assert.Equal(ScopeModelFieldKind.DeepCaptureTrigger, ScopeModelFields.Of(ScopeCommand.ForceTrigger).Kind);
+        Assert.Equal(ScopeModelFields.ForceTriggerKey, ScopeModelFields.Of(ScopeCommand.ForceTrigger).Key);
     }
 
     // A command is the scope's business: Try it says whether it works.
@@ -186,7 +291,32 @@ public sealed class ScopeModelFieldsTests
     {
         foreach (ScopeModelField field in ScopeModelFields.All)
         {
-            Assert.All((field.Label + field.Help).ToCharArray(), letter => Assert.True(letter < 128, $"{field.Key}: '{letter}'"));
+            Assert.All((field.Label + field.Help + field.Example).ToCharArray(), letter => Assert.True(letter < 128, $"{field.Key}: '{letter}'"));
         }
+    }
+}
+
+// The anchor of a heading on a GitHub Wiki page (WikiAnchors) - what "Learn more" opens of the "Oscilloscope-model" page.
+public sealed class WikiAnchorsTests
+{
+    [Theory]
+    [InlineData("Read pulse width (longer than)", "read-pulse-width-longer-than")]
+    [InlineData("X-axis divisions", "x-axis-divisions")]
+    [InlineData("Read whether channel 1 is on", "read-whether-channel-1-is-on")]
+    [InlineData("Trigger on a high pulse longer than", "trigger-on-a-high-pulse-longer-than")]
+    [InlineData("  Deep capture  ", "deep-capture")]
+    public void A_heading_s_anchor_is_GitHub_s(string heading, string anchor) => Assert.Equal(anchor, WikiAnchors.Of(heading));
+
+    // Each value's section is its own: no two labels, nor a label, a heading and a part's title, share an anchor.
+    [Fact]
+    public void Every_value_has_an_anchor_of_its_own()
+    {
+        string[] anchors = ScopeModelFields.All.Select(field => field.WikiAnchor)
+            .Concat(Enum.GetValues<ScopeModelFieldKind>().Select(kind => WikiAnchors.Of(ScopeModelFields.HeadingOf(kind))))
+            .Concat([WikiAnchors.Of(ScopeModelFields.ScopeGroup), WikiAnchors.Of(ScopeModelFields.DeepCaptureGroup)])
+            .ToArray();
+
+        Assert.Equal(anchors.Length, anchors.Distinct(StringComparer.Ordinal).Count());
+        Assert.DoesNotContain(string.Empty, anchors);
     }
 }

@@ -121,8 +121,9 @@ internal static class BaselineCaptureTesting
         return (pane, window);
     }
 
-    // "Capture from oscilloscope pin-by-pin" pressed - the pictures it opens noted in `viewers`, when given.
-    internal static BaselineCaptureWindow Open(ComponentPane pane, List<WorklogPhotoViewerWindow>? viewers = null)
+    // "Capture from oscilloscope pin-by-pin" pressed - as it opens, no pin picked and nothing sent to the oscilloscope - the pictures
+    // it opens noted in `viewers`, when given.
+    internal static BaselineCaptureWindow OpenPage(ComponentPane pane, List<WorklogPhotoViewerWindow>? viewers = null)
     {
         BaselineCaptureWindow window = pane.OpenBaselineCaptureWindow()!;
         Assert.NotNull(window);
@@ -131,9 +132,46 @@ internal static class BaselineCaptureTesting
         return window;
     }
 
+    // ###########################################################################################
+    // "Capture from oscilloscope pin-by-pin" pressed, the pins with a baseline picked - every pin where none has one - the first of
+    // them shown, and the virtual oscilloscope open on it, the oscilloscope set for it there, as a capture or a recording's picture
+    // clicked opens it ("Open virtual oscilloscope" went 2026-12-06 - owner request: "no need for that"). No round going.
+    // ###########################################################################################
+    internal static BaselineCaptureWindow Open(ComponentPane pane, List<WorklogPhotoViewerWindow>? viewers = null)
+    {
+        BaselineCaptureWindow window = OpenPage(pane, viewers);
+
+        Click(In<Button>(window, window.TargetsForTests.Any(target => target.Row is not null) ? "PickWithBaselineButton" : "PickEveryPinButton"));
+        window.OpenRunWindow();
+        Dispatcher.UIThread.RunJobs();
+        Assert.NotNull(window.RunWindowForTests);
+        Assert.False(window.IsRunningForTests);
+        return window;
+    }
+
+    // "Capture baseline for ..." pressed - a round of captures begun in the virtual oscilloscope.
+    internal static BaselineRunWindow StartCapturing(BaselineCaptureWindow window)
+    {
+        Button button = In<Button>(window, "RunButton");
+        Assert.True(button.IsEnabled, $"[{button.Content}] is greyed out");
+        Click(button);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(window.IsRunningForTests);
+        return VirtualScope(window);
+    }
+
+    // The virtual oscilloscope opened from `window`.
+    internal static BaselineRunWindow VirtualScope(BaselineCaptureWindow window)
+    {
+        Assert.NotNull(window.RunWindowForTests);
+        return window.RunWindowForTests;
+    }
+
     internal static T Get<T>(ComponentPane pane, string name) where T : Control => pane.GetControl<T>(name);
 
     internal static T In<T>(BaselineCaptureWindow window, string name) where T : Control => window.GetControl<T>(name);
+
+    internal static T OnScope<T>(BaselineCaptureWindow window, string name) where T : Control => VirtualScope(window).GetControl<T>(name);
 
     internal static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
@@ -198,7 +236,7 @@ internal static class BaselineCaptureTesting
     }
 
     // A real press and release of the left button in the middle of `control`, on its window as last drawn.
-    internal static void Press(BaselineCaptureWindow window, Control control)
+    internal static void Press(Window window, Control control)
     {
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         Dispatcher.UIThread.RunJobs();

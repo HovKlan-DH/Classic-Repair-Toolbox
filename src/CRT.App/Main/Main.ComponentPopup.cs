@@ -115,14 +115,6 @@ namespace CRT
         // ###########################################################################################
         internal void PickRegion(string region)
         {
-            // Captures "Capture from oscilloscope pin-by-pin" holds not yet accepted keep the region they were taken in, its window
-            // asking about them (TabDrafts.KeepsRegionShown; code review, 2026-11-22) - the buttons stay as they were.
-            if (this.TabDrafts.KeepsRegionShown(region))
-            {
-                this.UpdateRegionButtonsState();
-                return;
-            }
-
             this.RememberRegionPicked(region);
             this.ShowRegion(region);
         }
@@ -365,6 +357,13 @@ namespace CRT
             _ = this.EditComponentAsync(boardLabel);
         }
 
+        // "Capture new baseline" on a popup (owner request, 2026-12-06), as "Edit component": the popup has closed itself.
+        private void CaptureBaselineFromPopup(string boardLabel, ComponentImageEntry? baseline)
+        {
+            this.Activate();
+            _ = this.CaptureBaselineAsync(boardLabel, baseline);
+        }
+
         // Another board chosen: a popup still open is of the board before, and offers no editing of this one.
         private void FollowBoardInPopups()
         {
@@ -408,6 +407,7 @@ namespace CRT
         private void ShowComponentInfoPopup(BoardData? boardData, string boardLabel, string displayText, string draftBoardFolder, string boardIdentity, bool offersEdit)
         {
             Action<string>? edit = offersEdit ? this.EditComponentFromPopup : null;
+            Action<string, ComponentImageEntry?>? captureBaseline = offersEdit ? this.CaptureBaselineFromPopup : null;
             string boardShown = this.GetCurrentBoardEntry()?.ExcelDataFile ?? string.Empty;
 
             string componentKey = $"{boardLabel}\u001F{displayText}";
@@ -463,6 +463,7 @@ namespace CRT
                     pinNets);
 
                 popup.OfferEdit(edit, boardShown);
+                popup.OfferBaselineCapture(captureBaseline);
                 popup.UseCollections(this.CollectionContextForPopup(regions));
 
                 popup.UpdateOscilloscopeSessionTitleState(
@@ -510,6 +511,7 @@ namespace CRT
                 pinNets);
 
             this._singleComponentInfoWindow.OfferEdit(edit, boardShown);
+            this._singleComponentInfoWindow.OfferBaselineCapture(captureBaseline);
             this._singleComponentInfoWindow.UseCollections(this.CollectionContextForPopup(regions));
 
             this._singleComponentInfoWindow.UpdateOscilloscopeSessionTitleState(

@@ -14,7 +14,8 @@ public sealed class DeepMemoryReaderTests
 
     private static readonly WaveformPreamble Screen = WaveformPreamble.TryParse("0,0,1400,1,5e-08,-3.5e-05,0,4e-02,-76,127")!;
     private static readonly VirtualScopeChannelSettings Channel = new(1, 1, -3, "DC", Screen);
-    private static readonly VirtualScopeSettings Settings = new(5e-6, 0, 2e9, "EDGE", "CHAN1", 0.75, "POS", "AUTO", [Channel]);
+    // A trigger level the signal never reaches: the captures' 0 s stays the memory's own (DeepTrigger).
+    private static readonly VirtualScopeSettings Settings = new(5e-6, 0, 2e9, "EDGE", "CHAN1", 75, "POS", "AUTO", [Channel]);
 
     private sealed class FakeDeepRigol : IScopeClient
     {
@@ -51,6 +52,9 @@ public sealed class DeepMemoryReaderTests
 
         public List<string> Sent { get; } = new();
 
+        // Asked for its scale this many times, the memory says it holds nothing.
+        public int EmptyFor { get; set; }
+
         // A block cut short, to see the capture fail and still put the scope back.
         public long? CutBlockAt { get; set; }
 
@@ -65,7 +69,12 @@ public sealed class DeepMemoryReaderTests
         public Task SendAsync(string commandText, CancellationToken cancellationToken)
         {
             this.Sent.Add(commandText);
-            this.thisSingle |= commandText == ":SINGle";
+            if (commandText == ":SINGle")
+            {
+                this.thisSingle = true;
+                this.thisRunning = null;
+            }
+
             this.thisForced |= commandText == ":TFORce";
             if (commandText is ":RUN" or ":STOP")
             {
@@ -109,6 +118,11 @@ public sealed class DeepMemoryReaderTests
                     : this.Statuses.Count > 1 ? this.Statuses.Dequeue() : this.Statuses.Peek());
             }
 
+            if (commandText == ":WAVeform:PREamble?" && this.EmptyFor-- > 0)
+            {
+                return Task.FromResult("0,2,0,1,1e-07,-7e-02,0,4e-02,-76,127");
+            }
+
             return Task.FromResult(commandText == "*OPC?" ? "1" : this.Answers[commandText]);
         }
 
@@ -149,7 +163,7 @@ public sealed class DeepMemoryReaderTests
         var rigol = new FakeDeepRigol("WAIT", "WAIT", "TD", "STOP");
         var stages = new List<DeepCaptureProgress>();
 
-        DeepTrace trace = await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, pause: NoPause)
+        DeepTrace trace = await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause)
             .CaptureAsync(1_400_000, null, Settings, Channel, stages.Add, CancellationToken.None);
 
         Assert.Equal(rigol.Codes, trace.Codes);
@@ -180,7 +194,7 @@ public sealed class DeepMemoryReaderTests
         rigol.Answers[":WAVeform:MODE?"] = "MAX";
         rigol.Answers[":WAVeform:FORMat?"] = "WORD";
 
-        await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, pause: NoPause)
+        await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause)
             .CaptureAsync(1_400_000, 100_000, Settings, Channel, _ => { }, CancellationToken.None);
 
         Assert.Equal(":WAVeform:STARt 101", rigol.Sent.Last(sent => sent.StartsWith(":WAVeform:STARt ", StringComparison.Ordinal)));
@@ -198,7 +212,7 @@ public sealed class DeepMemoryReaderTests
     {
         var rigol = new FakeDeepRigol("WAIT", "STOP");
 
-        await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, pause: NoPause)
+        await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause)
             .CaptureAsync(1_400_000, null, Settings, Channel, _ => { }, CancellationToken.None);
 
         List<string> putBack = rigol.Sent.Skip(rigol.Sent.LastIndexOf(":WAVeform:DATA?") + 1).ToList();
@@ -223,7 +237,7 @@ public sealed class DeepMemoryReaderTests
     {
         var rigol = new FakeDeepRigol("WAIT", "STOP") { FirstModeChangeTakesTheRangeBack = true };
 
-        await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, pause: NoPause)
+        await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause)
             .CaptureAsync(1_400_000, null, Settings, Channel, _ => { }, CancellationToken.None);
 
         Assert.Equal(("1", "1400", "NORM"), (rigol.Answers[":WAVeform:STARt?"], rigol.Answers[":WAVeform:STOP?"], rigol.Answers[":WAVeform:MODE?"]));
@@ -244,7 +258,7 @@ public sealed class DeepMemoryReaderTests
         var rigol = new SimulatedRigol { RefusesScreensReadRangeAfterADeepRead = true, LooksStoppedAfterRun = 5 };
         var before = new Dictionary<string, string>(rigol.State);
 
-        await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, pause: NoPause)
+        await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause)
             .CaptureAsync(140_000, 100_000, Settings, Channel, _ => { }, CancellationToken.None);
 
         Assert.Equal(before, rigol.State);
@@ -257,7 +271,7 @@ public sealed class DeepMemoryReaderTests
     {
         var rigol = new FakeDeepRigol("WAIT", "STOP");
 
-        DeepTrace trace = await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, pause: NoPause)
+        DeepTrace trace = await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause)
             .CaptureAsync(1_400_000, 100_000, Settings, Channel, _ => { }, CancellationToken.None);
 
         Assert.Equal(100_000, trace.Count);
@@ -267,6 +281,59 @@ public sealed class DeepMemoryReaderTests
         Assert.Contains(":WAVeform:STOP 350000", rigol.Sent);
     }
 
+    // ###########################################################################################
+    // A memory of 14 divisions of 10 ms takes 0.14 s to fill, whatever is said before that (2026-12-02: the DS2202A said "STOP" at once
+    // there, its memory holding nothing) - seen triggered or not.
+    // ###########################################################################################
+    [Theory]
+    [InlineData(1e-2, "STOP", 12)]
+    [InlineData(1e-2, "TD", 7)]
+    [InlineData(1e-6, "STOP", 6)]
+    [InlineData(1e-6, "TD", 2)]
+    public async Task A_stop_before_the_memory_can_have_filled_is_not_the_end(double secondsPerDivision, string first, int looked)
+    {
+        var rigol = new FakeDeepRigol(first, "STOP");
+
+        await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause)
+            .CaptureAsync(1_400_000, null, Settings with { SecondsPerDivision = secondsPerDivision }, Channel, _ => { }, CancellationToken.None);
+
+        Assert.Equal(looked, rigol.Sent.SkipWhile(sent => sent != ":SINGle").TakeWhile(sent => sent != ":WAVeform:SOURce CHANnel1").Count(sent => sent == ":TRIGger:STATus?"));
+    }
+
+    // A memory that says it holds nothing yet is asked again; one that never holds anything is said, and the scope put back.
+    [Fact]
+    public async Task An_empty_memory_is_asked_again_and_said_when_it_stays_empty()
+    {
+        var late = new FakeDeepRigol("WAIT", "STOP") { EmptyFor = 3 };
+        DeepTrace trace = await new DeepMemoryReader(late, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause)
+            .CaptureAsync(1_400_000, null, Settings, Channel, _ => { }, CancellationToken.None);
+        Assert.Equal(600_000, trace.Count);
+
+        var empty = new FakeDeepRigol("WAIT", "STOP") { EmptyFor = int.MaxValue };
+        InvalidOperationException said = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new DeepMemoryReader(empty, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause).CaptureAsync(1_400_000, null, Settings, Channel, _ => { }, CancellationToken.None));
+        Assert.Contains("empty", said.Message, StringComparison.Ordinal);
+        Assert.Equal(PutBack, Commands(empty).TakeLast(PutBack.Length));
+    }
+
+    // A capture's 0 s is its trigger, which the memory's own is not: the crossing near it, in a run and outside one (DeepTrigger).
+    [Fact]
+    public async Task A_captures_0_is_its_trigger()
+    {
+        VirtualScopeSettings crossed = Settings with { TriggerLevel = 0.75 };
+
+        DeepTrace trace = await new DeepMemoryReader(new FakeDeepRigol("WAIT", "STOP"), SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause)
+            .CaptureAsync(1_400_000, null, crossed, Channel, _ => { }, CancellationToken.None);
+        DeepTrace inRun = (await new DeepMemoryReader(new FakeDeepRigol("WAIT", "STOP"), SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause)
+            .CaptureInRunAsync(new DeepMemoryRun(), 1_400_000, crossed, Channel, _ => true, _ => { }, _ => { }, CancellationToken.None))!;
+
+        long zero = trace.IndexAt(0);
+        Assert.NotEqual(300_000, zero);
+        Assert.True(trace.VoltsOf(trace.Codes[zero]) <= 0.75 && trace.VoltsOf(trace.Codes[zero + 1]) >= 0.75, $"{zero}");
+        Assert.Equal(trace.SecondsAt(0), inRun.SecondsAt(0), 15);
+        Assert.Equal(trace.Codes, inRun.Codes);
+    }
+
     // The depth already as asked is not set - nor set back - and a scope found stopped is left stopped.
     [Fact]
     public async Task A_depth_already_set_and_a_scope_found_stopped_are_left_as_they_are()
@@ -274,7 +341,7 @@ public sealed class DeepMemoryReaderTests
         var rigol = new FakeDeepRigol("WAIT", "STOP") { StatusBefore = "STOP" };
         rigol.Answers[":ACQuire:MDEPth?"] = "1400000";
 
-        await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, pause: NoPause)
+        await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause)
             .CaptureAsync(1_400_000, null, Settings, Channel, _ => { }, CancellationToken.None);
 
         Assert.DoesNotContain(rigol.Sent, sent => sent.StartsWith(":ACQuire:MDEPth ", StringComparison.Ordinal));
@@ -287,7 +354,7 @@ public sealed class DeepMemoryReaderTests
     {
         var rigol = new FakeDeepRigol("WAIT", "STOP") { StatusBefore = "STOP" };
 
-        await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, pause: NoPause)
+        await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause)
             .CaptureAsync(1_400_000, null, Settings, Channel, _ => { }, CancellationToken.None);
 
         Assert.Equal([":TRIGger:SWEep AUTO", ":RUN", ":ACQuire:MDEPth 14000", ":STOP"], Commands(rigol).TakeLast(4));
@@ -298,13 +365,13 @@ public sealed class DeepMemoryReaderTests
     [Theory]
     [InlineData("AUTO", 6)]
     [InlineData("TD", 6)]
-    [InlineData("STOP", 20)]
+    [InlineData("STOP", 51)]
     public async Task A_scope_that_stopped_at_once_is_taken_as_triggered_after_the_grace(string found, int looked)
     {
         var rigol = new FakeDeepRigol("STOP") { StatusBefore = found };
         var stages = new List<DeepCaptureStage>();
 
-        await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, pause: NoPause)
+        await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause)
             .CaptureAsync(1_400_000, null, Settings, Channel, stage => stages.Add(stage.Stage), CancellationToken.None);
 
         int looks = rigol.Sent.SkipWhile(sent => sent != ":SINGle").TakeWhile(sent => sent != ":WAVeform:SOURce CHANnel1").Count(sent => sent == ":TRIGger:STATus?");
@@ -320,7 +387,7 @@ public sealed class DeepMemoryReaderTests
         var rigol = new FakeDeepRigol("WAIT");
         DeepMemoryProfile profile = SimulatedRigol.Ds2202A with { PointsPerRead = 100_000 };
 
-        DeepTrace trace = await new DeepMemoryReader(rigol, profile, ":TFORce", NoPause)
+        DeepTrace trace = await new DeepMemoryReader(rigol, profile, SimulatedRigol.Commands, NoPause)
             .CaptureAsync(1_400_000, null, Settings, Channel, _ => { }, CancellationToken.None);
 
         Assert.Single(rigol.Sent, sent => sent == ":TFORce");
@@ -339,7 +406,7 @@ public sealed class DeepMemoryReaderTests
         var rigol = new FakeDeepRigol("AUTO", "TD", "TD", "WAIT");
         var stages = new List<DeepCaptureStage>();
 
-        DeepTrace trace = await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, ":TFORce", NoPause)
+        DeepTrace trace = await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.Commands, NoPause)
             .CaptureAsync(1_400_000, null, Settings, Channel, step => stages.Add(step.Stage), CancellationToken.None);
 
         Assert.Single(rigol.Sent, sent => sent == ":TFORce");
@@ -347,6 +414,94 @@ public sealed class DeepMemoryReaderTests
         Assert.Equal(
             [DeepCaptureStage.Waiting, DeepCaptureStage.Triggered, DeepCaptureStage.Waiting, DeepCaptureStage.Triggered, DeepCaptureStage.Full],
             stages.Take(5));
+    }
+
+    // ###########################################################################################
+    // An automatic run (owner request, 2026-12-02: "can this be faster"): the depth is set once, the points round the trigger come first
+    // and the rest after, the capture is handed over before the scope is on its way back - to its live screen alone, waited for no
+    // longer than that takes - and only the run's end puts back what the first capture found.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_run_sets_the_depth_once_and_puts_it_back_as_it_ends()
+    {
+        var rigol = new FakeDeepRigol("WAIT", "STOP", "WAIT", "STOP");
+        var reader = new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause);
+        var run = new DeepMemoryRun();
+        var stages = new List<DeepCaptureStage>();
+        int sentAsRead = 0;
+
+        DeepTrace? first = await reader.CaptureInRunAsync(
+            run, 1_400_000, Settings, Channel, _ => true, _ => sentAsRead = rigol.Sent.Count, step => stages.Add(step.Stage), CancellationToken.None);
+
+        Assert.Equal(rigol.Codes, first!.Codes);
+        Assert.Equal(rigol.Codes.Length, first.Count);
+        Assert.Equal(300_000, first.IndexAt(0));
+        Assert.True(sentAsRead < rigol.Sent.Count);
+        Assert.Equal(
+            [":WAVeform:STARt 1", ":WAVeform:STOP 1400", ":WAVeform:MODE NORM", ":TRIGger:SWEep AUTO", ":RUN"],
+            rigol.Sent.Skip(sentAsRead).Where(sent => !sent.EndsWith('?')));
+        Assert.Equal([DeepCaptureStage.Waiting, DeepCaptureStage.Triggered, DeepCaptureStage.Full, DeepCaptureStage.Reading], stages.Distinct());
+        Assert.Contains(":ACQuire:MDEPth 1400000", rigol.Sent);
+
+        rigol.Sent.Clear();
+        Assert.NotNull(await reader.CaptureInRunAsync(run, 1_400_000, Settings, Channel, _ => true, _ => { }, _ => { }, CancellationToken.None));
+        Assert.DoesNotContain(rigol.Sent, sent => sent.StartsWith(":ACQuire:MDEPth", StringComparison.Ordinal));
+        Assert.DoesNotContain(":WAVeform:SOURce?", rigol.Sent.Take(2));
+
+        await reader.EndRunAsync(run);
+        Assert.Equal(PutBack, Commands(rigol).TakeLast(PutBack.Length));
+
+        // Ended, it is over: nothing more is put back.
+        rigol.Sent.Clear();
+        await reader.EndRunAsync(run);
+        Assert.Empty(rigol.Sent);
+    }
+
+    // Found stopped, it runs between the captures - the next pin is felt on its live screen - and is stopped again as the run ends.
+    [Fact]
+    public async Task A_run_found_stopped_runs_between_the_captures_and_is_stopped_as_it_ends()
+    {
+        var rigol = new FakeDeepRigol("WAIT", "STOP") { StatusBefore = "STOP" };
+        rigol.Answers[":ACQuire:MDEPth?"] = "1400000";
+        var reader = new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause);
+        var run = new DeepMemoryRun();
+
+        await reader.CaptureInRunAsync(run, 1_400_000, Settings, Channel, _ => true, _ => { }, _ => { }, CancellationToken.None);
+        Assert.Equal(":RUN", Commands(rigol).Last());
+
+        await reader.EndRunAsync(run);
+        Assert.Equal(":STOP", Commands(rigol).Last());
+    }
+
+    // The probe slipped, as the points round the trigger tell: nothing more is read, nothing said to be full - so nothing sounds
+    // "lift" - and the scope is back on its live screen.
+    [Fact]
+    public async Task A_capture_that_slipped_is_read_no_further()
+    {
+        var rigol = new FakeDeepRigol("WAIT", "STOP");
+        var stages = new List<DeepCaptureStage>();
+        DeepTrace? asked = null;
+
+        DeepTrace? trace = await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause).CaptureInRunAsync(
+            new DeepMemoryRun(),
+            1_400_000,
+            Settings,
+            Channel,
+            part =>
+            {
+                asked = part;
+                return false;
+            },
+            _ => Assert.Fail("Handed over."),
+            step => stages.Add(step.Stage),
+            CancellationToken.None);
+
+        Assert.Null(trace);
+        Assert.Equal(DeepMemoryReader.FirstPointsInARun, asked!.Count);
+        Assert.Equal(DeepMemoryReader.FirstPointsInARun / 2, asked.IndexAt(0));
+        Assert.Single(rigol.Sent, sent => sent == ":WAVeform:DATA?");
+        Assert.DoesNotContain(DeepCaptureStage.Full, stages);
+        Assert.Equal(":RUN", Commands(rigol).Last());
     }
 
     // "Cancel" while waiting for the trigger: nothing is read, and the scope is put back.
@@ -368,7 +523,7 @@ public sealed class DeepMemoryReaderTests
         }
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, pause: PauseThenCancel).CaptureAsync(1_400_000, null, Settings, Channel, _ => { }, cancel.Token));
+            new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: PauseThenCancel).CaptureAsync(1_400_000, null, Settings, Channel, _ => { }, cancel.Token));
 
         Assert.DoesNotContain(":WAVeform:DATA?", rigol.Sent);
         Assert.Equal(PutBack, Commands(rigol).TakeLast(PutBack.Length));
@@ -386,7 +541,7 @@ public sealed class DeepMemoryReaderTests
         var rigol = new CancelledMidBlock(new FakeDeepRigol("WAIT", "STOP"), cancel);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, pause: NoPause).CaptureAsync(1_400_000, null, Settings, Channel, _ => { }, cancel.Token));
+            new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause).CaptureAsync(1_400_000, null, Settings, Channel, _ => { }, cancel.Token));
 
         Assert.Equal(1, rigol.Blocks);
         Assert.False(rigol.GivenUp);
@@ -419,7 +574,7 @@ public sealed class DeepMemoryReaderTests
         var rigol = new FakeDeepRigol("WAIT", "STOP") { CutBlockAt = 250_001 };
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, pause: NoPause).CaptureAsync(1_400_000, null, Settings, Channel, _ => { }, CancellationToken.None));
+            new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause).CaptureAsync(1_400_000, null, Settings, Channel, _ => { }, CancellationToken.None));
 
         Assert.Equal(PutBack, Commands(rigol).TakeLast(PutBack.Length));
     }

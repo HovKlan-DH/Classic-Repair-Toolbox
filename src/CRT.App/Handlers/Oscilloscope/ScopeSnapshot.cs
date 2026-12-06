@@ -12,37 +12,40 @@ namespace Handlers.Oscilloscope
     // deep capture" may touch - the memory depth, the trigger's sweep, the waveform reader's
     // channel, mode, format and read range, the time and volts per division - and whether it runs. Taken before they touch
     // anything and compared after: the check that would have caught the DS2202A's traps (a depth set while stopped kept, a
-    // read range left on the memory's) on any model. Rigol's commands (WaveformFamilies.RigolDs), channel 1 only.
+    // read range left on the memory's) on any model. Asked by the model's own readings (ScopeCommands) - one it has none of is
+    // left out.
     // ###########################################################################################
     public sealed record ScopeSnapshot(IReadOnlyDictionary<string, string> Settings, bool Running)
     {
         public const string DepthSetting = "Memory depth";
         public const string TimeDivSetting = "Time per division";
 
-        // The setting's name a person reads, and its query.
-        private static readonly (string Name, string Query)[] Found =
+        // The setting's name a person reads, the model's reading of it, and its command setting it back.
+        private static readonly (string Name, ScopeCommand Query, ScopeCommand SetBack)[] Found =
         [
-            (DepthSetting, ":ACQuire:MDEPth?"),
-            ("Trigger sweep", ":TRIGger:SWEep?"),
-            ("Waveform channel", ":WAVeform:SOURce?"),
-            ("Waveform mode", ":WAVeform:MODE?"),
-            ("Waveform format", ":WAVeform:FORMat?"),
-            ("Read range start", ":WAVeform:STARt?"),
-            ("Read range end", ":WAVeform:STOP?"),
-            (TimeDivSetting, ":TIMebase:SCALe?"),
-            ("Volts per division", ":CHANnel1:SCALe?"),
+            (DepthSetting, ScopeCommand.QueryMemoryDepth, ScopeCommand.SetMemoryDepth),
+            ("Trigger sweep", ScopeCommand.QueryTriggerSweep, ScopeCommand.SetTriggerSweep),
+            ("Waveform channel", ScopeCommand.QueryWaveformSource, ScopeCommand.SetWaveformSource),
+            ("Waveform mode", ScopeCommand.QueryWaveformMode, ScopeCommand.SetWaveformMode),
+            ("Waveform format", ScopeCommand.QueryWaveformFormat, ScopeCommand.SetWaveformFormat),
+            ("Read range start", ScopeCommand.QueryWaveformStart, ScopeCommand.SetWaveformStart),
+            ("Read range end", ScopeCommand.QueryWaveformStop, ScopeCommand.SetWaveformStop),
+            (TimeDivSetting, ScopeCommand.QueryTimeDiv, ScopeCommand.SetTimeDiv),
+            ("Volts per division", ScopeCommand.QueryVoltsDiv, ScopeCommand.SetVoltsDiv),
         ];
 
-        public static async Task<ScopeSnapshot> TakeAsync(IScopeClient scope, CancellationToken cancellationToken)
+        public static async Task<ScopeSnapshot> TakeAsync(IScopeClient scope, ScopeCommands commands, CancellationToken cancellationToken)
         {
+            ArgumentNullException.ThrowIfNull(commands);
+
             var settings = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach ((string name, string query) in Found)
+            foreach ((string name, ScopeCommand query, _) in Found.Where(found => commands.Has(found.Query)))
             {
-                settings[name] = (await scope.QueryLineAsync(query, cancellationToken)).Trim();
+                settings[name] = (await scope.QueryLineAsync(commands[query], cancellationToken)).Trim();
             }
 
-            bool running = !string.Equals(
-                (await scope.QueryLineAsync(":TRIGger:STATus?", cancellationToken)).Trim(), "STOP", StringComparison.OrdinalIgnoreCase);
+            bool running = !commands.Has(ScopeCommand.QueryActiveTrigger) || !string.Equals(
+                (await scope.QueryLineAsync(commands[ScopeCommand.QueryActiveTrigger], cancellationToken)).Trim(), "STOP", StringComparison.OrdinalIgnoreCase);
             return new ScopeSnapshot(settings, running);
         }
 
@@ -52,7 +55,7 @@ namespace Handlers.Oscilloscope
         public IReadOnlyList<string> ChangesTo(ScopeSnapshot now)
         {
             var changed = this.Settings
-                .Where(pair => !ScopeSnapshot.SameAnswer(pair.Value, now.Settings[pair.Key]))
+                .Where(pair => now.Settings.ContainsKey(pair.Key) && !ScopeSnapshot.SameAnswer(pair.Value, now.Settings[pair.Key]))
                 .Select(pair => DeepCaptureTestWording.ChangedSetting(pair.Key, pair.Value, now.Settings[pair.Key]))
                 .ToList();
             if (now.Running != this.Running)
@@ -61,6 +64,27 @@ namespace Handlers.Oscilloscope
             }
 
             return changed;
+        }
+
+        // ###########################################################################################
+        // The commands that should have set back what differs in `now` - a stopped scope left running, or the reverse, by its
+        // "Run" or "Stop" - the values of the model "Edit my model" frames when "Test deep capture" did not put everything back.
+        // ###########################################################################################
+        public IReadOnlyList<ScopeCommand> CommandsSettingBack(ScopeSnapshot now)
+        {
+            ArgumentNullException.ThrowIfNull(now);
+
+            var commands = Found
+                .Where(found => this.Settings.TryGetValue(found.Name, out string? before)
+                                && now.Settings.TryGetValue(found.Name, out string? after) && !ScopeSnapshot.SameAnswer(before, after))
+                .Select(found => found.SetBack)
+                .ToList();
+            if (now.Running != this.Running)
+            {
+                commands.Add(this.Running ? ScopeCommand.Run : ScopeCommand.Stop);
+            }
+
+            return commands;
         }
 
         // Two answers to one query alike - as numbers when both are ("1.400000e+06" and "1400000").

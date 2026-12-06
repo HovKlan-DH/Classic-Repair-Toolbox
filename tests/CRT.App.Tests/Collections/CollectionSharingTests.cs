@@ -259,10 +259,10 @@ public sealed class CollectionSharingTests
     public void A_capture_s_settings_are_listed_with_their_values_bold()
     {
         Assert.Equal(
-            "T/DIV <b>50us</b> | V/DIV not read | Trigger level <b>1V</b> | Expected reading: <b>Pulsing</b>",
+            "T/DIV <b>50µs</b> | V/DIV not read | Trigger level <b>1V</b> | Expected reading: <b>Pulsing</b>",
             CollectionSharing.SettingsMarked(Capture("U7", "12") with { TriggerLevel = "1V", ExpectedReading = "Pulsing" }));
 
-        Assert.Equal("T/DIV <b>50us</b> | V/DIV not read | Trigger level not read", CollectionSharing.SettingsMarked(Capture("U7", "12")));
+        Assert.Equal("T/DIV <b>50µs</b> | V/DIV not read | Trigger level not read", CollectionSharing.SettingsMarked(Capture("U7", "12")));
     }
 
     // As its page names it under the capture seen large: "Component: " and the parts of CRT's title, each bold - its label alone
@@ -352,12 +352,12 @@ public sealed class CollectionSharingTests
 
         Assert.Equal(
             "**U7, pin 12** - /RAS\n" +
-            "This capture: T/DIV **50us** | V/DIV **2V** | Trigger level not read\n" +
+            "This capture: T/DIV **50µs** | V/DIV **2V** | Trigger level not read\n" +
             "Expected reading: **Pulsing**\n" +
             "Stays low\nafter reset",
             comment);
         Assert.Equal(
-            "U7, pin 12 - /RAS\nThis capture: T/DIV 50us | V/DIV 2V | Trigger level not read\nExpected reading: Pulsing\nStays low\nafter reset",
+            "U7, pin 12 - /RAS\nThis capture: T/DIV 50µs | V/DIV 2V | Trigger level not read\nExpected reading: Pulsing\nStays low\nafter reset",
             RichNote.PlainOf(comment));
     }
 
@@ -365,6 +365,30 @@ public sealed class CollectionSharingTests
     [Fact]
     public void A_capture_s_worklog_comment_starts_with_its_headline() =>
         Assert.StartsWith("**Stays low**\n**U7, pin 12** - /RAS\n", CollectionSharing.WorklogCommentOf(Capture("U7", "12") with { Headline = " Stays low " }), StringComparison.Ordinal);
+
+    // A deep capture goes with its recording and the view its page draws it by - and a picture of a screen with neither.
+    [Fact]
+    public void A_deep_capture_is_shared_with_its_recording_and_its_view()
+    {
+        LocalCapture deep = Capture("U7", "12") with { RecordingSha256 = new string('9', 64), RecordingView = "timeDiv=1E-06; voltsDiv=1; offset=0; moment=0" };
+
+        CollectionImageEntry entry = CollectionSharing.EntryOf(deep);
+
+        Assert.Equal((deep.RecordingSha256, deep.RecordingView), (entry.RecordingSha256, entry.RecordingView));
+
+        CollectionImageEntry screen = CollectionSharing.EntryOf(deep with { RecordingSha256 = null });
+        Assert.Equal((null, null), (screen.RecordingSha256, screen.RecordingView));
+
+        // Another view is a change its page has not got yet.
+        LocalCollection collection = Collection(deep) with { ServerId = "k7mq3x9vbn2p", OwnerKey = new string('c', 64), DeleteAtUtc = Now.AddYears(1) };
+        LocalCollection shared = collection with { SharedContentHash = CollectionSharing.ContentHash(CollectionSharing.RequestOf(collection, Now.AddYears(1))) };
+
+        Assert.False(CollectionSharing.HasChangesNotShared(shared));
+        Assert.True(CollectionSharing.HasChangesNotShared(shared with { Captures = [deep with { RecordingView = null }] }));
+
+        // Which picture its page shows for now is this computer's to remember, and no change of it.
+        Assert.False(CollectionSharing.HasChangesNotShared(shared with { Captures = [deep with { PictureOnPage = new string('8', 64) }] }));
+    }
 
     // A character the note format reads stays a character.
     [Fact]

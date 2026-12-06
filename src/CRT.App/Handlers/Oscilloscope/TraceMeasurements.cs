@@ -11,7 +11,8 @@ namespace Handlers.Oscilloscope
     //
     // Top and Base are the 95th and 5th percentile, the levels a square wave sits at, its overshoot and noise aside. A
     // frequency needs two rising edges on screen, each counted once a point has passed the middle by a tenth of the swing
-    // (so noise on a level counts as none). The reading is in TTL's levels: at most 0.8 V low, at least 2.0 V high.
+    // (so noise on a level counts as none) and placed between the two points either side of the middle: to a whole point, it
+    // jumped about with every trace. The reading is in TTL's levels: at most 0.8 V low, at least 2.0 V high.
     // ###########################################################################################
     public sealed record TraceMeasurements(
         double Maximum,
@@ -64,12 +65,16 @@ namespace Handlers.Oscilloscope
                 int firstRise = -1;
                 int lastRise = -1;
                 int rises = 0;
+                double firstAt = 0;
+                double lastAt = 0;
 
                 for (int i = 0; i < volts.Count; i++)
                 {
                     if (!high && volts[i] > middle + hysteresis)
                     {
                         high = true;
+                        lastAt = TraceMeasurements.CrossingBefore(volts, i, middle);
+                        firstAt = firstRise < 0 ? lastAt : firstAt;
                         firstRise = firstRise < 0 ? i : firstRise;
                         lastRise = i;
                         rises++;
@@ -83,7 +88,7 @@ namespace Handlers.Oscilloscope
                 if (rises >= 2)
                 {
                     int span = lastRise - firstRise;
-                    frequency = (rises - 1) / (span * secondsPerPoint);
+                    frequency = (rises - 1) / ((lastAt - firstAt) * secondsPerPoint);
 
                     int above = 0;
                     for (int i = firstRise; i < lastRise; i++)
@@ -98,6 +103,21 @@ namespace Handlers.Oscilloscope
             return new TraceMeasurements(sorted[count - 1], sorted[0], sum / count, top, bottom, frequency, duty);
         }
 
+        // Where the trace last crossed `middle` on its way up to point `i`, between two points.
+        private static double CrossingBefore(IReadOnlyList<double> volts, int i, double middle)
+        {
+            int above = i;
+
+            while (above > 0 && volts[above - 1] > middle)
+            {
+                above--;
+            }
+
+            return above == 0 ? 0 : above - 1 + (middle - volts[above - 1]) / (volts[above] - volts[above - 1]);
+        }
+
+        public bool IsSteady => this.Top - this.Base < TraceMeasurements.SteadySwing;
+
         // ###########################################################################################
         // What the trace reads as, in the words a baseline's "Expected reading" uses where they fit.
         // ###########################################################################################
@@ -105,7 +125,7 @@ namespace Handlers.Oscilloscope
         {
             get
             {
-                if (this.Top - this.Base < TraceMeasurements.SteadySwing)
+                if (this.IsSteady)
                 {
                     return this.Average >= TraceMeasurements.HighAtLeast ? "High"
                         : this.Average <= TraceMeasurements.LowAtMost ? "Low"
@@ -118,17 +138,14 @@ namespace Handlers.Oscilloscope
                 }
 
                 string duty = ((this.Duty ?? 0) * 100).ToString("0.#", CultureInfo.InvariantCulture);
-                return $"Pulsing, {TraceMeasurements.FrequencyText(hertz)}, duty {duty}%";
+                return $"Frequency {TraceMeasurements.FrequencyText(hertz)}, duty {duty}%";
             }
         }
 
         // ###########################################################################################
-        // A frequency as people say it: "1 kHz", "999.995 Hz", a C64's PAL clock "985.249 kHz".
+        // A frequency in six digits, as an oscilloscope's counter and a baseline's expected reading say it: a C64's PAL clock "985.249 kHz",
+        // its NTSC one "1.02273 MHz".
         // ###########################################################################################
-        public static string FrequencyText(double hertz)
-        {
-            (double scale, string unit) = hertz >= 1e6 ? (1e6, "MHz") : hertz >= 1e3 ? (1e3, "kHz") : (1, "Hz");
-            return (hertz / scale).ToString("0.###", CultureInfo.InvariantCulture) + " " + unit;
-        }
+        public static string FrequencyText(double hertz) => PinReadingWords.Frequency(hertz);
     }
 }

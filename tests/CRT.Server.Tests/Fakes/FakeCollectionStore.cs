@@ -20,8 +20,8 @@ namespace CRT.Server.Tests.Fakes
             if (!this.Collections.TryGetValue(id, out CollectionRecord? collection))
                 return Task.FromResult<CollectionRecord?>(null);
 
-            // As the database's: a capture, or a capture's pinout drawing (migration 0029).
-            List<CollectionImageRecord> images = collection.Images.Where(image => image.Entry.Sha256 == sha256 || image.Entry.PinoutSha256 == sha256).ToList();
+            // As the database's: a capture, its pinout drawing (migration 0029) or its recording (0036).
+            List<CollectionImageRecord> images = collection.Images.Where(image => image.Entry.Shows(sha256)).ToList();
 
             return Task.FromResult<CollectionRecord?>(collection with { Images = images, ImageCount = images.Count });
         }
@@ -192,7 +192,12 @@ namespace CRT.Server.Tests.Fakes
                 return false;
 
             foreach (CollectionImageRecord image in existing.Images)
+            {
                 this.BlockedCaptures.Add(image.Entry.Sha256);
+
+                if (image.Entry.RecordingSha256 is { } recording)
+                    this.BlockedCaptures.Add(recording);
+            }
 
             await this.MarkDeletedAsync(id, CollectionDeletedReasons.Administrator, whenUtc, cancellationToken);
             this.Collections[id] = this.Collections[id] with { ResharingBlockedUtc = whenUtc };
@@ -260,7 +265,7 @@ namespace CRT.Server.Tests.Fakes
                 .Where(upload => upload.UploadedUtc < uploadedBeforeUtc && !this.Collections.Values.Any(collection =>
                     collection.OwnerKeyHash == upload.OwnerKeyHash &&
                     !collection.IsDeleted &&
-                    collection.Images.Any(image => image.Entry.Sha256 == upload.Sha256 || image.Entry.PinoutSha256 == upload.Sha256)))
+                    collection.Images.Any(image => image.Entry.Shows(upload.Sha256))))
                 .ToList();
 
             foreach (CollectionUploadRecord upload in unused)

@@ -215,19 +215,6 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // Whether `region` picked must wait - asked by Main before a region button changes anything (code review, 2026-11-22):
-        // captures "Capture from oscilloscope pin-by-pin" holds not yet accepted are of the region they were taken in, and another
-        // shown closed the window with them. Its window asks about them meanwhile (ComponentPane.KeepsWaitingCaptures) - asked
-        // whichever tab is shown, as the window stands open whichever it is.
-        // ###########################################################################################
-        internal bool KeepsRegionShown(string region) =>
-            this.IsComponentOpen && this.ComponentPane.KeepsWaitingCaptures(region);
-
-        // Whether captures not yet accepted call CRT's leaving off - installing an update - their window asking about them
-        // (Main.ConfirmLeavingTablesAsync; code review, 2026-11-22).
-        internal bool KeepsWaitingCaptures() => this.ComponentPane.KeepsWaitingCaptures();
-
-        // ###########################################################################################
         // The region CRT shows, from the buttons under its component list: the list and what is open on
         // the right follow.
         // ###########################################################################################
@@ -297,6 +284,22 @@ namespace CRT
             this.ComponentPane.ShowPage(ComponentPage.Basics);
             await this.OpenComponentAsync(label);
             this.ShowNavSelection();
+        }
+
+        // ###########################################################################################
+        // "Capture new baseline" on a popup (owner request, 2026-12-06): the component on its "Oscilloscope baseline" page, and
+        // "Capture from oscilloscope pin-by-pin" opened on it - on `baseline`'s pin and captured there, as its "Capture again" does.
+        // ###########################################################################################
+        internal async Task CaptureBaselineAsync(string label, ComponentImageEntry? baseline)
+        {
+            this.ComponentPane.ShowPage(ComponentPage.Baselines);
+            await this.OpenComponentAsync(label);
+            this.ShowNavSelection();
+
+            if (string.Equals(this.ComponentPane.ShownLabel, label, StringComparison.OrdinalIgnoreCase))
+            {
+                await this.ComponentPane.CaptureBaselineOfAsync(baseline);
+            }
         }
 
         // ###########################################################################################
@@ -675,6 +678,10 @@ namespace CRT
             // A draft made only to open the pane goes again, nothing in it (TabDrafts.Workspace.cs).
             this.LetGoOfDraftMadeOnlyToLook(entry);
         }
+
+        // "Capture from oscilloscope pin-by-pin" closed, its round stopped and the oscilloscope's put-back started - on CRT's way out
+        // (Main.PutOscilloscopeBackAsync), which then waits for it.
+        internal void CloseBaselineCaptureWindow() => this.ComponentPane.CloseBaselineCaptureWindow();
 
         // The pane let go of a draft that is going - nothing handed over, nothing saved.
         private void ForgetComponent()

@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using CRT;
 using Handlers.Collections;
 using Handlers.DataHandling;
@@ -10,8 +12,10 @@ namespace ClassicRepairToolbox.Tests.Ui;
 
 // ###########################################################################################
 // "Collect captures into" in the component info window (ComponentInfoWindow.Collections.cs): the board's collections to pick
-// from once there is an oscilloscope, a new one made for the board, each capture kept in the one picked - with the
-// settings read back - and taken out again from the banner.
+// from once there is an oscilloscope, a new one made for the board - and, since 2026-12-06, "Capture into collection" on the same
+// line opening the virtual oscilloscope on the image shown (ComponentInfoWindow.CaptureButtons.cs, CollectionCaptureHost): an image
+// or a deep capture chosen there, each capture added to the collection picked with the settings it was taken with, and no baseline
+// beside the screen. The window itself captures nothing and sets the oscilloscope by no key any more.
 // ###########################################################################################
 [Collection("HeadlessUi")]
 public sealed class ComponentInfoWindowCollectionsTests : IDisposable
@@ -23,6 +27,14 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
     private readonly CollectionStore thisStore;
 
     private readonly List<string> thisOpened = [];
+
+    // The oscilloscope connected: 50us, 2V and 1V as it is set, a screen any collection takes - and no deep capture to offer until
+    // a test says so.
+    private readonly FakeBaselineScope thisScope = new()
+    {
+        Settings = new ScopeSettingsReading(50e-6, 2, 1),
+        Screen = CRT.Data.Tests.TestPng.Rgb(16, 10),
+    };
 
     public ComponentInfoWindowCollectionsTests()
     {
@@ -46,8 +58,9 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
             "Commodore 64",
             "250407",
             "PAL",
-            () => Task.FromResult<ScopeSettingsReading?>(new ScopeSettingsReading(50e-6, 2, 1)),
-            this.thisOpened.Add);
+            this.thisOpened.Add,
+            OscilloscopeName: () => "Rigol | DS2202A",
+            Scope: () => this.thisScope);
 
     // A popup of U8, its oscilloscope session seen.
     private ComponentInfoWindow Popup(bool sessionSeen = true)
@@ -61,6 +74,394 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
 
         return window;
     }
+
+    private static readonly ComponentImageEntry Pin3 = new() { BoardLabel = "U8", Pin = "3", Name = "D0", File = "Scope baseline/U8_12_RAS.png" };
+
+    private static readonly ComponentImageEntry Pin12 = new() { BoardLabel = "U8", Pin = "12", Name = "/RAS", File = "Scope baseline/U8_12_RAS.png" };
+
+    private LocalCollection PickedCollection()
+    {
+        LocalCollection collection = this.thisStore.Create("Commodore 64", "250407", null, "No picture", DateTimeOffset.UtcNow)!;
+        UserSettings.SetCollectionOfBoard(BoardKey, collection.LocalId);
+        return collection;
+    }
+
+    // An oscilloscope whose memory CRT reads: live on the screen, and a recording of a square wave for a deep capture.
+    private void OfferDeepCapture()
+    {
+        WaveformPreamble screen = WaveformPreamble.TryParse("0,0,1400,1,1e-08,-7e-06,0,4e-02,-76,127")!;
+        var settings = new VirtualScopeSettings(1e-6, 0, 1e9, "EDGE", "CHAN1", 0.75, "POS", "TD", [new VirtualScopeChannelSettings(1, 1, 0, "DC", screen)]);
+        byte[] codes = Enumerable.Repeat((byte)60, 1400).ToArray();
+
+        this.thisScope.DeepCapture = SimulatedRigol.Ds2202A;
+        this.thisScope.LiveFrames.Add(new VirtualScopeFrame(settings, [new VirtualScopeChannel(settings.Channels[0], codes, screen.VoltsOf(codes))]));
+        this.thisScope.DeepResult = new DeepCaptureResult(RecordingTrace.Read(CRT.Data.Tests.TestRecording.Of(), out _), null);
+    }
+
+    private static Button Find(ComponentInfoWindow window, string name) => window.FindControl<Button>(name)!;
+
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    // ###########################################################################################
+    // A popup of U8 shown, with the baselines of pins 3 and 12 - pin 3's shown first - their picture on disk; its oscilloscope session
+    // seen, and active when `session`.
+    // ###########################################################################################
+    private async Task<ComponentInfoWindow> PopupShowingBaselinesAsync(bool session = true)
+    {
+        string root = this.thisWorkspace.Path_("Data-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "Scope baseline"));
+        File.WriteAllBytes(Path.Combine(root, "Scope baseline", "U8_12_RAS.png"), FakeBaselineScope.Png);
+
+        var window = new ComponentInfoWindow();
+
+        window.SetComponent("U8", "U8", [new ComponentEntry { BoardLabel = "U8", Category = "IC" }], [Pin3, Pin12], [], [], "PAL", root, [], string.Empty, string.Empty);
+        window.UseCollections(this.Context());
+        window.UpdateOscilloscopeSessionTitleState(true, session);
+        window.Show();
+
+        ListBox thumbnails = window.FindControl<ListBox>("ThumbnailList")!;
+
+        await Until(() => thumbnails.SelectedItem is not null, "The baselines are never shown.");
+        return window;
+    }
+
+    // The image shown: pin 12's.
+    private static void ShowPin12(ComponentInfoWindow window) => window.FindControl<ListBox>("ThumbnailList")!.SelectedIndex = 1;
+
+    private static async Task Until(Func<bool> condition, string what)
+    {
+        for (int attempt = 0; attempt < 300 && !condition(); attempt++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(10);
+        }
+
+        Assert.True(condition(), what);
+    }
+
+    // "Capture into collection" pressed: the virtual oscilloscope open on the image shown, its page never shown.
+    private static BaselineCaptureWindow OpenCapturing(ComponentInfoWindow window)
+    {
+        Button button = Find(window, "CaptureIntoCollectionButton");
+        Assert.True(button.IsEnabled, $"[{ToolTip.GetTip(button)}]");
+
+        Click(button);
+        Dispatcher.UIThread.RunJobs();
+
+        BaselineCaptureWindow page = window.CollectionCaptureForTests!;
+        Assert.NotNull(page);
+        Assert.NotNull(page.RunWindowForTests);
+        return page;
+    }
+
+    private static T OnScope<T>(BaselineCaptureWindow page, string name) where T : Control => page.RunWindowForTests!.GetControl<T>(name);
+
+    // ---- the line ---------------------------------------------------------------------------------
+
+    // ###########################################################################################
+    // "Have the "Capture into collection" in same line as the "Manage collection", having then only one line for this. Remove the text
+    // "Enter captures the os..."" and "Remove the two options for "Capture as"" (owner requests, 2026-12-06) - and with the window's own
+    // capturing, its banner and "Numpad controls oscilloscope" went.
+    // ###########################################################################################
+    [Fact]
+    public void The_collection_row_is_one_line_and_the_window_captures_nothing_itself()
+    {
+        UiTest.Run(() =>
+        {
+            this.PickedCollection();
+            ComponentInfoWindow window = this.Popup();
+
+            Button manage = Find(window, "ShowCollectionButton");
+            Button capture = Find(window, "CaptureIntoCollectionButton");
+
+            Assert.Same(manage.Parent, capture.Parent);
+            Assert.Equal(Grid.GetRow(manage), Grid.GetRow(capture));
+            Assert.True(Grid.GetColumn(capture) > Grid.GetColumn(manage));
+
+            foreach (string gone in new[]
+            {
+                "CaptureKindRow", "CaptureKindHint", "CaptureScreenButton", "CaptureDeepButton", "NumpadOscilloscopeRow", "NumpadOscilloscopeSwitch",
+                "CapturedScopeImageBorder", "AttachCapturedImageButton", "TakeOutOfCollectionButton", "FetchScopeImageOverlayBorder",
+            })
+            {
+                Assert.Null(window.FindControl<Control>(gone));
+            }
+        });
+    }
+
+    // ###########################################################################################
+    // "I do no longer want this window to control the oscilloscope with the keyboard" (owner request, 2026-12-06): with the oscilloscope
+    // connected - where "Numpad controls oscilloscope", on by default, took them until then - the numpad's digits pick a pin as the top
+    // row's do, and Enter goes to the first image, capturing nothing.
+    // ###########################################################################################
+    [Fact]
+    public async Task With_the_oscilloscope_connected_the_numpad_picks_a_pin_and_Enter_captures_nothing()
+    {
+        this.PickedCollection();
+
+        await UiTest.RunAsync(async () =>
+        {
+            ComponentInfoWindow window = await this.PopupShowingBaselinesAsync();
+            ListBox thumbnails = window.FindControl<ListBox>("ThumbnailList")!;
+
+            void Hit(Key key) => window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
+
+            Hit(Key.NumPad1);
+            Hit(Key.NumPad2);
+            Assert.Equal(1, thumbnails.SelectedIndex);
+
+            Hit(Key.Enter);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, thumbnails.SelectedIndex);
+            Assert.Equal(0, this.thisScope.Captures);
+            Assert.Null(window.CollectionCaptureForTests);
+
+            window.Close();
+        });
+    }
+
+    // Pressable only with the oscilloscope connected, a collection picked and an image shown - why not said on it.
+    [Fact]
+    public async Task Capture_into_collection_waits_for_an_oscilloscope_a_collection_and_an_image()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            ComponentInfoWindow noCollection = await this.PopupShowingBaselinesAsync();
+            Assert.False(Find(noCollection, "CaptureIntoCollectionButton").IsEnabled);
+            Assert.Equal(ComponentInfoWindow.CaptureNeedsCollectionTip, ToolTip.GetTip(Find(noCollection, "CaptureIntoCollectionButton")));
+            noCollection.Close();
+
+            this.PickedCollection();
+
+            Button noImage = Find(this.Popup(), "CaptureIntoCollectionButton");
+            Assert.False(noImage.IsEnabled);
+            Assert.Equal(ComponentInfoWindow.CaptureNeedsImageTip, ToolTip.GetTip(noImage));
+
+            ComponentInfoWindow window = await this.PopupShowingBaselinesAsync(session: false);
+            Button button = Find(window, "CaptureIntoCollectionButton");
+            Assert.False(button.IsEnabled);
+            Assert.Equal(ComponentInfoWindow.CaptureNeedsScopeTip, ToolTip.GetTip(button));
+
+            window.UpdateOscilloscopeSessionTitleState(true, true);
+            Assert.True(button.IsEnabled);
+            Assert.Equal(ComponentInfoWindow.CaptureIntoCollectionTip, ToolTip.GetTip(button));
+
+            window.Close();
+        });
+    }
+
+    // ---- the virtual oscilloscope ---------------------------------------------------------------------
+
+    // ###########################################################################################
+    // "Clicking "Capture into collection" should call the "virtual oscilloscope"" and "if it is called via the "Capture into collection",
+    // then it should not show the current and active baseline at the right-side" (owner requests, 2026-12-06): the virtual oscilloscope
+    // alone, on the image shown - "Capture as" in it, no baseline beside the screen, no pin before or after - and pressed again on the
+    // same image, the one open. It goes with the window, and with another component shown.
+    // ###########################################################################################
+    [Fact]
+    public async Task Capture_into_collection_opens_the_virtual_oscilloscope_alone_on_the_image_shown()
+    {
+        this.PickedCollection();
+
+        await UiTest.RunAsync(async () =>
+        {
+            ComponentInfoWindow window = await this.PopupShowingBaselinesAsync();
+            ShowPin12(window);
+
+            BaselineCaptureWindow page = OpenCapturing(window);
+            BaselineRunWindow scope = page.RunWindowForTests!;
+
+            Assert.False(page.IsVisible);
+            Assert.True(scope.IsVisible);
+            Assert.True(window.HasCollectionCapture);
+            Assert.Same(Pin12, window.CollectionCaptureHostForTests!.Shown);
+            Assert.Equal("12", page.CurrentForTests!.Step.PinText);
+            Assert.Contains("U8", scope.Title, StringComparison.Ordinal);
+
+            Assert.False(OnScope<Border>(page, "BaselineFrame").IsVisible);
+            Assert.False(OnScope<Button>(page, "PreviousButton").IsVisible);
+            Assert.False(OnScope<Button>(page, "NextButton").IsVisible);
+            Assert.True(OnScope<Button>(page, "ImageModeButton").IsVisible);
+            Assert.True(OnScope<Button>(page, "DeepModeButton").IsVisible);
+            Assert.Equal(ComponentPaneWording.RunKeys(imageCapture: true, pins: false).Select(key => key.Keys), scope.KeysShownForTests());
+
+            // Its "Capture" says where a capture goes - the collection, never a draft.
+            Assert.Equal(ComponentPaneWording.CaptureIntoCollectionTip, ToolTip.GetTip(OnScope<Button>(page, "CaptureButton")));
+
+            // Pressed again on the same image: the one open.
+            Click(Find(window, "CaptureIntoCollectionButton"));
+            Assert.Same(page, window.CollectionCaptureForTests);
+
+            // Another component shown: it goes - it captures for this one's image.
+            window.SetComponent("U9", "U9", [new ComponentEntry { BoardLabel = "U9", Category = "IC" }], [], [], [], "PAL",
+                Path.GetTempPath(), [], string.Empty, string.Empty);
+            Assert.True(page.IsClosedForTests);
+            Assert.False(scope.IsVisible);
+            Assert.False(window.HasCollectionCapture);
+
+            window.Close();
+        });
+    }
+
+    // Closed by hand, the popup lets go of it; the popup closed, it goes.
+    [Fact]
+    public async Task The_virtual_oscilloscope_closed_by_hand_or_with_the_popup_is_let_go_of()
+    {
+        this.PickedCollection();
+
+        await UiTest.RunAsync(async () =>
+        {
+            ComponentInfoWindow window = await this.PopupShowingBaselinesAsync();
+
+            BaselineCaptureWindow first = OpenCapturing(window);
+            first.RunWindowForTests!.Close();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(first.IsClosedForTests);
+            Assert.False(window.HasCollectionCapture);
+
+            BaselineCaptureWindow second = OpenCapturing(window);
+            BaselineRunWindow scope = second.RunWindowForTests!;
+            Assert.NotSame(first, second);
+
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(second.IsClosedForTests);
+            Assert.False(scope.IsVisible);
+        });
+    }
+
+    // ###########################################################################################
+    // An image capture: the oscilloscope's screen added to the collection picked as it is taken - its pin and signal the image shown's,
+    // the settings read back, the oscilloscope connected and the drawn pinout the window showed - and the screen then shows it.
+    // Captured again, another; the very same screen again is said, and kept once.
+    // ###########################################################################################
+    [Fact]
+    public async Task An_image_capture_goes_into_the_collection_picked_with_its_settings()
+    {
+        LocalCollection collection = this.PickedCollection();
+        byte[] pinout = CRT.Data.Tests.TestPng.Rgb(20, 12, seed: 7);
+        string pinoutSha = Convert.ToHexStringLower(SHA256.HashData(pinout));
+
+        await UiTest.RunAsync(async () =>
+        {
+            ComponentInfoWindow window = await this.PopupShowingBaselinesAsync();
+
+            // The drawn pinout, pictured - the headless platform draws nothing of its own (owner request, 2026-11-27).
+            window.PinoutPictureOverrideForTests = () => pinout;
+            ShowPin12(window);
+
+            BaselineCaptureWindow page = OpenCapturing(window);
+            Assert.True(await page.CaptureCurrentAsync());
+
+            LocalCapture kept = Assert.Single(this.thisStore.Find(collection.LocalId)!.Captures);
+
+            Assert.Equal(("U8", "12", "/RAS"), (kept.ComponentLabel, kept.Pin, kept.SignalName));
+            Assert.Equal(("50us", "2V", "1V"), (kept.TimePerDivision, kept.VoltsPerDivision, kept.TriggerLevel));
+            Assert.Equal("Rigol | DS2202A", kept.Oscilloscope);
+            Assert.Equal(pinoutSha, kept.PinoutSha256);
+            Assert.Null(kept.RecordingSha256);
+            Assert.Equal(this.thisScope.Screen, this.thisStore.ReadFile(collection.LocalId, kept.Sha256));
+
+            // The screen shows it, as the collection keeps it.
+            Assert.Equal(this.thisStore.CapturePath(collection.LocalId, kept.Sha256), page.CurrentForTests!.Row!.Committed.File);
+
+            // Another screen: a second capture, the latest shown.
+            this.thisScope.Screen = CRT.Data.Tests.TestPng.Rgb(16, 10, seed: 5);
+            Assert.True(await page.CaptureCurrentAsync());
+            LocalCapture second = this.thisStore.Find(collection.LocalId)!.Captures[^1];
+            Assert.Equal(2, this.thisStore.Find(collection.LocalId)!.Captures.Count);
+            Assert.Equal(this.thisStore.CapturePath(collection.LocalId, second.Sha256), page.CurrentForTests!.Row!.Committed.File);
+
+            // The very same screen again: kept once, and said.
+            Assert.False(await page.CaptureCurrentAsync());
+            Assert.Equal(2, this.thisStore.Find(collection.LocalId)!.Captures.Count);
+            Assert.Contains("already", OnScope<TextBlock>(page, "ProblemText").Text, StringComparison.Ordinal);
+
+            window.Close();
+        });
+    }
+
+    // What the server would refuse is said at the capture (CollectionPng), and kept out.
+    [Fact]
+    public async Task A_screen_no_collection_takes_is_said_and_kept_out()
+    {
+        LocalCollection collection = this.PickedCollection();
+        this.thisScope.Screen = [1, 2, 3];
+
+        await UiTest.RunAsync(async () =>
+        {
+            ComponentInfoWindow window = await this.PopupShowingBaselinesAsync();
+            BaselineCaptureWindow page = OpenCapturing(window);
+
+            Assert.False(await page.CaptureCurrentAsync());
+            Assert.Empty(this.thisStore.Find(collection.LocalId)!.Captures);
+            Assert.Equal($"Not added to [No picture]: {CollectionPng.NotAPicture}", OnScope<TextBlock>(page, "ProblemText").Text);
+
+            window.Close();
+        });
+    }
+
+    // ###########################################################################################
+    // A deep capture: "Deep capture" chosen in the virtual oscilloscope - remembered for every collection's capturing - the oscilloscope
+    // live before it, its memory captured and added as the picture drawn from the recording and the recording, with the settings it
+    // was captured with; replayed on the screen once taken. "Set view as thumbnail" then draws its picture by the view shown.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_deep_capture_goes_into_the_collection_with_its_recording_and_is_replayed()
+    {
+        LocalCollection collection = this.PickedCollection();
+        this.OfferDeepCapture();
+        DeepTrace trace = this.thisScope.DeepResult.Trace!;
+
+        await UiTest.RunAsync(async () =>
+        {
+            ComponentInfoWindow window = await this.PopupShowingBaselinesAsync();
+            ShowPin12(window);
+
+            BaselineCaptureWindow page = OpenCapturing(window);
+            Assert.False(UserSettings.CollectionDeepCapture);
+
+            Click(OnScope<Button>(page, "DeepModeButton"));
+            Assert.True(UserSettings.CollectionDeepCapture);
+            Assert.Contains("Selected", OnScope<Button>(page, "DeepModeButton").Classes);
+            Assert.True(page.IsLiveForTests);
+
+            Assert.True(await page.CaptureCurrentAsync());
+
+            LocalCapture kept = Assert.Single(this.thisStore.Find(collection.LocalId)!.Captures);
+            Assert.True(kept.IsDeep);
+            Assert.Equal(("U8", "12"), (kept.ComponentLabel, kept.Pin));
+            Assert.Equal(("200us", "1V", "1.5V"), (kept.TimePerDivision, kept.VoltsPerDivision, kept.TriggerLevel));
+            Assert.Equal(RecordingTrace.Write(trace), this.thisStore.ReadFile(collection.LocalId, kept.RecordingSha256!));
+            Assert.Equal(RecordingPicture.PngOf(trace, null), this.thisStore.ReadFile(collection.LocalId, kept.Sha256));
+            Assert.Equal(1, this.thisScope.DeepCaptures);
+            Assert.True(page.IsReplayForTests);
+
+            // "Set view as thumbnail" on it - a collection's capture is no baseline.
+            Button setView = OnScope<Button>(page, "SetThumbnailButton");
+            Assert.Equal(ComponentPaneWording.SetViewAsThumbnail, setView.Content);
+
+            ComponentPaneBaselineRow row = page.CurrentForTests!.Row!;
+            CollectionCaptureHost host = window.CollectionCaptureHostForTests!;
+            ReplayView zoomed = ReplayView.Of(trace) with { SecondsPerDivision = ReplayView.Of(trace).SecondsPerDivision / 2 };
+            string view = zoomed.PictureOf(trace, 0);
+
+            ((IBaselineCaptureHost)host).SetThumbnailView(row, view, zoomed.Settings, trace, _ => { });
+            await host.SetViewWork;
+
+            LocalCapture viewed = Assert.Single(this.thisStore.Find(collection.LocalId)!.Captures);
+            Assert.Equal(view, viewed.RecordingView);
+            Assert.Equal(RecordingPicture.PngOf(trace, view), this.thisStore.ReadFile(collection.LocalId, viewed.Sha256));
+            Assert.Equal(this.thisStore.CapturePath(collection.LocalId, viewed.Sha256), row.File);
+
+            window.Close();
+            await page.LiveLoopForTests;
+        });
+    }
+
+    // ---- picking a collection ------------------------------------------------------------------------
 
     private static List<string> Choices(ComponentInfoWindow window) =>
         window.FindControl<ComboBox>("CollectionComboBox")!.Items.Cast<object>().Select(item => item.ToString()!).ToList();
@@ -155,12 +556,10 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
 
             try
             {
-                // With the oscilloscope's keyboard control off - on, the popup takes Up and Down for the trigger level first.
-                window.FindControl<CheckBox>("NumpadOscilloscopeSwitch")!.IsChecked = false;
                 Assert.True(box.Focus());
 
                 for (int i = 0; i < 3; i++)
-                    Avalonia.Headless.HeadlessWindowExtensions.KeyPress(window, Avalonia.Input.Key.Down, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.ArrowDown, keySymbol: null);
+                    Avalonia.Headless.HeadlessWindowExtensions.KeyPress(window, Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, keySymbol: null);
 
                 Assert.False(box.IsDropDownOpen);
                 Assert.Empty(this.thisStore.OfBoard("Commodore 64", "250407"));
@@ -170,52 +569,6 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
             {
                 window.Close();
             }
-        });
-    }
-
-    [Fact]
-    public async Task A_capture_goes_into_the_collection_picked_with_its_settings_and_comes_out_again()
-    {
-        LocalCollection collection = this.thisStore.Create("Commodore 64", "250407", null, "No picture", DateTimeOffset.UtcNow)!;
-        UserSettings.SetCollectionOfBoard(BoardKey, collection.LocalId);
-
-        string saved = this.thisWorkspace.Path_("U8_12_RAS.png");
-        byte[] pinout = CRT.Data.Tests.TestPng.Rgb(20, 12, seed: 7);
-        string pinoutSha = Convert.ToHexStringLower(SHA256.HashData(pinout));
-
-        File.WriteAllBytes(saved, CRT.Data.Tests.TestPng.Rgb(16, 10));
-
-        var shown = new ComponentImageEntry { BoardLabel = "U8", Pin = "12", Name = "/RAS", File = "Scope baseline/U8_12_RAS.png", TimeDiv = "100us" };
-
-        await UiTest.RunAsync(async () =>
-        {
-            ComponentInfoWindow window = this.Popup();
-
-            // The drawn pinout, pictured - the headless platform draws nothing of its own (owner request, 2026-11-27).
-            window.PinoutPictureOverrideForTests = () => pinout;
-
-            window.CaptureOnScreenForTests(saved);
-            await window.CollectCaptureAsync(shown, saved);
-
-            LocalCapture kept = Assert.Single(this.thisStore.Find(collection.LocalId)!.Captures);
-
-            Assert.Equal(("U8", "12", "50us", "2V", "1V"), (kept.ComponentLabel, kept.Pin, kept.TimePerDivision, kept.VoltsPerDivision, kept.TriggerLevel));
-            Assert.Equal(pinoutSha, kept.PinoutSha256);
-            Assert.True(File.Exists(this.thisStore.CapturePath(collection.LocalId, pinoutSha)));
-            Assert.Equal("Added to [No picture]", window.CollectedTextForTests);
-            Assert.Equal("No picture (1 capture)", window.FindControl<ComboBox>("CollectionComboBox")!.SelectedItem?.ToString());
-
-            var takeOut = window.FindControl<Button>("TakeOutOfCollectionButton")!;
-
-            Assert.True(takeOut.IsVisible);
-            takeOut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-
-            Assert.Empty(this.thisStore.Find(collection.LocalId)!.Captures);
-            Assert.Equal("Taken out of [No picture]", window.CollectedTextForTests);
-            Assert.False(takeOut.IsVisible);
-
-            // Its pinout drawing went with it - no other capture shows it.
-            Assert.False(File.Exists(this.thisStore.CapturePath(collection.LocalId, pinoutSha)));
         });
     }
 
@@ -258,7 +611,7 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
 
             try
             {
-                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Dispatcher.UIThread.RunJobs();
 
                 CollectionComponent component = window.ComponentShownForCollection()!;
                 IReadOnlyList<CollectionPinArea> areas = component.PinoutAreas!;
@@ -321,118 +674,6 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
 
             // Told with no collection's content changed - an open collection window is left as it is (code review, 2026-11-27).
             Assert.Equal([(string?)null], told);
-        });
-    }
-
-    // Two ground pins at the same settings give the very same screen - one capture. "Take out" is offered for neither the
-    // second, nor it would take the first out (code review, 2026-11-27).
-    [Fact]
-    public async Task The_same_screen_twice_is_said_to_be_in_already_and_offers_no_take_out()
-    {
-        LocalCollection collection = this.thisStore.Create("Commodore 64", "250407", null, "No picture", DateTimeOffset.UtcNow)!;
-        UserSettings.SetCollectionOfBoard(BoardKey, collection.LocalId);
-
-        string first = this.thisWorkspace.Path_("U8_7_GND.png");
-        string second = this.thisWorkspace.Path_("U8_14_GND.png");
-        byte[] screen = CRT.Data.Tests.TestPng.Rgb(16, 10, seed: 3);
-
-        File.WriteAllBytes(first, screen);
-        File.WriteAllBytes(second, screen);
-
-        await UiTest.RunAsync(async () =>
-        {
-            ComponentInfoWindow window = this.Popup();
-
-            window.CaptureOnScreenForTests(first);
-            await window.CollectCaptureAsync(new ComponentImageEntry { BoardLabel = "U8", Pin = "7" }, first);
-            window.CaptureOnScreenForTests(second);
-            await window.CollectCaptureAsync(new ComponentImageEntry { BoardLabel = "U8", Pin = "14" }, second);
-
-            Assert.Equal("7", Assert.Single(this.thisStore.Find(collection.LocalId)!.Captures).Pin);
-            Assert.Equal("The very same screen is in [No picture] already", window.CollectedTextForTests);
-            Assert.False(window.FindControl<Button>("TakeOutOfCollectionButton")!.IsVisible);
-        });
-    }
-
-    // What the server would refuse is said at the capture (CollectionPng), and kept out.
-    [Fact]
-    public async Task A_screen_no_collection_takes_is_said_and_kept_out()
-    {
-        LocalCollection collection = this.thisStore.Create("Commodore 64", "250407", null, "No picture", DateTimeOffset.UtcNow)!;
-        UserSettings.SetCollectionOfBoard(BoardKey, collection.LocalId);
-
-        string saved = this.thisWorkspace.Path_("U8_12_RAS.png");
-        File.WriteAllBytes(saved, [1, 2, 3]);
-
-        await UiTest.RunAsync(async () =>
-        {
-            ComponentInfoWindow window = this.Popup();
-
-            window.CaptureOnScreenForTests(saved);
-            await window.CollectCaptureAsync(new ComponentImageEntry { BoardLabel = "U8", Pin = "12" }, saved);
-
-            Assert.Empty(this.thisStore.Find(collection.LocalId)!.Captures);
-            Assert.Equal($"Not added to [No picture]: {CollectionPng.NotAPicture}", window.CollectedTextForTests);
-        });
-    }
-
-    // Moved to another image while the oscilloscope's settings were read, the capture goes into the collection all the same -
-    // and the banner stays off the image now shown, whose "Take out" would take this capture out (code review, 2026-11-27).
-    [Fact]
-    public async Task A_capture_moved_on_from_puts_no_banner_under_the_image_shown()
-    {
-        LocalCollection collection = this.thisStore.Create("Commodore 64", "250407", null, "No picture", DateTimeOffset.UtcNow)!;
-        UserSettings.SetCollectionOfBoard(BoardKey, collection.LocalId);
-
-        string saved = this.thisWorkspace.Path_("U8_5_D0.png");
-        File.WriteAllBytes(saved, CRT.Data.Tests.TestPng.Rgb(16, 10, seed: 9));
-
-        await UiTest.RunAsync(async () =>
-        {
-            ComponentInfoWindow? window = null;
-            var told = new List<string?>();
-
-            window = new ComponentInfoWindow();
-            window.SetComponent("U8", "U8", [new ComponentEntry { BoardLabel = "U8", Category = "IC" }], [], [], [], "PAL",
-                Path.GetTempPath(), [], string.Empty, string.Empty);
-            window.UseCollections(this.Context() with
-            {
-                // The settings read while the next image is picked - its banner cleared, as a picked thumbnail clears it.
-                ReadScopeSettings = () =>
-                {
-                    window.ClearTemporaryCapturedOscilloscopeImageForTests();
-                    return Task.FromResult<ScopeSettingsReading?>(new ScopeSettingsReading(50e-6, 2, 1));
-                },
-                CollectionChanged = told.Add
-            });
-            window.UpdateOscilloscopeSessionTitleState(true, true);
-
-            window.CaptureOnScreenForTests(saved);
-            await window.CollectCaptureAsync(new ComponentImageEntry { BoardLabel = "U8", Pin = "5" }, saved);
-
-            Assert.Equal("5", Assert.Single(this.thisStore.Find(collection.LocalId)!.Captures).Pin);
-            Assert.Null(window.CollectedTextForTests);
-            Assert.False(window.FindControl<Button>("TakeOutOfCollectionButton")!.IsVisible);
-            Assert.Equal([collection.LocalId], told);
-        });
-    }
-
-    [Fact]
-    public async Task With_no_collection_picked_a_capture_goes_nowhere_else()
-    {
-        LocalCollection collection = this.thisStore.Create("Commodore 64", "250407", null, null, DateTimeOffset.UtcNow)!;
-        string saved = this.thisWorkspace.Path_("capture.png");
-        File.WriteAllBytes(saved, CRT.Data.Tests.TestPng.Rgb(8, 8));
-
-        await UiTest.RunAsync(async () =>
-        {
-            ComponentInfoWindow window = this.Popup();
-
-            window.CaptureOnScreenForTests(saved);
-            await window.CollectCaptureAsync(new ComponentImageEntry { BoardLabel = "U8", Pin = "1" }, saved);
-
-            Assert.Empty(this.thisStore.Find(collection.LocalId)!.Captures);
-            Assert.Null(window.CollectedTextForTests);
         });
     }
 

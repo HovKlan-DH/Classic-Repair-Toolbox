@@ -38,7 +38,7 @@ public sealed class CollectionWireContractTests
     {
         var sent = new CollectionContentRequest(
             "Commodore 64", "250407", "PAL", "No picture", "It went black.", ["https://www.lemon64.com/forum/viewtopic.php?t=1"], When.AddYears(1),
-            [new CollectionImageEntry(Sha, "U7", "12", "/RAS", "Pulsing", "50us", "2V", "1V", "Stays low", When, PinoutSha256: new string('b', 64))],
+            [new CollectionImageEntry(Sha, "U7", "12", "/RAS", "Pulsing", "50us", "2V", "1V", "Stays low", When, PinoutSha256: new string('b', 64), RecordingSha256: new string('9', 64), RecordingView: "timeDiv=5E-07; voltsDiv=1; triggerAt=0; zero=0")],
             [new CollectionComponent("U7", "U7 | VIC-II | 6569", "IC | DIP-40", "Video chip", "Makes the picture", [new CollectionPin("12", "/RAS", "Output", "RAS", "Pulsing\nLow [64K]")])]);
 
         CollectionContentRequest received = CollectionWireContractTests.Received(sent);

@@ -1,8 +1,7 @@
 ﻿<Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:local="clr-namespace:CRT"
         x:Class="CRT.WorklogAttachCaptureWindow"
-        Title="Attach image to worklog"
+        Title="Attach collection to worklog"
         Width="460"
         MinWidth="380"
         CanResize="False"
@@ -14,16 +13,14 @@
         Foreground="{DynamicResource Fg}">
 
 	<StackPanel Margin="18" Spacing="4">
-		<TextBlock x:Name="HeaderText"
-				   Text="Attach image to worklog"
+		<TextBlock Text="Attach collection to worklog"
 				   FontSize="16"
 				   FontWeight="Bold"
 				   Margin="0,0,0,10" />
 
-		<!-- The captured image, shown but NOT choosable. Unlike the editor's Add photo dialog there
-		     is no Browse and no drop target: the file is the capture that was just taken, and
-		     offering to swap it would make this a general attach dialog opened from the wrong place. -->
-		<TextBlock x:Name="ImageLabel" Text="Image" />
+		<!-- The collection's first capture and what goes in, shown but NOT choosable. Unlike the editor's Add photo dialog there
+		     is no Browse and no drop target: what is attached is the collection's captures. -->
+		<TextBlock Text="Collection" />
 
 		<Border Background="{DynamicResource Form_Bg}"
 				BorderBrush="{DynamicResource Form_Border}"
@@ -47,11 +44,10 @@
 			</Grid>
 		</Border>
 
-		<!-- Which workbook this lands in, read-only. This dialog opens from the component popup,
-		     which can be sitting over a schematic while the user has been looking at the scope, so
-		     the worklog bar that normally makes the active workbook obvious is not in view. Changing
-		     it stays the Workbooks tab's job - a second place to activate one invites the two
-		     getting out of step. -->
+		<!-- Which workbook this lands in, read-only. This dialog opens from a collection's window, which can be
+		     sitting over anything, so the worklog bar that normally makes the active workbook obvious may not be in
+		     view - and the workbook is the one worked in on the COLLECTION's board. Changing it stays the Workbooks
+		     tab's job - a second place to activate one invites the two getting out of step. -->
 		<TextBlock Text="Workbook" Margin="0,10,0,0" />
 		<TextBlock x:Name="WorkbookText"
 				   FontSize="12"
@@ -68,16 +64,7 @@
 		     an order the reader cannot see at the time, and is not on screen at the moment the list
 		     is open and the order actually matters. -->
 
-		<!-- Not for a collection: each of its captures comes with its own comment (InitializeForCollection). -->
-		<StackPanel x:Name="CommentPanel" Spacing="4">
-			<TextBlock Text="Comment" Margin="0,10,0,0" />
-			<local:RichNoteTextBox x:Name="CommentTextBox"
-					 AcceptsReturn="True"
-					 TextWrapping="Wrap"
-					 Height="70"
-					 VerticalContentAlignment="Top" />
-			<TextBlock Text="Ctrl+Enter to save" FontSize="10" Opacity="0.6" Margin="0,2,0,0" />
-		</StackPanel>
+		<!-- No comment box: each capture comes with its own comment (CollectionSharing.WorklogCommentOf). -->
 
 		<StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,16,0,0">
 			<Button Content="Cancel" Click="OnCancelClick" />

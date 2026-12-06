@@ -89,8 +89,8 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // A picture already in memory - one no file holds, or holds no longer: an oscilloscope baseline replaced in the draft, or a
-        // capture not yet accepted (BaselineCaptureWindow, 2026-11-20). The caller's: never disposed here.
+        // A picture already in memory - one no file holds: an oscilloscope baseline's recording drawn by its view
+        // (BaselineCaptureWindow). The caller's: never disposed here.
         // ###########################################################################################
         public void Initialize(string title, string comment, Bitmap picture)
         {
@@ -160,9 +160,8 @@ namespace CRT
         }
 
         // Never throws - a photo that cannot be decoded is said on the window. Opened so it can still be deleted while it is read
-        // (FileShare.Delete; code review, 2026-11-27): the baseline capture window shows a capture not yet accepted here, and one
-        // let go of meanwhile - captured again, discarded - is deleted then, which File.OpenRead had Windows refuse, the screen
-        // left in the user's folder for good. BaselineCaptureTarget.OpenCapture opens a capture the same way.
+        // (FileShare.Delete; code review, 2026-11-27): a picture shown here may be let go of meanwhile - a capture taken again, an
+        // "Undo" - and is deleted then, which File.OpenRead had Windows refuse, the file left behind for good.
         private static Bitmap? Decode(string imagePath)
         {
             try

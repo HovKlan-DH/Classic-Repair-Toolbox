@@ -29,12 +29,36 @@ public class WikiHelpPageNamesTests
     {
         new object[] { AppConfig.WikiPageWorkbooks, "Configuration tab, \"Learn more\" beside \"Enable \"Workbooks\" tab\"" },
         new object[] { AppConfig.WikiPageMiniPro, "Configuration tab \"?\", and the component popup" },
-        new object[] { AppConfig.WikiPageScopeKeyboard, "Component popup, numpad oscilloscope controls" },
+        new object[] { AppConfig.WikiPageScopeKeyboard, "The virtual oscilloscope, \"Learn more\" beside its keys (CRT 4.0: the component popup's numpad controls)" },
         new object[] { AppConfig.WikiPageScopeSync, "Component popup, oscilloscope synchronization" },
         new object[] { AppConfig.WikiPageMaintainer, "Configuration tab, \"?\" beside \"Enable \"Maintainer\" tab\"" },
         new object[] { AppConfig.WikiPageViewOnlineSource, "Configuration tab, \"?\" beside \"View boards as published online\"" },
         new object[] { AppConfig.WikiPageTableView, "The table view's toolbar, \"Learn more\" beside \"Replace\"" },
+        new object[] { AppConfig.WikiPageOscilloscopeModel, "The \"Oscilloscope\" tab's model editor, \"Learn more\" beside every value" },
     };
+
+    // ###########################################################################################
+    // The model editor's "Learn more" opens a SECTION of its page, by the anchor of the value's heading (owner request, 2026-12-04: "a
+    // "Learn more" per field on this tab ... be elaborative in Wiki instead") - a heading renamed or missing lands at the page's top, with
+    // nothing failing anywhere, as a page renamed does. So every value and every heading of the editor has its heading on the page.
+    // ###########################################################################################
+    [Fact]
+    public void Every_value_of_the_model_editor_has_its_section_on_the_wiki_page()
+    {
+        string[] headings = File.ReadAllLines(ResolveRepositoryPath($"Assets/Wiki/{AppConfig.WikiPageOscilloscopeModel}.md"))
+            .Where(line => line.StartsWith('#'))
+            .Select(line => Handlers.Oscilloscope.WikiAnchors.Of(line.TrimStart('#')))
+            .ToArray();
+
+        IEnumerable<string> wanted = Handlers.Oscilloscope.ScopeModelFields.All.Select(field => field.WikiAnchor)
+            .Concat(Enum.GetValues<Handlers.Oscilloscope.ScopeModelFieldKind>()
+                .Select(kind => Handlers.Oscilloscope.WikiAnchors.Of(Handlers.Oscilloscope.ScopeModelFields.HeadingOf(kind))))
+            .Concat(new[] { Handlers.Oscilloscope.ScopeModelFields.ScopeGroup, Handlers.Oscilloscope.ScopeModelFields.DeepCaptureGroup, CRT.TabOscilloscope.AiHelpHeading }
+                .Select(Handlers.Oscilloscope.WikiAnchors.Of));
+
+        Assert.All(wanted, anchor => Assert.Contains(anchor, headings));
+        Assert.Equal(headings.Length, headings.Distinct(StringComparer.Ordinal).Count());
+    }
 
     // The whole point: a renamed or deleted page leaves the button opening a URL that resolves to
     // the Wiki front page, with nothing failing anywhere.

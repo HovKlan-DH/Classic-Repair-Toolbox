@@ -358,13 +358,14 @@ public sealed class ComponentPaneWordingTests
         IReadOnlyList<(string Name, string Value)> facts = ComponentPaneWording.RunFacts(baseline, boardHasRegions: false);
 
         Assert.Equal(
-            ["Pin: 3", "Signal name: 1Y", "Expected reading: Pulsing", "T/DIV: 100us", "V/DIV: 2V", "Trigger level: (none)", "Machine state: At the READY prompt", "Note: Measured twice"],
+            ["Pin: 3", "Signal name: 1Y", "Expected reading: Pulsing", "T/DIV: 100µs", "V/DIV: 2V", "Trigger level: (none)", "Machine state: At the READY prompt", "Note: Measured twice"],
             facts.Select(fact => $"{fact.Name}: {Handlers.Theming.BoldRuns.Plain(fact.Value)}"));
         Assert.Equal(("Pin", "<b>3</b>"), facts[0]);
         Assert.Equal(("Signal name", "<b>1Y</b>"), facts[1]);
         Assert.Equal(("Trigger level", "(none)"), facts[5]);
 
-        Assert.Equal((ComponentPaneWording.FactAppliesTo, "<b>PAL</b>"), ComponentPaneWording.RunFacts(baseline, boardHasRegions: true)[^1]);
+        // "Applies to" reads "Region" there (owner request, 2026-12-06: "Applies to (which should be renamed to "Region")").
+        Assert.Equal(("Region", "<b>PAL</b>"), ComponentPaneWording.RunFacts(baseline, boardHasRegions: true)[^1]);
         Assert.Equal(
             $"<b>{ComponentPaneWording.AllRegions}</b>",
             ComponentPaneWording.RunFacts(new ComponentImageEntry { Pin = "1" }, boardHasRegions: true)[^1].Value);
@@ -384,9 +385,9 @@ public sealed class ComponentPaneWordingTests
         IReadOnlyList<(string Name, string Value)> facts = ComponentPaneWording.RunFacts(now, boardHasRegions: false, before);
 
         Assert.Equal(
-            ["Pin: 3", "Signal name: 1Y", "Expected reading: (none)", "T/DIV: 100us  (was 50us)", "V/DIV: 1V", "Trigger level: 1.25V  (was none)", "Machine state: (none)  (was At the READY prompt)", "Note: (none)"],
+            ["Pin: 3", "Signal name: 1Y", "Expected reading: (none)", "T/DIV: 100µs  (was 50µs)", "V/DIV: 1V", "Trigger level: 1.25V  (was none)", "Machine state: (none)  (was At the READY prompt)", "Note: (none)"],
             facts.Select(fact => $"{fact.Name}: {Handlers.Theming.BoldRuns.Plain(fact.Value)}"));
-        Assert.Equal("<b>100us</b>  (was 50us)", facts[3].Value);
+        Assert.Equal("<b>100µs</b>  (was 50µs)", facts[3].Value);
     }
 
     // ###########################################################################################
@@ -407,8 +408,9 @@ public sealed class ComponentPaneWordingTests
             Assert.DoesNotContain("Capture from my oscilloscope", hint, StringComparison.Ordinal);
             Assert.All(hint, character => Assert.True(character < 128, $"[{hint}] is not plain ASCII"));
 
-            // A capture is a baseline only once accepted - never "straight into" one (code review, 2026-11-21).
-            Assert.Contains("once you accept it", hint, StringComparison.Ordinal);
+            // A capture is the pin's baseline in the draft as it is taken (owner request, 2026-12-06) - nothing to accept.
+            Assert.Contains("baseline in your draft at once", hint, StringComparison.Ordinal);
+            Assert.DoesNotContain("accept", hint, StringComparison.OrdinalIgnoreCase);
         });
 
         Assert.DoesNotContain("Configuration", on, StringComparison.Ordinal);
@@ -416,70 +418,111 @@ public sealed class ComponentPaneWordingTests
     }
 
     // ###########################################################################################
-    // The capture window says how far it is - the picked baselines accepted, singular or plural - what is next, or that every
-    // picked pin is accepted, and what to do with the pin shown: capture it, check and accept its capture, or retake it (owner
-    // requests, 2026-11-20: "and then what it the next pin I should do", "it must stay on the pin, so I can check that it is good").
+    // The capture window says how far it is - the checked baselines captured, singular or plural, or in a round of captures how many
+    // of the round - what is next, or that the round is done, and what capturing the pin shown does (owner requests, 2026-11-20: "and
+    // then what it the next pin I should do", and 2026-12-06: every capture into the draft at once).
     // ###########################################################################################
     [Fact]
-    public void The_capture_window_says_how_far_it_is_what_is_next_and_what_to_do_with_the_pin_shown()
+    public void The_capture_window_says_how_far_it_is_what_is_next_and_what_capturing_the_pin_shown_does()
     {
         var pin = new BaselineRunPin("3", 3, "1Y", "Output", 1);
         var update = new BaselineRunStep(pin, "3", "1Y", "Scope baseline/U27_3.png");
         var fresh = new BaselineRunStep(new BaselineRunPin("7", 7, "", "Ground", 0), "7", "", "");
 
-        Assert.Equal("1 of 2 picked baselines accepted", Handlers.Theming.BoldRuns.Plain(ComponentPaneWording.RunProgress(2, 1)));
-        Assert.Equal("0 of 1 picked baseline accepted", Handlers.Theming.BoldRuns.Plain(ComponentPaneWording.RunProgress(1, 0)));
+        Assert.Equal("1 of 2 checked baselines captured", Handlers.Theming.BoldRuns.Plain(ComponentPaneWording.RunProgress(2, 1)));
+        Assert.Equal("0 of 1 checked baseline captured", Handlers.Theming.BoldRuns.Plain(ComponentPaneWording.RunProgress(1, 0)));
         Assert.Equal(ComponentPaneWording.RunNothingPicked, ComponentPaneWording.RunProgress(0, 0));
+        Assert.Equal("<b>2</b> of <b>5</b> baselines captured", ComponentPaneWording.RunRoundProgress(5, 2));
+        Assert.Equal("0 of 1 baseline captured", Handlers.Theming.BoldRuns.Plain(ComponentPaneWording.RunRoundProgress(1, 0)));
 
         Assert.Equal("Next: pin <b>3</b> - <b>1Y</b>", ComponentPaneWording.RunNext(update));
         Assert.Equal("Next: pin 7", Handlers.Theming.BoldRuns.Plain(ComponentPaneWording.RunNext(fresh)));
-        Assert.Equal("Every picked pin is accepted.", ComponentPaneWording.RunNext(null));
+        Assert.Equal("Every pin of this round is captured.", ComponentPaneWording.RunNext(null));
 
         Assert.Equal(("3  1Y", "Has a baseline"), (ComponentPaneWording.RunTargetLabel(update), ComponentPaneWording.RunTargetState(update)));
         Assert.Equal(("7", "No baseline yet"), (ComponentPaneWording.RunTargetLabel(fresh), ComponentPaneWording.RunTargetState(fresh)));
-        Assert.Equal("Enter captures its baseline again.", ComponentPaneWording.RunStepDetails(update, " "));
-        Assert.Equal("No baseline yet - Enter captures one, to be accepted. Machine state: Running", ComponentPaneWording.RunStepDetails(fresh, " Running "));
+        Assert.Equal("Has a baseline - capturing it again replaces it.", ComponentPaneWording.RunStepDetails(update, " "));
+        Assert.Equal("No baseline yet - capturing it adds one. Machine state: Running", ComponentPaneWording.RunStepDetails(fresh, " Running "));
 
-        // Captured, it is not yet accepted - so not in the draft (owner request, 2026-11-20: "so it is clear this must be accepted
-        // before it will be used").
-        update.Captured();
-        Assert.Equal("Captured - not yet accepted", ComponentPaneWording.RunTargetState(update));
-        Assert.Equal(
-            "Captured - not yet accepted, so not in your draft. Check it, then \"Accept and continue to next pin\". Enter captures it again.",
-            ComponentPaneWording.RunStepDetails(update, ""));
-
-        update.Accepted("Scope baseline/U27_3_1Y.png");
-        Assert.Equal("Accepted", ComponentPaneWording.RunTargetState(update));
-        Assert.Equal("Accepted. Enter captures it again.", ComponentPaneWording.RunStepDetails(update, ""));
+        // Captured, it is the pin's baseline in the draft - nothing to accept.
+        update.Captured("Scope baseline/U27_3_1Y.png");
+        Assert.Equal("Captured", ComponentPaneWording.RunTargetState(update));
+        Assert.Equal("Captured - it is the pin's baseline in your draft. Capturing it again replaces it.", ComponentPaneWording.RunStepDetails(update, ""));
 
         // The viewer's title: the pin, and which of its pictures.
-        Assert.Equal("Pin 3 - 1Y - Old baseline", ComponentPaneWording.RunPictureTitle(update, ComponentPaneWording.PictureOld));
+        Assert.Equal("Pin 3 - 1Y - Baseline image", ComponentPaneWording.RunPictureTitle(update, ComponentPaneWording.PictureKind(recording: false)));
         Assert.Equal("Pin 7", ComponentPaneWording.RunPictureTitle(fresh, null));
 
         // A signal name typed with a mark in it is its words, never a bold run of its own.
         Assert.Equal("Pin 3 - 1Y", Handlers.Theming.BoldRuns.Plain(ComponentPaneWording.RunCurrent(new BaselineRunStep(pin, "3", "<b>1Y</b>", ""))));
 
-        // Right is the button that was "Next pin".
-        Assert.Contains(ComponentPaneWording.RunKeys, key => key == ("Right", "Accept and continue to the next pin"));
-        Assert.All(ComponentPaneWording.RunKeys, key => Assert.All(key.Keys + key.What, character => Assert.True(character < 128, $"[{key}] is not plain ASCII")));
+        // Where the pin's picture would stand with none.
+        Assert.StartsWith("This baseline has no picture yet", ComponentPaneWording.RunNoPicture(hasBaseline: true), StringComparison.Ordinal);
+        Assert.StartsWith("No baseline yet", ComponentPaneWording.RunNoPicture(hasBaseline: false), StringComparison.Ordinal);
     }
 
     // ###########################################################################################
-    // Over each picture a strip says which it is - the old baseline, a baseline not captured again, or the new capture and whether
-    // it is accepted (owner requests, 2026-11-20: "have it more clear/visible what is the old and new image", "Rename the "New capture
-    // - to check" to "New capture - not yet accepted"") - its name bold, the oscilloscope's settings after it.
+    // THE CAPTURE BUTTON NAMES WHAT IT CAPTURES (owner request, 2026-12-06: "rename the button "Start automatic run" to "Capture
+    // baseline for pin [4]". If more than one pin is selected, then have the button name as "Capture baseline for [12] pins""): one pin
+    // by its name as written, several by their count, none the bare words (the button is greyed out then).
     // ###########################################################################################
     [Fact]
-    public void A_pictures_strip_names_it_bold_with_its_settings()
+    public void The_capture_button_names_the_one_pin_or_counts_the_pins_it_captures()
     {
-        Assert.Equal("<b>Old baseline</b>   50us, 1V, 1.5V", ComponentPaneWording.RunPictureHeader(ComponentPaneWording.PictureOld, "50us, 1V, 1.5V"));
-        Assert.Equal("<b>New capture - not yet accepted</b>", ComponentPaneWording.RunPictureHeader(ComponentPaneWording.PictureNewTitle(accepted: false), " "));
-        Assert.Equal("New capture - accepted", ComponentPaneWording.PictureNewTitle(accepted: true));
-        Assert.Equal("Baseline", ComponentPaneWording.PictureBaseline);
+        Assert.Equal("Capture baseline for pin 4", ComponentPaneWording.CaptureBaselineFor([" 4 "]));
+        Assert.Equal("Capture baseline for pin 12V", ComponentPaneWording.CaptureBaselineFor(["12V"]));
+        Assert.Equal("Capture baseline for 12 pins", ComponentPaneWording.CaptureBaselineFor(Enumerable.Range(1, 12).Select(pin => pin.ToString()).ToList()));
+        Assert.Equal("Capture baseline", ComponentPaneWording.CaptureBaselineFor([]));
+        Assert.Equal("Stop capturing", ComponentPaneWording.StopCapturing);
+    }
+
+    // ###########################################################################################
+    // THE VIRTUAL OSCILLOSCOPE'S KEYS ARE THE OWNER'S LIST (owner request, 2026-12-06: "Enter: Capture the pin   Arrow Up/Down Adjust
+    // trigger level   Numpad +/- Adjust T/DIV   Numpad 1/2 1V or 2V V/DIV   Arrow Left/Right: Go to previous/next pin ... Only show
+    // "Numpad *" and "Numpad /" and "Numpad ." when this is "Image" capture") - in its order, no number key and no Space, plain ASCII.
+    // ###########################################################################################
+    [Fact]
+    public void The_virtual_oscilloscopes_keys_are_the_owners_list_and_the_acquisition_keys_only_for_an_image_capture()
+    {
+        (string Keys, string What)[] always =
+        [
+            ("Enter", "Capture the pin"),
+            ("Arrow Up/Down", "Adjust trigger level"),
+            ("Numpad +/-", "Adjust T/DIV"),
+            ("Numpad 1/2", "1V or 2V V/DIV"),
+            ("Arrow Left/Right", "Go to previous/next pin"),
+        ];
+
+        Assert.Equal(always, ComponentPaneWording.RunKeys(imageCapture: false));
+        Assert.Equal(
+            [.. always, ("Numpad .", "Clear statistics"), ("Numpad *", "Single"), ("Numpad /", "Run")],
+            ComponentPaneWording.RunKeys(imageCapture: true));
+
+        Assert.All(ComponentPaneWording.RunKeys(imageCapture: true), key =>
+        {
+            Assert.DoesNotContain("Space", key.Keys, StringComparison.Ordinal);
+            Assert.DoesNotContain("0-9", key.Keys, StringComparison.Ordinal);
+            Assert.All(key.Keys + key.What, character => Assert.True(character < 128, $"[{key}] is not plain ASCII"));
+        });
+    }
+
+    // ###########################################################################################
+    // Over the pin's picture, what it is (owner request, 2026-12-06: "it needs to be clear if the image is a "Baseline image" or a
+    // "Baseline capture""; asked, by kind) - its name bold, the oscilloscope's settings after it - and over the virtual oscilloscope's
+    // screen which of two it shows ("show one of these, depending what I see").
+    // ###########################################################################################
+    [Fact]
+    public void A_pictures_strip_names_its_kind_bold_with_its_settings_and_the_screen_says_live_or_captured()
+    {
+        Assert.Equal(("Baseline capture", "Baseline image"), (ComponentPaneWording.PictureKind(recording: true), ComponentPaneWording.PictureKind(recording: false)));
+        Assert.Equal("<b>Baseline capture</b>   50us, 1V, 1.5V", ComponentPaneWording.RunPictureHeader(ComponentPaneWording.PictureKind(recording: true), "50us, 1V, 1.5V"));
+        Assert.Equal("<b>Baseline image</b>", ComponentPaneWording.RunPictureHeader(ComponentPaneWording.PictureKind(recording: false), " "));
 
         // The settings are the data's words: a "<b>" typed in a T/DIV cell is no mark (code review, 2026-11-21).
-        string header = ComponentPaneWording.RunPictureHeader(ComponentPaneWording.PictureBaseline, "<b>50us, 1V");
-        Assert.Equal([("Baseline", true), ("   50us, 1V", false)], Handlers.Theming.BoldRuns.Marked(header));
+        string header = ComponentPaneWording.RunPictureHeader(ComponentPaneWording.PictureKind(recording: false), "<b>50us, 1V");
+        Assert.Equal([("Baseline image", true), ("   50us, 1V", false)], Handlers.Theming.BoldRuns.Marked(header));
+
+        Assert.Equal(("Live view from oscilloscope", "Captured baseline"), (ComponentPaneWording.ScreenLive, ComponentPaneWording.ScreenCaptured));
     }
 
     // ###########################################################################################
@@ -487,12 +530,12 @@ public sealed class ComponentPaneWordingTests
     // "No baseline yet", and its capture went in as a second baseline).
     // ###########################################################################################
     [Fact]
-    public void A_baseline_with_no_image_says_so_and_that_Enter_captures_one()
+    public void A_baseline_with_no_image_says_so_and_that_capturing_gives_it_one()
     {
         var step = new BaselineRunStep(new BaselineRunPin("2", 2, "1B", "Input", 1), "2", "1B", "", hadBaseline: true);
 
         Assert.Equal("Baseline with no image", ComponentPaneWording.RunTargetState(step));
-        Assert.Equal("Its baseline has no image yet - Enter captures one, to be accepted.", ComponentPaneWording.RunStepDetails(step, ""));
+        Assert.Equal("Its baseline has no image yet - capturing it gives it one.", ComponentPaneWording.RunStepDetails(step, ""));
     }
 
     // A line of "Capture from oscilloscope pin-by-pin"'s list, and the strip over each picture: the settings the baseline has, short,
@@ -500,8 +543,8 @@ public sealed class ComponentPaneWordingTests
     [Fact]
     public void The_short_settings_are_those_the_baseline_has_in_order()
     {
-        Assert.Equal("100us, 2V, 1.25V", ComponentPaneWording.RunSettings(new ComponentImageEntry { TimeDiv = "100us", VoltsDiv = "2V", TriggerLevelVolts = "1.25V" }));
-        Assert.Equal("50us, 0.75V", ComponentPaneWording.RunSettings(new ComponentImageEntry { TimeDiv = " 50us ", VoltsDiv = " ", TriggerLevelVolts = "0.75V" }));
+        Assert.Equal("100µs, 2V, 1.25V", ComponentPaneWording.RunSettings(new ComponentImageEntry { TimeDiv = "100us", VoltsDiv = "2V", TriggerLevelVolts = "1.25V" }));
+        Assert.Equal("50µs, 0.75V", ComponentPaneWording.RunSettings(new ComponentImageEntry { TimeDiv = " 50us ", VoltsDiv = " ", TriggerLevelVolts = "0.75V" }));
         Assert.Equal(string.Empty, ComponentPaneWording.RunSettings(new ComponentImageEntry()));
     }
 
@@ -516,21 +559,11 @@ public sealed class ComponentPaneWordingTests
         string line = ComponentPaneWording.RunSettingsNamed(new ComponentImageEntry { TimeDiv = "100us", VoltsDiv = "2**V", TriggerLevelVolts = " " });
         RichNoteText note = RichNote.Parse(line);
 
-        Assert.Equal("T/DIV: 100us   |   V/DIV: 2**V   |   Trigger level: (none)", note.Text);
+        Assert.Equal("T/DIV: 100µs   |   V/DIV: 2**V   |   Trigger level: (none)", note.Text);
 
         string Styled(RichNoteStyle style) =>
             new(note.Text.Where((_, index) => note.Styles[index].HasFlag(style)).ToArray());
 
-        Assert.Equal("100us2**V", Styled(RichNoteStyle.Bold));
-    }
-
-    // Closing with captures not yet accepted asks first - they are in no draft - the count bold, one or several.
-    [Fact]
-    public void Closing_with_captures_not_yet_accepted_says_they_are_in_no_draft()
-    {
-        Assert.Equal(
-            "1 capture is not yet accepted, so it is not in your draft. Accept it before closing, or discard it?",
-            Handlers.Theming.BoldRuns.Plain(ComponentPaneWording.RunNotAcceptedOnClose(1)));
-        Assert.StartsWith("<b>3</b> captures are not yet accepted, so they are not in your draft.", ComponentPaneWording.RunNotAcceptedOnClose(3), StringComparison.Ordinal);
+        Assert.Equal("100µs2**V", Styled(RichNoteStyle.Bold));
     }
 }

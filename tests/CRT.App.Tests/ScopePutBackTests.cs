@@ -2,11 +2,15 @@ using Handlers.Oscilloscope;
 
 namespace ClassicRepairToolbox.Tests;
 
-// An oscilloscope put back one setting at a time (ScopePutBack): each command waited for with "*OPC?", each setting read back
-// and sent once more when it did not hold, and running again waited for - the DS2202A lost a read range sent in one burst
-// and said "STOP" when asked straight after ":RUN" (2026-12-01).
+// An oscilloscope put back one setting at a time (ScopePutBack): each command waited for with the model's "Finished" ("*OPC?"),
+// each setting read back by the model's own reading and sent once more when it did not hold, and running again waited for - the
+// DS2202A lost a read range sent in one burst and said "STOP" when asked straight after ":RUN" (2026-12-01).
 public sealed class ScopePutBackTests
 {
+    private const string Status = ":TRIGger:STATus?";
+
+    private const string Finished = "*OPC?";
+
     // A scope whose settings are what it was last sent - but it ignores the first `ignoredSends` sends of each setting, and
     // says "STOP" for `stoppedLooks` looks after ":RUN".
     private sealed class FakeScope(int ignoredSends = 0, int stoppedLooks = 0) : IScopeClient
@@ -31,12 +35,16 @@ public sealed class ScopePutBackTests
                 throw new IOException("The scope refused it.");
             }
 
-            if (this.ChecksRange && ScopePutBack.SettingOf(commandText) is { } range && range.Query is ":WAVeform:STARt?" or ":WAVeform:STOP?")
+            int space = commandText.IndexOf(' ', StringComparison.Ordinal);
+            string query = space > 0 ? commandText[..space] + "?" : string.Empty;
+            string value = space > 0 ? commandText[(space + 1)..] : string.Empty;
+
+            if (this.ChecksRange && query is ":WAVeform:STARt?" or ":WAVeform:STOP?")
             {
-                long value = long.Parse(range.Value, System.Globalization.CultureInfo.InvariantCulture);
-                bool isStart = range.Query == ":WAVeform:STARt?";
+                long number = long.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+                bool isStart = query == ":WAVeform:STARt?";
                 long other = long.Parse(this.State[isStart ? ":WAVeform:STOP?" : ":WAVeform:STARt?"], System.Globalization.CultureInfo.InvariantCulture);
-                if (isStart ? value > other : value < other)
+                if (isStart ? number > other : number < other)
                 {
                     return Task.CompletedTask;
                 }
@@ -45,17 +53,16 @@ public sealed class ScopePutBackTests
             if (commandText == ":RUN")
             {
                 this.thisStoppedLooksLeft = stoppedLooks;
-                this.State[":TRIGger:STATus?"] = "TD";
+                this.State[Status] = "TD";
             }
 
-            int space = commandText.IndexOf(' ', StringComparison.Ordinal);
             if (space > 0)
             {
                 int sends = this.thisSendsOf.GetValueOrDefault(commandText) + 1;
                 this.thisSendsOf[commandText] = sends;
                 if (sends > ignoredSends)
                 {
-                    this.State[commandText[..space] + "?"] = commandText[(space + 1)..];
+                    this.State[query] = value;
                 }
             }
 
@@ -65,13 +72,13 @@ public sealed class ScopePutBackTests
         public Task<string> QueryLineAsync(string commandText, CancellationToken cancellationToken)
         {
             this.Sent.Add(commandText);
-            if (commandText == ScopePutBack.Status && this.thisStoppedLooksLeft > 0)
+            if (commandText == Status && this.thisStoppedLooksLeft > 0)
             {
                 this.thisStoppedLooksLeft--;
                 return Task.FromResult("STOP");
             }
 
-            return Task.FromResult(commandText == ScopePutBack.Finished ? "1" : this.State.GetValueOrDefault(commandText, "STOP"));
+            return Task.FromResult(commandText == Finished ? "1" : this.State.GetValueOrDefault(commandText, "STOP"));
         }
 
         public Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken) =>
@@ -80,14 +87,35 @@ public sealed class ScopePutBackTests
 
     private static Task NoPause(TimeSpan pause, CancellationToken cancellationToken) => Task.CompletedTask;
 
+    private static ScopeCommands Rigol => SimulatedRigol.Commands;
+
+    // "<header> <value>", read back by "<header>?" - as Rigol's set-back commands are.
+    private static ScopeSetting Set(string command)
+    {
+        int space = command.IndexOf(' ', StringComparison.Ordinal);
+        return new ScopeSetting(command, command[..space] + "?", command[(space + 1)..]);
+    }
+
     [Fact]
     public async Task Each_command_is_waited_for_and_a_setting_read_back()
     {
         var scope = new FakeScope();
 
-        await ScopePutBack.SendAsync(scope, [":WAVeform:MODE NORM", string.Empty, ":RUN"], CancellationToken.None);
+        await ScopePutBack.SendAsync(scope, Rigol, [Set(":WAVeform:MODE NORM"), new ScopeSetting(string.Empty), Rigol.Plain(ScopeCommand.Run)], CancellationToken.None);
 
-        Assert.Equal([":WAVeform:MODE NORM", "*OPC?", ":WAVeform:MODE?", ":RUN", "*OPC?"], scope.Sent);
+        Assert.Equal([":WAVeform:MODE NORM", Finished, ":WAVeform:MODE?", ":RUN", Finished], scope.Sent);
+    }
+
+    // Every command is the model's: one without "Finished" is not waited for, and several commands of one value are each sent.
+    [Fact]
+    public async Task The_models_own_commands_are_sent_and_waited_for()
+    {
+        var scope = new FakeScope();
+
+        await ScopePutBack.SendAsync(
+            scope, SimulatedRigol.CommandsWithout(ScopeCommand.OperationComplete), [new ScopeSetting(":WAVeform:MODE NORM;:WAVeform:FORMat BYTE")], CancellationToken.None);
+
+        Assert.Equal([":WAVeform:MODE NORM", ":WAVeform:FORMat BYTE"], scope.Sent);
     }
 
     // The DS2202A's read range, lost the first time: sent once more, and held.
@@ -96,7 +124,7 @@ public sealed class ScopePutBackTests
     {
         var scope = new FakeScope(ignoredSends: 1);
 
-        await ScopePutBack.SendAsync(scope, [":WAVeform:STARt 1"], CancellationToken.None);
+        await ScopePutBack.SendAsync(scope, Rigol, [Set(":WAVeform:STARt 1")], CancellationToken.None);
 
         Assert.Equal("1", scope.State[":WAVeform:STARt?"]);
         Assert.Equal(2, scope.Sent.Count(sent => sent == ":WAVeform:STARt 1"));
@@ -108,7 +136,7 @@ public sealed class ScopePutBackTests
     {
         var scope = new FakeScope(ignoredSends: 2);
 
-        await ScopePutBack.SendAsync(scope, [":WAVeform:STARt 1", ":RUN"], CancellationToken.None);
+        await ScopePutBack.SendAsync(scope, Rigol, [Set(":WAVeform:STARt 1"), Rigol.Plain(ScopeCommand.Run)], CancellationToken.None);
 
         Assert.Equal(2, scope.Sent.Count(sent => sent == ":WAVeform:STARt 1"));
         Assert.Contains(":RUN", scope.Sent);
@@ -121,9 +149,20 @@ public sealed class ScopePutBackTests
         var scope = new FakeScope();
         scope.State[":ACQuire:MDEPth?"] = "1.400000e+06";
 
-        await ScopePutBack.SendAsync(scope, [":ACQuire:MDEPth 1.400000e+06"], CancellationToken.None);
+        await ScopePutBack.SendAsync(scope, Rigol, [Rigol.Setting(ScopeCommand.SetMemoryDepth, ScopeCommand.QueryMemoryDepth, "1.400000e+06")], CancellationToken.None);
 
         Assert.Single(scope.Sent, sent => sent == ":ACQuire:MDEPth 1.400000e+06");
+    }
+
+    // A setting the model has no reading of is sent once, never read back.
+    [Fact]
+    public async Task A_setting_with_nothing_to_read_it_by_is_sent_once()
+    {
+        var scope = new FakeScope(ignoredSends: 5);
+
+        await ScopePutBack.SendAsync(scope, Rigol, [new ScopeSetting(":WAVeform:STARt 1")], CancellationToken.None);
+
+        Assert.Equal([":WAVeform:STARt 1", Finished], scope.Sent);
     }
 
     [Fact]
@@ -131,7 +170,7 @@ public sealed class ScopePutBackTests
     {
         var scope = new FakeScope { Failing = ":WAVeform:MODE NORM" };
 
-        await ScopePutBack.SendAsync(scope, [":WAVeform:MODE NORM", ":WAVeform:STARt 1"], CancellationToken.None);
+        await ScopePutBack.SendAsync(scope, Rigol, [Set(":WAVeform:MODE NORM"), Set(":WAVeform:STARt 1")], CancellationToken.None);
 
         Assert.Equal("1", scope.State[":WAVeform:STARt?"]);
     }
@@ -144,11 +183,11 @@ public sealed class ScopePutBackTests
         scope.State[":WAVeform:STARt?"] = "20001";
         scope.State[":WAVeform:STOP?"] = "120000";
 
-        await ScopePutBack.RangeAsync(scope, ":WAVeform:STARt 1", ":WAVeform:STOP 1400", CancellationToken.None);
+        await ScopePutBack.RangeAsync(scope, Rigol, Set(":WAVeform:STARt 1"), Set(":WAVeform:STOP 1400"), CancellationToken.None);
 
         Assert.Equal(("1", "1400"), (scope.State[":WAVeform:STARt?"], scope.State[":WAVeform:STOP?"]));
         Assert.Equal(
-            [":WAVeform:STARt 1", "*OPC?", ":WAVeform:STOP 1400", "*OPC?", ":WAVeform:STARt?", ":WAVeform:STOP?"],
+            [":WAVeform:STARt 1", Finished, ":WAVeform:STOP 1400", Finished, ":WAVeform:STARt?", ":WAVeform:STOP?"],
             scope.Sent);
     }
 
@@ -160,7 +199,7 @@ public sealed class ScopePutBackTests
         scope.State[":WAVeform:STARt?"] = "20001";
         scope.State[":WAVeform:STOP?"] = "120000";
 
-        await ScopePutBack.RangeAsync(scope, ":WAVeform:STARt 650001", ":WAVeform:STOP 750000", CancellationToken.None);
+        await ScopePutBack.RangeAsync(scope, Rigol, Set(":WAVeform:STARt 650001"), Set(":WAVeform:STOP 750000"), CancellationToken.None);
 
         Assert.Equal(("650001", "750000"), (scope.State[":WAVeform:STARt?"], scope.State[":WAVeform:STOP?"]));
     }
@@ -173,9 +212,9 @@ public sealed class ScopePutBackTests
         await scope.SendAsync(":RUN", CancellationToken.None);
         scope.Sent.Clear();
 
-        await ScopePutBack.RunningAgainAsync(scope, NoPause, CancellationToken.None);
+        await ScopePutBack.RunningAgainAsync(scope, Rigol, NoPause, CancellationToken.None);
 
-        Assert.Equal(4, scope.Sent.Count(sent => sent == ScopePutBack.Status));
+        Assert.Equal(4, scope.Sent.Count(sent => sent == Status));
         Assert.DoesNotContain(":RUN", scope.Sent);
     }
 
@@ -188,10 +227,10 @@ public sealed class ScopePutBackTests
         await scope.SendAsync(":RUN", CancellationToken.None);
         scope.Sent.Clear();
 
-        await ScopePutBack.RunningAgainAsync(scope, NoPause, CancellationToken.None);
+        await ScopePutBack.RunningAgainAsync(scope, Rigol, NoPause, CancellationToken.None);
 
         Assert.Single(scope.Sent, sent => sent == ":RUN");
-        Assert.Equal(lookHalfway + 1, scope.Sent.TakeWhile(sent => sent != ":RUN").Count(sent => sent == ScopePutBack.Status));
+        Assert.Equal(lookHalfway + 1, scope.Sent.TakeWhile(sent => sent != ":RUN").Count(sent => sent == Status));
     }
 
     // A scope that never runs again is not waited for past RunningAgainWithin.
@@ -202,25 +241,29 @@ public sealed class ScopePutBackTests
         await scope.SendAsync(":RUN", CancellationToken.None);
         scope.Sent.Clear();
 
-        await ScopePutBack.RunningAgainAsync(scope, NoPause, CancellationToken.None);
+        await ScopePutBack.RunningAgainAsync(scope, Rigol, NoPause, CancellationToken.None);
 
-        Assert.Equal((int)(ScopePutBack.RunningAgainWithin / ScopePutBack.LookEvery) + 1, scope.Sent.Count(sent => sent == ScopePutBack.Status));
+        Assert.Equal((int)(ScopePutBack.RunningAgainWithin / ScopePutBack.LookEvery) + 1, scope.Sent.Count(sent => sent == Status));
     }
 
-    [Theory]
-    [InlineData(":ACQuire:MDEPth 56000000", ":ACQuire:MDEPth?", "56000000")]
-    [InlineData(":TIMebase:SCALe 1.000000e-05", ":TIMebase:SCALe?", "1.000000e-05")]
-    public void A_setting_is_read_back_by_its_header(string command, string query, string value)
+    // A model without "Trigger state" cannot tell whether it runs: nothing is asked.
+    [Fact]
+    public async Task Running_again_is_not_asked_of_a_model_without_its_trigger_state()
     {
-        Assert.Equal((query, value), ScopePutBack.SettingOf(command));
+        var scope = new FakeScope(stoppedLooks: 3);
+
+        await ScopePutBack.RunningAgainAsync(scope, SimulatedRigol.CommandsWithout(ScopeCommand.QueryActiveTrigger), NoPause, CancellationToken.None);
+
+        Assert.Empty(scope.Sent);
     }
 
-    [Theory]
-    [InlineData(":RUN")]
-    [InlineData(":STOP")]
-    [InlineData(":WAVeform:MODE ")]
-    public void A_command_without_a_value_is_not_read_back(string command)
+    // A setting as the model's commands make it: its value where "{0}" stands, read back by the model's reading.
+    [Fact]
+    public void A_setting_is_the_models_set_command_and_reading()
     {
-        Assert.Null(ScopePutBack.SettingOf(command));
+        Assert.Equal(
+            new ScopeSetting(":ACQuire:MDEPth 56000000", ":ACQuire:MDEPth?", "56000000"),
+            Rigol.Setting(ScopeCommand.SetMemoryDepth, ScopeCommand.QueryMemoryDepth, "56000000"));
+        Assert.Equal(new ScopeSetting(":RUN"), Rigol.Plain(ScopeCommand.Run));
     }
 }

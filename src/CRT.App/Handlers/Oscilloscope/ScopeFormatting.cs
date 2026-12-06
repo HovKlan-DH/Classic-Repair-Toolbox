@@ -1,6 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
+using System.Linq;
 
 namespace Handlers.Oscilloscope
 {
@@ -38,6 +39,48 @@ namespace Handlers.Oscilloscope
             }
 
             return $"{baseCommandText} {formattedValue}";
+        }
+
+        // ###########################################################################################
+        // The same with a value as the scope answered it - a channel, a mode, a format, a sweep set back as it was found (ScopeCommands).
+        // ###########################################################################################
+        public static string FillText(string baseCommandText, string value) =>
+            baseCommandText.Contains("{0}", StringComparison.Ordinal)
+                ? baseCommandText.Replace("{0}", value, StringComparison.Ordinal)
+                : $"{baseCommandText} {value}";
+
+        // ###########################################################################################
+        // THE COMMANDS OF ONE VALUE, EACH TO BE SENT ON ITS OWN (owner request, 2026-12-04 - a trigger type is several, ScopeTriggerTypes):
+        // split where SCPI starts again from its root, at a ";" before ":" or "*", so a scope that takes one command a line takes them too.
+        // A ";" before anything else is left where it is - such a part goes on from the one before it, and means nothing alone.
+        // ###########################################################################################
+        public static IReadOnlyList<string> SplitCommands(string text)
+        {
+            var commands = new List<string>();
+            int start = 0;
+
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (text[i] != ';')
+                {
+                    continue;
+                }
+
+                int next = i + 1;
+                while (next < text.Length && char.IsWhiteSpace(text[next]))
+                {
+                    next++;
+                }
+
+                if (next < text.Length && text[next] is ':' or '*')
+                {
+                    commands.Add(text[start..i]);
+                    start = next;
+                }
+            }
+
+            commands.Add(text[start..]);
+            return commands.Select(command => command.Trim()).Where(command => command.Length > 0).ToList();
         }
 
         // ###########################################################################################
@@ -92,9 +135,11 @@ namespace Handlers.Oscilloscope
         // outwards to the next line in the direction of travel, so the first keypress from an
         // arbitrary scope-reported level always lands on the grid rather than jumping past it.
         // ###########################################################################################
+        public const double TriggerLevelStepVolts = 0.25;
+
         public static double GetNextSnappedTriggerLevelVolts(double currentTriggerLevelVolts, int direction)
         {
-            const double triggerLevelStepVolts = 0.25;
+            const double triggerLevelStepVolts = TriggerLevelStepVolts;
             const double stepTolerance = 1e-6;
 
             double scaledValue = currentTriggerLevelVolts / triggerLevelStepVolts;
@@ -167,22 +212,6 @@ namespace Handlers.Oscilloscope
             }
 
             return baseTitle + (hasEstablishedSession ? ConnectedSuffix : DisconnectedSuffix);
-        }
-
-        // ###########################################################################################
-        // Makes one part of a captured oscilloscope image file name safe for the filesystem.
-        // Blank input becomes "Unknown" so the resulting name never collapses to nothing.
-        // ###########################################################################################
-        public static string SanitizeCapturedOscilloscopeImageFileNamePart(string value)
-        {
-            string sanitized = string.IsNullOrWhiteSpace(value) ? "Unknown" : value.Trim();
-
-            foreach (char invalidChar in Path.GetInvalidFileNameChars())
-            {
-                sanitized = sanitized.Replace(invalidChar, '_');
-            }
-
-            return sanitized;
         }
 
         // ###########################################################################################

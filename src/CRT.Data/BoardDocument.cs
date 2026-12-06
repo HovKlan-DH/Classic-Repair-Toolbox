@@ -174,6 +174,10 @@ namespace Handlers.DataHandling
             [JsonPropertyName("recording"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
             public string? Recording { get; set; }
 
+            // The view its picture is drawn of the recording by (2026-12-02; RecordingView) - written only when filled.
+            [JsonPropertyName("thumbnailView"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public string? ThumbnailView { get; set; }
+
             [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
         }
 
@@ -198,6 +202,10 @@ namespace Handlers.DataHandling
             // A baseline's recording (2026-12-02; OscilloscopeRecording) - written only when filled.
             [JsonPropertyName("recording"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
             public string? Recording { get; set; }
+
+            // The view its picture is drawn of the recording by (2026-12-02; RecordingView) - written only when filled.
+            [JsonPropertyName("thumbnailView"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public string? ThumbnailView { get; set; }
 
             [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
         }

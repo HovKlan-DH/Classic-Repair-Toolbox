@@ -1623,6 +1623,25 @@ public sealed class UserSettingsTests : IDisposable
         Assert.Equal(new WindowPlace("Maximized", 1100, 700, 40, -30), UserSettings.BaselineCaptureWindowPlace);
     }
 
+    // Its automatic run's own window too (owner request, 2026-12-02) - apart from it.
+    [Fact]
+    public void The_baseline_run_windows_place_round_trips_and_is_none_before_it_is_saved()
+    {
+        string path = this.LoadSettings("{}");
+
+        Assert.Null(UserSettings.BaselineRunWindowPlace);
+
+        UserSettings.SaveBaselineRunWindowPlace(new WindowPlace("Normal", 1500, 880, 1920, 20));
+
+        JsonNode json = ReadJson(path);
+        Assert.True(json["hasBaselineRunWindowLayout"]!.GetValue<bool>());
+        Assert.Equal(1500, json["baselineRunWindowWidth"]!.GetValue<double>());
+
+        UserSettings.LoadFrom(path);
+        Assert.Equal(new WindowPlace("Normal", 1500, 880, 1920, 20), UserSettings.BaselineRunWindowPlace);
+        Assert.Null(UserSettings.BaselineCaptureWindowPlace);
+    }
+
     // A collection's window is opened where it was left (owner request, 2026-11-28: "do save its size and position, so it will
     // open same size and place the next time the user opens it") - one place for every collection's - and nowhere in particular
     // before it ever was. Kept apart from the capture window's.
@@ -1643,6 +1662,29 @@ public sealed class UserSettingsTests : IDisposable
         UserSettings.LoadFrom(path);
         Assert.Equal(new WindowPlace("Normal", 1040, 760, 120, 80), UserSettings.CollectionWindowPlace);
         Assert.Null(UserSettings.BaselineCaptureWindowPlace);
+    }
+
+    // What "Capture as" captures into a collection (owner request, 2026-12-03): the screen until the memory was chosen - and where the
+    // window replaying one was left.
+    [Fact]
+    public void A_collection_s_kind_of_capture_and_its_replay_window_s_place_round_trip()
+    {
+        string path = this.LoadSettings("{}");
+
+        Assert.False(UserSettings.CollectionDeepCapture);
+        Assert.Null(UserSettings.CollectionReplayWindowPlace);
+
+        UserSettings.SetCollectionDeepCapture(true);
+        UserSettings.SaveCollectionReplayWindowPlace(new WindowPlace("Normal", 1300, 820, 40, 60));
+
+        JsonNode json = ReadJson(path);
+        Assert.True(json["collectionDeepCapture"]!.GetValue<bool>());
+        Assert.Equal(1300, json["collectionReplayWindowWidth"]!.GetValue<double>());
+
+        UserSettings.LoadFrom(path);
+        Assert.True(UserSettings.CollectionDeepCapture);
+        Assert.Equal(new WindowPlace("Normal", 1300, 820, 40, 60), UserSettings.CollectionReplayWindowPlace);
+        Assert.Null(UserSettings.CollectionWindowPlace);
     }
 
     // The format "Copy link" wrote in last (owner decision, 2026-11-28), kept by name - BBCode before any was picked, and a name
@@ -1997,5 +2039,30 @@ public sealed class UserSettingsTests : IDisposable
 
         Assert.Empty(UserSettings.IntroductionTourStepsLeftOut("Contribute"));
         Assert.Null(UserSettings.IntroductionTourSeen("Contribute"));
+    }
+
+    // ###########################################################################################
+    // "Test deep capture" passed on a model is kept by its name, capitals aside (2026-12-05): written to the file, read back, taken
+    // along by a rename - and nothing for a model never tested.
+    // ###########################################################################################
+    [Fact]
+    public void A_deep_capture_test_passed_is_kept_by_the_model_s_name_and_follows_a_rename()
+    {
+        string path = this.LoadSettings("{}");
+        var pass = new Handlers.Oscilloscope.DeepCaptureTestPass("ab12", 14, 198_400, "2026-12-05T10:00:00Z");
+
+        Assert.Null(UserSettings.DeepCaptureTestPassed("Rigol", "DS2202A"));
+        UserSettings.SetDeepCaptureTestPassed(" Rigol ", "DS2202A", pass);
+        UserSettings.Flush();
+
+        JsonNode kept = ReadJson(path)["deepCaptureTestsPassed"]!["rigol\nds2202a"]!;
+        Assert.Equal((14, 198_400d), ((int)kept["screenDivisions"]!, (double)kept["readBytesPerSecond"]!));
+
+        UserSettings.LoadFrom(path);
+        Assert.Equal(pass, UserSettings.DeepCaptureTestPassed("RIGOL", "ds2202a"));
+
+        UserSettings.MoveDeepCaptureTestPassed("Rigol", "DS2202A", "Rigol", "DS2202A mine");
+        Assert.Null(UserSettings.DeepCaptureTestPassed("Rigol", "DS2202A"));
+        Assert.Equal(pass, UserSettings.DeepCaptureTestPassed("Rigol", "DS2202A mine"));
     }
 }

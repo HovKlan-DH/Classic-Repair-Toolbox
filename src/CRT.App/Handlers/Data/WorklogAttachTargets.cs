@@ -6,13 +6,13 @@ using System.Linq;
 namespace Handlers.DataHandling
 {
     // ###########################################################################################
-    // Ranks a workbook's entries for the "attach this capture to a worklog" picker, and formats
+    // Ranks a workbook's entries for the "Attach collection to worklog" picker, and formats
     // the label each one shows.
     //
-    // The picker exists because a capture taken from the component popup (an oscilloscope image,
-    // and later an IC test result) knows its WORKBOOK - ResolveActiveWorkbook settles that app-wide
-    // - but not which ENTRY it belongs to. Asking the user is the only way to know, so the whole
-    // job here is making the right answer the first one in the list.
+    // The picker exists because an oscilloscope collection's captures know their WORKBOOK - the one
+    // worked in on the collection's board - but not which ENTRY they belong to (the component info
+    // window's single capture was filed the same way until 2026-12-06). Asking the user is the only
+    // way to know, so the whole job here is making the right answer the first one in the list.
     //
     // The ranking rule is deliberately just TWO levels:
     //

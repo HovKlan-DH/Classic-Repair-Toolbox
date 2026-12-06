@@ -21,11 +21,11 @@ public sealed class ScopeSnapshotTests
     {
         var rigol = new SimulatedRigol();
 
-        ScopeSnapshot found = await ScopeSnapshot.TakeAsync(rigol, CancellationToken.None);
+        ScopeSnapshot found = await ScopeSnapshot.TakeAsync(rigol, SimulatedRigol.Commands, CancellationToken.None);
 
         Assert.Equal("56000000", found.Settings[ScopeSnapshot.DepthSetting]);
         Assert.True(found.Running);
-        Assert.Empty(found.ChangesTo(await ScopeSnapshot.TakeAsync(rigol, CancellationToken.None)));
+        Assert.Empty(found.ChangesTo(await ScopeSnapshot.TakeAsync(rigol, SimulatedRigol.Commands, CancellationToken.None)));
     }
 
     // Each setting not as found is said, as found and as now - and a scope stopped that was running.
@@ -33,7 +33,7 @@ public sealed class ScopeSnapshotTests
     public async Task What_differs_is_said_setting_by_setting()
     {
         var rigol = new SimulatedRigol();
-        ScopeSnapshot found = await ScopeSnapshot.TakeAsync(rigol, CancellationToken.None);
+        ScopeSnapshot found = await ScopeSnapshot.TakeAsync(rigol, SimulatedRigol.Commands, CancellationToken.None);
 
         await rigol.SendAsync(":ACQuire:MDEPth 14000", CancellationToken.None);
         await rigol.SendAsync(":TIMebase:SCALe 0.000001", CancellationToken.None);
@@ -45,6 +45,24 @@ public sealed class ScopeSnapshotTests
                 "Time per division: 5.000000e-06 when found, 0.000001 now.",
                 "It was running, and is stopped now.",
             ],
-            found.ChangesTo(await ScopeSnapshot.TakeAsync(rigol, CancellationToken.None)));
+            found.ChangesTo(await ScopeSnapshot.TakeAsync(rigol, SimulatedRigol.Commands, CancellationToken.None)));
+    }
+
+    // "Test deep capture" frames in "Edit my model" the commands that should have put back what differs (2026-12-05): each
+    // setting's own, and "Run" for a scope it found running and left stopped.
+    [Fact]
+    public async Task What_differs_names_the_commands_that_set_it_back()
+    {
+        var rigol = new SimulatedRigol();
+        ScopeSnapshot found = await ScopeSnapshot.TakeAsync(rigol, SimulatedRigol.Commands, CancellationToken.None);
+
+        await rigol.SendAsync(":ACQuire:MDEPth 14000", CancellationToken.None);
+        await rigol.SendAsync(":TIMebase:SCALe 0.000001", CancellationToken.None);
+        await rigol.SendAsync(":STOP", CancellationToken.None);
+        ScopeSnapshot now = await ScopeSnapshot.TakeAsync(rigol, SimulatedRigol.Commands, CancellationToken.None);
+
+        Assert.Equal([ScopeCommand.SetMemoryDepth, ScopeCommand.SetTimeDiv, ScopeCommand.Run], found.CommandsSettingBack(now));
+        Assert.Equal([ScopeCommand.Stop], now.CommandsSettingBack(now with { Running = true }));
+        Assert.Empty(found.CommandsSettingBack(found));
     }
 }

@@ -511,12 +511,42 @@ namespace Handlers.DataHandling
 
         public static string DeepCaptureFailed(string reason) => $"No deep capture came: {reason.TrimEnd('.')}.";
 
+        // The window picks the pins and how they are captured; the oscilloscope is controlled in the virtual oscilloscope alone (owner
+        // request, 2026-12-05: "this page will serve as a selector for which pins to query and the mode the capture should be done in"),
+        // and every capture is the pin's baseline in the draft at once (owner request, 2026-12-06).
         public const string CaptureWindowIntro =
-            "Select the pins to capture, or click them on the case. Probe the pin shown and press Enter to capture the oscilloscope's " +
-            "screen and how it is set. Check it - beside the old one, when it had one - then \"Accept and continue to next pin\" makes it " +
-            "that pin's baseline in your draft. Each capture accepted is one step \"Undo\" takes back.";
+            "Check the pins to capture - in the list, with the buttons over it, or on the case - or select one pin, and choose how to " +
+            "capture them. \"Capture baseline\" opens the virtual oscilloscope and goes round them there: each capture is the pin's " +
+            "baseline in your draft at once, one step \"Undo\" takes back. The fields of the baseline selected can be changed here.";
 
-        public const string ScopeConnected = "Oscilloscope connected - Enter captures.";
+        // ###########################################################################################
+        // THE CAPTURE BUTTON OVER THE PINS (owner request, 2026-12-06: "rename the button "Start automatic run" to "Capture baseline for
+        // pin [4]". If more than one pin is selected, then have the button name as "Capture baseline for [12] pins" ... If no pin is
+        // selected then disable this capture button"): `pins` the pins it captures, each once - those checked, else the one selected.
+        // ###########################################################################################
+        public static string CaptureBaselineFor(IReadOnlyList<string> pins)
+        {
+            ArgumentNullException.ThrowIfNull(pins);
+
+            return pins.Count switch
+            {
+                0 => CaptureBaseline,
+                1 => $"{CaptureBaseline} for pin {pins[0].Trim()}",
+                _ => $"{CaptureBaseline} for {pins.Count.ToString(CultureInfo.InvariantCulture)} pins",
+            };
+        }
+
+        public const string CaptureBaseline = "Capture baseline";
+
+        // The same button while it goes round them - and the virtual oscilloscope's.
+        public const string StopCapturing = "Stop capturing";
+
+        // The two ways a pin is captured, picked before a run (owner request, 2026-12-05: "a more prominent position").
+        public const string CaptureAs = "Capture as";
+
+        public const string DeepCaptureMode = "Deep capture";
+
+        public const string ImageCaptureMode = "Image capture";
 
         public const string ScopeNotConnected =
             "The oscilloscope is not connected - connect it on the \"Oscilloscope\" tab to capture. What was captured is kept.";
@@ -524,14 +554,13 @@ namespace Handlers.DataHandling
         public const string RunNoPins =
             "This component has no pins to go round yet - give it its case on its \"Pinout\" page, or add its pins there.";
 
-        // Said as a capture is accepted - capturing never asks for one (code review, 2026-11-21: "before it is captured" sent
-        // contributors back to capturing again).
-        public const string RunNeedsName = "This pin has no signal name yet - type one, then accept the capture.";
+        // Said before a new pin is captured: its baseline needs a signal name, and goes into the draft as it is captured.
+        public const string RunNeedsName = "This pin has no signal name yet - type one, then capture it.";
 
         // A capture whose baseline changed in the pane, or whose component went, while it was going into the draft (code review,
         // 2026-11-21: it was filed under whatever the pane showed by then).
         public const string RunCaptureNotPut =
-            "The component's baselines changed while this capture was going in, so it was not put in - it is still waiting to be accepted.";
+            "The component's baselines changed while this capture was going in, so it was not put in - capture the pin again.";
 
         // A capture whose line went while it was being taken - the pin's baselines changed in the pane meanwhile.
         public const string RunCaptureLost = "The pin's baselines changed while it was being captured - capture it again.";
@@ -545,14 +574,34 @@ namespace Handlers.DataHandling
         public const string RunWindowBusy =
             "The \"Capture from oscilloscope pin-by-pin\" window is still busy with a capture - press \"Capture again\" once it is done.";
 
-        public const string RunNothingPicked = "No pins picked - select the pins to capture, or pick them with the buttons over the list.";
+        public const string RunNothingPicked = "No pins checked - check the pins to capture, or select one to capture it alone.";
 
-        // How many of the picked baselines are accepted (bold, BoldRuns) - a pin may have several.
-        public static string RunProgress(int picked, int accepted) =>
+        // How many of the checked baselines are captured in this window (bold, BoldRuns) - a pin may have several.
+        public static string RunProgress(int picked, int captured) =>
             picked == 0
                 ? ComponentPaneWording.RunNothingPicked
-                : $"<b>{accepted.ToString(CultureInfo.InvariantCulture)}</b> of <b>{picked.ToString(CultureInfo.InvariantCulture)}</b> picked " +
-                  $"{(picked == 1 ? "baseline" : "baselines")} accepted";
+                : $"<b>{captured.ToString(CultureInfo.InvariantCulture)}</b> of <b>{picked.ToString(CultureInfo.InvariantCulture)}</b> checked " +
+                  $"{(picked == 1 ? "baseline" : "baselines")} captured";
+
+        // While the virtual oscilloscope goes round the pins: how many of them are captured (bold, BoldRuns).
+        public static string RunRoundProgress(int total, int captured) =>
+            $"<b>{captured.ToString(CultureInfo.InvariantCulture)}</b> of <b>{total.ToString(CultureInfo.InvariantCulture)}</b> " +
+            $"{(total == 1 ? "baseline" : "baselines")} captured";
+
+        // With no pin selected - as the window opens - where the pin's baseline and fields would stand.
+        public const string RunSelectAPin =
+            "Select a pin in the list or on the case to see its baseline and change its fields - or check the pins to capture.";
+
+        // In the place of the pin's picture where it has none.
+        public static string RunNoPicture(bool hasBaseline) =>
+            hasBaseline
+                ? "This baseline has no picture yet - capture the pin to give it one."
+                : "No baseline yet - capture the pin to add one.";
+
+        // Under a deep capture's settings, which cannot be typed (owner request, 2026-12-06: "T/DIV (only if capture is "image")").
+        public const string RecordingSettingsFromView =
+            "A deep capture's T/DIV, V/DIV and trigger level are those of the view its picture is drawn by - set them with " +
+            "\"Set view as baseline\" in the virtual oscilloscope.";
 
         // A step's line in the list: its pin and signal name.
         public static string RunTargetLabel(BaselineRunStep step)
@@ -561,13 +610,12 @@ namespace Handlers.DataHandling
             return step.Name.Trim().Length == 0 ? step.PinText : $"{step.PinText}  {step.Name.Trim()}";
         }
 
-        // Under it: accepted, captured and to be checked, a baseline to capture again, or none yet.
+        // Under it: captured in this window, a baseline to capture again, or none yet.
         public static string RunTargetState(BaselineRunStep step)
         {
             ArgumentNullException.ThrowIfNull(step);
 
-            return step.IsAccepted ? "Accepted"
-                : step.IsCaptured ? $"Captured - {NotYetAccepted}"
+            return step.IsCaptured ? "Captured"
                 : step.IsUpdate ? "Has a baseline"
                 : step.HadBaseline ? "Baseline with no image"
                 : "No baseline yet";
@@ -592,95 +640,141 @@ namespace Handlers.DataHandling
         {
             ArgumentNullException.ThrowIfNull(step);
 
-            string what = step.IsAccepted
-                ? "Accepted. Enter captures it again."
-                : step.IsCaptured
-                    ? "Captured - not yet accepted, so not in your draft. Check it, then \"Accept and continue to next pin\". Enter captures it again."
-                    : step.IsUpdate
-                        ? "Enter captures its baseline again."
-                        : step.HadBaseline
-                            ? "Its baseline has no image yet - Enter captures one, to be accepted."
-                            : "No baseline yet - Enter captures one, to be accepted.";
+            string what = step.IsCaptured
+                ? "Captured - it is the pin's baseline in your draft. Capturing it again replaces it."
+                : step.IsUpdate
+                    ? "Has a baseline - capturing it again replaces it."
+                    : step.HadBaseline
+                        ? "Its baseline has no image yet - capturing it gives it one."
+                        : "No baseline yet - capturing it adds one.";
 
             return string.IsNullOrWhiteSpace(machineState)
                 ? what
                 : $"{what} Machine state: {machineState.Trim()}";
         }
 
-        // The pin "Accept and continue to next pin" goes on to, or that none is left (bold, BoldRuns).
+        // In a round of captures, the pin it goes on to once the pin shown is captured, or that none is left (bold, BoldRuns).
         public static string RunNext(BaselineRunStep? next) =>
             next is null
-                ? "Every picked pin is accepted."
+                ? "Every pin of this round is captured."
                 : $"Next: {ComponentPaneWording.RunPinMarked(next)}";
 
-        // With none after it, the pin shown picked and not accepted yet.
-        public const string RunShownIsLast = "This is the last picked pin to accept.";
+        // With none after it, the pin shown the round's last to capture.
+        public const string RunShownIsLast = "This is the last pin of this round.";
 
         private static string NamePart(BaselineRunStep step) =>
             step.Name.Trim().Length == 0 ? string.Empty : $" - <b>{Handlers.Theming.BoldRuns.Plain(step.Name).Trim()}</b>";
 
+        // "Deep capture" in the virtual oscilloscope, offered - and, greyed out where the model connected has no values for one, why.
+        public const string DeepCaptureTip =
+            "Capture the oscilloscope's whole memory as a recording - to replay, zoom and measure afterwards";
+
+        public const string DeepCaptureNotOffered =
+            "Deep capture is not set up for this oscilloscope - which values it takes, and where to find them, is said on the " +
+            "\"Oscilloscope\" tab: press \"Test deep capture\" there.";
+
+        // On the page, where the model connected has no values for a deep capture - nor the live screen a round feels the probe by.
+        public const string RunNoDeepCapture =
+            "Deep capture is not set up for this oscilloscope, nor the live screen that feels the probe on a pin - each pin then waits " +
+            "for Enter. Which values it takes, and where to find them, is said on the \"Oscilloscope\" tab: press \"Test deep capture\" there.";
+
         // ###########################################################################################
-        // The window's keys - the component info window's with an oscilloscope connected (Controlling-oscilloscope-with-keyboard;
-        // owner request, 2026-11-20: "do support the same keyboard options as available in the component info window"), Enter
-        // capturing and the number keys going to a pin as there; Right is "Accept and continue to next pin" (owner request, the same
-        // day: the button that was "Next pin").
+        // THE VIRTUAL OSCILLOSCOPE'S KEYS, along its foot - in the owner's words (owner request, 2026-12-06: "Have this text as helper for
+        // keyboard commands ... Only show "Numpad *" and "Numpad /" and "Numpad ." when this is "Image" capture"): the three that start,
+        // stop and clear the oscilloscope's own acquisition only where a capture is its screen, and they work only then. `pins` false: one
+        // pin to capture, a collection's (CollectionCaptureHost), so no pin before or after.
         // ###########################################################################################
-        public static IReadOnlyList<(string Keys, string What)> RunKeys { get; } =
+        public static IReadOnlyList<(string Keys, string What)> RunKeys(bool imageCapture, bool pins = true) =>
         [
-            ("Enter", "Capture the pin shown - again to retake it"),
-            ("Right", "Accept and continue to the next pin"),
-            ("Left", "The picked pin before it"),
-            ("0 - 9", "The pin with that number"),
-            ("Space", "The first picked pin"),
-            ("Up / Down", "Trigger level up or down"),
-            ("Numpad + / -", "Time per division, a step either way"),
-            ("Numpad 1 / 2", "1 V or 2 V per division"),
-            ("Numpad .", "Clear statistics"),
-            ("Numpad *", "Single"),
-            ("Numpad /", "Run"),
-            ("Escape", "Close this window"),
+            ("Enter", "Capture the pin"),
+            ("Arrow Up/Down", "Adjust trigger level"),
+            ("Numpad +/-", "Adjust T/DIV"),
+            ("Numpad 1/2", "1V or 2V V/DIV"),
+            .. pins ? new[] { ("Arrow Left/Right", "Go to previous/next pin") } : [],
+            .. imageCapture ? new[] { ("Numpad .", "Clear statistics"), ("Numpad *", "Single"), ("Numpad /", "Run") } : [],
         ];
 
-        // ---- the pictures: the old baseline beside the new capture (owner requests, 2026-11-20: "I want also to see the old baseline
-        // image", and, "Differences" taken away the same day, "have it more clear/visible what is the old and new image") ----------
-
-        public const string PictureOld = "Old baseline";
-
-        public const string PictureNew = "New capture";
-
-        // An existing baseline not captured in this run.
-        public const string PictureBaseline = "Baseline";
-
-        public const string PictureOldUnreadable = "The old baseline's picture could not be read.";
-
-        // The new capture's title over it - checked or not yet.
-        public static string PictureNewTitle(bool accepted) => accepted ? $"{PictureNew} - accepted" : $"{PictureNew} - {NotYetAccepted}";
-
-        // A capture waiting to be checked and accepted - not in the draft until it is (owner request, 2026-11-20: "Rename the "New
-        // capture - to check" to "New capture - not yet accepted", so it is clear this must be accepted before it will be used").
-        public const string NotYetAccepted = "not yet accepted";
+        // ---- the pictures: the pin's baseline as the draft has it (owner requests, 2026-12-05: "I only want to see the thumbnail or
+        // baseline", and 2026-12-06: every capture into the draft at once) ----
 
         // ###########################################################################################
-        // Closing the window with captures not accepted: they are in no draft, so the window asks before they go (`count` of them).
+        // Over the pin's picture, what it is (owner request, 2026-12-06: "it needs to be clear if the image is a "Baseline image" or a
+        // "Baseline capture""; asked, by kind): a picture of the oscilloscope's screen, or a deep capture's recording.
         // ###########################################################################################
-        public static string RunNotAcceptedOnClose(int count) =>
-            count == 1
-                ? "<b>1</b> capture is not yet accepted, so it is not in your draft. Accept it before closing, or discard it?"
-                : $"<b>{count.ToString(CultureInfo.InvariantCulture)}</b> captures are not yet accepted, so they are not in your draft. Accept them before closing, or discard them?";
+        public static string PictureKind(bool recording) => recording ? "Baseline capture" : "Baseline image";
+
+        // Over the virtual oscilloscope's screen for a pin with no capture and no live screen to show.
+        public const string PictureNotCaptured = "Not captured yet";
+
+        // ###########################################################################################
+        // OVER THE VIRTUAL OSCILLOSCOPE'S SCREEN, WHICH OF TWO IT SHOWS (owner request, 2026-12-06: "It must be more clear when I view "Live
+        // view from oscilloscope" and "Captured baseline" - show one of these, depending what I see"): the oscilloscope live, or a baseline
+        // as captured - replayed, or its picture.
+        // ###########################################################################################
+        public const string ScreenLive = "Live view from oscilloscope";
+
+        public const string ScreenCaptured = "Captured baseline";
+
+        // ###########################################################################################
+        // THE VIRTUAL OSCILLOSCOPE CAPTURING INTO A COLLECTION, from the component info window (owner request, 2026-12-06: "Clicking
+        // "Capture into collection" should call the "virtual oscilloscope""; CollectionCaptureHost): over its screen once captured, what is
+        // said of the pin, and its "Set view as thumbnail" - a collection's capture is no baseline, so the collection's own words
+        // (CollectionReplayWindow).
+        // ###########################################################################################
+        public const string ScreenCapturedIntoCollection = "Captured into the collection";
+
+        // The virtual oscilloscope's "Capture", by where its capture goes.
+        public const string CaptureIntoDraftTip = "Capture the pin shown as the oscilloscope is set - it is the pin's baseline in your draft at once (Enter)";
+
+        public const string CaptureIntoCollectionTip = "Capture the image's pin as the oscilloscope is set - it is added to the collection at once (Enter)";
+
+        public const string SetViewAsThumbnail = "Set view as thumbnail";
+
+        // The pin shown - "Pin 4 - A14", the component's label for an image of no pin - bold (BoldRuns).
+        public static string CollectionCurrent(BaselineRunStep step, string label)
+        {
+            ArgumentNullException.ThrowIfNull(step);
+
+            return step.PinText.Trim().Length == 0
+                ? $"<b>{Handlers.Theming.BoldRuns.Plain(label).Trim()}</b>"
+                : ComponentPaneWording.RunCurrent(step);
+        }
+
+        // Under it: where each capture goes - and, once some are in, how many.
+        public static string CollectionDetails(string collection, int captured) =>
+            captured == 0
+                ? $"Each capture is added to the collection [{collection}] - capture as often as you like."
+                : $"{captured.ToString(CultureInfo.InvariantCulture)} {(captured == 1 ? "capture" : "captures")} added to the collection " +
+                  $"[{collection}] - capture again to add another.";
+
+        // ###########################################################################################
+        // Beside the oscilloscope's screen, in "Capture from oscilloscope pin-by-pin" and its automatic run's window: ONE picture, the pin's
+        // baseline as the draft has it now - the one a capture replaces once accepted, and the one "Set view as baseline" draws anew (owner
+        // request, 2026-12-04: "I always only want to see ONE previous baseline, and if I click the "Set view as baseline" then it should
+        // that. Probably rename the "Previous baseline" to "Current and active baseline"?").
+        // ###########################################################################################
+        public const string PictureActive = "Current and active baseline";
+
+        // Over that picture where its recording is on this computer: pointed at it replays there, clicked it is replayed on the screen.
+        public const string PictureHintReplay = "Click to replay it on the screen";
+
+        // Over the pin's picture in "Capture from oscilloscope pin-by-pin" where it is a recording on this computer: pointed at, it replays
+        // in its place; clicked, in the virtual oscilloscope.
+        public const string PictureHintVirtualScope = "Click to replay it in the virtual oscilloscope";
 
         // Over a picture: what it is, bold, and how the oscilloscope was set for it (BoldRuns) - the settings are the data's words, a
         // "<b>" in them no mark (code review, 2026-11-21).
         public static string RunPictureHeader(string title, string settings) =>
             string.IsNullOrWhiteSpace(settings) ? $"<b>{title}</b>" : $"<b>{title}</b>   {Handlers.Theming.BoldRuns.Plain(settings).Trim()}";
 
-        // How the oscilloscope was set for a baseline, short - its T/DIV, V/DIV and trigger level, those it has, as the data spells
-        // them: "100us, 2V, 1.25V". A line of "Capture from oscilloscope pin-by-pin"'s list, and the strip over each picture.
+        // How the oscilloscope was set for a baseline, short - its T/DIV, V/DIV and trigger level, those it has: "100µs, 2V, 1.25V" - the
+        // micro sign shown for the data's "u" (MicroSign). A line of "Capture from oscilloscope pin-by-pin"'s list, and the strip over each picture.
         public static string RunSettings(ComponentImageEntry baseline)
         {
             ArgumentNullException.ThrowIfNull(baseline);
 
             return string.Join(", ", new[] { baseline.TimeDiv, baseline.VoltsDiv, baseline.TriggerLevelVolts }
-                .Select(value => value?.Trim() ?? string.Empty)
+                .Select(value => MicroSign.Shown(value?.Trim()))
                 .Where(value => value.Length > 0));
         }
 
@@ -722,8 +816,8 @@ namespace Handlers.DataHandling
                 }
             }
 
-            Field(FactTimeDiv, baseline.TimeDiv);
-            Field(FactVoltsDiv, baseline.VoltsDiv);
+            Field(FactTimeDiv, MicroSign.Shown(baseline.TimeDiv));
+            Field(FactVoltsDiv, MicroSign.Shown(baseline.VoltsDiv));
             Field(FactTriggerLevel, baseline.TriggerLevelVolts);
 
             return RichNote.Serialize(new RichNoteText(text.ToString(), styles));
@@ -751,7 +845,7 @@ namespace Handlers.DataHandling
         public const string FactTriggerLevel = "Trigger level";
         public const string FactMachineState = "Machine state";
         public const string FactNote = "Note";
-        public const string FactAppliesTo = "Applies to";
+        public const string FactRegion = "Region";
 
         // ###########################################################################################
         // Beside a baseline's picture, every field the component info popup shows of it (owner request, 2026-11-18: "Everything that
@@ -787,8 +881,8 @@ namespace Handlers.DataHandling
                 Fact(FactPin, entry => entry.Pin),
                 Fact(FactSignalName, entry => entry.Name),
                 Fact(FactExpectedReading, entry => entry.ExpectedOscilloscopeReading),
-                Fact(FactTimeDiv, entry => entry.TimeDiv),
-                Fact(FactVoltsDiv, entry => entry.VoltsDiv),
+                Fact(FactTimeDiv, entry => MicroSign.Shown(entry.TimeDiv)),
+                Fact(FactVoltsDiv, entry => MicroSign.Shown(entry.VoltsDiv)),
                 Fact(FactTriggerLevel, entry => entry.TriggerLevelVolts),
                 Fact(FactMachineState, entry => entry.MachineState),
                 Fact(FactNote, entry => RichNote.PlainOf(entry.Note)),
@@ -796,7 +890,7 @@ namespace Handlers.DataHandling
 
             if (boardHasRegions)
             {
-                facts.Add(Fact(FactAppliesTo, entry => entry.Region is { Length: > 0 } region ? region : ComponentPaneWording.AllRegions));
+                facts.Add(Fact(FactRegion, entry => entry.Region is { Length: > 0 } region ? region : ComponentPaneWording.AllRegions));
             }
 
             return facts;
@@ -810,8 +904,8 @@ namespace Handlers.DataHandling
         public static string ScopeHint(bool tabTurnedOn)
         {
             const string offers =
-                "its screen becomes a baseline once you accept it: \"Capture from oscilloscope pin-by-pin\" goes round the component's pins, " +
-                "and \"Capture again\" on a baseline opens it on that pin - each taking how the oscilloscope is set too.";
+                "what it captures is the pin's baseline in your draft at once: \"Capture from oscilloscope pin-by-pin\" goes round the " +
+                "component's pins, and \"Capture again\" on a baseline opens it on that pin - each taking how the oscilloscope is set too.";
 
             return tabTurnedOn
                 ? $"Connect an oscilloscope on your network in the \"Oscilloscope\" tab, and {offers}"

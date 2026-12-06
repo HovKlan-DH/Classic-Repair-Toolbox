@@ -1,3 +1,4 @@
+using Handlers.DataHandling;
 using Handlers.Oscilloscope;
 
 namespace ClassicRepairToolbox.Tests;
@@ -137,7 +138,8 @@ public sealed class DeepTraceTests
         Assert.Null(trace.MeasureBetween(4999, 6000, 1000));
     }
 
-    // A pin that never triggers: its screen kept as a trace - the same volts, the same moments, all of it a screen.
+    // A pin that never triggers: its screen kept as a trace - the same volts, as far apart, all of it a screen. It has no trigger to be drawn
+    // around, so its middle is the screen's, wherever that had been moved to: around 0 s, a screen moved far away was not seen at all.
     [Fact]
     public void A_live_screen_is_a_trace_of_its_own_points()
     {
@@ -151,8 +153,47 @@ public sealed class DeepTraceTests
 
         Assert.Equal((1400, 1400L, 14), (trace.Count, trace.MemoryPoints, trace.ScreenDivisions));
         Assert.Equal(frame.Channels[0].Volts, trace.VoltsBetween(0, 1400));
-        Assert.Equal(scale.SecondsAt(0), trace.SecondsAt(0), 15);
-        Assert.Equal(scale.SecondsAt(1399), trace.SecondsAt(1399), 15);
+        Assert.Equal(-7e-6, trace.SecondsAt(0), 15);
+        Assert.Equal(scale.SecondsAt(1399) - scale.SecondsAt(0), trace.SecondsAt(1399) - trace.SecondsAt(0), 15);
         Assert.Equal(ReplayView.Of(trace), ReplayView.Of(RecordingTrace.Read(RecordingTrace.Write(trace), out _)!));
+    }
+
+    // A capture the oscilloscope took on a pulse (owner request, 2026-12-04): its replay starts on that pulse, read back from its recording.
+    [Fact]
+    public void A_capture_triggered_on_a_pulse_is_replayed_on_it()
+    {
+        WaveformPreamble scale = WaveformPreamble.TryParse("0,0,1400,1,1e-08,-7e-06,20,4e-02,-76,127")!;
+        byte[] codes = DeepTraceTests.Noise(1400, 3);
+        var channel = new VirtualScopeChannelSettings(1, 1, -3, "DC", scale);
+        var pulse = new PulseTrigger(true, false, 3e-7);
+        var settings = new VirtualScopeSettings(1e-6, 0, 1e9, "PULS", "CHAN1", 0.75, TriggerEdges.Falling, "TD", [channel], Pulse: pulse);
+        var frame = new VirtualScopeFrame(settings, [new VirtualScopeChannel(channel, codes, scale.VoltsOf(codes))]);
+        DeepTrace trace = DeepTrace.OfScreen(frame, frame.Channels[0], 14);
+
+        DeepTrace read = RecordingTrace.Read(RecordingTrace.Write(trace), out string reason)!;
+
+        Assert.True(read is not null, reason);
+        Assert.Equal(pulse, read.Settings.Pulse);
+        Assert.Equal(pulse, ReplayView.Of(read).Pulse);
+        Assert.Equal(ReplayView.Of(trace), ReplayView.Of(read));
+    }
+
+    // What the crosshair reads of the live screen (owner request, 2026-12-04: "I would like to see the same panel for the numbers"): its points
+    // where they are drawn - the middle of the screen, its time offset, at 0 s.
+    [Fact]
+    public void The_live_screen_is_read_where_it_is_drawn()
+    {
+        WaveformPreamble scale = WaveformPreamble.TryParse("0,0,1400,1,1e-08,-7e-06,20,4e-02,-76,127")!;
+        byte[] codes = DeepTraceTests.Noise(1400, 3);
+        var channel = new VirtualScopeChannelSettings(1, 1, -3, "DC", scale);
+        var settings = new VirtualScopeSettings(1e-6, 2e-6, 1e9, "EDGE", "CHAN1", 0.75, "POS", "AUTO", [channel]);
+        var frame = new VirtualScopeFrame(settings, [new VirtualScopeChannel(channel, codes, scale.VoltsOf(codes))]);
+
+        DeepTrace trace = DeepTrace.OfLive(frame, frame.Channels[0], 14);
+
+        Assert.Equal((1400, 14), (trace.Count, trace.ScreenDivisions));
+        Assert.Equal(frame.Channels[0].Volts, trace.VoltsBetween(0, 1400));
+        Assert.Equal(scale.SecondsAt(0) - 2e-6, trace.SecondsAt(0), 15);
+        Assert.Equal(scale.SecondsAt(1399) - 2e-6, trace.SecondsAt(1399), 15);
     }
 }

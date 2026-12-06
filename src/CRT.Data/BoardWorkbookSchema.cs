@@ -135,6 +135,9 @@ namespace Handlers.DataHandling
 
         // A baseline's recording (2026-12-02; OscilloscopeRecording).
         public const string ColRecording = "Recording";
+
+        // The view its picture is drawn of the recording by (2026-12-02; RecordingView).
+        public const string ColThumbnailView = "Thumbnail view";
         public const string ColDirection = "Direction";
         public const string ColKind = "Kind";
 
@@ -246,7 +249,8 @@ namespace Handlers.DataHandling
                 BoardWorkbookSchema.ColVoltsDiv,
                 BoardWorkbookSchema.ColTriggerLevelVolts,
                 BoardWorkbookSchema.ColMachineState,
-                BoardWorkbookSchema.ColRecording
+                BoardWorkbookSchema.ColRecording,
+                BoardWorkbookSchema.ColThumbnailView
             ],
             [
                 BoardWorkbookSchema.ColBoardLabel,
@@ -426,7 +430,8 @@ namespace Handlers.DataHandling
                     (BoardWorkbookSchema.ColVoltsDiv, entry.VoltsDiv),
                     (BoardWorkbookSchema.ColTriggerLevelVolts, entry.TriggerLevelVolts),
                     (BoardWorkbookSchema.ColMachineState, entry.MachineState),
-                    (BoardWorkbookSchema.ColRecording, entry.Recording)))];
+                    (BoardWorkbookSchema.ColRecording, entry.Recording),
+                    (BoardWorkbookSchema.ColThumbnailView, entry.ThumbnailView)))];
             }
 
             if (sheet.SheetName == BoardWorkbookSchema.SheetComponentPins)
@@ -592,7 +597,8 @@ namespace Handlers.DataHandling
                 VoltsDiv = Val(r, BoardWorkbookSchema.ColVoltsDiv),
                 TriggerLevelVolts = Val(r, BoardWorkbookSchema.ColTriggerLevelVolts),
                 MachineState = Val(r, BoardWorkbookSchema.ColMachineState),
-                Recording = Val(r, BoardWorkbookSchema.ColRecording)
+                Recording = Val(r, BoardWorkbookSchema.ColRecording),
+                ThumbnailView = Val(r, BoardWorkbookSchema.ColThumbnailView)
             }).ToList();
 
         public static List<ComponentPinEntry> MapComponentPins(IEnumerable<IReadOnlyDictionary<string, string>> rows)

@@ -131,7 +131,7 @@ These six Wiki pages are opened by seven buttons in the shipped application - "?
 | --- | --- |
 | `Workbooks-tab` | Configuration tab, beside "Enable "Workbooks" tab" (the tab was "My Devices" from 2026-11-06 to 2026-11-08; the page kept its name) |
 | `MiniPro-programmer` | Configuration tab, beside "Enable MiniPro programmer functionality"; and the component popup, beside "Test IC with MiniPro programmer" |
-| `Controlling-oscilloscope-with-keyboard` | Component popup, beside "Numpad controls oscilloscope" |
+| `Controlling-oscilloscope-with-keyboard` | The virtual oscilloscope, beside its keys (CRT 4.0: the component popup, beside "Numpad controls oscilloscope", which went in CRT 4.1) |
 | `Synchronize-oscilloscope` | Component popup, beside "Synchronize oscilloscope" |
 | `Maintainer-tab` | Configuration tab, beside "Enable Maintainer tab" |
 | `View-boards-from-online-source` | Configuration tab, beside "View boards as published online (hide my draft changes)" |

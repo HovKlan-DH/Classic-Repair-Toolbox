@@ -50,7 +50,7 @@ internal sealed class FakeBaselineScope : IBaselineScope
 
     public void StepTimeDiv(int offset) => this.TimeDivSteps.Add(offset);
 
-    // A deep capture offered - none, as for everybody but the administrator.
+    // A deep capture offered - none, as for a model without its values.
     public DeepMemoryProfile? DeepCapture { get; set; }
 
     public OscilloscopeEntry? Model { get; set; }
@@ -67,13 +67,20 @@ internal sealed class FakeBaselineScope : IBaselineScope
 
     public VirtualScopeFrame? Now { get; set; }
 
+    // The next reading's alone.
+    public VirtualScopeFrame? NowOnce { get; set; }
+
     public int StatusReads { get; private set; }
+
+    public int SettingsReads { get; private set; }
 
     public Task<LiveReading?> ReadLiveAsync(bool readSettings, bool readStatus, CancellationToken cancellationToken)
     {
-        VirtualScopeFrame? frame = this.Now ?? (this.LiveFrames.Count == 0 ? null : this.LiveFrames[Math.Min(this.LiveReads, this.LiveFrames.Count - 1)]);
+        VirtualScopeFrame? frame = this.NowOnce ?? this.Now ?? (this.LiveFrames.Count == 0 ? null : this.LiveFrames[Math.Min(this.LiveReads, this.LiveFrames.Count - 1)]);
+        this.NowOnce = null;
         this.LiveReads++;
         this.StatusReads += readStatus ? 1 : 0;
+        this.SettingsReads += readSettings ? 1 : 0;
         return Task.FromResult(frame is null ? null : new LiveReading(frame, readStatus ? this.TriggerStatus : string.Empty));
     }
 
@@ -96,9 +103,30 @@ internal sealed class FakeBaselineScope : IBaselineScope
 
     public int DeepCaptures { get; private set; }
 
-    public async Task<DeepCaptureResult> CaptureDeepAsync(Action<DeepCaptureProgress> progress, CancellationToken cancellationToken)
+    // How each was asked for - null outside a run.
+    public List<DeepCaptureInRun?> DeepAsked { get; } = [];
+
+    // The parts round the trigger the next captures of a run are asked about, one after the other - none left, each is good.
+    public Queue<DeepTrace> DeepParts { get; } = new();
+
+    public int DeepRunsEnded { get; private set; }
+
+    public Task EndDeepRunAsync()
+    {
+        this.DeepRunsEnded++;
+        return Task.CompletedTask;
+    }
+
+    public async Task<DeepCaptureResult> CaptureDeepAsync(Action<DeepCaptureProgress> progress, DeepCaptureInRun? inRun, CancellationToken cancellationToken)
     {
         this.DeepCaptures++;
+        this.DeepAsked.Add(inRun);
+
+        if (inRun is not null && this.DeepParts.TryDequeue(out DeepTrace? part) && !inRun.IsGood(part))
+        {
+            return new DeepCaptureResult(null, null, HasSlipped: true);
+        }
+
         this.DeepSteps.ForEach(progress);
 
         if (this.DeepGate is { } gate)
@@ -112,6 +140,18 @@ internal sealed class FakeBaselineScope : IBaselineScope
     public List<double> VoltsDivSet { get; } = [];
 
     public List<ScopeCommandPalette> Commands { get; } = [];
+
+    public List<int> ZeroSteps { get; } = [];
+
+    public void StepZero(int steps) => this.ZeroSteps.Add(steps);
+
+    public List<double> ZeroSet { get; } = [];
+
+    public void SetZero(double volts) => this.ZeroSet.Add(volts);
+
+    public List<(string Edge, PulseTrigger? Pulse, double? Level)> TriggersSet { get; } = [];
+
+    public void SetTrigger(string edge, PulseTrigger? pulse, double? level) => this.TriggersSet.Add((edge, pulse, level));
 
     public void SetVoltsDiv(double volts) => this.VoltsDivSet.Add(volts);
 

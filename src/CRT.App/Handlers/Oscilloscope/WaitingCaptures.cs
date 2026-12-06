@@ -7,8 +7,8 @@ namespace Handlers.Oscilloscope
 {
     // ###########################################################################################
     // CAPTURES LEFT WAITING GO (code review, 2026-11-21). An oscilloscope capture waits in AppConfig.ScopeCaptureWaitFolder, as
-    // "<32 hex digits>.png" - or ".crtrec", a deep capture's recording - until it is accepted into a draft or let go of - and "Capture from oscilloscope pin-by-pin" takes many.
-    // One CRT ending with captures not accepted (a crash, the process killed), or a delete Windows refused while a picture was being
+    // "<32 hex digits>.png" - or ".crtrec", a deep capture's recording - until it is in a draft or let go of - and "Capture from oscilloscope pin-by-pin" takes many.
+    // One CRT ending with captures not yet in a draft (a crash, the process killed), or a delete Windows refused while a picture was being
     // read, stayed there for good. Swept once a run, after launch: only files of that very name, directly in the folder, through no
     // linked folder, and only those older than `olderThan` - another CRT running may have captures waiting there now.
     // ###########################################################################################

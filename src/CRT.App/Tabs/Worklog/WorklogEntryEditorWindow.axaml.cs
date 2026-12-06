@@ -756,8 +756,9 @@ namespace CRT
         // Sets "Show marked area" on a brand-new entry. Call AFTER InitializeForNewEntry, which
         // defaults it to ticked.
         //
-        // Exists for the worklog created from an oscilloscope capture, which has no drawn area at
-        // all: leaving the box ticked would promise a rectangle that does not exist, and the entry
+        // Exists for the worklog created from an oscilloscope collection ("Attach collection to
+        // worklog"), which has no drawn area at all: leaving the box ticked would promise a rectangle
+        // that does not exist, and the entry
         // would draw as nothing. Unticked, it parks as a "#N" pill in the corner instead, which is
         // the state the app already supports for an entry with no area to sit on.
         // ###########################################################################################
@@ -769,9 +770,9 @@ namespace CRT
 
         // ###########################################################################################
         // Attaches an already-captured image to the entry this window is editing, as if it had been
-        // added through the Photos section - the "Create new worklog" answer to the oscilloscope
-        // capture's attach dialog, where the user wants the capture filed into an entry that does
-        // not exist yet.
+        // added through the Photos section - the "Create new worklog" answer to "Attach collection to
+        // worklog", where the user wants an oscilloscope collection's captures filed into an entry
+        // that does not exist yet.
         //
         // Call AFTER InitializeForNewEntry. That order matters: the draft's attachment folder is
         // named after the id InitializeForNewEntry reserves, so attaching before it would copy the
@@ -781,13 +782,12 @@ namespace CRT
         // photo record lives in the working copy until Save, and WorklogManager.AddEntryRecord then
         // writes it and moves the reserved folder if the id has moved meanwhile. So a cancelled
         // draft discards this photo along with everything else, which is the correct outcome: the
-        // capture itself is still safe in the oscilloscope image folder regardless.
+        // capture itself is still safe in its collection regardless.
         //
         // Returns false when the bytes could not be filed - an unresolvable attachments folder, or
         // a failed copy (a locked file, a full disk, permissions). The caller MUST act on that: the
         // editor otherwise opens with an empty Photos section and no message at all, which reads as
-        // "the capture was attached" when it was not, and the comment the user typed into the attach
-        // dialog is lost with it.
+        // "the capture was attached" when it was not.
         // ###########################################################################################
         public bool AttachCapturedPhoto(string sourcePath, string comment)
         {

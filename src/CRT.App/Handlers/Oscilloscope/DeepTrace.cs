@@ -78,7 +78,8 @@ namespace Handlers.Oscilloscope
 
         // ###########################################################################################
         // The points on the oscilloscope's screen as a capture of their own - all there is to keep of a pin that never triggers
-        // (owner decision, 2026-12-01: a steady pin skips the deep read).
+        // (owner decision, 2026-12-01: a steady pin skips the deep read). There is no trigger it could be drawn around: its middle is
+        // the middle of the screen, wherever that had been moved to.
         // ###########################################################################################
         public static DeepTrace OfScreen(VirtualScopeFrame frame, VirtualScopeChannel channel, int screenDivisions)
         {
@@ -86,7 +87,27 @@ namespace Handlers.Oscilloscope
             WaveformPreamble part = preamble with
             {
                 Points = channel.Codes.Length,
-                XOrigin = preamble.SecondsAt(0),
+                XOrigin = -preamble.XIncrement * channel.Codes.Length / 2,
+                XReference = 0,
+            };
+
+            return new DeepTrace(channel.Codes, part, frame.Settings, channel.Settings, channel.Codes.Length, screenDivisions);
+        }
+
+        // ###########################################################################################
+        // The live screen's points as a trace, its middle - the screen's time offset - at 0 s, where the screen draws it: what the crosshair
+        // reads of a live screen (VirtualScopeView; owner request, 2026-12-04).
+        // ###########################################################################################
+        public static DeepTrace OfLive(VirtualScopeFrame frame, VirtualScopeChannel channel, int screenDivisions)
+        {
+            ArgumentNullException.ThrowIfNull(frame);
+            ArgumentNullException.ThrowIfNull(channel);
+
+            WaveformPreamble preamble = channel.Settings.Preamble;
+            WaveformPreamble part = preamble with
+            {
+                Points = channel.Codes.Length,
+                XOrigin = preamble.SecondsAt(0) - frame.Settings.TimeOffset,
                 XReference = 0,
             };
 
@@ -109,6 +130,9 @@ namespace Handlers.Oscilloscope
         // The divisions across the screen of the oscilloscope it was captured on (DeepMemoryProfile) - its replay's screen.
         public int ScreenDivisions { get; }
 
+        // And down it.
+        public int DivisionsDown => this.Settings.DivisionsDown;
+
         public int Count => this.Codes.Length;
 
         public double SampleRate => 1 / this.Preamble.XIncrement;
@@ -119,7 +143,7 @@ namespace Handlers.Oscilloscope
         // of rounding is forgiven, so a moment exactly at a point is that point (0 s is not the one before the trigger).
         public long IndexAt(double seconds) => (long)Math.Floor((seconds - this.Preamble.XOrigin) / this.Preamble.XIncrement + 1e-6);
 
-        public double VoltsOf(byte code) => (code - this.Preamble.YOrigin - this.Preamble.YReference) * this.Preamble.YIncrement;
+        public double VoltsOf(double code) => (code - this.Preamble.YOrigin - this.Preamble.YReference) * this.Preamble.YIncrement;
 
         // ###########################################################################################
         // The least and most code of the points from `from` up to `to` (not included), the range held inside the trace -

@@ -275,6 +275,7 @@ namespace CRT
         private void LetGoOfRowsOfOtherRegions()
         {
             string? movedTo = null;
+            int baselines = this.thisBaselines.Count;
 
             movedTo = this.LetGoOfRowsOfOtherRegions(this.thisBaselines) ?? movedTo;
             movedTo = this.LetGoOfRowsOfOtherRegions(this.thisPictures) ?? movedTo;
@@ -284,6 +285,13 @@ namespace CRT
             {
                 this.ShowMessage(ComponentPaneWording.MovedToRegion(movedTo));
                 this.ShowEmptyLines();
+            }
+
+            // "Capture from oscilloscope pin-by-pin"'s window has no line of a baseline let go of here (2026-12-06: it kept one, and
+            // the next capture of that line went into a row the page no longer had).
+            if (this.thisBaselines.Count != baselines)
+            {
+                this.FollowRowsInBaselineRun();
             }
         }
 
@@ -555,8 +563,8 @@ namespace CRT
         }
 
         // `box`'s text, or a row of its list - a popup of its own, outside the box's visual tree. The package's box and a baseline's
-        // "Expected reading" ask it, for the focus coming back from their own list.
-        private static bool IsInBox(AutoCompleteBox box, Visual element)
+        // "Expected reading" ask it, for the focus coming back from their own list - "Capture from oscilloscope pin-by-pin"'s too.
+        internal static bool IsInBox(AutoCompleteBox box, Visual element)
         {
             if (box.IsVisualAncestorOf(element))
                 return true;

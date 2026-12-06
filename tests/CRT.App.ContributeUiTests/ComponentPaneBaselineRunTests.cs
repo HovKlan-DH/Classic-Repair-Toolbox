@@ -19,7 +19,7 @@ namespace ClassicRepairToolbox.Tests.Ui;
 // 2026-11-18: "how I easily can take an entire oscilloscope baseline in one go - e.g. for updating it", and 2026-11-20: "open this
 // in a new window", "Capture again" opening it on its pin): the buttons and the notice on the "Oscilloscope baseline" page, the
 // window closed by the pane (another component shown, the component gone), the pane's own changes reaching it, and each capture
-// taken into the user's folder and put into the draft only while its baseline is still the pane's. The window itself is
+// taken into the user's folder and put into the draft at once - only while its baseline is still the pane's. The window itself is
 // BaselineCaptureWindowTests'; what both share is BaselineCaptureTesting. The oscilloscope is a fake (FakeBaselineScope).
 // ###########################################################################################
 [Collection("HeadlessUi")]
@@ -33,9 +33,10 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
     private DraftSession OpenDraft(byte[]? earlier = null) => this.thisDraft.Open(earlier);
 
     // ###########################################################################################
-    // The oscilloscope gone, the window stays and says so - a capture not yet accepted kept, nothing captured or sent - and goes on
-    // once it is back; a capture taken again lets go of the one before it. Another component shown closes it WITHOUT asking: a capture
-    // not yet accepted goes, in no draft. One with no pins has nothing to go round, said in the pane.
+    // The oscilloscope gone, the window stays and says so - nothing captured or sent - and goes on once it is back. Each capture is the
+    // pin's baseline in the draft at once (owner request, 2026-12-06 - "Accept and continue to next pin" went), its file gone from the
+    // user's folder, so it holds the pane on nothing: another component shown closes the window WITHOUT asking, the captures staying in
+    // the draft. One with no pins has nothing to go round, said in the pane.
     // ###########################################################################################
     [Fact]
     public async Task The_window_waits_for_the_oscilloscope_and_closes_as_another_component_is_shown()
@@ -53,43 +54,47 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
             var written = new List<string>();
             pane.CaptureWrittenForTests = written.Add;
 
-            Assert.True(In<StackPanel>(window, "ScopeConnectedPanel").IsVisible);
+            Assert.EndsWith("(oscilloscope connected)", window.Title, StringComparison.Ordinal);
             Assert.False(In<Border>(window, "NoScopeNotice").IsVisible);
 
-            await window.CaptureCurrentAsync();
+            Assert.True(await window.CaptureCurrentAsync());
+            string first = Baselines(session)[0].File;
+            Assert.StartsWith("Scope baseline/U27_1_1A", first, StringComparison.Ordinal);
 
             pane.ShowScopeConnected(false);
 
             Assert.Same(window, pane.CaptureWindowForTests);
             Assert.True(In<Border>(window, "NoScopeNotice").IsVisible);
             Assert.Equal(ComponentPaneWording.ScopeNotConnected, In<TextBlock>(window, "NoScopeText").Text);
-            Assert.False(In<StackPanel>(window, "ScopeConnectedPanel").IsVisible);
-            Assert.False(In<Button>(window, "CaptureButton").IsEnabled);
+            Assert.EndsWith("(oscilloscope disconnected)", window.Title, StringComparison.Ordinal);
+            Assert.EndsWith("(oscilloscope disconnected)", VirtualScope(window).Title, StringComparison.Ordinal);
+            Assert.False(OnScope<Button>(window, "CaptureButton").IsEnabled);
 
-            await window.CaptureCurrentAsync();
-            window.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, keySymbol: null);
+            Assert.False(await window.CaptureCurrentAsync());
+            VirtualScope(window).KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, keySymbol: null);
             Assert.Equal(1, scope.Captures);
             Assert.Empty(scope.TriggerSteps);
-            Assert.True(window.TargetsForTests[0].IsWaiting);
-            Assert.Equal("Scope baseline/U27_1.png", Baselines(session)[0].File);
+            Assert.True(window.TargetsForTests[0].IsCaptured);
+            Assert.Equal(first, Baselines(session)[0].File);
 
-            // Back: captured again, the capture before it let go of.
+            // Back: captured again, into the same baseline.
             pane.ShowScopeConnected(true);
             Assert.False(In<Border>(window, "NoScopeNotice").IsVisible);
-            Assert.True(In<Button>(window, "CaptureButton").IsEnabled);
-            await window.CaptureCurrentAsync();
+            Assert.True(OnScope<Button>(window, "CaptureButton").IsEnabled);
+            Assert.True(await window.CaptureCurrentAsync());
             Assert.Equal(2, scope.Captures);
             await Settled(pane, window);
-            Assert.False(File.Exists(written[0]));
-            Assert.True(File.Exists(written[1]));
+            Assert.Equal(2, written.Count);
+            Assert.All(written, path => Assert.False(File.Exists(path)));
+            string second = Baselines(session)[0].File;
+            Assert.StartsWith("Scope baseline/U27_1_1A", second, StringComparison.Ordinal);
 
-            // Another component shown: closed without asking, the capture let go of, the draft as it was.
+            // Nothing holds the pane; another component shown closes the window without asking, the captures in the draft.
+            Assert.False(pane.KeepsItselfOpen());
             pane.Show(session, "U26", "PAL", Published());
             Assert.True(closed);
-            Assert.False(window.IsAskingAboutWaitingForTests);
             Assert.Null(pane.CaptureWindowForTests);
-            Assert.False(File.Exists(written[1]));
-            Assert.Equal("Scope baseline/U27_1.png", Baselines(session)[0].File);
+            Assert.Equal(second, Baselines(session)[0].File);
 
             pane.Show(session, "C1", "PAL", Published());
             Assert.Null(pane.OpenBaselineCaptureWindow());
@@ -191,12 +196,11 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
     // ###########################################################################################
     // "CAPTURE AGAIN" on a baseline opens the window on its pin and captures there (owner request, 2026-11-20: "this button should
     // open the "Capture from oscilloscope pin-by-pin" window and go to that pin and capture the image from scope and then show it in
-    // this view instead. Then its data can be controlled by the user before it maybe will be accepted"): the oscilloscope set as the
-    // baseline was measured first, the capture not yet accepted - the draft as it was - until "Accept and continue to next pin". With
-    // the window open already, it goes to that pin there.
+    // this view instead"): the oscilloscope set as the baseline was measured first, the capture the baseline in the draft at once - ONE
+    // step (owner request, 2026-12-06: "Accept and continue to next pin" went). With the window open already, it goes to that pin there.
     // ###########################################################################################
     [Fact]
-    public async Task Capture_again_opens_the_window_on_its_pin_and_captures_there_to_be_accepted()
+    public async Task Capture_again_opens_the_window_on_its_pin_and_captures_it_into_the_draft()
     {
         DraftSession session = this.OpenDraft();
         var scope = new FakeBaselineScope { Settings = new ScopeSettingsReading(0.002, null, null) };
@@ -216,14 +220,10 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
             Assert.Equal(2, window.CurrentIndexForTests);
             Assert.Equal(("3", "1us"), (scope.Applied[^1].Pin, scope.Applied[^1].TimeDiv));
             Assert.Equal(1, scope.Captures);
-            Assert.True(window.TargetsForTests[2].IsWaiting);
-            Assert.Equal("New capture - not yet accepted   2ms, 1V, 1.5V", BoldRuns.TextOf(In<TextBlock>(window, "NewHeaderText")));
-            Assert.Equal("Scope baseline/U27_3.png", Baselines(session)[1].File);
-
-            await window.AcceptAndContinueAsync();
+            Assert.True(window.TargetsForTests[2].IsCaptured);
 
             ComponentImageEntry pin3 = Baselines(session)[1];
-            Assert.NotEqual("Scope baseline/U27_3.png", pin3.File);
+            Assert.StartsWith("Scope baseline/U27_3_1Y", pin3.File, StringComparison.Ordinal);
             Assert.Equal(("1Y", "2ms", "1V", "1.5V"), (pin3.Name, pin3.TimeDiv, pin3.VoltsDiv, pin3.TriggerLevelVolts));
             Assert.Equal("Scope baseline/U27_1.png", Baselines(session)[0].File);
             Assert.Equal(DraftStepWording.ComponentBaselines("U27"), session.UndoDescription);
@@ -233,7 +233,8 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
             Assert.Same(window, pane.CaptureWindowForTests);
             Assert.Equal(0, window.CurrentIndexForTests);
             Assert.Equal(2, scope.Captures);
-            Assert.True(window.TargetsForTests[0].IsWaiting);
+            Assert.True(window.TargetsForTests[0].IsCaptured);
+            Assert.StartsWith("Scope baseline/U27_1_1A", Baselines(session)[0].File, StringComparison.Ordinal);
 
             await Settled(pane, window);
             window.LetGo();
@@ -241,6 +242,49 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
             pane.ShowScopeConnected(false);
             Assert.False(pane.BaselinesForTests[0].CaptureOffered);
 
+            host.Close();
+        });
+    }
+
+    // ###########################################################################################
+    // "CAPTURE NEW BASELINE" ON THE COMPONENT INFO WINDOW (owner request, 2026-12-06: "I do want the possibility to capture both a new
+    // baseline and ... There must be a button for it"): the baseline the popup showed - its own object, as the popup reads the board, not
+    // the pane's - is found by its pin and image and captured there as "Capture again" does. With none shown the window opens for the
+    // pins to be picked, nothing captured; one the draft does not have is said, never a capture of another pin.
+    // ###########################################################################################
+    [Fact]
+    public async Task Capture_new_baseline_from_the_popup_captures_the_baseline_it_showed()
+    {
+        DraftSession session = this.OpenDraft();
+        var scope = new FakeBaselineScope();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (ComponentPane pane, Window host) = Shown(session, scope);
+            ComponentImageEntry pane3 = pane.BaselinesForTests[1].Committed;
+
+            // Nothing shown: the window alone.
+            await pane.CaptureBaselineOfAsync(null);
+            BaselineCaptureWindow window = pane.CaptureWindowForTests!;
+            Assert.NotNull(window);
+            Assert.Equal(-1, window.CurrentIndexForTests);
+            Assert.Equal(0, scope.Captures);
+
+            // One the draft does not have: said, nothing captured.
+            await pane.CaptureBaselineOfAsync(new ComponentImageEntry { BoardLabel = "U27", Pin = "3", File = "Scope baseline/elsewhere.png" });
+            Assert.Equal(ComponentPaneWording.RunBaselineNotFound, Get<TextBlock>(pane, "PaneMessageText").Text);
+            Assert.Equal(0, scope.Captures);
+
+            // The popup's own copy of pin 3's baseline, the pin written otherwise: captured into it.
+            await pane.CaptureBaselineOfAsync(new ComponentImageEntry { BoardLabel = "U27", Pin = " 3 ", File = pane3.File.ToUpperInvariant() });
+            Assert.Same(window, pane.CaptureWindowForTests);
+            Assert.Equal(2, window.CurrentIndexForTests);
+            Assert.Equal(1, scope.Captures);
+            Assert.True(window.TargetsForTests[2].IsCaptured);
+            Assert.StartsWith("Scope baseline/U27_3_1Y", Baselines(session)[1].File, StringComparison.Ordinal);
+
+            await Settled(pane, window);
+            window.LetGo();
             host.Close();
         });
     }
@@ -269,17 +313,14 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
             BaselineCaptureTarget pin2 = window.TargetsForTests[1];
             Assert.Same(pin2, window.CurrentForTests);
             Assert.Same(noImage, pin2.Row);
-            Assert.True(pin2.IsWaiting);
+            Assert.True(pin2.IsCaptured);
             Assert.True(In<Border>(window, "SingleFrame").IsVisible);
             Assert.False(In<StackPanel>(window, "NamePanel").IsVisible);
-
-            await window.AcceptAndContinueAsync();
 
             Assert.Equal(3, Baselines(session).Count);
             ComponentImageEntry filled = Baselines(session).Single(row => row.Pin == "2");
             Assert.StartsWith("Scope baseline/U27_2_1B", filled.File, StringComparison.Ordinal);
             Assert.Equal("500us", filled.TimeDiv);
-            Assert.True(pin2.IsAccepted);
 
             await Settled(pane, window);
             window.LetGo();
@@ -290,7 +331,7 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
     // ###########################################################################################
     // A CAPTURE GOES ONLY INTO A BASELINE THE PANE STILL HAS (code review, 2026-11-21): the window's "please wait" covers the window
     // alone, and the baselines read again while the capture was copied in - an "Undo", another editor's change - had it written into
-    // a row the pane no longer held, the window saying "Accepted". It waits on, the reason said, and goes in when accepted again.
+    // a row the pane no longer held. Nothing goes in, its file is let go of, the reason is said - and captured again it goes in.
     // ###########################################################################################
     [Fact]
     public async Task A_capture_is_not_put_into_a_baseline_the_pane_let_go_of_while_it_went_in()
@@ -302,22 +343,28 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
         {
             (ComponentPane pane, Window host) = Shown(session, scope);
             BaselineCaptureWindow window = Open(pane);
-            await window.CaptureCurrentAsync();
 
-            Task accepting = window.AcceptAndContinueAsync();
+            // As the capture is copied in, another editor's change: the pane reads its baselines again.
+            string? kept = null;
+            pane.CaptureWrittenForTests = path => kept = path;
+            pane.FilesCopiedForTests = () =>
+            {
+                pane.FilesCopiedForTests = null;
+                session.Apply("Another editor", content => content with { Board = content.Board.WithRevisionDate("2026-11-21") });
+            };
 
-            // While it is copied in, another editor's change: the pane reads its baselines again.
-            session.Apply("Another editor", content => content with { Board = content.Board.WithRevisionDate("2026-11-21") });
-            await accepting;
+            Assert.False(await window.CaptureCurrentAsync());
 
             Assert.Equal("Scope baseline/U27_1.png", Baselines(session)[0].File);
-            Assert.True(window.TargetsForTests[0].IsWaiting);
+            Assert.False(window.TargetsForTests[0].IsCaptured);
             Assert.Equal(ComponentPaneWording.RunCaptureNotPut, In<TextBlock>(window, "ProblemText").Text);
+            Assert.NotNull(kept);
+            Assert.False(File.Exists(kept));
             Assert.Equal(0, window.CurrentIndexForTests);
 
-            await window.AcceptAndContinueAsync();
+            Assert.True(await window.CaptureCurrentAsync());
             Assert.StartsWith("Scope baseline/U27_1_1A", Baselines(session)[0].File, StringComparison.Ordinal);
-            Assert.True(window.TargetsForTests[0].IsAccepted);
+            Assert.True(window.TargetsForTests[0].IsCaptured);
 
             await Settled(pane, window);
             window.LetGo();
@@ -366,7 +413,7 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
 
             Assert.Equal(ComponentPaneWording.RunCaptureLost, In<TextBlock>(window, "ProblemText").Text);
             Assert.False(File.Exists(Assert.Single(written)));
-            Assert.DoesNotContain(window.TargetsForTests, target => target.IsWaiting);
+            Assert.DoesNotContain(window.TargetsForTests, target => target.IsCaptured);
 
             await Settled(pane, window);
             window.LetGo();
@@ -376,10 +423,10 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
 
     // ###########################################################################################
     // THE WINDOW GOES WITH ITS COMPONENT (code review, 2026-11-21): the component deleted - here by another editor - and the window
-    // stayed open, and accepting a capture wrote baselines for a component the board no longer had. Its captures go with it.
+    // stayed open, and the next capture wrote baselines for a component the board no longer had.
     // ###########################################################################################
     [Fact]
-    public async Task The_window_closes_as_its_component_goes_and_its_captures_with_it()
+    public async Task The_window_closes_as_its_component_goes()
     {
         DraftSession session = this.OpenDraft();
 
@@ -388,9 +435,7 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
             (ComponentPane pane, Window host) = Shown(session, new FakeBaselineScope());
             BaselineCaptureWindow window = Open(pane);
 
-            string? waiting = null;
-            pane.CaptureWrittenForTests = path => waiting = path;
-            await window.CaptureCurrentAsync();
+            Assert.True(await window.CaptureCurrentAsync());
             await Settled(pane, window);
 
             session.Apply("Another editor", content => content with
@@ -401,20 +446,18 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
 
             Assert.Null(pane.CaptureWindowForTests);
             Assert.False(window.IsVisible);
-            Assert.False(File.Exists(waiting));
 
             host.Close();
         });
     }
 
     // ###########################################################################################
-    // A capture waits in AppConfig.ScopeCaptureWaitFolder until it is accepted - the user's OWN app data folder (code review,
-    // 2026-10-26: under the shared /tmp another account could swap the screenshot before it was added to the draft and sent;
-    // AppConfigTests holds the folder to that), a folder of the test process's own here (TestScopeCaptures). Accepted into the draft,
-    // it is gone.
+    // A capture is written into AppConfig.ScopeCaptureWaitFolder while it goes into the draft - the user's OWN app data folder (code
+    // review, 2026-10-26: under the shared /tmp another account could swap the screenshot before it was added to the draft and sent;
+    // AppConfigTests holds the folder to that), a folder of the test process's own here (TestScopeCaptures). In the draft, it is gone.
     // ###########################################################################################
     [Fact]
-    public async Task A_capture_waits_in_the_capture_folder_and_goes_once_accepted()
+    public async Task A_capture_is_written_in_the_capture_folder_and_goes_once_in_the_draft()
     {
         DraftSession session = this.OpenDraft();
 
@@ -423,18 +466,21 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
             (ComponentPane pane, Window host) = Shown(session, new FakeBaselineScope());
 
             string? waiting = null;
-            pane.CaptureWrittenForTests = path => waiting = path;
+            bool layThere = false;
+            pane.CaptureWrittenForTests = path =>
+            {
+                waiting = path;
+                layThere = File.Exists(path);
+            };
 
             await pane.CaptureAgainInWindowAsync(pane.BaselinesForTests[0]);
             BaselineCaptureWindow window = pane.CaptureWindowForTests!;
 
             Assert.NotNull(waiting);
             Assert.StartsWith(AppConfig.ScopeCaptureWaitFolder + Path.DirectorySeparatorChar, waiting, StringComparison.Ordinal);
-            Assert.True(File.Exists(waiting));
-
-            await Settled(pane, window);
-            await window.AcceptAndContinueAsync();
+            Assert.True(layThere);
             Assert.False(File.Exists(waiting));
+            Assert.StartsWith("Scope baseline/U27_1_1A", Baselines(session)[0].File, StringComparison.Ordinal);
 
             await Settled(pane, window);
             window.Close();
@@ -443,13 +489,12 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
     }
 
     // ###########################################################################################
-    // CAPTURES NOT YET ACCEPTED HOLD THE PANE ON THEIR COMPONENT (code review, 2026-11-22: another component, a part of the board,
-    // "Table" or a region picked in CRT's window closed the capture window, every screen deleted unasked): the host asks the pane
-    // (KeepsItselfOpen) and is refused while any waits, the window brought forward asking what its own close asks. Another region
-    // is no reason while it is the one they were taken in. Answered, the pane is free again.
+    // ANOTHER REGION SHOWN CLOSES THE WINDOW, ITS CAPTURES IN THE DRAFT (owner request, 2026-12-06: every capture is the pin's baseline
+    // at once - captures waiting to be accepted held the region until then): the window's lines are of the region it opened in, so it
+    // goes, and what it captured stays where it went in.
     // ###########################################################################################
     [Fact]
-    public async Task Captures_not_yet_accepted_hold_the_pane_on_their_component_and_the_window_asks()
+    public async Task Another_region_shown_closes_the_window_and_its_captures_stay_in_the_draft()
     {
         DraftSession session = this.OpenDraft();
 
@@ -458,85 +503,25 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
             (ComponentPane pane, Window host) = Shown(session, new FakeBaselineScope());
             BaselineCaptureWindow window = Open(pane);
 
-            // Nothing captured: nothing holds the pane.
-            Assert.False(pane.KeepsItselfOpen());
-
-            string? waiting = null;
-            pane.CaptureWrittenForTests = path => waiting = path;
-            await window.CaptureCurrentAsync();
+            Assert.True(await window.CaptureCurrentAsync());
             await Settled(pane, window);
-
-            Assert.True(pane.KeepsItselfOpen());
-            Assert.True(window.IsAskingAboutWaitingForTests);
-            Assert.Same(window, pane.CaptureWindowForTests);
-            Assert.True(File.Exists(waiting));
-
-            // Another region than theirs holds it too; their own does not.
-            Assert.True(pane.KeepsWaitingCaptures("NTSC"));
-            Assert.False(pane.KeepsWaitingCaptures("PAL"));
-
-            // "Keep capturing": still held, asked again at the next pick.
-            Click(In<Button>(window, "KeepCapturingButton"));
-            Assert.False(window.IsAskingAboutWaitingForTests);
-            Assert.True(pane.KeepsItselfOpen());
-            Assert.True(window.IsAskingAboutWaitingForTests);
-
-            // "Discard and close": the pane is free.
-            Click(In<Button>(window, "DiscardAndCloseButton"));
-            Assert.Null(pane.CaptureWindowForTests);
-            Assert.False(pane.KeepsItselfOpen());
-            Assert.False(File.Exists(waiting));
-
-            host.Close();
-        });
-    }
-
-    // ###########################################################################################
-    // THE REGION CHANGED UNDER CAPTURES NOT YET ACCEPTED LETS NONE GO (second code review, 2026-11-22): a region picked is held while
-    // any waits, so it changes only by an edit - "Board: Regions", or its "Undo" - and the window closed with them. It follows the
-    // region the pane shows, where they would go in, and asks; with none waiting it closes as before.
-    // ###########################################################################################
-    [Fact]
-    public async Task The_region_changed_under_captures_not_yet_accepted_keeps_the_window_and_asks()
-    {
-        DraftSession session = this.OpenDraft();
-
-        await UiTest.RunAsync(async () =>
-        {
-            (ComponentPane pane, Window host) = Shown(session, new FakeBaselineScope());
-            BaselineCaptureWindow window = Open(pane);
-
-            string? waiting = null;
-            pane.CaptureWrittenForTests = path => waiting = path;
-            await window.CaptureCurrentAsync();
-            await Settled(pane, window);
+            string captured = Baselines(session)[0].File;
+            Assert.StartsWith("Scope baseline/U27_1_1A", captured, StringComparison.Ordinal);
 
             pane.UseRegion("NTSC");
 
-            Assert.Same(window, pane.CaptureWindowForTests);
-            Assert.Equal("NTSC", window.RunRegion);
-            Assert.True(window.IsAskingAboutWaitingForTests);
-            Assert.True(window.TargetsForTests[0].IsWaiting);
-            Assert.True(File.Exists(waiting));
-
-            // Accepted, it goes in as the pane shows the component now.
-            await window.AcceptAndContinueAsync();
-            Assert.StartsWith("Scope baseline/U27_1_1A", Baselines(session)[0].File, StringComparison.Ordinal);
-
-            // Nothing waiting: another region closes the window, as before.
-            await Settled(pane, window);
-            pane.UseRegion("PAL");
             Assert.Null(pane.CaptureWindowForTests);
+            Assert.False(window.IsVisible);
+            Assert.Equal(captured, Baselines(session)[0].File);
 
             host.Close();
         });
     }
 
     // ###########################################################################################
-    // ONE FILE GOES INTO THE DRAFT AT A TIME, EACH UNDER A NAME OF ITS OWN (code review, 2026-11-22): a capture accepted in the window
-    // goes in under the window's "please wait" alone, so the pane could add a file at the same moment - a baseline of the same pin and
-    // signal was given the very name the capture was, one copy replacing the other. The pane's waits for the capture, under a name of
-    // its own.
+    // ONE FILE GOES INTO THE DRAFT AT A TIME, EACH UNDER A NAME OF ITS OWN (code review, 2026-11-22): a capture goes in under the
+    // window's "please wait" alone, so the pane could add a file at the same moment - a baseline of the same pin and signal was given
+    // the very name the capture was, one copy replacing the other. The pane's waits for the capture, under a name of its own.
     // ###########################################################################################
     [Fact]
     public async Task A_baseline_added_in_the_pane_while_a_capture_goes_in_waits_and_takes_a_name_of_its_own()
@@ -548,7 +533,6 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
         {
             (ComponentPane pane, Window host) = Shown(session, new FakeBaselineScope());
             BaselineCaptureWindow window = Open(pane);
-            await window.CaptureCurrentAsync();
 
             pane.PickFileOverrideForTests = _ => Task.FromResult<string?>(screenshot);
             pane.OpenNewBaseline();
@@ -556,16 +540,20 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
             Get<TextBox>(pane, "NewBaselineNameBox").Text = "1A";
             await pane.ChooseNewBaselineScreenshotAsync();
 
-            // Pin 1's capture goes in - and while it is copied in, a baseline of pin 1 is added in the pane.
-            Task accepting = window.AcceptAndContinueAsync();
-            Task adding = pane.AddNewBaselineAsync();
-            await Task.WhenAll(accepting, adding);
+            // Pin 1's capture goes in - and while it is copied in (the next job the UI thread takes), a baseline of pin 1 is added in
+            // the pane.
+            Task? adding = null;
+            pane.CaptureWrittenForTests = _ => Dispatcher.UIThread.Post(() => adding = pane.AddNewBaselineAsync());
+
+            Assert.True(await window.CaptureCurrentAsync());
+            await Until(() => adding is not null, "the baseline added in the pane");
+            await adding!;
 
             List<string> files = Baselines(session).Where(baseline => baseline.Pin == "1").Select(baseline => baseline.File).ToList();
             Assert.Equal(2, files.Count);
             Assert.Equal(2, files.Distinct(StringComparer.OrdinalIgnoreCase).Count());
             Assert.All(files, file => Assert.True(session.ListedFiles.ContainsKey(file), file));
-            Assert.True(window.TargetsForTests[0].IsAccepted);
+            Assert.True(window.TargetsForTests[0].IsCaptured);
 
             await Settled(pane, window);
             window.LetGo();
@@ -618,13 +606,15 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
         {
             (ComponentPane pane, Window host) = Shown(session, new FakeBaselineScope());
             BaselineCaptureWindow window = Open(pane);
-            Assert.Equal(ComponentPaneWording.CaptureWindowTitle("U27"), window.Title);
+            Assert.Equal(ScopeFormatting.BuildOscilloscopeWindowTitle(ComponentPaneWording.CaptureWindowTitle("U27"), true, true, true), window.Title);
 
             Get<TextBox>(pane, "BoardLabelBox").Text = "U27A";
             pane.CommitHeld();
 
+            // Both windows' titles - the virtual oscilloscope's too.
             Assert.Same(window, pane.CaptureWindowForTests);
-            Assert.Equal(ComponentPaneWording.CaptureWindowTitle("U27A"), window.Title);
+            Assert.Equal(ScopeFormatting.BuildOscilloscopeWindowTitle(ComponentPaneWording.CaptureWindowTitle("U27A"), true, true, true), window.Title);
+            Assert.Equal(ScopeFormatting.BuildOscilloscopeWindowTitle(VirtualScopeWording.RunWindowTitle("U27A"), true, true, true), VirtualScope(window).Title);
             Assert.Equal(pane.ShownTitle, In<TextBlock>(window, "ComponentText").Text);
             Assert.Contains("U27A", In<TextBlock>(window, "ComponentText").Text, StringComparison.Ordinal);
 

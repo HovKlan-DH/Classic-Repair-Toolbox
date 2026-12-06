@@ -17,7 +17,7 @@ New here? Start with [Getting started](Getting-started). CRT explains itself as 
   - [Export and your data](Workbooks-Export-and-data)
   - [Devices](Workbooks-Devices) - your own machines, each with its repairs
 * [Synchronize oscilloscope](Synchronize-oscilloscope) - set your scope up like the one that took the baseline, and add a scope CRT does not know
-* [Controlling oscilloscope with keyboard](Controlling-oscilloscope-with-keyboard) - drive the scope from the numpad
+* [Controlling oscilloscope with keyboard](Controlling-oscilloscope-with-keyboard) - drive the scope from the keyboard in the virtual oscilloscope, and capture into a collection or a baseline
 * [MiniPro programmer](MiniPro-programmer) - test a logic IC or a C64 PLA out of the board
 
 ## Contributing and maintaining

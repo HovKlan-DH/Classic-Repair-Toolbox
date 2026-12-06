@@ -247,36 +247,6 @@ public class ScopeFormattingTests
         Assert.Equal("CRT", ScopeFormatting.GetMainWindowTitleBase(built));
     }
 
-    // -------------------------------------------------------------- SanitizeCapturedOscilloscopeImageFileNamePart
-
-    [Fact]
-    public void A_blank_file_name_part_becomes_Unknown_so_the_name_never_collapses()
-    {
-        Assert.Equal("Unknown", ScopeFormatting.SanitizeCapturedOscilloscopeImageFileNamePart(""));
-        Assert.Equal("Unknown", ScopeFormatting.SanitizeCapturedOscilloscopeImageFileNamePart("   "));
-    }
-
-    [Fact]
-    public void A_file_name_part_is_trimmed_and_kept_when_already_valid()
-    {
-        Assert.Equal("U1", ScopeFormatting.SanitizeCapturedOscilloscopeImageFileNamePart("  U1  "));
-    }
-
-    // Every character the platform rejects becomes an underscore, so a board label like "A/B"
-    // cannot escape into a path separator.
-    [Fact]
-    public void Invalid_file_name_characters_are_replaced_with_underscores()
-    {
-        string sanitized = ScopeFormatting.SanitizeCapturedOscilloscopeImageFileNamePart("A/B:C*D?");
-
-        foreach (char invalid in Path.GetInvalidFileNameChars())
-        {
-            Assert.DoesNotContain(invalid.ToString(), sanitized, StringComparison.Ordinal);
-        }
-
-        Assert.StartsWith("A_B", sanitized, StringComparison.Ordinal);
-    }
-
     // -------------------------------------------------------------- MaskScopeSerial
 
     // The mask preserves LENGTH rather than emitting a fixed token, so a truncated or empty
@@ -374,4 +344,18 @@ public class ScopeFormattingTests
     {
         Assert.Equal("V", ScopeFormatting.NormalizeScopeOverlayValue("v"));
     }
+
+    // ###########################################################################################
+    // A value of several commands, each sent on its own (owner request, 2026-12-04 - a trigger type is several): split where SCPI starts again
+    // from its root, a ";" before ":" or "*" - a part going on from the one before, ";LEV 1", stays with it, as it means nothing alone.
+    // ###########################################################################################
+    [Theory]
+    [InlineData(":STOP", new[] { ":STOP" })]
+    [InlineData(":TRIG:MODE EDGE;:TRIG:EDGE:SLOP POS", new[] { ":TRIG:MODE EDGE", ":TRIG:EDGE:SLOP POS" })]
+    [InlineData(" :A 1 ;  :B 2;*OPC ", new[] { ":A 1", ":B 2", "*OPC" })]
+    [InlineData(":TRIG:EDGE:SLOP POS;LEV 1", new[] { ":TRIG:EDGE:SLOP POS;LEV 1" })]
+    [InlineData(":A;;:B;", new[] { ":A;", ":B;" })]
+    [InlineData("", new string[0])]
+    public void A_value_of_several_commands_is_split_where_SCPI_starts_again_from_its_root(string text, string[] commands) =>
+        Assert.Equal(commands, ScopeFormatting.SplitCommands(text));
 }

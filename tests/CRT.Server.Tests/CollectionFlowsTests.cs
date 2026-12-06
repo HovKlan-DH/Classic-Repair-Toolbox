@@ -1405,6 +1405,120 @@ namespace CRT.Server.Tests
             Assert.Equal((null, null, null, null), (none.PinoutAreas, none.Replacements, none.Files, none.Links));
         }
 
+        // ---- A deep capture's recording (owner request, 2026-12-03; server 21.1.0) ---------------------------------------------
+
+        private const string View = "timeDiv=5E-07; voltsDiv=1; trigger=0.75; triggerAt=2.6E-05; zero=0";
+
+        private static CollectionImageEntry DeepImage(byte[] png, byte[] recording, string? view = null) =>
+            Image(ShaOf(png)) with { RecordingSha256 = ShaOf(recording), RecordingView = view };
+
+        // Asked for when not uploaded, as a picture is, kept beside the pictures under a name of its own, and served to whoever the page is.
+        [Fact]
+        public async Task A_deep_capture_s_recording_is_asked_for_kept_and_served()
+        {
+            byte[] png = TestPng.Rgb(32, 20, seed: 31);
+            byte[] recording = TestRecording.Of(seed: 31);
+            CollectionContentRequest content = Content(DeepImage(png, recording, $"  {View} "));
+
+            await this.UploadAsync(AnnaKey, png);
+
+            CollectionOutcome missing = await this.CreateAsync(AnnaKey, content);
+            Assert.Equal((CollectionVerdict.MissingImages, ShaOf(recording)), (missing.Verdict, missing.Missing!.Single()));
+
+            Assert.Equal(CollectionVerdict.Done, (await this.UploadAsync(AnnaKey, recording)).Verdict);
+            Assert.Equal(recording, await File.ReadAllBytesAsync(this.thisFiles.PathOf(ShaOf(recording), recording: true), TestContext.Current.CancellationToken));
+            Assert.False(File.Exists(this.thisFiles.PathOf(ShaOf(recording))));
+
+            CollectionOutcome created = await this.CreateAsync(AnnaKey, content);
+            Assert.Equal(CollectionVerdict.Created, created.Verdict);
+
+            CollectionImageEntry kept = this.thisStore.Collections[created.Answer!.Id].Images[0].Entry;
+            Assert.Equal((ShaOf(recording), View), (kept.RecordingSha256, kept.RecordingView));
+
+            Assert.NotNull(await CollectionFlows.FindShownImageToAsync(
+                created.Answer.Id, ShaOf(recording), _ => Task.FromResult<AccountRecord?>(null), this.thisStore, Now, CancellationToken.None));
+        }
+
+        // A view of no recording is none.
+        [Fact]
+        public async Task An_image_capture_keeps_no_view()
+        {
+            byte[] png = TestPng.Rgb(32, 20, seed: 32);
+
+            await this.UploadAsync(AnnaKey, png);
+            CollectionOutcome created = await this.CreateAsync(AnnaKey, Content(Image(ShaOf(png)) with { RecordingView = View }));
+
+            Assert.Null(this.thisStore.Collections[created.Answer!.Id].Images[0].Entry.RecordingView);
+        }
+
+        [Fact]
+        public async Task Bytes_that_begin_as_a_recording_and_are_none_are_refused_and_nothing_is_kept()
+        {
+            byte[] recording = TestRecording.Of(seed: 33);
+            recording[^1] ^= 1;
+
+            CollectionOutcome refused = await this.UploadAsync(AnnaKey, recording);
+
+            Assert.Equal((CollectionVerdict.BadRequest, CollectionRecording.NotARecording), (refused.Verdict, refused.Errors.Single()));
+            Assert.Empty(this.thisStore.Uploads);
+            Assert.Empty(Directory.GetFiles(this.thisRoot, "*", SearchOption.AllDirectories));
+        }
+
+        // A recording named as a capture's picture is no picture on the page, and the other way round.
+        [Fact]
+        public async Task A_recording_is_no_picture_and_a_picture_no_recording()
+        {
+            byte[] png = TestPng.Rgb(32, 20, seed: 34);
+            byte[] recording = TestRecording.Of(seed: 34);
+
+            await this.UploadAsync(AnnaKey, png);
+            await this.UploadAsync(AnnaKey, recording);
+
+            CollectionOutcome asPicture = await this.CreateAsync(AnnaKey, Content(Image(ShaOf(recording))));
+            CollectionOutcome asRecording = await this.CreateAsync(AnnaKey, Content(Image(ShaOf(png)) with { RecordingSha256 = ShaOf(png) }));
+
+            Assert.Equal((CollectionVerdict.MissingImages, ShaOf(recording)), (asPicture.Verdict, asPicture.Missing!.Single()));
+            Assert.Equal((CollectionVerdict.MissingImages, ShaOf(png)), (asRecording.Verdict, asRecording.Missing!.Single()));
+        }
+
+        // The administrator's delete for good holds for the recording itself: its picture is drawn anew by each view chosen for it.
+        [Fact]
+        public async Task Deleted_for_good_a_deep_capture_is_refused_under_another_picture_of_it()
+        {
+            byte[] png = TestPng.Rgb(32, 20, seed: 35);
+            byte[] another = TestPng.Rgb(32, 20, seed: 36);
+            byte[] recording = TestRecording.Of(seed: 35);
+
+            foreach (byte[] bytes in new[] { png, another, recording })
+            {
+                await this.UploadAsync(AnnaKey, bytes);
+                await this.UploadAsync(BoKey, bytes);
+            }
+
+            CollectionOutcome annas = await this.CreateAsync(AnnaKey, Content(DeepImage(png, recording)));
+            Assert.Equal(CollectionVerdict.Removed, (await this.DeleteFromWebAsync(annas.Answer!.Id, forGood: true)).Verdict);
+
+            CollectionOutcome bos = await this.CreateAsync(BoKey, Content(DeepImage(another, recording, View)));
+            Assert.Equal((CollectionVerdict.Forbidden, CollectionFlows.BlockedCapturesLine(["U7, pin 12"])), (bos.Verdict, bos.Errors.Single()));
+        }
+
+        [Fact]
+        public async Task The_sweep_keeps_a_recording_a_collection_shows_and_lets_go_of_another()
+        {
+            byte[] png = TestPng.Rgb(32, 20, seed: 37);
+            byte[] shown = TestRecording.Of(seed: 1);
+            byte[] another = TestRecording.Of(seed: 2);
+
+            foreach (byte[] bytes in new[] { png, shown, another })
+                await this.UploadAsync(AnnaKey, bytes);
+
+            await this.CreateAsync(AnnaKey, Content(DeepImage(png, shown)));
+            await this.SweepAsync(Now.AddDays(3));
+
+            Assert.True(this.thisFiles.Has(ShaOf(shown), recording: true));
+            Assert.False(this.thisFiles.Has(ShaOf(another), recording: true));
+        }
+
         // The hourly sweep lets go of a picture no collection shows - a pinout drawing a collection shows stays.
         [Fact]
         public async Task The_sweep_keeps_a_pinout_drawing_a_collection_shows()

@@ -1,19 +1,30 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Handlers.Geometry;
+using SkiaSharp;
 
 namespace Handlers.Oscilloscope
 {
     // ###########################################################################################
     // THE PICTURE OF A RECORDING (owner decision, 2026-12-01: no picture is stored for a deep capture - "this should be
     // calculated from the data"): the oscilloscope's screen as it was captured - its time and volts per division, its offset and
-    // trigger - and the one trace it was captured by, none laid over it (owner decision, 2026-12-02). Drawn into plain pixels,
+    // trigger - and the one trace it was captured by, none laid over it (owner decision, 2026-12-02) - or the view chosen for it
+    // ("Set view as thumbnail", owner request the same day; RecordingView). With the values along its axes (ScopeAxes) where it is drawn
+    // large - on a thumbnail nobody could read them - and looking as the screen itself does: its dots, its trace's halo. Drawn into plain pixels,
     // with no control and on any thread: a thumbnail, the picture beside a new capture, the picture in the component info
     // window.
     // ###########################################################################################
     public static class RecordingStill
     {
-        private const double HeightOfWidth = 0.6;
+        // A recording's picture is this high for its width - and so is a replay laid over it (RecordingHoverReplay).
+        public const double HeightOfWidth = 0.6;
+
+        // A picture this wide has the values along its axes, their letters so many of its 900ths high.
+        private const int LeastWidthWithAxes = 500;
+        private const double AxisTextSize = 15;
 
         // As wide as asked, within what a picture is drawn at.
         public static PixelSize SizeFor(int width)
@@ -24,9 +35,9 @@ namespace Handlers.Oscilloscope
 
         // ###########################################################################################
         // The picture, row after row of size.Width pixels - each an int, blue, green, red and alpha from its lowest byte, all of
-        // them opaque.
+        // them opaque. `thumbnailView` is the view its baseline's row says - "" as captured.
         // ###########################################################################################
-        public static int[] Draw(DeepTrace trace, PixelSize size)
+        public static int[] Draw(DeepTrace trace, PixelSize size, string? thumbnailView = null)
         {
             ArgumentNullException.ThrowIfNull(trace);
 
@@ -37,8 +48,10 @@ namespace Handlers.Oscilloscope
             // smaller on a small picture.
             double unit = size.Width / 900.0;
             int across = Math.Max(1, trace.ScreenDivisions);
-            Rect grid = VirtualScopeGeometry.GridIn(
-                new Rect(0, 0, size.Width, size.Height).Deflate(new Thickness(30 * unit, 22 * unit, 22 * unit, 10 * unit)), across);
+            int down = Math.Max(1, trace.DivisionsDown);
+            bool hasAxes = size.Width >= LeastWidthWithAxes;
+            Thickness round = hasAxes ? new Thickness(62 * unit, 22 * unit, 62 * unit, 28 * unit) : new Thickness(30 * unit, 22 * unit, 22 * unit, 10 * unit);
+            Rect grid = VirtualScopeGeometry.GridIn(new Rect(0, 0, size.Width, size.Height).Deflate(round), across, down);
             int left = (int)Math.Round(grid.Left);
             int top = (int)Math.Round(grid.Top);
             int columns = (int)Math.Round(grid.Width);
@@ -50,23 +63,35 @@ namespace Handlers.Oscilloscope
             }
 
             var canvas = new Canvas(pixels, size.Width, size.Height);
-            canvas.Grid(left, top, columns, rows, across);
-
-            ReplayView view = ReplayView.Of(trace);
+            (ReplayView view, double moment) = ReplayView.OfPicture(trace, thumbnailView);
             WaveformPreamble preamble = trace.Preamble;
             double offset = view.OffsetFor(trace.Channel);
             var screen = new Rect(0, 0, columns, rows);
-            double RowOfVolts(double volts) => VirtualScopeGeometry.YOf(volts, offset, view.VoltsPerDivision, screen);
+            double RowOfVolts(double volts) => VirtualScopeGeometry.YOf(volts, offset, view.VoltsPerDivision, screen, down);
             double RowOfCode(double code) => RowOfVolts((code - preamble.YOrigin - preamble.YReference) * preamble.YIncrement);
 
+            canvas.Grid(left, top, columns, rows, across, down, RowOfVolts(0));
+
             double secondsPerColumn = view.SecondsPerDivision * across / columns;
-            double leftSeconds = view.TimeOffset - view.SecondsPerDivision * across / 2;
-            canvas.Trace(
-                DeepTraceColumns.Of(trace, leftSeconds, secondsPerColumn, columns, rows, RowOfCode),
-                left,
-                top,
-                rows,
-                Math.Max(1, (int)Math.Round(1.6 * unit)));
+            double leftSeconds = moment + view.TimeOffset - view.SecondsPerDivision * across / 2;
+
+            // Where its trigger stands - off the middle where it was zoomed where the pointer was, and maybe off the picture.
+            double triggerX = grid.Left + (0.5 - view.TimeOffset / (view.SecondsPerDivision * across)) * grid.Width;
+            ColumnSpan[] spans = DeepTraceColumns.Of(trace, leftSeconds, secondsPerColumn, columns, rows, RowOfCode);
+            int thick = Math.Max(1, (int)Math.Round(ScopeScreenColors.TraceWidth * unit));
+            int dash = Math.Max(2, (int)Math.Round(ScopeScreenColors.LevelLineDash * unit));
+            if (view.TriggerLevel is double dashed && RowOfVolts(dashed) is var levelRow && levelRow >= 0 && levelRow <= rows)
+            {
+                canvas.Dashed(left, top + (int)Math.Round(levelRow), columns, dash);
+            }
+
+            if (triggerX >= grid.Left && triggerX <= grid.Right)
+            {
+                canvas.DashedDown((int)Math.Round(triggerX), top, rows, dash);
+            }
+
+            canvas.Glow(new TraceGlow().Of(spans, rows, thick, columns / TraceGlow.GraphWidth), left, top, columns);
+            canvas.Trace(spans, left, top, rows, thick);
 
             int marker = Math.Max(2, (int)Math.Round(8 * unit));
             canvas.Arrow(left - 1, top + (int)Math.Round(RowOfVolts(0)), marker, ScopeScreenColors.Channel1, pointsRight: true);
@@ -76,36 +101,161 @@ namespace Handlers.Oscilloscope
                 canvas.Arrow(left + columns + 1, top + (int)Math.Round(RowOfVolts(level)), marker, ScopeScreenColors.Trigger, pointsRight: false);
             }
 
-            double triggerColumn = VirtualScopeGeometry.XOf(0, view.TimeOffset, view.SecondsPerDivision, screen, across);
-            if (triggerColumn >= 0 && triggerColumn <= columns)
+            // Off the picture, a marker at the edge it is past points to it.
+            int sideways = top - 2 - (marker * 2 / 3);
+            if (triggerX < grid.Left)
             {
-                canvas.ArrowDown(left + (int)Math.Round(triggerColumn), top - 1, marker);
+                canvas.Arrow(left, sideways, marker, ScopeScreenColors.Trigger, pointsRight: false);
+            }
+            else if (triggerX > grid.Right)
+            {
+                canvas.Arrow(left + columns, sideways, marker, ScopeScreenColors.Trigger, pointsRight: true);
+            }
+            else
+            {
+                canvas.ArrowDown((int)Math.Round(triggerX), top - 1, marker);
+            }
+
+            if (hasAxes)
+            {
+                RecordingStill.DrawAxes(pixels, size, grid, ScopeAxes.Times(view.SecondsPerDivision, across, view.TimeOffset), ScopeAxes.Volts(offset, view.VoltsPerDivision, down),
+                    BaselineSettingWords.TriggerLevel(view.TriggerLevel), RowOfVolts(view.TriggerLevel ?? 0), view, triggerX, unit);
             }
 
             return pixels;
         }
 
+        // ###########################################################################################
+        // The values along the axes, written by Skia - Avalonia's own drawing is the UI thread's - the volts left of the small 0 V marker, the
+        // trigger's level right of its own, and which way it triggers beside its moment.
+        // ###########################################################################################
+        private static void DrawAxes(
+            int[] pixels, PixelSize size, Rect grid, IReadOnlyList<ScopeAxisLabel> times, IReadOnlyList<ScopeAxisLabel> volts, string? level, double levelRow,
+            ReplayView view, double triggerX, double unit)
+        {
+            GCHandle pinned = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+
+            try
+            {
+                using SKSurface? surface = SKSurface.Create(
+                    new SKImageInfo(size.Width, size.Height, SKColorType.Bgra8888, SKAlphaType.Opaque), pinned.AddrOfPinnedObject(), size.Width * sizeof(int));
+
+                if (surface is null)
+                {
+                    return;
+                }
+
+                using var font = new SKFont(SKTypeface.Default, (float)(AxisTextSize * unit)) { Edging = SKFontEdging.Antialias };
+                using var paint = new SKPaint { Color = new SKColor(ScopeScreenColors.AxisText), IsAntialias = true };
+                float height = (float)(AxisTextSize * unit);
+
+                foreach (ScopeAxisLabel label in ScopeAxes.Shown(times, WidestOf(times, font) + 8 * unit, grid.Width / Math.Max(1, times.Count - 1)))
+                {
+                    surface.Canvas.DrawText(
+                        label.Text, (float)(grid.Left + label.At * grid.Width), (float)(grid.Bottom + 8 * unit) + height * 0.8f, SKTextAlign.Center, font, paint);
+                }
+
+                foreach (ScopeAxisLabel label in ScopeAxes.Shown(volts, height * 1.2, grid.Height / Math.Max(1, volts.Count - 1)))
+                {
+                    surface.Canvas.DrawText(
+                        label.Text, (float)(grid.Left - 13 * unit), (float)(grid.Top + label.At * grid.Height) + height * 0.35f, SKTextAlign.Right, font, paint);
+                }
+
+                using var orange = new SKPaint { Color = new SKColor(ScopeScreenColors.Trigger), IsAntialias = true, StrokeWidth = (float)(1.8 * unit) };
+
+                if (level is not null && levelRow >= 0 && levelRow <= grid.Height)
+                {
+                    surface.Canvas.DrawText(
+                        level, (float)(grid.Right + 13 * unit), (float)(grid.Top + levelRow) + height * 0.35f, SKTextAlign.Left, font, orange);
+                }
+
+                Point[] edge = triggerX >= grid.Left && triggerX <= grid.Right
+                    ? VirtualScopeGeometry.TriggerSlope(view.TriggerSlope, new Point(triggerX + 12 * unit, grid.Top - 14 * unit), unit, view.Pulse)
+                    : [];
+
+                for (int i = 1; i < edge.Length; i++)
+                {
+                    surface.Canvas.DrawLine((float)edge[i - 1].X, (float)edge[i - 1].Y, (float)edge[i].X, (float)edge[i].Y, orange);
+                }
+
+                surface.Canvas.Flush();
+            }
+            finally
+            {
+                pinned.Free();
+            }
+
+            static double WidestOf(IReadOnlyList<ScopeAxisLabel> labels, SKFont font) => labels.Count == 0 ? 0 : labels.Max(label => font.MeasureText(label.Text));
+        }
+
         // The pixels with what is drawn on them, each held inside.
         private sealed class Canvas(int[] pixels, int width, int height)
         {
-            public void Grid(int left, int top, int columns, int rows, int across)
+            // Its lines, a pixel each; its axes the middle across and - where it is on the screen - 0 V.
+            public void Grid(int left, int top, int columns, int rows, int across, int down, double zeroRow)
             {
-                for (int i = 0; i <= across; i++)
+                (double[] xs, double[] ys) = VirtualScopeGeometry.GridLines(new Rect(left, top, columns, rows), across, down);
+
+                foreach (double x in xs)
                 {
-                    this.Vertical(left + (int)Math.Round(i * (double)columns / across), top, rows, i == 0 || i == across ? ScopeScreenColors.Axis : ScopeScreenColors.Grid);
+                    this.Vertical((int)Math.Round(x), top, rows + 1, ScopeScreenColors.Grid);
                 }
 
-                for (int j = 0; j <= VirtualScopeGeometry.VerticalDivisions; j++)
+                foreach (double y in ys)
                 {
-                    this.Horizontal(
-                        left,
-                        top + (int)Math.Round(j * (double)rows / VirtualScopeGeometry.VerticalDivisions),
-                        columns,
-                        j is 0 or VirtualScopeGeometry.VerticalDivisions ? ScopeScreenColors.Axis : ScopeScreenColors.Grid);
+                    this.Horizontal(left, (int)Math.Round(y), columns + 1, ScopeScreenColors.Grid);
                 }
 
-                this.Vertical(left + columns / 2, top, rows, ScopeScreenColors.Axis);
-                this.Horizontal(left, top + rows / 2, columns, ScopeScreenColors.Axis);
+                foreach (int x in new[] { left, left + columns / 2, left + columns })
+                {
+                    this.Vertical(x, top, rows + 1, ScopeScreenColors.Axis);
+                }
+
+                foreach (int y in new[] { top, top + rows })
+                {
+                    this.Horizontal(left, y, columns + 1, ScopeScreenColors.Axis);
+                }
+
+                if (zeroRow >= 0 && zeroRow <= rows)
+                {
+                    this.Horizontal(left, top + (int)Math.Round(zeroRow), columns, ScopeScreenColors.Axis);
+                }
+            }
+
+            // The trigger level's discreet dashed line, `dash` pixels on and off.
+            public void Dashed(int left, int y, int columns, int dash)
+            {
+                for (int x = 0; x <= columns; x++)
+                {
+                    if (x / dash % 2 == 0)
+                    {
+                        this.Mix(left + x, y, ScopeScreenColors.Trigger, (float)ScopeScreenColors.LevelLineShare);
+                    }
+                }
+            }
+
+            // The trigger moment's discreet dashed line, down the grid at `x`.
+            public void DashedDown(int x, int top, int rows, int dash)
+            {
+                for (int y = 0; y <= rows; y++)
+                {
+                    if (y / dash % 2 == 0)
+                    {
+                        this.Mix(x, top + y, ScopeScreenColors.Trigger, (float)ScopeScreenColors.LevelLineShare);
+                    }
+                }
+            }
+
+            // The trace's halo mixed into what is there.
+            public void Glow(ReadOnlySpan<float> glow, int left, int top, int columns)
+            {
+                for (int i = 0; i < glow.Length; i++)
+                {
+                    if (glow[i] > 0.002f)
+                    {
+                        this.Mix(left + i % columns, top + i / columns, ScopeScreenColors.Channel1, glow[i]);
+                    }
+                }
             }
 
             // The trace over what is there, `thick` pixels of it.
@@ -162,6 +312,26 @@ namespace Handlers.Oscilloscope
                 {
                     this.Set(x + i, y, color);
                 }
+            }
+
+            private void Mix(int x, int y, uint color, float share)
+            {
+                if (x < 0 || y < 0 || x >= width || y >= height)
+                {
+                    return;
+                }
+
+                uint under = unchecked((uint)pixels[(y * width) + x]);
+                uint mixed = 0xFF000000;
+
+                for (int shift = 0; shift <= 16; shift += 8)
+                {
+                    float from = (under >> shift) & 0xFF;
+                    float to = (color >> shift) & 0xFF;
+                    mixed |= (uint)(from + (to - from) * share + 0.5f) << shift;
+                }
+
+                pixels[(y * width) + x] = unchecked((int)mixed);
             }
 
             private void Set(int x, int y, uint color)

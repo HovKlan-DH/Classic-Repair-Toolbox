@@ -164,6 +164,9 @@ namespace Handlers.DataHandling
         // ###########################################################################################
         public string Recording { get; init; } = string.Empty;
 
+        // The view its picture is drawn of the recording by (RecordingView, 2026-12-02) - "" as captured, and with no recording.
+        public string ThumbnailView { get; init; } = string.Empty;
+
         // This row of a relabelled component, every other value as it was. BoardSchematicEntryTests
         // compares every property by reflection.
         public ComponentImageEntry WithBoardLabel(string boardLabel) => this.FiledAs(boardLabel, this.Region, this.File);
@@ -180,9 +183,13 @@ namespace Handlers.DataHandling
             this.With(
                 this.BoardLabel, this.Region, file, this.ExpectedOscilloscopeReading, timeDiv, voltsDiv, triggerLevelVolts, recording: string.Empty);
 
-        // This row with another recording, every other value as it was.
+        // This row with another recording, every other value as it was - but with none, the view of it goes too.
         public ComponentImageEntry WithRecording(string recording) =>
             this.With(this.BoardLabel, this.Region, this.File, this.ExpectedOscilloscopeReading, recording: recording);
+
+        // This row with its picture drawn of another view of its recording, every other value as it was.
+        public ComponentImageEntry WithThumbnailView(string thumbnailView) =>
+            this.With(this.BoardLabel, this.Region, this.File, this.ExpectedOscilloscopeReading, thumbnailView: thumbnailView);
 
         // The one copy of the row's every value - a new column is added here once (code review, 2026-11-17).
         private ComponentImageEntry With(
@@ -193,7 +200,8 @@ namespace Handlers.DataHandling
             string? timeDiv = null,
             string? voltsDiv = null,
             string? triggerLevelVolts = null,
-            string? recording = null) => new()
+            string? recording = null,
+            string? thumbnailView = null) => new()
         {
             BoardLabel = boardLabel,
             Region = region,
@@ -207,6 +215,7 @@ namespace Handlers.DataHandling
             TriggerLevelVolts = triggerLevelVolts ?? this.TriggerLevelVolts,
             MachineState = this.MachineState,
             Recording = recording ?? this.Recording,
+            ThumbnailView = string.IsNullOrWhiteSpace(recording ?? this.Recording) ? string.Empty : thumbnailView ?? this.ThumbnailView,
         };
     }
 
@@ -748,59 +757,15 @@ namespace Handlers.DataHandling
         public string Run { get; init; } = string.Empty;
 
         public string QueryTriggerMode { get; init; } = string.Empty;
-        public string QueryTriggerSource { get; init; } = string.Empty;
-        public string SetTriggerSource { get; init; } = string.Empty;
-        public string QueryTriggerSlope { get; init; } = string.Empty;
-        public string SetTriggerSlope { get; init; } = string.Empty;
         public string QueryTriggerLevel { get; init; } = string.Empty;
         public string SetTriggerLevel { get; init; } = string.Empty;
-
-        public string QueryAvgCount { get; init; } = string.Empty;
-        public string SetAvgCount { get; init; } = string.Empty;
-        public string QueryMemoryDepth { get; init; } = string.Empty;
-        public string SetMemoryDepth { get; init; } = string.Empty;
-        public string QuerySampleRate { get; init; } = string.Empty;
-
-        public string QueryProbeAttenuation { get; init; } = string.Empty;
-        public string SetProbeAttenuation { get; init; } = string.Empty;
-        public string QueryChannelScale { get; init; } = string.Empty;
-        public string SetChannelScale { get; init; } = string.Empty;
-        public string QueryChannelOffset { get; init; } = string.Empty;
-        public string SetChannelOffset { get; init; } = string.Empty;
-
-        public string QueryTimeScale { get; init; } = string.Empty;
-        public string SetTimeScale { get; init; } = string.Empty;
-        public string QueryTimeOffset { get; init; } = string.Empty;
-        public string SetTimeOffset { get; init; } = string.Empty;
 
         public string QueryTimeDiv { get; init; } = string.Empty;
         public string SetTimeDiv { get; init; } = string.Empty;
         public string QueryVoltsDiv { get; init; } = string.Empty;
         public string SetVoltsDiv { get; init; } = string.Empty;
 
-        public string QueryMeasureFrequency { get; init; } = string.Empty;
-        public string QueryMeasurePeriod { get; init; } = string.Empty;
-        public string QueryMeasureDutyCycle { get; init; } = string.Empty;
-        public string QueryMeasureRiseTime { get; init; } = string.Empty;
-        public string QueryMeasureFallTime { get; init; } = string.Empty;
-        public string QueryMeasureOvershoot { get; init; } = string.Empty;
-        public string QueryMeasurePreshoot { get; init; } = string.Empty;
-        public string QueryMeasureAmplitude { get; init; } = string.Empty;
-        public string QueryMeasurePkToPk { get; init; } = string.Empty;
-        public string QueryMeasureMaximum { get; init; } = string.Empty;
-        public string QueryMeasureMinimum { get; init; } = string.Empty;
-        public string QueryMeasureMean { get; init; } = string.Empty;
-        public string QueryMeasureRms { get; init; } = string.Empty;
-
-        public string QueryCursorHorizontal { get; init; } = string.Empty;
-        public string SetCursorHorizontal { get; init; } = string.Empty;
-        public string QueryCursorVertical { get; init; } = string.Empty;
-        public string SetCursorVertical { get; init; } = string.Empty;
-
-        public string ReadWaveformPreamble { get; init; } = string.Empty;
-        public string ReadWaveformData { get; init; } = string.Empty;
         public string DumpImage { get; init; } = string.Empty;
-        public string ScreenshotCommand { get; init; } = string.Empty;
 
         public string TimeDivList { get; init; } = string.Empty;
         public string VoltsDivList { get; init; } = string.Empty;
@@ -809,14 +774,58 @@ namespace Handlers.DataHandling
         // A deep capture of the model's own memory (MainDocument.OscilloscopeRow; the deep capture plan, 2026-12-01).
         public string WaveformReading { get; init; } = string.Empty;
         public string MemoryDepths { get; init; } = string.Empty;
-        public string ScreenDivisions { get; init; } = string.Empty;
+        public string ScreenDivisionsDown { get; init; } = string.Empty;
         public string FastestSampleRate { get; init; } = string.Empty;
         public string PointsPerRead { get; init; } = string.Empty;
-        public string ReadSpeed { get; init; } = string.Empty;
         public string ForceTrigger { get; init; } = string.Empty;
 
-        public string DefaultFileExtension { get; init; } = string.Empty;
-        public string Notes { get; init; } = string.Empty;
+        // What it triggers on, by its own commands (MainDocument.OscilloscopeRow; owner request, 2026-12-04).
+        public string QueryTriggerEdge { get; init; } = string.Empty;
+        public string TriggerRisingEdge { get; init; } = string.Empty;
+        public string TriggerFallingEdge { get; init; } = string.Empty;
+        public string QueryPulseTrigger { get; init; } = string.Empty;
+        public string QueryPulseWidthLonger { get; init; } = string.Empty;
+        public string QueryPulseWidthShorter { get; init; } = string.Empty;
+        public string TriggerHighPulseLonger { get; init; } = string.Empty;
+        public string TriggerHighPulseShorter { get; init; } = string.Empty;
+        public string TriggerLowPulseLonger { get; init; } = string.Empty;
+        public string TriggerLowPulseShorter { get; init; } = string.Empty;
+        public string QueryPulseTriggerLevel { get; init; } = string.Empty;
+        public string SetPulseTriggerLevel { get; init; } = string.Empty;
+
+        // Every other command a deep capture sends (MainDocument.OscilloscopeRow; owner request, 2026-12-04: "do not use any builtin commands").
+        public string QueryEdgeTriggerSource { get; init; } = string.Empty;
+        public string EdgeTriggerOnChannel1 { get; init; } = string.Empty;
+        public string QueryPulseTriggerSource { get; init; } = string.Empty;
+        public string PulseTriggerOnChannel1 { get; init; } = string.Empty;
+        public string QueryMemoryDepth { get; init; } = string.Empty;
+        public string SetMemoryDepth { get; init; } = string.Empty;
+        public string QuerySampleRate { get; init; } = string.Empty;
+        public string QueryTriggerSweep { get; init; } = string.Empty;
+        public string SetTriggerSweep { get; init; } = string.Empty;
+        public string QueryTimeOffset { get; init; } = string.Empty;
+        public string QueryChannelShown { get; init; } = string.Empty;
+        public string QueryChannelOffset { get; init; } = string.Empty;
+        public string SetChannelOffset { get; init; } = string.Empty;
+        public string QueryChannelCoupling { get; init; } = string.Empty;
+        public string QueryWaveformSource { get; init; } = string.Empty;
+        public string SetWaveformSource { get; init; } = string.Empty;
+        public string WaveformFromChannel1 { get; init; } = string.Empty;
+        public string QueryWaveformMode { get; init; } = string.Empty;
+        public string SetWaveformMode { get; init; } = string.Empty;
+        public string WaveformFromScreen { get; init; } = string.Empty;
+        public string WaveformFromMemory { get; init; } = string.Empty;
+        public string QueryWaveformFormat { get; init; } = string.Empty;
+        public string SetWaveformFormat { get; init; } = string.Empty;
+        public string WaveformAsBytes { get; init; } = string.Empty;
+        public string QueryWaveformStart { get; init; } = string.Empty;
+        public string SetWaveformStart { get; init; } = string.Empty;
+        public string QueryWaveformStop { get; init; } = string.Empty;
+        public string SetWaveformStop { get; init; } = string.Empty;
+        public string QueryWaveformPreamble { get; init; } = string.Empty;
+        public string QueryWaveformData { get; init; } = string.Empty;
+        public string QueryCounterSource { get; init; } = string.Empty;
+        public string QueryCounterValue { get; init; } = string.Empty;
 
         // A model of the user's own (OwnOscilloscopeFile) - the Oscilloscope tab edits only those.
         public bool IsOwn { get; init; }

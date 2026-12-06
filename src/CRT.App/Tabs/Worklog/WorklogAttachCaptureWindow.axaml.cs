@@ -15,35 +15,32 @@ using System.Linq;
 namespace CRT
 {
     // ###########################################################################################
-    // Files a just-captured image into one worklog entry: pick the entry, add a comment, attach.
+    // Files an oscilloscope collection's captures into one worklog entry: pick the entry, attach (owner request, 2026-11-27;
+    // "Attach collection to worklog" in the collection's window - Main.AttachCollectionToWorklogAsync, CollectionWorklogAttach).
     //
-    // Opened from the component popup's captured-image banner after an oscilloscope capture, where
-    // the WORKBOOK is already settled (ResolveActiveWorkbook decides it app-wide) but the ENTRY is
-    // not. Choosing the entry is the whole reason this dialog exists.
+    // The WORKBOOK is already settled - the one worked in on the collection's board (ResolveActiveWorkbookForBoard) - but the
+    // ENTRY is not. Choosing the entry is the whole reason this dialog exists. Each capture comes with its own comment, so there
+    // is no comment box. (It filed one capture of the component info window, with a comment, until 2026-12-06 - owner request:
+    // only the virtual oscilloscope captures since, and the popup's saved screen and its "Attach image to worklog" went.)
     //
-    // Deliberately NOT a third mode on WorklogAddPhotoWindow, even though the two look alike. That
-    // window's first half is the file-picker path - Browse, drag-and-drop, ValidateSourceFile,
-    // AppleUniformTypeIdentifiers - and none of it applies when the source is a PNG the app just
-    // wrote itself. What the two genuinely share is the WRITE, and that is now one implementation
-    // in WorklogAttachmentWriter, which both call.
+    // Deliberately NOT a mode on WorklogAddPhotoWindow, even though the two look alike. That window's first half is the
+    // file-picker path - Browse, drag-and-drop, ValidateSourceFile, AppleUniformTypeIdentifiers - and none of it applies to
+    // captures CRT keeps itself. What the two genuinely share is the WRITE, which is one implementation in
+    // WorklogAttachmentWriter.
     //
-    // The dialog only RESOLVES a choice; it does not write. It returns the chosen entry id and the
-    // comment, and the caller performs the attach - the same division WorklogAddPhotoWindow keeps,
-    // and it is what lets the caller report a failure in its own UI rather than this modal owning
-    // an error state it cannot recover from.
+    // The dialog only RESOLVES a choice; it does not write. It returns the chosen entry id, and the caller performs the
+    // attach - the same division WorklogAddPhotoWindow keeps, and it is what lets the caller report a failure in its own UI
+    // rather than this modal owning an error state it cannot recover from.
     //
     // Keyboard contract matches the other worklog modals: Escape cancels, Ctrl+Enter attaches.
     // ###########################################################################################
     public partial class WorklogAttachCaptureWindow : Window
     {
         // ###########################################################################################
-        // What the dialog returns: which entry to file into, and the comment (which may be empty -
-        // an oscilloscope capture of a named pin largely speaks for itself).
-        //
-        // EntryId is null for the "Create new worklog" choice, which the caller answers by opening
-        // the full editor on a new entry rather than attaching to an existing one.
+        // What the dialog returns: which entry to file into. EntryId is null for the "Create new worklog" choice, which the
+        // caller answers by opening the full editor on a new entry rather than attaching to an existing one.
         // ###########################################################################################
-        public sealed record AttachResult(int? EntryId, string Comment);
+        public sealed record AttachResult(int? EntryId);
 
         // One ComboBox row. Holding the target rather than a formatted string keeps the id
         // available on selection, and ToString is what the ComboBox renders.
@@ -128,15 +125,14 @@ namespace CRT
         private string thisSourcePath = string.Empty;
 
         // Whether the dropdown currently carries group headers, and therefore whether the worklog
-        // rows under them should be indented. Set by Initialize, read by the container hook below.
+        // rows under them should be indented. Set by FillEntries, read by the container hook below.
         private bool thisIsGroupedList;
 
         public WorklogAttachCaptureWindow()
         {
             this.InitializeComponent();
 
-            this.Opened += (_, _) =>
-                Dispatcher.UIThread.Post(() => (this.CommentPanel.IsVisible ? this.CommentTextBox : (Control)this.EntryComboBox).Focus(), DispatcherPriority.Background);
+            this.Opened += (_, _) => Dispatcher.UIThread.Post(() => this.EntryComboBox.Focus(), DispatcherPriority.Background);
 
             this.AddHandler(KeyDownEvent, this.OnWindowPreviewKeyDown, RoutingStrategies.Tunnel);
 
@@ -174,34 +170,12 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // Fills the dialog in. Call before showing.
-        //
-        // sourcePath is the captured PNG, workbook the one it will be filed into, entries that
-        // workbook's entries as read from disk, and componentLabel the board label of the component
-        // the capture was taken on ("U8") - which is what floats the matching entries to the top of
-        // the list. See WorklogAttachTargets for the ranking.
-        // ###########################################################################################
-        public void Initialize(
-            string sourcePath,
-            WorkbookRecord? workbook,
-            IReadOnlyList<WorklogEntryRecord>? entries,
-            string? componentLabel)
-        {
-            this.thisSourcePath = sourcePath ?? string.Empty;
-
-            this.SelectedFileText.Text = this.thisSourcePath.Length > 0
-                ? Path.GetFileName(this.thisSourcePath)
-                : string.Empty;
-
-            this.LoadPreview();
-            this.FillEntries(workbook, entries, componentLabel, offerNewEntry: true);
-        }
-
-        // ###########################################################################################
-        // THE SAME DIALOG FOR A WHOLE OSCILLOSCOPE COLLECTION (owner request, 2026-11-27; CollectionWorklogAttach): its first
-        // capture shown, `summary` saying what goes in, and NO comment box - each capture comes with its own comment. The
-        // caller copies the captures in. `offerNewEntry`: "Create new worklog" only while the collection's board is the one
-        // shown - a new worklog is filed against that board's schematic image.
+        // Fills the dialog in. Call before showing. `previewPath` is the collection's first capture, shown; `summary` says what
+        // goes in; `workbook` is the one it will be filed into, `entries` that workbook's entries as read from disk, and
+        // `componentLabel` the component the captures are of when they are all of one ("U8") - which floats the matching entries
+        // to the top of the list (WorklogAttachTargets ranks them). `offerNewEntry`: "Create new worklog" only while the
+        // collection's board is the one shown - a new worklog is filed against that board's schematic image. The caller copies
+        // the captures in.
         // ###########################################################################################
         public void InitializeForCollection(
             string? previewPath,
@@ -211,11 +185,6 @@ namespace CRT
             string? componentLabel,
             bool offerNewEntry)
         {
-            this.Title = "Attach collection to worklog";
-            this.HeaderText.Text = "Attach collection to worklog";
-            this.ImageLabel.Text = "Collection";
-            this.CommentPanel.IsVisible = false;
-
             this.thisSourcePath = previewPath ?? string.Empty;
             this.SelectedFileText.Text = summary;
 
@@ -285,10 +254,8 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // Shows the captured image. A failure here is not fatal to the dialog - the file name is
-        // still shown and the attach still works - because the bytes have already been written to
-        // the oscilloscope image folder either way, and refusing to file a capture the app cannot
-        // preview would lose the more valuable half of the operation.
+        // Shows the first capture. A failure here is not fatal to the dialog - the summary is still shown and the attach still
+        // works - because refusing to file captures the app cannot preview would lose the more valuable half of the operation.
         // ###########################################################################################
         private void LoadPreview()
         {
@@ -333,7 +300,7 @@ namespace CRT
                 return;
             }
 
-            this.Close(new AttachResult(choice.Target?.Entry.Id, this.CommentTextBox.Markup ?? string.Empty));
+            this.Close(new AttachResult(choice.Target?.Entry.Id));
         }
 
         private void OnCancelClick(object? sender, RoutedEventArgs e) => this.Close(null);

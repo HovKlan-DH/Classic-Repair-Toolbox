@@ -244,5 +244,30 @@ namespace CRT
                 Logger.Critical($"Opening [{boardLabel}] on the Contribute tab failed - [{ex}]");
             }
         }
+
+        // ###########################################################################################
+        // "Capture new baseline" (owner request, 2026-12-06: "I do want the possibility to capture both a new baseline and ... into the
+        // web collection ... There must be a button for it"): the Contribute tab, the component on its "Oscilloscope baseline" page, and
+        // "Capture from oscilloscope pin-by-pin" on it - capturing on `baseline`'s pin, the baseline the popup showed, else to pick pins
+        // in. As "Edit component", a picture tool on is shown instead.
+        // ###########################################################################################
+        internal async Task CaptureBaselineAsync(string boardLabel, ComponentImageEntry? baseline)
+        {
+            if (this.IsPictureToolOn)
+            {
+                this.SwitchToSchematicsTab();
+                return;
+            }
+
+            try
+            {
+                this.SwitchToContributeTab();
+                await this.TabDrafts.CaptureBaselineAsync(boardLabel, baseline);
+            }
+            catch (Exception ex)
+            {
+                Logger.Critical($"Capturing a baseline of [{boardLabel}] on the Contribute tab failed - [{ex}]");
+            }
+        }
     }
 }

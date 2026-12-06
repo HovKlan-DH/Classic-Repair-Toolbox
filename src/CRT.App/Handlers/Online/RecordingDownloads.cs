@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Handlers.DataHandling;
 
@@ -36,6 +37,20 @@ namespace Handlers.OnlineHandling
                 .OrderBy(file => file.Path, StringComparer.Ordinal)
                 .Select(file => new DataFileEntry { File = file.Path, Checksum = file.Sha256, Url = baseAddress + RecordingDownloads.Escaped(file.Path) })
                 .ToList();
+        }
+
+        // ###########################################################################################
+        // Of the files a draft lists, those whose bytes are not in its own store: what it holds itself is asked of nobody. A
+        // draft's own recordings - captured here, published nowhere - were asked of the server at every check, and each one's 404
+        // listed as a problem (2026-12-02).
+        // ###########################################################################################
+        public static IEnumerable<BoardDocument.StoredFileRow> NotHeldIn(string draftFolder, IEnumerable<BoardDocument.StoredFileRow> listed)
+        {
+            ArgumentNullException.ThrowIfNull(listed);
+
+            return listed.Where(file =>
+                !DataTreeLayout.IsSha256(file.Sha256) ||
+                !File.Exists(Path.Combine(draftFolder, DataTreeLayout.StoredFilePath(file.Sha256, file.Name).Replace('/', Path.DirectorySeparatorChar))));
         }
 
         // "https://.../app-data-v4/Data/" - an entry's address without its own path, which every entry's begins with.

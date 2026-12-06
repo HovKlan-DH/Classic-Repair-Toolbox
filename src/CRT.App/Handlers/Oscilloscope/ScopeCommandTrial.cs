@@ -1,6 +1,7 @@
 using Handlers.DataHandling;
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -24,6 +25,15 @@ namespace Handlers.Oscilloscope
     //   - a SET command: the value is the one the scope HAS, read with the model's matching Read
     //     command first and set back - so trying it changes nothing on the scope, and works only
     //     once the Read command does;
+    //   - a TRIGGER TYPE (ScopeTriggerTypes): what the scope triggers on read first, then the type
+    //     sent - a pulse at the width the scope has for it - then the trigger put back as found;
+    //   - a deep capture's SET-BACK command (the memory depth, the sweep, channel 1's offset, the
+    //     waveform reader's channel, mode, format and range): the scope's own answer read and set again;
+    //   - a command setting the WAVEFORM READER to what a capture reads: its setting read, the command
+    //     sent, the setting read again and said, then set back as found;
+    //   - a trigger's "ON CHANNEL 1": only where it is on channel 1 already, as nothing sets it back;
+    //   - the WAVEFORM'S POINTS: how many came back;
+    //   - a value of SEVERAL COMMANDS, separated by ";": each sent on its own (ScopeFormatting.SplitCommands);
     //   - the SCREEN PICTURE: how much came back, and whether it is a picture CRT can read.
     //
     // A scope that does not answer in time throws, as every scope call does: the session's own
@@ -64,17 +74,42 @@ namespace Handlers.Oscilloscope
                 case ScopeCommand.SetVoltsDiv:
                     return await ScopeCommandTrial.TrySetAsync(client, entry, text, ScopeCommand.QueryVoltsDiv, ScopeFormatting.FormatVoltage, log, cancellationToken).ConfigureAwait(false);
 
+                case ScopeCommand.SetPulseTriggerLevel:
+                    return await ScopeCommandTrial.TrySetAsync(client, entry, text, ScopeCommand.QueryPulseTriggerLevel, ScopeFormatting.FormatVoltage, log, cancellationToken).ConfigureAwait(false);
+
+                case var type when ScopeTriggerTypes.Setting.Contains(type):
+                    return await ScopeCommandTrial.TryTriggerTypeAsync(client, entry, type, text, log, cancellationToken).ConfigureAwait(false);
+
+                case var set when ScopeCommandTrial.SetBackBy(set) is ScopeCommand read:
+                    return await ScopeCommandTrial.TrySetAnswerAsync(client, entry, text, read, log, cancellationToken).ConfigureAwait(false);
+
+                case var fixedOne when ScopeCommandTrial.PutBackBy(fixedOne) is (ScopeCommand reading, ScopeCommand setBack):
+                    return await ScopeCommandTrial.TryFixedAsync(client, entry, text, reading, setBack, log, cancellationToken).ConfigureAwait(false);
+
+                case ScopeCommand.EdgeTriggerOnChannel1:
+                    return await ScopeCommandTrial.TryTriggerChannelAsync(client, entry, text, ScopeCommand.QueryEdgeTriggerSource, log, cancellationToken).ConfigureAwait(false);
+
+                case ScopeCommand.PulseTriggerOnChannel1:
+                    return await ScopeCommandTrial.TryTriggerChannelAsync(client, entry, text, ScopeCommand.QueryPulseTriggerSource, log, cancellationToken).ConfigureAwait(false);
+
                 case ScopeCommand.DumpImage:
                     log($"SCPI >> {text}");
                     byte[] raw = await client.QueryBinaryBlockAsync(text, cancellationToken).ConfigureAwait(false);
                     log($"SCPI << <{raw.Length} bytes binary>");
                     return ScopeCommandTrial.DescribePicture(raw);
+
+                case ScopeCommand.QueryWaveformData:
+                    log($"SCPI >> {text}");
+                    byte[] block = await client.QueryBinaryBlockAsync(text, cancellationToken).ConfigureAwait(false);
+                    log($"SCPI << <{block.Length} bytes binary>");
+                    return ScopePayloadParser.TryExtractBinaryPayload(block, out byte[] points) && points.Length > 0
+                        ? new ScopeTrialOutcome(true, $"{points.Length.ToString("N0", CultureInfo.InvariantCulture)} points came back.")
+                        : new ScopeTrialOutcome(false, $"{block.Length.ToString("N0", CultureInfo.InvariantCulture)} bytes came back, but no points CRT can read.");
             }
 
             if (!ScopeCommandResolver.ExpectsTextResponse(command))
             {
-                log($"SCPI >> {text}");
-                await client.SendAsync(text, cancellationToken).ConfigureAwait(false);
+                await ScopeCommandTrial.SendAsync(client, text, log, cancellationToken).ConfigureAwait(false);
 
                 return await ScopeCommandTrial.AfterSendingAsync(client, entry, "Sent.", log, cancellationToken).ConfigureAwait(false);
             }
@@ -93,7 +128,50 @@ namespace Handlers.Oscilloscope
                     return ScopeCommandTrial.ReadNumber(reply, ScopeFormatting.FormatVoltage);
 
                 case ScopeCommand.QueryTimeDiv:
+                case ScopeCommand.QueryPulseWidthLonger:
+                case ScopeCommand.QueryPulseWidthShorter:
                     return ScopeCommandTrial.ReadNumber(reply, ScopeFormatting.FormatTime);
+
+                case ScopeCommand.QueryPulseTriggerLevel:
+                case ScopeCommand.QueryChannelOffset:
+                    return ScopeCommandTrial.ReadNumber(reply, ScopeFormatting.FormatVoltage);
+
+                case ScopeCommand.QueryTimeOffset:
+                    return ScopeCommandTrial.ReadNumber(reply, ScopeFormatting.FormatTime);
+
+                case ScopeCommand.QueryMemoryDepth:
+                    return double.TryParse(reply, NumberStyles.Float, CultureInfo.InvariantCulture, out double depth) && depth is >= 1 and < 1e12
+                        ? new ScopeTrialOutcome(true, $"{reply} - read as {VirtualScopeWording.DepthText((long)Math.Round(depth))}")
+                        : new ScopeTrialOutcome(true, $"{reply} - no number of points, as when the scope picks its depth by itself");
+
+                case ScopeCommand.QuerySampleRate:
+                    return double.TryParse(reply, NumberStyles.Float, CultureInfo.InvariantCulture, out double rate) && rate > 0
+                        ? new ScopeTrialOutcome(true, $"{reply} - read as {VirtualScopeWording.SampleRateText(rate)}")
+                        : new ScopeTrialOutcome(false, $"The scope answered \"{reply}\", which is no sample rate CRT can read.");
+
+                case ScopeCommand.QueryWaveformStart:
+                case ScopeCommand.QueryWaveformStop:
+                    return ScopeCommandTrial.ReadNumber(reply, value => $"point {value.ToString("N0", CultureInfo.InvariantCulture)}");
+
+                case ScopeCommand.QueryCounterValue:
+                    return ScopeCommandTrial.ReadNumber(reply, value => $"{value.ToString("0.###", CultureInfo.InvariantCulture)} Hz");
+
+                case ScopeCommand.QueryChannelShown:
+                    return reply.ToUpperInvariant() switch
+                    {
+                        "1" or "ON" => new ScopeTrialOutcome(true, $"{reply} - read as on"),
+                        "0" or "OFF" => new ScopeTrialOutcome(true, $"{reply} - read as off"),
+                        _ => new ScopeTrialOutcome(false, $"The scope answered \"{reply}\" - CRT reads 1, ON, 0 or OFF."),
+                    };
+
+                case ScopeCommand.QueryWaveformPreamble:
+                    return WaveformPreamble.TryParse(reply) is { } scale
+                        ? new ScopeTrialOutcome(true, $"{reply} - read as {scale.Points.ToString("N0", CultureInfo.InvariantCulture)} points")
+                        : new ScopeTrialOutcome(false, $"The scope answered \"{reply}\", which is not how Rigol's DS and MSO series say their points' scale - CRT cannot read it.");
+
+                case ScopeCommand.QueryTriggerEdge:
+                case ScopeCommand.QueryPulseTrigger:
+                    return new ScopeTrialOutcome(true, $"{reply} - {ScopeTriggerTypes.ReadingOf(command, reply)}");
 
                 case ScopeCommand.DrainErrorQueue:
                     return new ScopeTrialOutcome(true, ScopeCommandTrial.IsAnError(reply)
@@ -145,8 +223,7 @@ namespace Handlers.Oscilloscope
 
             string set = ScopeFormatting.FillValue(text, value);
 
-            log($"SCPI >> {set}");
-            await client.SendAsync(set, cancellationToken).ConfigureAwait(false);
+            await ScopeCommandTrial.SendAsync(client, set, log, cancellationToken).ConfigureAwait(false);
 
             return await ScopeCommandTrial.AfterSendingAsync(
                 client,
@@ -154,6 +231,273 @@ namespace Handlers.Oscilloscope
                 $"Sent {set} - {format(value)}, the value the scope had.",
                 log,
                 cancellationToken).ConfigureAwait(false);
+        }
+
+        // ###########################################################################################
+        // A TRIGGER TYPE TRIED, AND THE TRIGGER PUT BACK AS IT WAS FOUND (owner request, 2026-12-04; ScopeTriggerTypes): what the scope
+        // triggers on read first with the model's readings - nothing is sent when CRT could not set it again: another kind of trigger, an
+        // answer it cannot read, a reading or a type the model lacks - then the type tried, a pulse at the width the scope has for it, then
+        // the one found. Whether the scope took the type is its "Last error" after it; the one put back says its own.
+        // ###########################################################################################
+        private static async Task<ScopeTrialOutcome> TryTriggerTypeAsync(
+            IScopeClient client,
+            OscilloscopeEntry entry,
+            ScopeCommand type,
+            string text,
+            Action<string> log,
+            CancellationToken cancellationToken)
+        {
+            async Task<string?> AskAsync(ScopeCommand read)
+            {
+                string readText = ScopeCommandResolver.GetCommandText(entry, read).Trim();
+                return readText.Length == 0 ? null : await ScopeCommandTrial.QueryAsync(client, readText, read, log, cancellationToken).ConfigureAwait(false);
+            }
+
+            string FillIn(ScopeCommand missing) =>
+                $"Fill in \"{ScopeModelFields.Of(missing).Label}\" first - CRT puts the trigger back as it finds it, so trying this changes nothing.";
+
+            if (await AskAsync(ScopeCommand.QueryTriggerMode) is not string mode)
+            {
+                return new ScopeTrialOutcome(false, FillIn(ScopeCommand.QueryTriggerMode));
+            }
+
+            string? edge = null;
+            string? pulse = null;
+            string? width = null;
+
+            if (ScopeTriggerTypes.IsEdgeMode(mode))
+            {
+                edge = await AskAsync(ScopeCommand.QueryTriggerEdge);
+                if (edge is null)
+                {
+                    return new ScopeTrialOutcome(false, FillIn(ScopeCommand.QueryTriggerEdge));
+                }
+            }
+            else if (ScopeTriggerTypes.IsPulseMode(mode))
+            {
+                pulse = await AskAsync(ScopeCommand.QueryPulseTrigger);
+                if (pulse is null)
+                {
+                    return new ScopeTrialOutcome(false, FillIn(ScopeCommand.QueryPulseTrigger));
+                }
+
+                if (RigolPulseWhen.Read(pulse) is (_, bool longer))
+                {
+                    ScopeCommand widthRead = longer ? ScopeCommand.QueryPulseWidthLonger : ScopeCommand.QueryPulseWidthShorter;
+                    width = await AskAsync(widthRead);
+                    if (width is null)
+                    {
+                        return new ScopeTrialOutcome(false, FillIn(widthRead));
+                    }
+                }
+            }
+
+            bool foundLonger = RigolPulseWhen.Read(pulse ?? string.Empty) is (_, true);
+            if (ScopeTriggerTypes.Read(mode, edge, pulse, foundLonger ? width : null, foundLonger ? null : width) is not ScopeTrigger found)
+            {
+                return new ScopeTrialOutcome(
+                    false,
+                    $"The scope triggers on \"{string.Join(" ", new[] { mode, edge ?? pulse ?? string.Empty }.Where(word => word.Length > 0))}\", which CRT " +
+                    "cannot set again - set it to trigger on a rising edge, and try again: CRT puts the trigger back as it finds it.");
+            }
+
+            string putBack = ScopeCommandResolver.GetCommandText(entry, ScopeTriggerTypes.CommandOf(found)).Trim();
+            if (putBack.Length == 0)
+            {
+                return new ScopeTrialOutcome(false, FillIn(ScopeTriggerTypes.CommandOf(found)));
+            }
+
+            // A pulse at the width the scope has for it.
+            string sent = text;
+            if (ScopeTriggerTypes.ReadFor(type) is ScopeCommand typeWidth)
+            {
+                double? seconds = found.Pulse is { } same && ScopeTriggerTypes.ReadFor(ScopeTriggerTypes.CommandOf(found)) == typeWidth
+                    ? same.Seconds
+                    : null;
+
+                if (seconds is null)
+                {
+                    if (await AskAsync(typeWidth) is not string answer)
+                    {
+                        return new ScopeTrialOutcome(false, FillIn(typeWidth));
+                    }
+
+                    if (!double.TryParse(answer, NumberStyles.Float, CultureInfo.InvariantCulture, out double read) || !double.IsFinite(read) || read <= 0)
+                    {
+                        return new ScopeTrialOutcome(
+                            false, $"\"{ScopeModelFields.Of(typeWidth).Label}\" answered \"{answer}\", which is no width CRT can read - make that one work first.");
+                    }
+
+                    seconds = read;
+                }
+
+                sent = ScopeFormatting.FillValue(text, seconds.Value);
+            }
+
+            await ScopeCommandTrial.SendAsync(client, sent, log, cancellationToken).ConfigureAwait(false);
+            ScopeTrialOutcome tried = await ScopeCommandTrial.AfterSendingAsync(client, entry, $"Sent {sent}.", log, cancellationToken).ConfigureAwait(false);
+
+            string back = found.Pulse is { } pulseFound ? ScopeFormatting.FillValue(putBack, pulseFound.Seconds) : putBack;
+            await ScopeCommandTrial.SendAsync(client, back, log, cancellationToken).ConfigureAwait(false);
+            ScopeTrialOutcome restored = await ScopeCommandTrial.AfterSendingAsync(
+                client, entry, $"Put back as found: {found.Words}.", log, cancellationToken).ConfigureAwait(false);
+
+            return new ScopeTrialOutcome(tried.Worked && restored.Worked, $"{tried.Reply} {restored.Reply}");
+        }
+
+        // ###########################################################################################
+        // The reading a deep capture's set-back command takes its value from - the scope's own answer, set again as it was, so trying it
+        // changes nothing (owner request, 2026-12-04). Null for any other command.
+        // ###########################################################################################
+        internal static ScopeCommand? SetBackBy(ScopeCommand command) => command switch
+        {
+            ScopeCommand.SetMemoryDepth => ScopeCommand.QueryMemoryDepth,
+            ScopeCommand.SetTriggerSweep => ScopeCommand.QueryTriggerSweep,
+            ScopeCommand.SetChannelOffset => ScopeCommand.QueryChannelOffset,
+            ScopeCommand.SetWaveformSource => ScopeCommand.QueryWaveformSource,
+            ScopeCommand.SetWaveformMode => ScopeCommand.QueryWaveformMode,
+            ScopeCommand.SetWaveformFormat => ScopeCommand.QueryWaveformFormat,
+            ScopeCommand.SetWaveformStart => ScopeCommand.QueryWaveformStart,
+            ScopeCommand.SetWaveformStop => ScopeCommand.QueryWaveformStop,
+            _ => null,
+        };
+
+        // ###########################################################################################
+        // A command setting the waveform reader to what a capture reads - its reading, and the command setting it back as found. Null for
+        // any other command.
+        // ###########################################################################################
+        internal static (ScopeCommand Read, ScopeCommand SetBack)? PutBackBy(ScopeCommand command) => command switch
+        {
+            ScopeCommand.WaveformFromChannel1 => (ScopeCommand.QueryWaveformSource, ScopeCommand.SetWaveformSource),
+            ScopeCommand.WaveformFromScreen or ScopeCommand.WaveformFromMemory => (ScopeCommand.QueryWaveformMode, ScopeCommand.SetWaveformMode),
+            ScopeCommand.WaveformAsBytes => (ScopeCommand.QueryWaveformFormat, ScopeCommand.SetWaveformFormat),
+            _ => null,
+        };
+
+        // A set-back command tried: the scope's own answer read, and set again.
+        private static async Task<ScopeTrialOutcome> TrySetAnswerAsync(
+            IScopeClient client,
+            OscilloscopeEntry entry,
+            string text,
+            ScopeCommand readCommand,
+            Action<string> log,
+            CancellationToken cancellationToken)
+        {
+            string readText = ScopeCommandResolver.GetCommandText(entry, readCommand).Trim();
+            string readLabel = ScopeModelFields.Of(readCommand).Label;
+
+            if (readText.Length == 0)
+            {
+                return new ScopeTrialOutcome(false, $"Fill in \"{readLabel}\" first - CRT sets the value the scope already has, so trying this changes nothing.");
+            }
+
+            string reply = await ScopeCommandTrial.QueryAsync(client, readText, readCommand, log, cancellationToken).ConfigureAwait(false);
+
+            if (reply.Length == 0)
+            {
+                return new ScopeTrialOutcome(false, $"\"{readLabel}\" answered with an empty line - make that one work first.");
+            }
+
+            string set = ScopeFormatting.FillText(text, reply);
+
+            await ScopeCommandTrial.SendAsync(client, set, log, cancellationToken).ConfigureAwait(false);
+
+            return await ScopeCommandTrial.AfterSendingAsync(client, entry, $"Sent {set} - the value the scope had.", log, cancellationToken).ConfigureAwait(false);
+        }
+
+        // ###########################################################################################
+        // A command setting the waveform reader tried, and the reader put back: its setting read first, the command sent and the setting read
+        // again - said - then set back as it was found. Nothing is sent without the reading and the command setting it back.
+        // ###########################################################################################
+        private static async Task<ScopeTrialOutcome> TryFixedAsync(
+            IScopeClient client,
+            OscilloscopeEntry entry,
+            string text,
+            ScopeCommand readCommand,
+            ScopeCommand setBackCommand,
+            Action<string> log,
+            CancellationToken cancellationToken)
+        {
+            string readText = ScopeCommandResolver.GetCommandText(entry, readCommand).Trim();
+            string setBackText = ScopeCommandResolver.GetCommandText(entry, setBackCommand).Trim();
+
+            foreach ((ScopeCommand needed, string neededText) in new[] { (readCommand, readText), (setBackCommand, setBackText) })
+            {
+                if (neededText.Length == 0)
+                {
+                    return new ScopeTrialOutcome(
+                        false, $"Fill in \"{ScopeModelFields.Of(needed).Label}\" first - CRT puts the setting back as it finds it, so trying this changes nothing.");
+                }
+            }
+
+            string found = await ScopeCommandTrial.QueryAsync(client, readText, readCommand, log, cancellationToken).ConfigureAwait(false);
+
+            if (found.Length == 0)
+            {
+                return new ScopeTrialOutcome(false, $"\"{ScopeModelFields.Of(readCommand).Label}\" answered with an empty line - make that one work first.");
+            }
+
+            await ScopeCommandTrial.SendAsync(client, text, log, cancellationToken).ConfigureAwait(false);
+            ScopeTrialOutcome tried = await ScopeCommandTrial.AfterSendingAsync(client, entry, $"Sent {text}.", log, cancellationToken).ConfigureAwait(false);
+            string now = await ScopeCommandTrial.QueryAsync(client, readText, readCommand, log, cancellationToken).ConfigureAwait(false);
+
+            string back = ScopeFormatting.FillText(setBackText, found);
+            await ScopeCommandTrial.SendAsync(client, back, log, cancellationToken).ConfigureAwait(false);
+            ScopeTrialOutcome restored = await ScopeCommandTrial.AfterSendingAsync(
+                client, entry, $"Put back as found: {found}.", log, cancellationToken).ConfigureAwait(false);
+
+            return new ScopeTrialOutcome(tried.Worked && restored.Worked, $"{tried.Reply} It then read \"{now}\". {restored.Reply}");
+        }
+
+        // ###########################################################################################
+        // A trigger's "on channel 1" tried only where it looks at channel 1 already - there is no command setting it back to another, so
+        // trying it elsewhere would change the scope.
+        // ###########################################################################################
+        private static async Task<ScopeTrialOutcome> TryTriggerChannelAsync(
+            IScopeClient client,
+            OscilloscopeEntry entry,
+            string text,
+            ScopeCommand readCommand,
+            Action<string> log,
+            CancellationToken cancellationToken)
+        {
+            string readText = ScopeCommandResolver.GetCommandText(entry, readCommand).Trim();
+            string readLabel = ScopeModelFields.Of(readCommand).Label;
+
+            if (readText.Length == 0)
+            {
+                return new ScopeTrialOutcome(false, $"Fill in \"{readLabel}\" first - CRT tries this only where the trigger is on channel 1 already.");
+            }
+
+            string found = await ScopeCommandTrial.QueryAsync(client, readText, readCommand, log, cancellationToken).ConfigureAwait(false);
+
+            if (!ScopeCommandTrial.IsChannel1(found))
+            {
+                return new ScopeTrialOutcome(
+                    false,
+                    $"The trigger looks at \"{found}\" - CRT would move it to channel 1 and could not put it back. Set it to channel 1 on the scope, and try again.");
+            }
+
+            await ScopeCommandTrial.SendAsync(client, text, log, cancellationToken).ConfigureAwait(false);
+
+            return await ScopeCommandTrial.AfterSendingAsync(client, entry, $"Sent {text} - it was on channel 1 already.", log, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Channel 1 as Rigol's answers say it: "CHAN1", "CHANNEL1".
+        internal static bool IsChannel1(string answer)
+        {
+            string trimmed = answer.Trim();
+            return trimmed.StartsWith("CHAN", StringComparison.OrdinalIgnoreCase) && trimmed.EndsWith('1');
+        }
+
+        // Each command of a value on its own (ScopeFormatting.SplitCommands), as it is sent.
+        private static async Task SendAsync(IScopeClient client, string text, Action<string> log, CancellationToken cancellationToken)
+        {
+            foreach (string command in ScopeFormatting.SplitCommands(text))
+            {
+                log($"SCPI >> {command}");
+                await client.SendAsync(command, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         // The model's "Finished" and "Last error" after a command that answers nothing - each only

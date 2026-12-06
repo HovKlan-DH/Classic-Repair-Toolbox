@@ -259,6 +259,18 @@ public sealed class CollectionCapturesTests
         Assert.Empty(CollectionCaptures.PinAreasOf([(1, 0, 0, 10, 10)], width: 0, height: 268));
     }
 
+    // "Set view as thumbnail": the picture is drawn by that view, so its settings are the view's (owner decision, 2026-12-02, of a baseline).
+    [Fact]
+    public void A_view_set_as_a_capture_s_thumbnail_sets_its_settings_too()
+    {
+        var capture = new LocalCapture { ComponentLabel = "U7", TimePerDivision = "500us", VoltsPerDivision = "2V", TriggerLevel = "1V", Caption = "Odd" };
+
+        LocalCapture viewed = CollectionCaptures.WithView(capture, "timeDiv=5E-06", new ScopeSettingsReading(5e-6, 1, 0.75));
+
+        Assert.Equal(("timeDiv=5E-06", "5us", "1V", "0.75V", "Odd"), (viewed.RecordingView, viewed.TimePerDivision, viewed.VoltsPerDivision, viewed.TriggerLevel, viewed.Caption));
+        Assert.Null(CollectionCaptures.WithView(viewed, string.Empty, new ScopeSettingsReading(5e-6, 1, 0.75)).RecordingView);
+    }
+
     // Code review, 2026-11-29: an area only a sliver inside the drawing has a size before rounding and none after - sent so, the
     // server refused the whole share. It is left out as one of no size; a later area of the same pin is taken.
     [Fact]

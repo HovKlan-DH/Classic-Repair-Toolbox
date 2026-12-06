@@ -1,16 +1,20 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using CRT;
 using Handlers.DataHandling;
 using Handlers.Oscilloscope;
+using Handlers.Theming;
 
 namespace ClassicRepairToolbox.Tests.Ui;
 
 // "Test deep capture" on the "Oscilloscope" tab (TabOscilloscope.DeepCaptureTest.cs) over the tab's own session with a
-// simulated DS2202A: its steps on the "Deep capture test" screen as they end, every command in the communication log, the
-// results to copy - and, for a model of the user's own, the read speed measured kept in it.
+// simulated DS2202A: its steps on the "Test results" screen as they end, every command in the communication log, the results
+// to copy - a pass kept for the model as it is, which is what offers a deep capture (owner request, 2026-12-05: "that should be
+// mandatory to pass, before "Deep capture" can be run"), and the boxes of the values a failed step is about framed red in "Edit
+// my model".
 [Collection("HeadlessUi")]
 public sealed class TabOscilloscopeDeepCaptureTests : IDisposable
 {
@@ -48,19 +52,18 @@ public sealed class TabOscilloscopeDeepCaptureTests : IDisposable
         VoltsDivList = "1V,2V",
     };
 
-    // A DS2000A with its deep capture's values - a read speed the test will not measure, so it offers its own.
+    // A DS2000A with its deep capture's values.
     private static MainDocument.OscilloscopeRow DeepModel(string brand, string series)
     {
         MainDocument.OscilloscopeRow model = Model(brand, series);
         model.WaveformReading = "Rigol DS";
         model.MemoryDepths = "14k,140k,1.4M,14M,56M";
-        model.ScreenDivisions = "14";
         model.FastestSampleRate = "2GSa/s";
         model.PointsPerRead = "250k";
-        model.ReadSpeed = "1KB/s";
-        model.ForceTrigger = ":TFORce";
-        return model;
+        return RigolDsCommands.Filled(model);
     }
+
+    private static void Leave(TextBox box) => box.RaiseEvent(new FocusChangedEventArgs(InputElement.LostFocusEvent));
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
@@ -74,52 +77,94 @@ public sealed class TabOscilloscopeDeepCaptureTests : IDisposable
         tab.PortTextBox.Text = "5555";
         Dispatcher.UIThread.RunJobs();
         tab.UseConnectedClientForTests(scope);
-
-        // Deep capture is the administrator's alone.
-        tab.UseAdministrator(true);
         return tab;
     }
 
     // ###########################################################################################
-    // DEEP CAPTURE IS THE ADMINISTRATOR'S ALONE, FOR NOW (owner request, 2026-12-02: "only support it for my login, including
-    // not showing the "Deep capture test" tab"): nothing of it for anybody else - the button, its screen's tab, the editor's
-    // section - and each with the padlock for the administrator.
+    // FOR EVERYBODY since 2026-12-03 (owner request: "please do enable this functionality for all"), no padlock anywhere: "Test deep
+    // capture", its screen's tab, and the editor's section with its own button.
     // ###########################################################################################
     [Fact]
-    public void Deep_capture_is_shown_to_the_administrator_alone_with_the_padlock()
+    public void Deep_capture_is_there_for_everybody()
     {
         UiTest.Run(() =>
         {
             var tab = new TabOscilloscope();
-            Control[] everything =
-                [tab.TestDeepCaptureButton, tab.DeepCaptureTestTabButton, .. tab.DeepCaptureControlsForTests];
-
-            // The heading, the intro and a box per value.
-            Assert.Equal(2 + ScopeModelFields.All.Count(field => field.Kind == ScopeModelFieldKind.DeepCapture), tab.DeepCaptureControlsForTests.Count);
-            Assert.All(everything, control => Assert.False(control.IsVisible));
-
-            tab.UseAdministrator(true);
-
-            Assert.All(everything, control => Assert.True(control.IsVisible));
-            Assert.All(
-                [tab.TestDeepCaptureButton, tab.DeepCaptureTestTabButton, tab.DeepCaptureControlsForTests[0]],
-                control => Assert.Single(control.GetLogicalDescendants().OfType<TextBlock>(), text => text.Classes.Contains("AdminLock")));
-
-            // With no scope connected the button is off, and its words say so.
-            var window = new Window { Content = tab, Width = 1200, Height = 600 };
+            var window = new Window { Content = tab, Width = 1200, Height = 900 };
             window.Show();
             Dispatcher.UIThread.RunJobs();
+
+            Assert.True(tab.TestDeepCaptureButton.IsVisible);
+            Assert.True(tab.TestResultsTabButton.IsVisible);
+            Assert.DoesNotContain(tab.GetLogicalDescendants().OfType<TextBlock>(), text => text.Classes.Contains("AdminLock"));
+
+            // With no scope connected there is nothing to test.
             Assert.False(tab.TestDeepCaptureButton.IsEnabled);
-            Assert.True(((StackPanel)tab.TestDeepCaptureButton.Content!).Opacity < 1);
+            Assert.False(tab.ModelTestDeepCaptureButtonForTests.IsEnabled);
             window.Close();
+        });
+    }
 
-            // Signed out with its screen shown: the screen goes with its tab.
-            tab.ShowOutputTab(OscilloscopeScreen.DeepCaptureTest);
-            tab.UseAdministrator(false);
+    // ###########################################################################################
+    // THE EDITOR'S "Deep capture" SECTION (owner request, 2026-12-03): the values gathered under their heading, the commands a deep
+    // capture sends under one after them, the way of reading chosen from a list, "Try it" where the scope can be asked - and forcing a
+    // trigger up among the commands. Where each is found is the Wiki's, behind its "Learn more" (owner request, 2026-12-04: "instead of
+    // having so much text in the UI").
+    // ###########################################################################################
+    [Fact]
+    public async Task The_editor_s_deep_capture_values_are_explained_chosen_and_tried_on_the_scope()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            MainDocument.OscilloscopeRow own = DeepModel("Rigol", "My scope");
+            own.WaveformReading = null;
+            Assert.Null(await DataManager.SaveOwnScopeModelsAsync([own]));
 
-            Assert.All(everything, control => Assert.False(control.IsVisible));
-            Assert.False(tab.DeepTestPanel.IsVisible);
-            Assert.True(tab.OutputTextBox.IsVisible);
+            var rigol = new SimulatedRigol();
+            TabOscilloscope tab = TabConnectedTo(rigol, own.Brand, own.SeriesOrModel);
+            var window = new Window { Content = tab, Width = 1400, Height = 1000 };
+            window.Show();
+            tab.ShowModelToEdit(own.Brand, own.SeriesOrModel);
+            Dispatcher.UIThread.RunJobs();
+
+            string[] said = tab.GetLogicalDescendants().OfType<TextBlock>().Select(BoldRuns.TextOf).ToArray();
+            // The scope's part, then a deep capture's: its values, its trigger commands - forcing a trigger the first - its other commands.
+            int deep = Array.IndexOf(said, "Deep capture");
+            Assert.True(deep > Array.IndexOf(said, "Steps"));
+            Assert.True(Array.IndexOf(said, "Steps") > Array.IndexOf(said, "Commands"));
+            Assert.True(Array.IndexOf(said, "Values") > deep);
+            Assert.True(Array.IndexOf(said, "Trigger commands") > Array.IndexOf(said, "Values"));
+            Assert.InRange(Array.IndexOf(said, "Force trigger"), Array.IndexOf(said, "Trigger commands"), Array.IndexOf(said, "Capture commands"));
+            Assert.DoesNotContain(said, line => line.StartsWith("Where to find it:", StringComparison.Ordinal));
+
+            // The divisions across and the read speed are no values of a model - "Test deep capture" measures them (2026-12-05).
+            Assert.DoesNotContain(said, line => line is "X-axis divisions" or "Read speed");
+
+            // Nothing can be asked before CRT knows how.
+            await tab.TryModelValueAsync(ScopeModelFields.DepthsKey);
+            Assert.Equal((DeepValueTrial.NoFamily, false), tab.ReplyShownForTests(ScopeModelFields.DepthsKey));
+
+            Assert.Equal([TabOscilloscope.NoFamilyChosen, "Rigol DS"], tab.FamilyChoiceForTests.Items.Cast<string>());
+            Assert.Equal(TabOscilloscope.NoFamilyChosen, tab.FamilyChoiceForTests.SelectedItem);
+            tab.FamilyChoiceForTests.SelectedItem = "Rigol DS";
+            await tab.LastModelSaveForTests;
+            Assert.Equal("Rigol DS", DataManager.OwnScopeModels.Single().WaveformReading);
+
+            await tab.TryModelValueAsync(ScopeModelFields.FamilyKey);
+            Assert.True(tab.ReplyShownForTests(ScopeModelFields.FamilyKey)!.Value.Worked);
+            await tab.TryModelValueAsync(ScopeModelFields.DepthsKey);
+            Assert.True(tab.ReplyShownForTests(ScopeModelFields.DepthsKey)!.Value.Worked, tab.ReplyShownForTests(ScopeModelFields.DepthsKey)!.Value.Text);
+            Assert.Equal("56000000", rigol.State[":ACQuire:MDEPth?"]);
+
+            // Tried, nothing was filled in - and "Try it" frames its box.
+            Assert.Equal("14k,140k,1.4M,14M,56M", DataManager.OwnScopeModels.Single().MemoryDepths);
+            Assert.True(tab.TrialMarkForTests(ScopeModelFields.DepthsKey));
+
+            // Cleared again: no deep capture.
+            tab.FamilyChoiceForTests.SelectedItem = TabOscilloscope.NoFamilyChosen;
+            await tab.LastModelSaveForTests;
+            Assert.True(string.IsNullOrEmpty(DataManager.OwnScopeModels.Single().WaveformReading));
+            window.Close();
         });
     }
 
@@ -139,22 +184,101 @@ public sealed class TabOscilloscopeDeepCaptureTests : IDisposable
             TabOscilloscope tab = TabConnectedTo(rigol, "Rigol", "DS2000A");
             tab.StartRecordingOutputLinesForTests();
 
+            // No deep capture before the test passed on it.
+            Assert.Null(((IBaselineScope)tab).DeepCapture);
+
             await TestAsync(tab);
 
-            Assert.True(tab.DeepTestPanel.IsVisible);
-            Assert.False(tab.OutputTextBox.IsVisible);
-            Assert.Contains("Selected", tab.DeepCaptureTestTabButton.Classes);
-            Assert.Equal(DeepCaptureTest.Steps, tab.DeepTestRowsForTests.Select(row => row.Name));
-            Assert.All(tab.DeepTestRowsForTests, row => Assert.True(row.IsPassed, $"{row.Name}: {row.Detail}"));
-            Assert.Equal("Rigol DS2000A can take a deep capture", tab.DeepTestHeadingText.Text);
-            Assert.True(tab.CopyDeepTestResultsButton.IsVisible);
+            Assert.Equal(OscilloscopeScreen.TestResults, tab.ScreenShown);
+            Assert.True(tab.TestResultsPanel.IsVisible);
+            Assert.False(tab.CommunicationLogPanel.IsVisible);
+            Assert.Contains("Selected", tab.TestResultsTabButton.Classes);
+            Assert.Equal(DeepCaptureTest.Steps, tab.TestRowsForTests.Select(row => row.Name));
+            Assert.All(tab.TestRowsForTests, row => Assert.True(row.IsPassed, $"{row.Name}: {row.Detail}"));
+            Assert.Equal("Rigol DS2000A can take a deep capture", tab.TestResultsHeadingForTests);
+            Assert.Equal(TabOscilloscope.DeepCaptureNowOffered, tab.TestResultsIntroForTests);
+            Assert.True(tab.CopyTestResultsButton.IsVisible);
+            Assert.False(tab.TestResultsActionsPanel.IsVisible);
 
-            // A shipped model is not the user's to change: no read speed offered.
-            Assert.False(tab.UseMeasuredReadSpeedButton.IsVisible);
+            // What it measured kept for the model as it is - and now a deep capture is offered, with it. (The tab times the read by
+            // the real clock, so the speed is this machine's, not the simulated scope's 200 KB/s.)
+            DeepCaptureTestPass pass = UserSettings.DeepCaptureTestPassed("Rigol", "DS2000A")!;
+            Assert.Equal(14, pass.ScreenDivisions);
+            Assert.True(pass.ReadBytesPerSecond > 0);
+            Assert.Equal((14, pass.ReadBytesPerSecond), (((IBaselineScope)tab).DeepCapture!.ScreenDivisions, ((IBaselineScope)tab).DeepCapture!.ReadBytesPerSecond));
 
             // Every command in the communication log, as the tab's own are.
             Assert.Contains(tab.RecordedOutputLinesForTests, line => line.EndsWith("SCPI >> :ACQuire:MDEPth?", StringComparison.Ordinal));
             Assert.True(rigol.Running);
+        });
+    }
+
+    // A step that fails frames the boxes it is about red in "Edit my model" - kept with the model, so the editor shows them when it
+    // opens on it - and nothing is passed.
+    [Fact]
+    public async Task A_failed_step_frames_its_boxes_red_in_the_editor()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            MainDocument.OscilloscopeRow own = DeepModel("Rigol", "My scope");
+            own.MemoryDepths = "14k,140k,1.4M,14M,56M,112M";
+            Assert.Null(await DataManager.SaveOwnScopeModelsAsync([own]));
+            TabOscilloscope tab = TabConnectedTo(new SimulatedRigol(), "Rigol", "My scope");
+
+            await TestAsync(tab);
+
+            Assert.Contains(tab.TestRowsForTests, row => row.Name == DeepCaptureTest.DepthsStep && row.IsFailed);
+            Assert.Equal(TabOscilloscope.FailedOnOwnModel, tab.TestResultsIntroForTests);
+            Assert.True(tab.EditMyModelFromTestButton.IsVisible);
+            Assert.Null(UserSettings.DeepCaptureTestPassed("Rigol", "My scope"));
+
+            Click(tab.EditMyModelFromTestButton);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(OscilloscopeScreen.ModelEditor, tab.ScreenShown);
+            Assert.False(tab.TrialMarkForTests(ScopeModelFields.DepthsKey));
+            Assert.Null(tab.TrialMarkForTests(ScopeModelFields.SampleRateKey));
+
+            // The box changed: its frame goes, and stays gone when the editor shows the model again.
+            (TextBox depths, _) = tab.FieldForTests(ScopeModelFields.DepthsKey);
+            depths.Text = "14k,140k,1.4M,14M,56M";
+            Leave(depths);
+            await tab.LastModelSaveForTests;
+            Assert.Null(tab.TrialMarkForTests(ScopeModelFields.DepthsKey));
+            tab.ShowModelToEdit("Rigol", "My scope");
+            Assert.Null(tab.TrialMarkForTests(ScopeModelFields.DepthsKey));
+        });
+    }
+
+    // ###########################################################################################
+    // THE PASS IS OF THE MODEL AS IT WAS TESTED (owner request, 2026-12-05): a value of it changed in "Edit my model" takes the deep
+    // capture away until it is tested again; a new name keeps it.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_value_changed_since_the_test_passed_asks_for_it_again()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            Assert.Null(await DataManager.SaveOwnScopeModelsAsync([DeepModel("Rigol", "My scope")]));
+            TabOscilloscope tab = TabConnectedTo(new SimulatedRigol(), "Rigol", "My scope");
+
+            await TestAsync(tab);
+            Assert.NotNull(((IBaselineScope)tab).DeepCapture);
+
+            tab.ShowModelToEdit("Rigol", "My scope");
+            tab.ModelNameTextBox.Text = "My DS2202A";
+            Leave(tab.ModelNameTextBox);
+            await tab.LastModelSaveForTests;
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(UserSettings.DeepCaptureTestPassed("Rigol", "My DS2202A"));
+            Assert.NotNull(((IBaselineScope)tab).DeepCapture);
+
+            (TextBox points, _) = tab.FieldForTests(ScopeModelFields.PointsPerReadKey);
+            points.Text = "125k";
+            Leave(points);
+            await tab.LastModelSaveForTests;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(((IBaselineScope)tab).DeepCapture);
         });
     }
 
@@ -169,11 +293,11 @@ public sealed class TabOscilloscopeDeepCaptureTests : IDisposable
 
             await TestAsync(tab);
 
-            DeepTestStepRow first = tab.DeepTestRowsForTests[0];
+            TestStepRow first = tab.TestRowsForTests[0];
             Assert.True(first.IsFailed);
             Assert.Contains("No way of reading its trace is chosen.", first.Detail);
-            Assert.All(tab.DeepTestRowsForTests.Skip(1), row => Assert.False(row.IsPassed || row.IsFailed));
-            Assert.Equal("Siglent SDS1000X-E did not pass every step", tab.DeepTestHeadingText.Text);
+            Assert.All(tab.TestRowsForTests.Skip(1), row => Assert.False(row.IsPassed || row.IsFailed));
+            Assert.Equal("Siglent SDS1000X-E did not pass every step", tab.TestResultsHeadingForTests);
             Assert.Empty(rigol.Sent);
         });
     }
@@ -193,10 +317,10 @@ public sealed class TabOscilloscopeDeepCaptureTests : IDisposable
 
             await TestAsync(tab);
 
-            Assert.True(tab.DeepTestActionsPanel.IsVisible);
+            Assert.True(tab.TestResultsActionsPanel.IsVisible);
             Assert.True(tab.MakeOwnCopyButton.IsVisible);
             Assert.False(tab.EditMyModelFromTestButton.IsVisible);
-            Assert.Equal(TabOscilloscope.NoValuesOnShippedModel, tab.DeepTestIntroText.Text);
+            Assert.Equal(TabOscilloscope.NoValuesOnShippedModel, tab.TestResultsIntroForTests);
 
             Click(tab.MakeOwnCopyButton);
             await tab.OwnCopyRunForTests;
@@ -208,8 +332,12 @@ public sealed class TabOscilloscopeDeepCaptureTests : IDisposable
             Assert.Null(mine.WaveformReading);
             Assert.Equal(("Rigol", "DS1000Z (my version)"), tab.EditedModelForTests);
             Assert.Equal("An update of the published Rigol DS1000Z", tab.SubmitModelAsComboBox.SelectedItem);
-            Assert.False(tab.DeepTestActionsPanel.IsVisible);
+            Assert.False(tab.TestResultsActionsPanel.IsVisible);
             Assert.True(tab.IsSessionEstablishedForTests);
+
+            // The boxes framed as the test left them on the shipped model - here the way of reading, chosen from its list.
+            Assert.False(tab.TrialMarkForTests(ScopeModelFields.FamilyKey));
+            Assert.Contains("TrialFailed", tab.FamilyChoiceForTests.Classes);
         });
     }
 
@@ -230,41 +358,14 @@ public sealed class TabOscilloscopeDeepCaptureTests : IDisposable
 
             Assert.True(tab.EditMyModelFromTestButton.IsVisible);
             Assert.False(tab.MakeOwnCopyButton.IsVisible);
-            Assert.Equal(TabOscilloscope.NoValuesOnOwnModel, tab.DeepTestIntroText.Text);
+            Assert.Equal(TabOscilloscope.NoValuesOnOwnModel, tab.TestResultsIntroForTests);
 
             Click(tab.EditMyModelFromTestButton);
             Dispatcher.UIThread.RunJobs();
 
             Assert.Equal(("Rigol", "DS1054Z"), tab.EditedModelForTests);
-            Assert.Contains(tab.ModelFieldsPanel.GetLogicalDescendants().OfType<TextBlock>(), block => block.Text == TabOscilloscope.DeepCaptureIntro);
-        });
-    }
-
-    // A model of the user's own keeps the read speed measured, at a press - and the button goes.
-    [Fact]
-    public async Task A_model_of_the_user_s_own_keeps_the_read_speed_measured()
-    {
-        await UiTest.RunAsync(async () =>
-        {
-            TabOscilloscope made = TabConnectedTo(new SimulatedRigol(), "Rigol", "DS2000A");
-            Click(made.ScopeNotListedButton);
-            made.NewModelNameTextBox.Text = "DS2202A";
-            await made.CreateModelAsync();
-            made.UseConnectedClientForTests(new SimulatedRigol());
-
-            await TestAsync(made);
-
-            Assert.True(made.UseMeasuredReadSpeedButton.IsVisible);
-            string offered = ((string)made.UseMeasuredReadSpeedButton.Content!)["Use ".Length..^" as its read speed".Length];
-            Assert.True(ScopeModelNumbers.TryParseBytesPerSecond(offered, out _), offered);
-
-            Click(made.UseMeasuredReadSpeedButton);
-            await made.LastModelSaveForTests;
-
-            Assert.False(made.UseMeasuredReadSpeedButton.IsVisible);
-            MainDocument.OscilloscopeRow mine = Assert.Single(DataTreeJson.ReadMain(File.ReadAllText(this.OwnModelsFile)).Oscilloscopes);
-            Assert.Equal("DS2202A", mine.SeriesOrModel);
-            Assert.Equal(offered, mine.ReadSpeed);
+            Assert.Contains(tab.ModelFieldsPanel.GetLogicalDescendants().OfType<TextBlock>(), block => block.Text == TabOscilloscope.DeepCaptureIntro[0]);
+            Assert.False(tab.TrialMarkForTests(ScopeModelFields.DepthsKey));
         });
     }
 }

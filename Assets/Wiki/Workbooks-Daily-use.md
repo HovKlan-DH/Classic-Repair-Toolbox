@@ -148,15 +148,26 @@ Both have **All** and **None** buttons.
 
 If the section is missing entirely, the board data has not finished loading, or a region filter is hiding the components - reopen the worklog once the board is loaded. Your saved components are not lost in the meantime.
 
-## Filing an oscilloscope capture
+## Filing oscilloscope captures
 
-After a capture, the "Saved image as [...]" banner in the component popup has an **Attach image to worklog** button. It only appears when the "Workbooks" tab is enabled and the board has a workbook, and the image goes into the workbook shown in the bar.
+Captures taken with your oscilloscope are kept in a collection (see
+[Controlling oscilloscope with keyboard](Controlling-oscilloscope-with-keyboard#capturing-into-a-collection)).
+A collection's window has an **Attach collection to worklog** button, while the "Workbooks" tab is
+enabled. The captures go into the workbook you work in on the collection's board.
 
-The dialog shows the image and the workbook, asks which worklog, and takes a comment. Worklogs that already have the component you were probing in scope are listed first, under "Worklogs with [U8] in scope", then "All other worklogs". The first one is preselected - so probing U8 while working a fault on U8 is one click on **Attach to existing worklog**.
+The dialog shows the first capture, what goes in and the workbook, and asks which worklog. When all the
+captures are of one component, worklogs that already have it in scope are listed first, under "Worklogs
+with [U8] in scope", then "All other worklogs". The first one is preselected - so probing U8 while
+working a fault on U8 is one click on **Attach to existing worklog**.
 
-**Create new worklog** is always last in the list; with it chosen the button reads **Create worklog**. It opens the editor with the image already attached, and the new worklog is filed against the schematic you have open, with no marked area.
+**Create new worklog** is last in the list, while the collection's board is the one shown; with it
+chosen the button reads **Create worklog**. It opens the editor with the captures already attached, and
+the new worklog is filed against the schematic you have open, with no marked area.
 
-The image is **moved**, not copied: once it is filed, it lives in the worklog's own folder and is no longer in the oscilloscope image folder, so you do not end up with two of every capture. If you cancel the new worklog instead, nothing is filed and the capture stays where it was.
+The captures are **copied**: each is a photo of the worklog with its own comment - where it was taken,
+how your scope was set, what it should read and its note - and while the collection is shared, its page is added under
+"Links of interest". The collection keeps its captures, so the worklog stands on its own whatever happens
+to the collection later.
 
 ---
 

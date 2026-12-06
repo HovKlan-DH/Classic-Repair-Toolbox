@@ -71,13 +71,14 @@ namespace Handlers.Collections
 
         // ###########################################################################################
         // SHARES THE COLLECTION AS IT IS NOW, under its key: sent whole - a new page while it has none (POST), else its page
-        // changed (PUT); the captures the server does not hold yet sent then, each from `readCapture`; and the collection again.
+        // changed (PUT); the captures the server does not hold yet sent then - pictures and deep captures' recordings, each from
+        // `readFile` by its checksum - and the collection again.
         // `progress` hears each capture as it goes. A first share whose answer was lost, sent again under the same key, changes
         // the page it made (CollectionFlows.CreateAsync).
         // ###########################################################################################
         public async Task<Result> ShareAsync(
             LocalCollection collection,
-            Func<string, byte[]?> readCapture,
+            Func<string, byte[]?> readFile,
             DateTimeOffset now,
             IProgress<string>? progress = null,
             CancellationToken cancellationToken = default)
@@ -120,7 +121,7 @@ namespace Handlers.Collections
                     if (response.StatusCode == HttpStatusCode.Conflict && attempt == 0 &&
                         CollectionClient.RefusalOf(body).MissingImages is { Count: > 0 } missing)
                     {
-                        if (await this.UploadAsync(missing, readCapture, key, progress, cancellationToken) is { } failed)
+                        if (await this.UploadAsync(missing, readFile, key, progress, cancellationToken) is { } failed)
                             return failed;
 
                         continue;
@@ -237,7 +238,7 @@ namespace Handlers.Collections
         // Each capture the server asked for - null when all went, else why one did not.
         private async Task<Result?> UploadAsync(
             IReadOnlyList<string> missing,
-            Func<string, byte[]?> readCapture,
+            Func<string, byte[]?> readFile,
             string ownerKey,
             IProgress<string>? progress,
             CancellationToken cancellationToken)
@@ -247,7 +248,7 @@ namespace Handlers.Collections
                 string sha256 = missing[at];
 
                 // The first capture refused, nothing went up under the key: the collection's first request only asked for them.
-                if (!DataTreeLayout.IsSha256(sha256) || readCapture(sha256) is not { } bytes)
+                if (!DataTreeLayout.IsSha256(sha256) || readFile(sha256) is not { } bytes)
                 {
                     return new Result(
                         Outcome.Refused,
@@ -262,7 +263,8 @@ namespace Handlers.Collections
                     Content = new ByteArrayContent(bytes)
                 };
 
-                message.Content.Headers.ContentType = new MediaTypeHeaderValue(CollectionPng.ContentType);
+                message.Content.Headers.ContentType = new MediaTypeHeaderValue(
+                    OscilloscopeRecording.BeginsAsOne(bytes) ? CollectionRecording.ContentType : CollectionPng.ContentType);
                 message.Headers.Add(CollectionRoutes.OwnerKeyHeader, ownerKey);
 
                 using HttpResponseMessage response = await this.thisHttp.SendAsync(message, cancellationToken);

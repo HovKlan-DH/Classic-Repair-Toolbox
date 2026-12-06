@@ -36,7 +36,29 @@ public sealed class TraceMeasurementsTests
         Assert.Equal(0, measured.Base, 9);
         Assert.Equal(1000, measured.Frequency!.Value, 6);
         Assert.Equal(0.5, measured.Duty!.Value, 9);
-        Assert.Equal("Pulsing, 1 kHz, duty 50%", measured.Reading);
+        Assert.Equal("Frequency 1.00000 kHz, duty 50%", measured.Reading);
+    }
+
+    // ###########################################################################################
+    // An edge lies between two points, where the trace crosses the middle: to a whole point a screen's frequency was off by as much as a point
+    // in all of them, another way with every trace (owner report, 2026-12-03: "it can vary a little").
+    // ###########################################################################################
+    [Theory]
+    [InlineData(0)]
+    [InlineData(0.31)]
+    [InlineData(0.77)]
+    public void A_frequency_does_not_depend_on_where_the_points_fall(double shift)
+    {
+        // 1 MHz with slopes, 10 ns a point: 100 points a period, off by `shift` of a point - and a little more than that each period.
+        double[] volts = Enumerable.Range(0, 1400).Select(i => Wave((i + shift) / 99.93)).ToArray();
+
+        Assert.Equal(1e8 / 99.93, TraceMeasurements.Of(volts, 1e-8)!.Frequency!.Value, 1.0);
+
+        static double Wave(double periods)
+        {
+            double at = periods - Math.Floor(periods);
+            return 5 * Math.Clamp((at < 0.5 ? at - 0.2 : 0.8 - at) / 0.1 + 0.5, 0, 1);
+        }
     }
 
     // Noise on a level is no edge: an edge counts once the trace is a tenth of the swing past the middle.
@@ -82,11 +104,11 @@ public sealed class TraceMeasurementsTests
     }
 
     [Theory]
-    [InlineData(1000, "1 kHz")]
+    [InlineData(1000, "1.00000 kHz")]
     [InlineData(999.995, "999.995 Hz")]
     [InlineData(985248.4, "985.248 kHz")]
-    [InlineData(1022727, "1.023 MHz")]
-    [InlineData(15625, "15.625 kHz")]
+    [InlineData(1022727, "1.02273 MHz")]
+    [InlineData(15625, "15.6250 kHz")]
     public void A_frequency_is_said_in_the_unit_people_use(double hertz, string text)
     {
         Assert.Equal(text, TraceMeasurements.FrequencyText(hertz));

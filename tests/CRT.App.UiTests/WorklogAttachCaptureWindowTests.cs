@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Threading;
 using CRT;
@@ -7,10 +8,11 @@ using Handlers.DataHandling;
 
 namespace ClassicRepairToolbox.Tests.Ui;
 
-// The modal that files a just-captured oscilloscope image into a worklog entry.
+// The modal that files an oscilloscope collection's captures into a worklog entry ("Attach collection to worklog"; it filed one
+// capture of the component info window until 2026-12-06, when that went - the tests moved onto the collection's dialog).
 //
-// Its whole design claim is that ONE dialog does the job - it names the workbook, ranks the entries
-// and takes the comment - so the flow from the capture banner is button, dialog, done. These tests
+// Its whole design claim is that ONE dialog does the job - it names the workbook and ranks the entries - so the flow from the
+// collection's window is button, dialog, done. These tests
 // pin the parts of that claim which are UI rather than ranking (WorklogAttachTargetsTests covers
 // the ordering itself): that the preselected row is the ranked-first one, that "Create new worklog"
 // is always reachable, that the button says which of the two things the click does, and that the
@@ -21,7 +23,7 @@ namespace ClassicRepairToolbox.Tests.Ui;
 // and concludes it is simply unsorted. A header must never be selectable, or the dialog can be
 // submitted with a heading as its target.
 //
-// Built but never shown: ShowDialog blocks, and everything asserted here is set by Initialize.
+// Built but never shown: ShowDialog blocks, and everything asserted here is set by InitializeForCollection.
 [Collection("HeadlessUi")]
 public sealed class WorklogAttachCaptureWindowTests
 {
@@ -30,15 +32,46 @@ public sealed class WorklogAttachCaptureWindowTests
 
     private static WorklogAttachCaptureWindow BuildWindow(
         IReadOnlyList<WorklogEntryRecord> entries,
-        string componentLabel)
+        string componentLabel,
+        bool offerNewEntry = true)
     {
         var window = new WorklogAttachCaptureWindow();
-        window.Initialize(
+        window.InitializeForCollection(
             "capture.png",
+            "2 captures of [U8]",
             new WorkbookRecord { Id = 3, Title = "Dave's C64" },
             entries,
-            componentLabel);
+            componentLabel,
+            offerNewEntry);
         return window;
+    }
+
+    // Each capture comes with its own comment, so the dialog asks for none; it says what goes in.
+    [Fact]
+    public void The_dialog_says_what_goes_in_and_asks_for_no_comment()
+    {
+        UiTest.Run(() =>
+        {
+            var window = BuildWindow(new[] { Entry(1, "Video fault", "U8") }, "U8");
+
+            Assert.Equal("Attach collection to worklog", window.Title);
+            Assert.Equal("2 captures of [U8]", window.GetControl<TextBlock>("SelectedFileText").Text);
+            Assert.DoesNotContain(window.GetLogicalDescendants(), control => control is TextBox);
+        });
+    }
+
+    // "Create new worklog" only while the collection's board is the one shown - and with nothing else to pick there is nothing
+    // to attach to.
+    [Fact]
+    public void Without_create_new_worklog_and_no_worklog_nothing_can_be_attached()
+    {
+        UiTest.Run(() =>
+        {
+            var window = BuildWindow(Array.Empty<WorklogEntryRecord>(), "U8", offerNewEntry: false);
+
+            Assert.Empty(EntryCombo(window).ItemsSource!.Cast<object>());
+            Assert.False(window.GetControl<Button>("AttachButton").IsEnabled);
+        });
     }
 
     private static ComboBox EntryCombo(WorklogAttachCaptureWindow window) =>
@@ -108,9 +141,9 @@ public sealed class WorklogAttachCaptureWindowTests
         });
     }
 
-    // The workbook is named because this dialog opens from the component popup, which can be sitting
-    // over a schematic while the user has been looking at the oscilloscope - the worklog bar that
-    // normally makes the active workbook obvious is not in view.
+    // The workbook is named because this dialog opens from a collection's window, which can be sitting over anything - the
+    // worklog bar that normally makes the active workbook obvious may not be in view, and the workbook is the collection's
+    // board's.
     [Fact]
     public void The_target_workbook_is_named()
     {

@@ -66,7 +66,7 @@ namespace Handlers.Oscilloscope
         }
 
         // The trace's line at the fractional point `at`, between the points either side - null outside the trace.
-        private static double? CodeAt(DeepTrace trace, double at)
+        public static double? CodeAt(DeepTrace trace, double at)
         {
             if (double.IsNaN(at) || at < 0 || at > trace.Count - 1)
             {

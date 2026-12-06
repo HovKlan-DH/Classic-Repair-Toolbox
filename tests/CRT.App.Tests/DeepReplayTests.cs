@@ -1,3 +1,4 @@
+using Handlers.DataHandling;
 using Handlers.Oscilloscope;
 
 namespace ClassicRepairToolbox.Tests;
@@ -26,8 +27,8 @@ public sealed class DeepReplayTests
         return codes;
     }
 
-    private static ReplayView View(double secondsPerDivision, double? level = 0.75, double offset = 0) =>
-        new(secondsPerDivision, 1, level, offset);
+    private static ReplayView View(double secondsPerDivision, double? level = 0.75, string edge = TriggerEdges.Rising) =>
+        new(secondsPerDivision, 1, level, edge);
 
     // A rising edge from point i-1 (0 V) to point i (3 V) crosses 0.75 V a quarter of the way: 1/4 of a point after i-1.
     [Fact]
@@ -55,6 +56,54 @@ public sealed class DeepReplayTests
         Assert.Equal(trace.SecondsAt(99) + 0.75e-7, falling[0], 15);
         Assert.Equal(99, either.Length);
         Assert.Equal(either.Order(), either);
+    }
+
+    // ###########################################################################################
+    // A pulse's width (owner request, 2026-12-03): its END is the trigger. Three high pulses of 5 us, 2 us and 5 us - the first one the
+    // recording's beginning is in the middle of counts for nothing, as where it began is not known.
+    // ###########################################################################################
+    [Fact]
+    public void A_pulses_end_is_the_trigger_where_it_is_as_long_or_as_short_as_asked()
+    {
+        // 0.1 us a point: high from the start to 20; low; 100-150 high; low; 300-320 high; low; 400-450 high; low.
+        byte[] codes = Enumerable.Range(0, 600)
+            .Select(i => i < 20 || i is >= 100 and < 150 || i is >= 300 and < 320 || i is >= 400 and < 450 ? High : Low).ToArray();
+        DeepTrace trace = DeepTraceTests.Trace(codes, FiveThousand with { Points = codes.Length });
+        var replay = new DeepReplay(trace);
+
+        // A falling edge crosses 0.75 V three quarters of the way to its first low point.
+        double End(int firstLow) => trace.SecondsAt(firstLow - 1) + 0.75e-7;
+        double[] Of(bool high, bool longer, double seconds) => replay.TriggersOf(View(1e-6) with { Pulse = new PulseTrigger(high, longer, seconds) });
+
+        Assert.Equal([End(320)], Of(true, false, 3e-6), new Near());
+        Assert.Equal([End(150), End(450)], Of(true, true, 3e-6), new Near());
+        Assert.Equal([End(150), End(320), End(450)], Of(true, false, 1e-5), new Near());
+        Assert.Empty(Of(true, true, 1e-5));
+
+        // The low ones: 15 us and 8 us between them - the 8 us at the start is one too, as the recording has both its edges.
+        Assert.Equal(3, Of(false, true, 1e-9).Length);
+        Assert.Equal(2, Of(false, false, 1e-5).Length);
+
+        // It begins as the step over the shortest there is.
+        Assert.Equal(new PulseTrigger(true, false, 2.5e-6), replay.PulseToStartWith(0.75, true));
+        Assert.Equal(new PulseTrigger(false, false, 8e-6), replay.PulseToStartWith(0.75, false));
+
+        // No level, no triggers; pulses there are, none as short as asked - or no pulse at all.
+        Assert.Empty(replay.TriggersOf(View(1e-6, null) with { Pulse = new PulseTrigger(true, false, 1e-3) }));
+        Assert.Equal(DeepReplayStill.NoSuchPulse, replay.FramesFor(View(1e-6) with { Pulse = new PulseTrigger(true, false, 1e-9) }).Still);
+        Assert.Equal(DeepReplayStill.NothingCrosses, replay.FramesFor(View(1e-6, 5) with { Pulse = new PulseTrigger(true, false, 1) }).Still);
+
+        // And one of them is a frame, its end in the middle.
+        DeepReplayFrames frames = replay.FramesFor(View(1e-6) with { Pulse = new PulseTrigger(true, false, 3e-6) });
+        Assert.Equal((DeepReplayStill.Plays, 1), (frames.Still, frames.Triggers));
+        Assert.Equal(End(320), frames.Moments[0], 12);
+    }
+
+    private sealed class Near : IEqualityComparer<double>
+    {
+        public bool Equals(double x, double y) => Math.Abs(x - y) < 1e-12;
+
+        public int GetHashCode(double value) => 0;
     }
 
     // Noise around the level on an edge is no second trigger: the trace has to be 0.3 division below it again first.
@@ -145,7 +194,7 @@ public sealed class DeepReplayTests
     public void The_frames_are_the_triggers_whose_screen_lies_inside_the_recording()
     {
         var replay = new DeepReplay(DeepTraceTests.Trace(Square(5000, 50, 50), FiveThousand));
-        double[] crossings = replay.CrossingsAt(0.75);
+        double[] crossings = replay.CrossingsAt(0.75, TriggerEdges.Rising);
 
         DeepReplayFrames frames = replay.FramesFor(DeepReplayTests.View(10e-6));
 
@@ -155,16 +204,66 @@ public sealed class DeepReplayTests
         Assert.Equal(4.925e-6, frames.Moments[frames.Start], 12);
     }
 
-    // Moved from the trigger, the screen lies inside the recording at other triggers.
+    // Zoomed where the pointer was, the screen's middle 20 us after its trigger (owner request, 2026-12-04): a frame's screen is then from
+    // 50 us before its trigger to 90 us after, so the triggers it can be at are 2 edges earlier at each end of the recording.
     [Fact]
-    public void Moved_from_the_trigger_the_frames_are_other_triggers()
+    public void Off_the_middle_the_frames_are_the_triggers_whose_screen_lies_inside_the_recording()
     {
         var replay = new DeepReplay(DeepTraceTests.Trace(Square(5000, 50, 50), FiveThousand));
-        double[] crossings = replay.CrossingsAt(0.75);
+        double[] crossings = replay.CrossingsAt(0.75, TriggerEdges.Rising);
 
-        DeepReplayFrames frames = replay.FramesFor(DeepReplayTests.View(10e-6, offset: 50e-6));
+        DeepReplayFrames frames = replay.FramesFor(DeepReplayTests.View(10e-6) with { TimeOffset = 20e-6 });
 
-        Assert.Equal(crossings[2..38], frames.Moments);
+        Assert.Equal(crossings[5..41], frames.Moments);
+        Assert.All(frames.Moments, moment => Assert.InRange(moment + 20e-6, -250e-6 + 70e-6, 250e-6 - 70e-6));
+    }
+
+    // Its duty cycle is the whole recording's, the same on every frame (owner request, 2026-12-04): high 50 points of every 100.
+    [Fact]
+    public void Its_duty_cycle_is_the_whole_recordings()
+    {
+        Assert.Equal(0.5, new DeepReplay(DeepTraceTests.Trace(Square(5000, 50, 50), FiveThousand)).Duty!.Value, 9);
+        Assert.Equal(0.3, new DeepReplay(DeepTraceTests.Trace(Square(5000, 70, 30), FiveThousand)).Duty!.Value, 9);
+        Assert.Null(new DeepReplay(DeepTraceTests.Trace(Enumerable.Repeat(High, 5000).ToArray(), FiveThousand)).Duty);
+    }
+
+    // The edge picked (owner request, 2026-12-03): its frames are that edge's triggers - falling, or both ways, twice as many.
+    [Fact]
+    public void Another_edge_is_replayed_by_its_own_triggers()
+    {
+        var replay = new DeepReplay(DeepTraceTests.Trace(Square(5000, 50, 50), FiveThousand));
+
+        DeepReplayFrames falling = replay.FramesFor(DeepReplayTests.View(10e-6, edge: TriggerEdges.Falling));
+        DeepReplayFrames either = replay.FramesFor(DeepReplayTests.View(10e-6, edge: TriggerEdges.Either));
+
+        Assert.All(falling.Moments, moment => Assert.Contains(moment, DeepReplay.CrossingsOf(replay.Trace, 0.75, "NEG")));
+        Assert.Equal(falling.Triggers + replay.FramesFor(DeepReplayTests.View(10e-6)).Triggers, either.Triggers);
+    }
+
+    // ###########################################################################################
+    // Owner report, 2026-12-03: "985.258 kHz ... can show 985.222 - 985.282 kHz". A clock's frequency is its whole recording's, so it is the
+    // same on every trace - and nothing else has one of its own.
+    // ###########################################################################################
+    [Fact]
+    public void A_clocks_frequency_is_the_whole_recordings()
+    {
+        // 985,249 Hz at 2 GSa/s: 2,029.9436 points a period, each edge somewhere between two of them.
+        byte[] clock = Enumerable.Range(0, 1_400_000).Select(i => (byte)(i * 985_249.0 / 2e9 % 1 < 0.5 ? Low : High)).ToArray();
+        var preamble = new WaveformPreamble(clock.Length, 5e-10, -3.5e-4, 0, 0.04, 51, 0);
+
+        Assert.Equal(985_249, new DeepReplay(DeepTraceTests.Trace(clock, preamble)).Frequency!.Value, 1.0);
+
+        Assert.Null(new DeepReplay(DeepTraceTests.Trace(Enumerable.Repeat(High, 5000).ToArray(), FiveThousand)).Frequency);
+
+        var random = new Random(7);
+        byte[] data = new byte[200_000];
+        for (int i = 0, level = Low; i < data.Length; i += 100)
+        {
+            level = random.Next(2) == 0 ? Low : High;
+            Array.Fill(data, (byte)level, i, 100);
+        }
+
+        Assert.Null(new DeepReplay(DeepTraceTests.Trace(data, FiveThousand with { Points = data.Length })).Frequency);
     }
 
     // More triggers than MostFrames: thinned out evenly, the first kept, in order, none twice.
@@ -178,7 +277,7 @@ public sealed class DeepReplayTests
 
         Assert.Equal(DeepReplay.MostFrames, frames.Moments.Count);
         Assert.True(frames.Triggers > 4900);
-        Assert.Equal(replay.CrossingsAt(0.75).First(moment => moment >= long100k.XOrigin + 7e-6), frames.Moments[0]);
+        Assert.Equal(replay.CrossingsAt(0.75, TriggerEdges.Rising).First(moment => moment >= long100k.XOrigin + 7e-6), frames.Moments[0]);
         Assert.Equal(frames.Moments.Order().Distinct(), frames.Moments);
         double step = frames.Triggers * 2e-6 / DeepReplay.MostFrames;
         Assert.All(frames.Moments.Zip(frames.Moments.Skip(1)), pair => Assert.InRange(pair.Second - pair.First, step - 2e-6, step + 2e-6));
@@ -193,9 +292,13 @@ public sealed class DeepReplayTests
         Assert.Equal(DeepReplayStill.NoTriggerLevel, replay.FramesFor(DeepReplayTests.View(10e-6, level: null)).Still);
         Assert.Equal(DeepReplayStill.NothingCrosses, replay.FramesFor(DeepReplayTests.View(10e-6, level: 5)).Still);
         Assert.Equal(DeepReplayStill.WholeOnScreen, replay.FramesFor(DeepReplayTests.View(50e-6)).Still);
-        Assert.Equal(DeepReplayStill.OutsideRecording, replay.FramesFor(DeepReplayTests.View(10e-6, offset: 1)).Still);
+        Assert.Equal(DeepReplayStill.TooNearTheEnds, TooNear().FramesFor(DeepReplayTests.View(10e-6)).Still);
         Assert.Empty(replay.FramesFor(DeepReplayTests.View(50e-6)).Moments);
     }
+
+    // One edge, ten microseconds from the recording's start: no whole screen of 140 us round it.
+    private static DeepReplay TooNear() =>
+        new(DeepTraceTests.Trace(Enumerable.Range(0, 5000).Select(i => i < 100 ? Low : High).ToArray(), FiveThousand));
 
     // A level's crossings are worked out once and kept.
     [Fact]
@@ -203,8 +306,9 @@ public sealed class DeepReplayTests
     {
         var replay = new DeepReplay(DeepTraceTests.Trace(Square(5000, 50, 50), FiveThousand));
 
-        Assert.Same(replay.CrossingsAt(0.75), replay.CrossingsAt(0.75));
-        Assert.NotSame(replay.CrossingsAt(0.75), replay.CrossingsAt(1));
+        Assert.Same(replay.CrossingsAt(0.75, TriggerEdges.Rising), replay.CrossingsAt(0.75, TriggerEdges.Rising));
+        Assert.NotSame(replay.CrossingsAt(0.75, TriggerEdges.Rising), replay.CrossingsAt(1, TriggerEdges.Rising));
+        Assert.NotSame(replay.CrossingsAt(0.75, TriggerEdges.Rising), replay.CrossingsAt(0.75, TriggerEdges.Falling));
     }
 
     // The replay goes on from the frame nearest the one on screen as its frames are worked out again.

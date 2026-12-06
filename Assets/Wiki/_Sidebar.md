@@ -16,6 +16,7 @@
 - [Devices](Workbooks-Devices)
 
 [Synchronize oscilloscope](Synchronize-oscilloscope)
+- [Oscilloscope model](Oscilloscope-model)
 
 [Oscilloscope from keyboard](Controlling-oscilloscope-with-keyboard)
 

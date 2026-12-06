@@ -27,7 +27,7 @@ public sealed class BaselineRunPinsTests
 
     // ###########################################################################################
     // A baseline with a recording and no image (2026-12-02) is known by its recording: its line captures it again, keeps it as the
-    // draft is read again, and follows an "Undo" of a deep capture accepted in place of an image.
+    // draft is read again, and follows an "Undo" of a deep capture put in place of an image.
     // ###########################################################################################
     [Fact]
     public void A_baseline_with_a_recording_and_no_image_is_known_by_its_recording()
@@ -41,17 +41,16 @@ public sealed class BaselineRunPinsTests
 
         Assert.Equal(("Scope baseline/U27_3.crtrec", true), (third.OriginalFile, third.IsUpdate));
 
-        first.Captured();
-        Assert.True(first.Accepted("Scope baseline/U27_1_1A.crtrec"));
+        first.Captured("Scope baseline/U27_1_1A.crtrec");
         var deep = new ComponentImageEntry { BoardLabel = "U27", Pin = "1", Name = "1A", Recording = "Scope baseline/U27_1_1A.crtrec" };
 
         IReadOnlyList<BaselineRunLine> after = BaselineRunPins.Follow(steps, pins, [recorded, deep]);
         Assert.Equal(1, after.Single(line => ReferenceEquals(line.Step, first)).Row);
         Assert.Equal(0, after.Single(line => ReferenceEquals(line.Step, third)).Row);
-        Assert.True(first.IsAccepted);
+        Assert.True(first.IsCaptured);
 
         BaselineRunPins.Follow(steps, pins, [image, recorded]);
-        Assert.False(first.IsAccepted);
+        Assert.False(first.IsCaptured);
     }
 
     // The case's every pin, in number order, each with what the pinout says of it - and how many baselines it has.
@@ -147,17 +146,6 @@ public sealed class BaselineRunPinsTests
         Assert.Equal(14, BaselineRunPins.EveryPin(pins).Count);
     }
 
-    // What a run starts with picked: the pins with a baseline - updating - else every pin.
-    [Fact]
-    public void A_run_starts_with_the_pins_with_a_baseline_else_every_pin()
-    {
-        IReadOnlyList<BaselineRunPin> withBaselines = BaselineRunPins.Of("DIP-14", Pinout, null, [Baseline("1", "1A", "a.png")]);
-        Assert.Equal(["1"], BaselineRunPins.FirstChoice(withBaselines).Select(pin => pin.Pin));
-
-        IReadOnlyList<BaselineRunPin> none = BaselineRunPins.Of("DIP-14", Pinout, null, []);
-        Assert.Equal(14, BaselineRunPins.FirstChoice(none).Count);
-    }
-
     // ###########################################################################################
     // The steps: each baseline of a pin picked - its own pin text, signal name and file, a pin measured twice twice - and one
     // new baseline, named as the pin, for a pin picked with none - the pins in the order given, a pin's baselines in the order
@@ -181,53 +169,44 @@ public sealed class BaselineRunPinsTests
             steps.Select(step => (step.PinText, step.Name, step.File, step.IsUpdate)));
     }
 
+    // ###########################################################################################
+    // A CAPTURE IS IN THE DRAFT AS IT IS TAKEN (owner request, 2026-12-06: "Remove "Previous pin" and "Accept and continue to next pin",
+    // as this now will be handled in the capture part"): a new step's capture is its file at once - still the new baseline it was, not
+    // one the component had.
+    // ###########################################################################################
     [Fact]
-    public void A_new_step_is_named_as_its_pin_and_captured_into_a_file_noted_as_it_goes()
+    public void A_new_step_is_named_as_its_pin_and_its_capture_is_its_file_at_once()
     {
         IReadOnlyList<BaselineRunPin> pins = BaselineRunPins.Of("DIP-14", Pinout, null, []);
         BaselineRunStep step = Assert.Single(Steps([pins[0]], []));
 
         Assert.Equal(("1", "1A", false, false), (step.PinText, step.Name, step.IsUpdate, step.IsCaptured));
 
-        // Captured, it waits - no file of its own until it is accepted.
-        step.Captured();
-        Assert.Equal(("", true, true), (step.File, step.IsCaptured, step.IsWaiting));
+        step.Captured(" Scope baseline/U27_1_1A.png ");
 
-        Assert.True(step.Accepted(" Scope baseline/U27_1_1A.png "));
-
-        // Accepted, it is still the new baseline it was - not one the component had.
-        Assert.Equal(("Scope baseline/U27_1_1A.png", "", false), (step.File, step.OriginalFile, step.IsWaiting));
-        Assert.False(step.IsUpdate);
+        Assert.Equal(("Scope baseline/U27_1_1A.png", "", true, false), (step.File, step.OriginalFile, step.IsCaptured, step.IsUpdate));
     }
 
-    // ###########################################################################################
-    // A capture waits until it is accepted - and only then is it in the draft (owner requests, 2026-11-20: "it must stay on the pin,
-    // so I can check that it is good ... "Accept and continue to next pin"", and "this must be accepted before it will be used"): only
-    // a capture can be accepted, a capture taken again waits again, and the baseline the run started from is kept for the comparison.
-    // ###########################################################################################
+    // A capture taken again replaces the one before as the step's file; the baseline the run started from stays what it started from.
     [Fact]
-    public void Only_a_capture_is_accepted_and_one_taken_again_waits_again()
+    public void A_capture_taken_again_is_the_steps_file_and_the_baseline_it_started_from_is_kept()
     {
         IReadOnlyList<BaselineRunPin> pins = BaselineRunPins.Of("DIP-14", Pinout, null, [Baseline("1", "1A", "Scope baseline/U27_1.png")]);
         BaselineRunStep step = Steps([pins[0]], [Baseline("1", "1A", "Scope baseline/U27_1.png")])[0];
 
-        Assert.False(step.Accepted("Scope baseline/U27_1_1A.png"));
-        Assert.Equal(("Scope baseline/U27_1.png", false), (step.File, step.IsAccepted));
+        Assert.Equal(("Scope baseline/U27_1.png", false), (step.File, step.IsCaptured));
 
-        step.Captured();
-        Assert.True(step.IsWaiting);
-        Assert.Equal("Scope baseline/U27_1.png", step.File);
+        step.Captured("Scope baseline/U27_1_1A.png");
+        Assert.Equal(("Scope baseline/U27_1_1A.png", true), (step.File, step.IsCaptured));
 
-        Assert.True(step.Accepted("Scope baseline/U27_1_1A.png"));
-        Assert.True(step.IsAccepted);
-
-        step.Captured();
-        Assert.True(step.IsWaiting);
-        Assert.Equal(("Scope baseline/U27_1_1A.png", "Scope baseline/U27_1.png", true), (step.File, step.OriginalFile, step.IsUpdate));
+        step.Captured("Scope baseline/U27_1_1A_2.png");
+        Assert.Equal(
+            ("Scope baseline/U27_1_1A_2.png", "Scope baseline/U27_1.png", true, true),
+            (step.File, step.OriginalFile, step.IsUpdate, step.IsCaptured));
     }
 
-    // Steps of pins 1 to `count` of a DIP, the ones in `picked` checked and the ones in `accepted` captured and accepted.
-    private static List<BaselineRunStep> StepsOf(int count, int[] picked, int[] accepted)
+    // Steps of pins 1 to `count` of a DIP, the ones in `picked` checked.
+    private static List<BaselineRunStep> StepsOf(int count, int[] picked)
     {
         IReadOnlyList<BaselineRunPin> pins = BaselineRunPins.Of($"DIP-{count}", [], null, []);
         List<BaselineRunStep> steps = Steps(pins, []).ToList();
@@ -235,57 +214,19 @@ public sealed class BaselineRunPinsTests
         foreach (BaselineRunStep step in steps)
         {
             step.IsPicked = picked.Contains(step.Pin.Number!.Value);
-
-            if (accepted.Contains(step.Pin.Number!.Value))
-            {
-                Accepted(step);
-            }
         }
 
         return steps;
     }
 
-    private static void Accepted(BaselineRunStep step)
-    {
-        step.Captured();
-        step.Accepted($"Scope baseline/{step.PinText}.png");
-    }
-
     // ###########################################################################################
-    // "Accept and continue to next pin" goes on to the next PICKED pin not accepted yet - round past the end, never the pin it is
-    // on - and says when none is left (owner requests, 2026-11-20: "then what it the next pin I should do", and the accepting).
+    // Left and Right go round the picked pins, past either end - the pin it is on when it is the only one - and with none picked
+    // round every pin (owner request, 2026-12-06: "Arrow Left/Right: Go to previous/next pin").
     // ###########################################################################################
     [Fact]
-    public void The_next_to_accept_is_the_next_picked_pin_not_accepted_round_past_the_end()
+    public void Left_and_right_go_round_the_picked_pins_past_either_end_and_every_pin_with_none_picked()
     {
-        // Pins 2, 4 and 6 picked of eight, 4 accepted.
-        List<BaselineRunStep> steps = StepsOf(8, picked: [2, 4, 6], accepted: [4]);
-
-        Assert.Equal(5, BaselineRunPins.NextToAccept(steps, 1));
-        Assert.Equal(5, BaselineRunPins.NextToAccept(steps, 3));
-        Assert.Equal(1, BaselineRunPins.NextToAccept(steps, 5));
-        Assert.Equal(1, BaselineRunPins.NextToAccept(steps, 7));
-
-        // Captured but not accepted is still to do.
-        steps[5].Captured();
-        Assert.Equal(5, BaselineRunPins.NextToAccept(steps, 1));
-
-        // Never the one it is on: pin 6 accepted too, pin 2 is the only one left - none after it, from it.
-        steps[5].Accepted("Scope baseline/6.png");
-        Assert.Equal(-1, BaselineRunPins.NextToAccept(steps, 1));
-        Assert.Equal(1, BaselineRunPins.NextToAccept(steps, 3));
-
-        // Every picked pin accepted: none - a pin not picked is never next.
-        Accepted(steps[1]);
-        Assert.Equal(-1, BaselineRunPins.NextToAccept(steps, 0));
-        Assert.Equal(-1, BaselineRunPins.NextToAccept([], 0));
-    }
-
-    // Left and Right go round the picked pins, past either end - the pin it is on when it is the only one, none with none picked.
-    [Fact]
-    public void Left_and_right_go_round_the_picked_pins_past_either_end()
-    {
-        List<BaselineRunStep> steps = StepsOf(8, picked: [2, 4, 6], accepted: []);
+        List<BaselineRunStep> steps = StepsOf(8, picked: [2, 4, 6]);
 
         Assert.Equal(3, BaselineRunPins.Neighbour(steps, 1, 1));
         Assert.Equal(5, BaselineRunPins.Neighbour(steps, 1, -1));
@@ -295,19 +236,22 @@ public sealed class BaselineRunPinsTests
         Assert.Equal(1, BaselineRunPins.Neighbour(steps, 0, 1));
         Assert.Equal(5, BaselineRunPins.Neighbour(steps, 0, -1));
 
-        List<BaselineRunStep> one = StepsOf(8, picked: [4], accepted: []);
+        List<BaselineRunStep> one = StepsOf(8, picked: [4]);
         Assert.Equal(3, BaselineRunPins.Neighbour(one, 3, 1));
 
-        List<BaselineRunStep> none = StepsOf(8, picked: [], accepted: []);
-        Assert.Equal(-1, BaselineRunPins.Neighbour(none, 3, 1));
+        List<BaselineRunStep> none = StepsOf(8, picked: []);
+        Assert.Equal(4, BaselineRunPins.Neighbour(none, 3, 1));
+        Assert.Equal(2, BaselineRunPins.Neighbour(none, 3, -1));
+        Assert.Equal(0, BaselineRunPins.Neighbour(none, 7, 1));
+        Assert.Equal(7, BaselineRunPins.Neighbour(none, 0, -1));
+        Assert.Equal(-1, BaselineRunPins.Neighbour([], -1, 1));
     }
 
     // ###########################################################################################
-    // The number keys go to the pin typed, as the popup's go to a pin's first image: its first step - "2" finds "2 [64K]" too -
-    // and none for a pin the component has no step of.
+    // A pin clicked on the case goes to its first step - "2" finds "2 [64K]" too - and none for a pin the component has no step of.
     // ###########################################################################################
     [Fact]
-    public void A_pin_typed_is_found_as_its_first_step_whatever_its_baseline_writes_after_the_number()
+    public void A_pin_clicked_is_found_as_its_first_step_whatever_its_baseline_writes_after_the_number()
     {
         ComponentImageEntry[] baselines =
         [
@@ -365,57 +309,56 @@ public sealed class BaselineRunPinsTests
         // Listed the other way round, still each its own.
         Assert.Equal([1, 0], BaselineRunPins.Match(steps, [changed[1], changed[0]]));
 
-        // The 256K baseline's capture accepted, then taken back by an "Undo": the line is no longer accepted, and finds the
-        // baseline it started from - not the 64K one.
-        steps[1].Captured();
-        steps[1].Accepted("b-captured.png");
+        // The 256K baseline captured, then taken back by an "Undo": the line is no longer captured, and finds the baseline it
+        // started from - not the 64K one.
+        steps[1].Captured("b-captured.png");
         IReadOnlyList<BaselineRunLine> lines = BaselineRunPins.Follow(steps, pins, before);
 
-        Assert.False(steps[1].IsAccepted);
         Assert.Equal(("b.png", false), (steps[1].File, steps[1].IsCaptured));
         Assert.Equal([0, 1], lines.Where(line => line.Step.HadBaseline).Select(line => line.Row));
         Assert.Same(steps[1], lines.Single(line => line.Row == 1).Step);
     }
 
     // ###########################################################################################
-    // AN ACCEPTED CAPTURE THE DRAFT NO LONGER HAS IS NO LONGER ACCEPTED (code review, 2026-11-21: an "Undo" of the capture that made
-    // pin 5's baseline left its line "Accepted", counted, framed on the case and skipped by "Accept and continue"): the line is the
-    // new line it was before it, the very line - and accepted again, the baseline is its own once more.
+    // A CAPTURE THE DRAFT NO LONGER HAS IS NO LONGER CAPTURED (code review, 2026-11-21: an "Undo" of the capture that made pin 5's
+    // baseline left its line captured, counted and framed on the case): the line is the new line it was before it, the very line -
+    // and a "Redo" makes the baseline its own once more. Captured again after the "Undo", it is the new capture's.
     // ###########################################################################################
     [Fact]
-    public void An_accepted_capture_the_draft_no_longer_has_is_its_new_line_again()
+    public void A_capture_the_draft_no_longer_has_is_its_new_line_again()
     {
         ComponentImageEntry[] baselines = [Baseline("1", "1A", "Scope baseline/U27_1.png")];
         IReadOnlyList<BaselineRunPin> pins = BaselineRunPins.Of("DIP-14", Pinout, null, baselines);
         List<BaselineRunStep> steps = Steps(pins, baselines).ToList();
         BaselineRunStep pin5 = steps[4];
 
-        pin5.Captured();
-        pin5.Accepted("Scope baseline/U27_5.png");
+        pin5.Captured("Scope baseline/U27_5.png");
 
         // In the draft: held by its baseline.
         ComponentImageEntry[] with = [.. baselines, Baseline("5", "2A", "Scope baseline/U27_5.png")];
-        IReadOnlyList<BaselineRunLine> accepted = BaselineRunPins.Follow(steps, BaselineRunPins.Of("DIP-14", Pinout, null, with), with);
-        Assert.True(pin5.IsAccepted);
-        Assert.Equal(1, accepted.Single(line => ReferenceEquals(line.Step, pin5)).Row);
+        IReadOnlyList<BaselineRunLine> captured = BaselineRunPins.Follow(steps, BaselineRunPins.Of("DIP-14", Pinout, null, with), with);
+        Assert.True(pin5.IsCaptured);
+        Assert.Equal(1, captured.Single(line => ReferenceEquals(line.Step, pin5)).Row);
 
         // Taken back by an "Undo".
         IReadOnlyList<BaselineRunLine> undone = BaselineRunPins.Follow(steps, pins, baselines);
-        Assert.Equal((false, false, ""), (pin5.IsAccepted, pin5.IsCaptured, pin5.File));
+        Assert.Equal((false, ""), (pin5.IsCaptured, pin5.File));
         Assert.Equal(-1, undone.Single(line => ReferenceEquals(line.Step, pin5)).Row);
         Assert.Equal(14, undone.Count);
-        Assert.False(pin5.FollowAccepted(new HashSet<string>(StringComparer.Ordinal) { "Scope baseline/U27_1.png" }));
+        Assert.False(pin5.FollowCaptured(new HashSet<string>(StringComparer.Ordinal) { "Scope baseline/U27_1.png" }));
 
-        // A "Redo" brings it back: accepted again, held by its baseline (code review, 2026-11-21).
+        // A "Redo" brings it back: captured again, held by its baseline (code review, 2026-11-21).
         IReadOnlyList<BaselineRunLine> redone = BaselineRunPins.Follow(steps, BaselineRunPins.Of("DIP-14", Pinout, null, with), with);
-        Assert.Equal((true, "Scope baseline/U27_5.png"), (pin5.IsAccepted, pin5.File));
+        Assert.Equal((true, "Scope baseline/U27_5.png"), (pin5.IsCaptured, pin5.File));
         Assert.Equal(1, redone.Single(line => ReferenceEquals(line.Step, pin5)).Row);
 
-        // Captured again after an "Undo", a "Redo" leaves the capture waiting alone.
+        // Undone, then captured again: the new capture's baseline.
         BaselineRunPins.Follow(steps, pins, baselines);
-        pin5.Captured();
-        BaselineRunPins.Follow(steps, BaselineRunPins.Of("DIP-14", Pinout, null, with), with);
-        Assert.True(pin5.IsWaiting);
+        pin5.Captured("Scope baseline/U27_5_b.png");
+        ComponentImageEntry[] again = [.. baselines, Baseline("5", "2A", "Scope baseline/U27_5_b.png")];
+        IReadOnlyList<BaselineRunLine> recaptured = BaselineRunPins.Follow(steps, BaselineRunPins.Of("DIP-14", Pinout, null, again), again);
+        Assert.Equal((true, "Scope baseline/U27_5_b.png"), (pin5.IsCaptured, pin5.File));
+        Assert.Equal(1, recaptured.Single(line => ReferenceEquals(line.Step, pin5)).Row);
     }
 
     // ###########################################################################################
@@ -438,40 +381,38 @@ public sealed class BaselineRunPinsTests
     }
 
     // ###########################################################################################
-    // ACCEPTED TWICE, ONE "UNDO" LEAVES IT ACCEPTED AS THE FIRST (code review, 2026-11-22: the line read as never accepted though its
-    // baseline held the first capture accepted - its check gone, the count down, "Next" sending the contributor back to a pin done).
-    // A "Redo" accepts the second again; undone back past both, it is the line it was before the run.
+    // CAPTURED TWICE, ONE "UNDO" LEAVES IT CAPTURED AS THE FIRST (code review, 2026-11-22: the line read as never captured though its
+    // baseline held the first capture - its check gone, the count down). A "Redo" makes it the second again; undone back past both,
+    // it is the line it was before the window.
     // ###########################################################################################
     [Fact]
-    public void Accepted_twice_an_undo_of_the_second_leaves_it_accepted_as_the_first()
+    public void Captured_twice_an_undo_of_the_second_leaves_it_captured_as_the_first()
     {
         ComponentImageEntry[] started = [Baseline("1", "1A", "Scope baseline/U27_1.png")];
         IReadOnlyList<BaselineRunPin> pins = BaselineRunPins.Of("DIP-14", Pinout, null, started);
         List<BaselineRunStep> steps = Steps(pins, started).ToList();
         BaselineRunStep pin1 = steps[0];
 
-        pin1.Captured();
-        pin1.Accepted("Scope baseline/U27_1_1A.png");
-        pin1.Captured();
-        pin1.Accepted("Scope baseline/U27_1_1A_2.png");
+        pin1.Captured("Scope baseline/U27_1_1A.png");
+        pin1.Captured("Scope baseline/U27_1_1A_2.png");
 
         ComponentImageEntry[] Holding(string file) => [Baseline("1", "1A", file)];
 
-        // The second taken back by an "Undo": the baseline holds the first - accepted, as it.
+        // The second taken back by an "Undo": the baseline holds the first - captured, as it.
         IReadOnlyList<BaselineRunLine> undone = BaselineRunPins.Follow(steps, pins, Holding("Scope baseline/U27_1_1A.png"));
-        Assert.Equal((true, "Scope baseline/U27_1_1A.png"), (pin1.IsAccepted, pin1.File));
+        Assert.Equal((true, "Scope baseline/U27_1_1A.png"), (pin1.IsCaptured, pin1.File));
         Assert.Equal(0, undone.Single(line => ReferenceEquals(line.Step, pin1)).Row);
 
         // A "Redo": the second again.
         BaselineRunPins.Follow(steps, pins, Holding("Scope baseline/U27_1_1A_2.png"));
-        Assert.Equal((true, "Scope baseline/U27_1_1A_2.png"), (pin1.IsAccepted, pin1.File));
+        Assert.Equal((true, "Scope baseline/U27_1_1A_2.png"), (pin1.IsCaptured, pin1.File));
 
-        // Undone back past both: the baseline the run started from, nothing accepted - and a "Redo" accepts the first again.
+        // Undone back past both: the baseline the window started from, nothing captured - and a "Redo" makes it the first again.
         BaselineRunPins.Follow(steps, pins, started);
-        Assert.Equal((false, "Scope baseline/U27_1.png"), (pin1.IsAccepted, pin1.File));
+        Assert.Equal((false, "Scope baseline/U27_1.png"), (pin1.IsCaptured, pin1.File));
 
         BaselineRunPins.Follow(steps, pins, Holding("Scope baseline/U27_1_1A.png"));
-        Assert.Equal((true, "Scope baseline/U27_1_1A.png"), (pin1.IsAccepted, pin1.File));
+        Assert.Equal((true, "Scope baseline/U27_1_1A.png"), (pin1.IsCaptured, pin1.File));
     }
 
     // ###########################################################################################
@@ -503,11 +444,12 @@ public sealed class BaselineRunPinsTests
     }
 
     // ###########################################################################################
-    // A LINE OF A BASELINE GONE GOES - its pin back to a new line - UNLESS A CAPTURE OF IT WAITS: that is never dropped, and goes in
-    // as a new baseline of its pin once accepted. A capture waiting on a pin the run no longer lists stays too, last.
+    // A LINE OF A BASELINE GONE GOES - its pin back to a new line - captured in this window or not: a capture is in the draft as it is
+    // taken (owner request, 2026-12-06), so a baseline deleted in the pane takes it with it. A line of a pin the window no longer
+    // lists goes too.
     // ###########################################################################################
     [Fact]
-    public void A_line_of_a_baseline_gone_goes_unless_a_capture_of_it_waits()
+    public void A_line_of_a_baseline_gone_goes_captured_or_not()
     {
         ComponentImageEntry[] baselines = [Baseline("1", "1A", "Scope baseline/U27_1.png"), Baseline("3", "1Y", "Scope baseline/U27_3.png")];
         IReadOnlyList<BaselineRunPin> pins = BaselineRunPins.Of("DIP-14", Pinout, null, baselines);
@@ -523,21 +465,21 @@ public sealed class BaselineRunPinsTests
         Assert.DoesNotContain(gone, line => ReferenceEquals(line.Step, pin3));
         Assert.Equal(("3", "1Y", false, -1), (gone[2].Step.PinText, gone[2].Step.Name, gone[2].Step.HadBaseline, gone[2].Row));
 
-        // A capture waiting on it: the very line stays, in its pin's place.
-        pin3.Captured();
-        IReadOnlyList<BaselineRunLine> waiting = BaselineRunPins.Follow(steps, pinsNow, without);
-        Assert.Equal(14, waiting.Count);
-        Assert.Same(pin3, waiting[2].Step);
-        Assert.Equal(-1, waiting[2].Row);
+        // Captured, then its baseline deleted in the pane: the capture went with it, and pin 3 is a new line again.
+        pin3.Captured("Scope baseline/U27_3_1Y.png");
+        IReadOnlyList<BaselineRunLine> deleted = BaselineRunPins.Follow(steps, pinsNow, without);
+        Assert.Equal(14, deleted.Count);
+        Assert.DoesNotContain(deleted, line => ReferenceEquals(line.Step, pin3));
+        Assert.Equal((false, -1), (deleted[2].Step.HadBaseline, deleted[2].Row));
+        Assert.False(pin3.IsCaptured);
 
-        // On a pin the run no longer lists - a named one, its baseline gone - it stays, last.
+        // On a pin the window no longer lists - a named one, its baseline gone - it goes too.
         ComponentImageEntry[] named = [Baseline("12V", "Supply", "a.png")];
         IReadOnlyList<BaselineRunPin> namedPins = BaselineRunPins.Of(null, [], null, named);
         List<BaselineRunStep> namedSteps = Steps(namedPins, named).ToList();
-        namedSteps[0].Captured();
+        namedSteps[0].Captured("b.png");
 
-        IReadOnlyList<BaselineRunLine> after = BaselineRunPins.Follow(namedSteps, [], []);
-        Assert.Same(namedSteps[0], Assert.Single(after).Step);
+        Assert.Empty(BaselineRunPins.Follow(namedSteps, [], []));
     }
 
     // ###########################################################################################
@@ -569,8 +511,8 @@ public sealed class BaselineRunPinsTests
 
     // ###########################################################################################
     // A BASELINE WITH NO IMAGE, RENAMED IN THE PANE, IS STILL ITS LINE'S (code review, 2026-11-21): it has no file to be known by,
-    // and a capture waiting on it went in as a second baseline beside it. The only one with no image of its pin left is it - two
-    // such, and neither is guessed.
+    // and a capture of it went in as a second baseline beside it. The only one with no image of its pin left is it - two such, and
+    // neither is guessed.
     // ###########################################################################################
     [Fact]
     public void A_baseline_with_no_image_renamed_is_still_its_lines_while_it_is_the_only_one_of_its_pin()
@@ -578,7 +520,6 @@ public sealed class BaselineRunPinsTests
         ComponentImageEntry[] before = [Baseline("3", "PA1", "")];
         IReadOnlyList<BaselineRunPin> pins = BaselineRunPins.Of("DIP-14", Pinout, null, before);
         BaselineRunStep step = Steps(pins, before)[2];
-        step.Captured();
 
         Assert.Equal([0], BaselineRunPins.Match([step], [Baseline("3", "PA1 out", "")]));
 

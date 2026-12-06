@@ -8,8 +8,9 @@ namespace Handlers.Geometry
     // for the moment its "Show marked area" is first ticked.
     //
     // Most worklog entries get their area from a drag on the schematic. One kind does not: an entry
-    // created from the oscilloscope capture's "Attach image to worklog" flow, where the user is at
-    // the bench with a probe rather than at the schematic view. Those are stored with a zero-sized
+    // created by an oscilloscope collection's "Attach collection to worklog" (the component info window's
+    // "Attach image to worklog" made them too, until 2026-12-06), where the user has been at the bench
+    // with a probe rather than at the schematic view. Those are stored with a zero-sized
     // area and ShowMarkedArea off, so they park as a corner pill (see ParkedBadgeGeometry) rather
     // than drawing a rectangle.
     //

@@ -18,72 +18,83 @@ namespace CRT
 {
     // ###########################################################################################
     // Oscilloscope image capture: the output-folder picker, the dump-image SCPI workflow, and
-    // saving a captured image to disk (including the "run every palette" full test suite, which
-    // drives this workflow for each palette in order). See TabOscilloscope.axaml.cs for the file
-    // map of the whole partial class.
+    // saving a captured image to disk, and the palettes of "Run full test suite" in turn (its
+    // button and its "Test results" are TabOscilloscope.TestResults.cs's). See TabOscilloscope.axaml.cs
+    // for the file map of the whole partial class.
     // ###########################################################################################
     public partial class TabOscilloscope
     {
         // ###########################################################################################
-        // Executes the full palette sequence against the already established persistent session.
-        // Dump image includes the same preparation steps shown in the sample output.
+        // The suite's `palettes`, in turn: one the model may do without and has no command for passed over, the trigger types together at the
+        // first of them - the trigger put back after them (TabOscilloscope.TriggerTypes.cs) - and the screen picture with its preparation.
+        // Each a step of `steps` when given ("Test results"), the ones after the step it stopped at said as not tried.
         // ###########################################################################################
-        private async void OnRunFullTestSuiteClick(object? sender, RoutedEventArgs e)
+        private async Task RunSuitePalettesAsync(
+            IScopeClient scopeClient,
+            OscilloscopeEntry selectedOscilloscope,
+            IEnumerable<ScopeCommandPalette> palettes,
+            CancellationToken cancellationToken,
+            SuiteSteps? steps = null)
         {
-            // Guarded as a whole (code review, 2026-10-13): an "async void" handler has no caller,
-            // so an exception after an await reached App's handler and ended CRT. Logged, and CRT goes on.
+            this.thisLastTriggerLevelVolts = null;
+            this.thisLastTimeDivSeconds = null;
+            this.thisLastVoltsDivVolts = null;
+            this.ForgetTriggerAnswers();
+            bool triggerTypesTried = false;
+            List<ScopeCommandPalette> inTurn = palettes.ToList();
+
             try
             {
-                // Each command's box in the model editor framed as its step goes (TabOscilloscope.ModelEditor.cs) - the
-                // frames of the last run gone first.
-                this.ClearTrialMarks();
-                this.thisMarkingSuite = true;
-
-                await this.RunWithEstablishedOscilloscopeSessionAsync(async (scopeClient, selectedOscilloscope, cancellationToken) =>
+                foreach (var palette in inTurn)
                 {
-                    this.thisLastTriggerLevelVolts = null;
-                    this.thisLastTimeDivSeconds = null;
-                    this.thisLastVoltsDivVolts = null;
-
-                    foreach (var palette in ScopeCommandPaletteDefinitions.GetFullCommandPaletteExecutionOrder())
+                    if (ScopeTriggerTypes.Setting.Contains(ScopeCommandPaletteDefinitions.GetCommands(palette)[0]))
                     {
-                        if (palette == ScopeCommandPalette.DumpImage)
+                        if (!triggerTypesTried)
                         {
-                            await this.ExecuteDumpImageWorkflowAsync(
-                                scopeClient,
-                                selectedOscilloscope,
-                                cancellationToken);
-                            continue;
+                            triggerTypesTried = true;
+                            await this.ExecuteTriggerTypesAsync(scopeClient, selectedOscilloscope, cancellationToken, steps);
                         }
 
-                        await this.ExecutePaletteAsync(
-                            scopeClient,
-                            selectedOscilloscope,
-                            palette,
-                            cancellationToken);
+                        continue;
                     }
 
-                    // Every palette went through - what "Submit this model" tells the administrator
-                    // of the model as it was run (TabOscilloscope.ModelSubmit.cs).
-                    this.NoteSuitePassed(selectedOscilloscope);
-                },
-                CancellationToken.None);
+                    if (ScopeCommandPaletteDefinitions.IsPassedOver(palette, selectedOscilloscope))
+                    {
+                        string why = TabOscilloscope.PassedOverWhy(palette, selectedOscilloscope);
+                        this.AppendOutputLine("Debug", "---");
+                        this.AppendOutputLine("Info", $"{SuiteSteps.NameOf(palette)}: {why} - passed over");
+                        steps?.Skip(palette, TabOscilloscope.PassedOverStep(why));
+                        continue;
+                    }
+
+                    Func<Task<PaletteOutcome>> run = palette == ScopeCommandPalette.DumpImage
+                        ? () => this.ExecuteDumpImageWorkflowAsync(scopeClient, selectedOscilloscope, cancellationToken)
+                        : () => this.ExecutePaletteAsync(scopeClient, selectedOscilloscope, palette, cancellationToken);
+
+                    if (steps is null)
+                    {
+                        await run();
+                    }
+                    else
+                    {
+                        await steps.RunAsync(palette, run);
+                    }
+                }
             }
-            catch (Exception ex)
+            catch
             {
-                Logger.Critical($"OnRunFullTestSuiteClick failed - [{ex}]");
-                this.AppendOutputLine("Critical", $"Oscilloscope action failed: {ex.Message}");
-            }
-            finally
-            {
-                this.thisMarkingSuite = false;
+                steps?.SayNotTried(inTurn);
+                throw;
             }
         }
+
+        // A step passed over, as "Test results" says it: "Passed over - this model has no command for it."
+        internal static string PassedOverStep(string why) => $"Passed over - {why}.";
 
         // ###########################################################################################
         // Executes the image dump workflow with the same preparation and cleanup pattern as shown.
         // ###########################################################################################
-        private async Task ExecuteDumpImageWorkflowAsync(
+        private async Task<PaletteOutcome> ExecuteDumpImageWorkflowAsync(
             IScopeClient scopeClient,
             OscilloscopeEntry selectedOscilloscope,
             CancellationToken cancellationToken)
@@ -133,15 +144,18 @@ namespace CRT
             this.AppendHexDump("Dumping FIRST 64 bytes from raw data stream:", rawData, 64, fromStart: true);
             this.AppendHexDump("Dumping LAST 64 bytes from raw data stream:", rawData, 64, fromStart: false);
 
+            string said;
             if (ScopePayloadParser.TryExtractBinaryPayload(rawData, out byte[] payload) &&
                 ScopePayloadParser.TryReadBmpMetadata(payload, out int width, out int height, out short bitsPerPixel))
             {
+                said = $"A {width} x {height} picture of the screen, {payload.Length / 1024d:0.0} KB.";
                 this.AppendOutputLine(
                     "Info",
                     $"Dumped image ({width}x{height}px, {bitsPerPixel}bpp BMP, {payload.Length / 1024d:0.0} KB)");
             }
             else
             {
+                said = $"{rawData.Length / 1024d:0.0} KB of a picture of the screen.";
                 this.AppendOutputLine(
                     "Info",
                     $"Dumped image payload ({rawData.Length / 1024d:0.0} KB)");
@@ -154,6 +168,7 @@ namespace CRT
                 cancellationToken).ConfigureAwait(false);
 
             this.AppendOutputLine("Info", "Trigger set to RUN");
+            return new PaletteOutcome(Taken: true, said);
         }
 
         // ###########################################################################################
@@ -270,74 +285,11 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // Captures the current oscilloscope screenshot over the active SCPI session, saves it as a PNG
-        // in the configured image folder, and returns the saved file path.
-        // ###########################################################################################
-        public async Task<string?> CaptureAndSaveOscilloscopeImageAsync(
-            ComponentImageEntry componentImageEntry,
-            string displayedRegion,
-            CancellationToken cancellationToken)
-        {
-            if (componentImageEntry == null)
-            {
-                this.AppendOutputLine("Warning", "No active component image is selected");
-                return null;
-            }
-
-            if (string.IsNullOrWhiteSpace(componentImageEntry.BoardLabel))
-            {
-                this.AppendOutputLine("Warning", "The selected component image has no board label");
-                return null;
-            }
-
-            if (string.IsNullOrWhiteSpace(componentImageEntry.Pin) &&
-                string.IsNullOrWhiteSpace(componentImageEntry.Name))
-            {
-                this.AppendOutputLine("Warning", "The selected component image has neither a pin value nor a name");
-                return null;
-            }
-
-            string outputDirectory = UserSettings.OscilloscopeImageFolder?.Trim() ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(outputDirectory))
-            {
-                this.AppendOutputLine("Warning", "Select an oscilloscope image folder first");
-                this.UpdateOscilloscopeImageFolderUi();
-                return null;
-            }
-
-            string outputFilePath = BuildCapturedOscilloscopeImageFilePath(
-                componentImageEntry,
-                displayedRegion,
-                outputDirectory);
-
-            byte[]? png = await this.CaptureOscilloscopePngAsync(cancellationToken).ConfigureAwait(false);
-
-            if (png is null)
-            {
-                return null;
-            }
-
-            try
-            {
-                Directory.CreateDirectory(outputDirectory);
-                await File.WriteAllBytesAsync(outputFilePath, png, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                this.AppendOutputLine("Warning", $"Could not save the oscilloscope image to [{outputFilePath}]: {ex.Message}");
-                return null;
-            }
-
-            this.AppendOutputLine("Info", $"Saved oscilloscope image to [{outputFilePath}]");
-            return outputFilePath;
-        }
-
-        // ###########################################################################################
         // THE OSCILLOSCOPE'S SCREEN, CAPTURED OVER THE ACTIVE SCPI SESSION, AS PNG BYTES - or null, with
-        // the reason in this tab's output. What the popup saves into the image folder above, and what
-        // the component pane's "Capture from oscilloscope pin-by-pin" and "Capture again" take through
-        // IBaselineScope.CaptureAsync (TabOscilloscope.Baselines.cs) - which need no image folder: the
-        // screenshot waits to be accepted, then goes into the draft.
+        // the reason in this tab's output. What the virtual oscilloscope's "Image capture" takes through
+        // IBaselineScope.CaptureAsync (TabOscilloscope.Baselines.cs), into a draft or a collection. The
+        // component info window saved it into the image folder until 2026-12-06 (owner decision, asked:
+        // "Drop them" - its own capturing went).
         // ###########################################################################################
         public async Task<byte[]?> CaptureOscilloscopePngAsync(CancellationToken cancellationToken)
         {
@@ -468,30 +420,5 @@ namespace CRT
             }
         }
 
-        // ###########################################################################################
-        // Builds the PNG file path for one captured oscilloscope image using the selected component
-        // image metadata and the popup's currently displayed region.
-        // ###########################################################################################
-        private static string BuildCapturedOscilloscopeImageFilePath(
-            ComponentImageEntry componentImageEntry,
-            string displayedRegion,
-            string outputDirectory)
-        {
-            string safeBoardLabel = ScopeFormatting.SanitizeCapturedOscilloscopeImageFileNamePart(componentImageEntry.BoardLabel);
-
-            string identityPart = !string.IsNullOrWhiteSpace(componentImageEntry.Pin)
-                ? ScopeFormatting.SanitizeCapturedOscilloscopeImageFileNamePart(componentImageEntry.Pin)
-                : ScopeFormatting.SanitizeCapturedOscilloscopeImageFileNamePart(componentImageEntry.Name);
-
-            string safeRegion = string.IsNullOrWhiteSpace(displayedRegion)
-                ? string.Empty
-                : ScopeFormatting.SanitizeCapturedOscilloscopeImageFileNamePart(displayedRegion);
-
-            string fileName = string.IsNullOrWhiteSpace(safeRegion)
-                ? $"{safeBoardLabel}_{identityPart}.png"
-                : $"{safeBoardLabel}_{identityPart}_{safeRegion}.png";
-
-            return Path.Combine(outputDirectory, fileName);
-        }
     }
 }

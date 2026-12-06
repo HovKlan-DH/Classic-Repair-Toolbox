@@ -24,8 +24,13 @@ namespace Handlers.DataHandling
         // The memory it was read from, in points - the recording may be a part of it.
         [JsonPropertyName("memoryPoints")] public long MemoryPoints { get; init; }
 
-        // The screen as it was: divisions across, and what each stood for.
+        // The screen as it was: divisions across and down - 0 the 8 of most - and what each stood for.
         [JsonPropertyName("screenDivisions")] public int ScreenDivisions { get; init; }
+
+        [JsonPropertyName("screenDivisionsDown")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int ScreenDivisionsDown { get; init; }
+
         [JsonPropertyName("secondsPerDivision")] public double SecondsPerDivision { get; init; }
         [JsonPropertyName("timeOffset")] public double TimeOffset { get; init; }
         [JsonPropertyName("voltsPerDivision")] public double VoltsPerDivision { get; init; }
@@ -35,6 +40,17 @@ namespace Handlers.DataHandling
         // Null when it was triggered on nothing with a level.
         [JsonPropertyName("triggerLevel")] public double? TriggerLevel { get; init; }
         [JsonPropertyName("triggerSlope")] public string TriggerSlope { get; init; } = string.Empty;
+
+        // The pulse it triggered on, as PulseTrigger writes one ("high>1E-06") - its slope then the pulse's END, where an oscilloscope
+        // triggers - and null for an edge (owner request, 2026-12-04: the trigger type set on the oscilloscope).
+        [JsonPropertyName("triggerPulse")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? TriggerPulse { get; init; }
+
+        // What the oscilloscope's own frequency counter said as it was captured - null where it counted nothing.
+        [JsonPropertyName("counterHertz")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public double? CounterHertz { get; init; }
     }
 
     // ###########################################################################################
@@ -79,6 +95,9 @@ namespace Handlers.DataHandling
         // Whether a board's file name - or a path - names a recording.
         public static bool IsRecording(string? path) =>
             string.Equals(Path.GetExtension(path?.Trim() ?? string.Empty), OscilloscopeRecording.Extension, StringComparison.OrdinalIgnoreCase);
+
+        // Whether a file begins as a recording does - whatever the rest of it is.
+        public static bool BeginsAsOne(ReadOnlySpan<byte> bytes) => bytes.StartsWith(OscilloscopeRecording.Signature);
 
         // ###########################################################################################
         // The recording's bytes - of a header that says what `codes` are; anything else is the caller's mistake.
@@ -201,17 +220,18 @@ namespace Handlers.DataHandling
             double[] numbers =
             [
                 header.SecondsPerPoint, header.FirstPointSeconds, header.VoltsPerCode, header.ZeroCode, header.SecondsPerDivision,
-                header.TimeOffset, header.VoltsPerDivision, header.ChannelOffset, header.TriggerLevel ?? 0
+                header.TimeOffset, header.VoltsPerDivision, header.ChannelOffset, header.TriggerLevel ?? 0, header.CounterHertz ?? 0
             ];
 
             if (!numbers.All(double.IsFinite) ||
                 header.SecondsPerPoint <= 0 || header.VoltsPerCode <= 0 || header.SecondsPerDivision <= 0 || header.VoltsPerDivision <= 0 ||
-                header.ScreenDivisions is < 4 or > 30)
+                header.ScreenDivisions is < 4 or > 30 || header.ScreenDivisionsDown is not 0 and (< 4 or > 30) || header.CounterHertz < 0)
             {
                 return "It says a scale no recording has.";
             }
 
-            return OscilloscopeRecording.IsWord(header.Coupling) && OscilloscopeRecording.IsWord(header.TriggerSlope)
+            return OscilloscopeRecording.IsWord(header.Coupling) && OscilloscopeRecording.IsWord(header.TriggerSlope) &&
+                   (header.TriggerPulse is null || PulseTrigger.TryRead(header.TriggerPulse)?.ToText() == header.TriggerPulse)
                 ? null
                 : "It says a setting no oscilloscope has.";
         }

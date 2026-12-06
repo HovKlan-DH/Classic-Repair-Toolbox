@@ -1,0 +1,240 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:CRT"
+        xmlns:osc="clr-namespace:Handlers.Oscilloscope"
+        x:Class="CRT.BaselineRunWindow"
+        Title="Virtual oscilloscope"
+        Width="1440"
+        Height="900"
+        MinWidth="900"
+        MinHeight="560"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource Bg}"
+        Foreground="{DynamicResource Fg}">
+
+	<!-- ###########################################################################################
+	     THE VIRTUAL OSCILLOSCOPE (owner requests, 2026-12-02: "I want the red dashed part to popout to its own window, so I better
+	     can see this. The live view should be largest", and 2026-12-05: "the controlling should only happen in the "virtual
+	     oscilloscope" window"; BaselineRunWindow.axaml.cs): the pin and what to do now on top, the screen - live, a capture replayed or
+	     a picture taken, its settings and readings in it - as large as the window leaves it with the baseline and its fields beside
+	     it, what is done with a replay under it, the keys along the foot.
+	     ########################################################################################### -->
+	<Window.Styles>
+		<Style Selector="TextBlock.Small">
+			<Setter Property="FontSize" Value="12" />
+			<Setter Property="Opacity" Value="0.8" />
+		</Style>
+		<Style Selector="Border.PictureFrame">
+			<Setter Property="BorderBrush" Value="{DynamicResource Form_Border}" />
+			<Setter Property="BorderThickness" Value="2" />
+			<Setter Property="CornerRadius" Value="4" />
+			<Setter Property="Background" Value="{DynamicResource Card_Bg}" />
+		</Style>
+		<Style Selector="Border.PictureHeader">
+			<Setter Property="Padding" Value="10,5" />
+			<Setter Property="CornerRadius" Value="2,2,0,0" />
+			<Setter Property="Background" Value="{DynamicResource Card_Bg}" />
+			<Setter Property="BorderBrush" Value="{DynamicResource Form_Border}" />
+			<Setter Property="BorderThickness" Value="0,0,0,1" />
+		</Style>
+		<Style Selector="Border.PictureHeader > TextBlock">
+			<Setter Property="Foreground" Value="{DynamicResource Fg}" />
+			<Setter Property="FontSize" Value="14" />
+			<Setter Property="TextTrimming" Value="CharacterEllipsis" />
+		</Style>
+		<Style Selector="Border.PictureFrame.Captured">
+			<Setter Property="BorderBrush" Value="{DynamicResource CaptureAccepted_Border}" />
+		</Style>
+		<Style Selector="Border.PictureHeader.Captured">
+			<Setter Property="Background" Value="{DynamicResource Button_Ok_Bg}" />
+			<Setter Property="BorderBrush" Value="{DynamicResource Button_Ok_Bg}" />
+		</Style>
+		<Style Selector="Border.PictureHeader.Captured > TextBlock">
+			<Setter Property="Foreground" Value="{DynamicResource Button_Ok_Fg}" />
+		</Style>
+		<!-- Over the screen, large: whether it is the oscilloscope live or a baseline as captured (owner request, 2026-12-06: "It must be
+		     more clear when I view "Live view from oscilloscope" and "Captured baseline""). -->
+		<Style Selector="Border#LiveHeader > TextBlock">
+			<Setter Property="FontSize" Value="18" />
+		</Style>
+		<Style Selector="Grid#FactsGrid > TextBlock">
+			<Setter Property="Margin" Value="0,0,0,4" />
+			<Setter Property="TextWrapping" Value="Wrap" />
+		</Style>
+		<!-- What a click on the baseline does, following the pointer over it: drawn in the window, taking no click. -->
+		<Style Selector="Border#PictureHint">
+			<Setter Property="Background" Value="{DynamicResource Card_Bg}" />
+			<Setter Property="BorderBrush" Value="{DynamicResource Form_Border}" />
+			<Setter Property="BorderThickness" Value="1" />
+			<Setter Property="CornerRadius" Value="3" />
+			<Setter Property="Padding" Value="6,2" />
+		</Style>
+	</Window.Styles>
+
+	<Grid x:Name="RootGrid">
+		<Grid Margin="16,12" RowDefinitions="Auto,Auto,*,Auto">
+
+			<!-- The pin, how far the run is, from pin to pin, and the run started and stopped. -->
+			<Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+				<StackPanel Grid.Column="0" Spacing="2">
+					<TextBlock x:Name="CurrentText" FontSize="28" TextTrimming="CharacterEllipsis" />
+					<TextBlock x:Name="CurrentDetails" TextTrimming="CharacterEllipsis" />
+					<WrapPanel ItemSpacing="24" LineSpacing="2">
+						<TextBlock x:Name="ProgressText" />
+						<TextBlock x:Name="NextText" />
+					</WrapPanel>
+				</StackPanel>
+				<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0" VerticalAlignment="Top">
+					<!-- "CAPTURE AS", HERE AND NOWHERE ELSE (owner request, 2026-12-06: "it can manage to capture both a static image, but also a
+					     deep capture, so it needs to be selectable inside the virtual oscilloscope window, and then its output depends on that";
+					     asked, "Only in the virtual oscilloscope"): "Image capture" first, "Deep capture" greyed out where the model offers none.
+					     Set apart from the buttons that capture. -->
+					<TextBlock x:Name="CaptureAsText" FontWeight="SemiBold" VerticalAlignment="Center" />
+					<StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+						<Button x:Name="ImageModeButton"
+								Classes="Segment First"
+								ToolTip.Tip="Capture the oscilloscope's screen as a picture, and how it is set" />
+						<Button x:Name="DeepModeButton"
+								Classes="Segment Last"
+								ToolTip.ShowOnDisabled="True" />
+					</StackPanel>
+					<!-- Green: a capture is put in at once - the pin's baseline in the draft, or a capture of the collection; its tooltip
+					     says which (BaselineCaptureWindow.ShowButtons). -->
+					<Button x:Name="CaptureButton"
+							Classes="Accept"
+							Content="{x:Static osc:VirtualScopeWording.Capture}" />
+					<Button x:Name="PreviousButton" Content="Previous pin" ToolTip.Tip="The pin before it - among the checked pins while any are (Left)" />
+					<Button x:Name="NextButton" Content="Next pin" ToolTip.Tip="The pin after it - among the checked pins while any are (Right)" />
+					<!-- Shown while it goes round the pins, started on the "Capture from oscilloscope pin-by-pin" page. -->
+					<Button x:Name="RunButton"
+							ToolTip.Tip="Stop going round the pins - what was captured stays in your draft, and so does this window (Escape)" />
+				</StackPanel>
+			</Grid>
+
+			<!-- What to do now, large: the eyes are on the board. Always there and as high, so the screen under it keeps its size. -->
+			<Border Grid.Row="1" Classes="Notice" Margin="0,0,0,10" MinHeight="54">
+				<Grid ColumnDefinitions="Auto,*,Auto">
+					<TextBlock Grid.Column="0" Classes="NoticeIcon" Text="&#xf05a;" />
+					<TextBlock x:Name="IdleText" Grid.Column="1" Classes="NoticeText" FontSize="22" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+					<TextBlock x:Name="SaidText" Grid.Column="1" Classes="NoticeText" FontSize="22" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+					<Button x:Name="CancelDeepButton"
+							Grid.Column="2"
+							Margin="6,0,0,0"
+							VerticalAlignment="Center"
+							Content="Cancel capture"
+							ToolTip.Tip="Stop this capture - the oscilloscope is put back as it was (Escape)" />
+				</Grid>
+			</Border>
+
+			<!-- The screen, as large as the window leaves it - beside it the baseline it is compared with, and its fields. -->
+			<Grid Grid.Row="2">
+				<Grid.ColumnDefinitions>
+					<ColumnDefinition Width="4*" />
+					<ColumnDefinition Width="14" />
+					<ColumnDefinition Width="*" MinWidth="200" MaxWidth="340" />
+				</Grid.ColumnDefinitions>
+				<DockPanel Grid.Column="0">
+					<!-- What is done with a replay. Always as high, so the screen keeps its size. -->
+					<Grid DockPanel.Dock="Bottom" Height="34" Margin="0,8,0,0" ColumnDefinitions="Auto,12,*,12,Auto">
+						<StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+							<Button x:Name="SetThumbnailButton" Classes="Accept" Content="Set view as baseline" />
+							<Button x:Name="AsCapturedButton" Content="As captured" />
+							<Button x:Name="PauseReplayButton" Content="Pause" MinWidth="70" HorizontalContentAlignment="Center" />
+							<Button x:Name="ShowLiveButton" Content="Show live" />
+						</StackPanel>
+						<!-- How a replay is played - no readings here: they are the screen's own, under its graph (owner request, 2026-12-06:
+						     "Remove the "Frequency" and "duty" texts next to the "Show capture" button"). -->
+						<StackPanel Grid.Column="2" VerticalAlignment="Center">
+							<TextBlock x:Name="ScreenLineText" Classes="Small" TextTrimming="CharacterEllipsis" />
+							<TextBlock x:Name="ReplayHintText" Classes="Small" TextTrimming="CharacterEllipsis" />
+						</StackPanel>
+						<local:PulsePicker x:Name="PulsePicker" Grid.Column="4" VerticalAlignment="Center" />
+					</Grid>
+					<Border x:Name="LiveFrame" Classes="PictureFrame">
+						<DockPanel>
+							<Border x:Name="LiveHeader" Classes="PictureHeader" DockPanel.Dock="Top">
+								<TextBlock x:Name="LiveHeaderText" />
+							</Border>
+							<Panel Margin="6">
+								<local:VirtualScopeView x:Name="ScreenView" />
+								<!-- An image capture, or the pin's picture where there is no live screen (CaptureScreen.Picture). -->
+								<Image x:Name="PictureImage" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" IsVisible="False" />
+								<TextBlock x:Name="NoScreenText" Classes="Small" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False" />
+							</Panel>
+						</DockPanel>
+					</Border>
+				</DockPanel>
+				<!-- The pin's current and active baseline, and its fields - scrolled together on a low window. -->
+				<ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+					<StackPanel Spacing="8">
+						<!-- ONE picture, the baseline as the draft has it now - "Set view as baseline" draws it anew (owner request, 2026-12-04: "I always
+						     only want to see ONE previous baseline"). Pointed at, its recording replays in it; clicked, on the screen. -->
+						<Border x:Name="BaselineFrame" Classes="PictureFrame" Margin="0,0,0,2">
+							<DockPanel>
+								<Border x:Name="BaselineHeader" Classes="PictureHeader" DockPanel.Dock="Top">
+									<TextBlock x:Name="BaselineHeaderText" TextWrapping="Wrap" />
+								</Border>
+								<Panel x:Name="BaselinePicture" Margin="6" MinHeight="60" Background="Transparent" Cursor="Hand">
+									<Image x:Name="BaselineImage" Stretch="Uniform" MaxHeight="260" RenderOptions.BitmapInterpolationMode="HighQuality" />
+									<local:RecordingHoverReplay x:Name="BaselineHover" />
+								</Panel>
+							</DockPanel>
+						</Border>
+						<TextBlock x:Name="ProblemText" Foreground="{DynamicResource Text_Warning_Fg}" TextWrapping="Wrap" IsVisible="False" />
+						<Grid x:Name="FactsGrid" ColumnDefinitions="Auto,12,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" />
+					</StackPanel>
+				</ScrollViewer>
+			</Grid>
+
+			<!-- The keys, here alone (owner request, 2026-12-05: "do move the visible UI controls to this window") - in the owner's words, the
+			     key bold (owner request, 2026-12-06; ComponentPaneWording.RunKeys) - and "Learn more" on them: the Wiki's page of the keys,
+			     which the component info window's "Numpad controls oscilloscope" opened until 2026-12-06. -->
+			<DockPanel Grid.Row="3"
+					   Margin="0,10,0,0">
+				<Border DockPanel.Dock="Top"
+						Height="1"
+						Margin="0,0,0,8"
+						Background="{DynamicResource Form_Border}" />
+				<Button x:Name="KeysHelpButton"
+						DockPanel.Dock="Right"
+						Classes="LearnMore"
+						Margin="12,0,0,0"
+						VerticalAlignment="Top"
+						ToolTip.Tip="Opens the &quot;Controlling oscilloscope with keyboard&quot; page of CRT's Wiki in your web browser"
+						Click="OnKeysHelpClick">
+					<TextBlock Text="Learn more"
+							   FontSize="12"
+							   TextDecorations="Underline" />
+				</Button>
+				<ItemsControl x:Name="KeysList">
+					<ItemsControl.ItemsPanel>
+						<ItemsPanelTemplate>
+							<WrapPanel ItemSpacing="24" LineSpacing="4" />
+						</ItemsPanelTemplate>
+					</ItemsControl.ItemsPanel>
+					<ItemsControl.ItemTemplate>
+						<DataTemplate x:DataType="local:BaselineCaptureKey">
+							<TextBlock FontSize="12">
+								<Run Text="{Binding Keys}" FontWeight="Bold" />
+								<Run Text=": " />
+								<Run Text="{Binding What}" />
+							</TextBlock>
+						</DataTemplate>
+					</ItemsControl.ItemTemplate>
+				</ItemsControl>
+			</DockPanel>
+		</Grid>
+
+		<!-- What a click on the baseline does, following the pointer over it - in the window, never a tooltip (a tooltip's own window
+		     under the pointer takes the next click), and taking no click itself. -->
+		<Canvas x:Name="HintLayer" IsHitTestVisible="False">
+			<Border x:Name="PictureHint" IsVisible="False">
+				<TextBlock x:Name="PictureHintText" FontSize="12" />
+			</Border>
+		</Canvas>
+
+		<!-- Setting the oscilloscope for a pin, taking its screen and putting a capture into the draft are waits the contributor watches
+		     here, where every capture is taken (BusyOverlay). -->
+		<local:BusyOverlay />
+	</Grid>
+</Window>

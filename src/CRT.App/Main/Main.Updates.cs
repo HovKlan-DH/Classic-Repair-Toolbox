@@ -419,11 +419,13 @@ namespace CRT
         // ###########################################################################################
         // Once the download is in, right before the restart: what quitting lets go of on its way out (code
         // review, 2026-11-01). The restart exits without a Closing event, so a draft only looked at came
-        // back after the update as a draft of the contributor's. Not earlier: a download that fails leaves
-        // CRT running on that draft. Nothing here may stop the update, so a failure is only logged.
+        // back after the update as a draft of the contributor's - and a round of deep captures left the
+        // oscilloscope's memory deep (2026-12-06; PutOscilloscopeBackAsync). Not earlier: a download that
+        // fails leaves CRT running on them. Nothing here may stop the update, so a failure is only logged.
         // ###########################################################################################
-        private Task BeforeUpdateRestartAsync() =>
-            Dispatcher.UIThread.InvokeAsync(() =>
+        private Task BeforeUpdateRestartAsync()
+        {
+            Func<Task> beforeRestart = async () =>
             {
                 try
                 {
@@ -433,7 +435,19 @@ namespace CRT
                 {
                     Logger.Warning($"A draft only looked at could not be let go of before the restart - [{ex.Message}]");
                 }
-            }).GetTask();
+
+                try
+                {
+                    await this.PutOscilloscopeBackAsync();
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warning($"The oscilloscope could not be put back before the restart - [{ex.Message}]");
+                }
+            };
+
+            return Dispatcher.UIThread.InvokeAsync(beforeRestart);
+        }
 
         internal async Task InstallPendingUpdateAsync()
         {

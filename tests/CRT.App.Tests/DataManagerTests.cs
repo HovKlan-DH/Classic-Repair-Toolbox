@@ -318,6 +318,44 @@ public sealed class DataManagerTests : IDisposable
         Assert.Empty(written.Boards);
     }
 
+    // ###########################################################################################
+    // NO COMMAND IS CRT'S OWN (owner decision, 2026-12-04: "do not use any builtin commands" - asked how far, "Every command"): a model of
+    // the user's own read as Rigol DS that has none of the commands CRT 4.1 added gets Rigol's written into its empty values at launch,
+    // once, and the file written with them - where the user sees and changes them. A model read otherwise, or one with any of those
+    // commands typed, is left as it is; a command typed is kept.
+    // ###########################################################################################
+    [Fact]
+    public void An_own_model_read_as_Rigol_DS_gets_Rigols_commands_written_in_once_at_launch()
+    {
+        MainDocument.OscilloscopeRow rigol = Oscilloscope("Rigol", "DS2202A");
+        rigol.WaveformReading = Handlers.Oscilloscope.WaveformFamilies.RigolDs;
+        MainDocument.OscilloscopeRow typedOne = Oscilloscope("Rigol", "DS1104Z");
+        typedOne.WaveformReading = Handlers.Oscilloscope.WaveformFamilies.RigolDs;
+        typedOne.QueryMemoryDepth = ":MY:DEPTH?";
+        MainDocument.OscilloscopeRow other = Oscilloscope("Voltcraft", "DOV702");
+
+        this.LoadWithOwnModels([], rigol, typedOne, other);
+
+        MainDocument.OscilloscopeRow[] written = DataTreeJson.ReadMain(File.ReadAllText(this.OwnModelsFile)).Oscilloscopes.ToArray();
+        Assert.Equal(written.Select(model => model.SeriesOrModel), DataManager.OwnScopeModels.Select(model => model.SeriesOrModel));
+
+        MainDocument.OscilloscopeRow filled = written[0];
+        Assert.Equal(":ACQuire:MDEPth?", filled.QueryMemoryDepth);
+        Assert.Equal(":TRIGger:MODE EDGE;:TRIGger:EDGe:SLOPe POSitive", filled.TriggerRisingEdge);
+        Assert.Equal(":SYST:ERR?", filled.DrainErrorQueue);
+        Assert.Equal(":ACQuire:MDEPth?", DataManager.OwnScopeModels[0].QueryMemoryDepth);
+
+        Assert.Equal(":MY:DEPTH?", written[1].QueryMemoryDepth);
+        Assert.True(string.IsNullOrEmpty(written[1].QuerySampleRate));
+        Assert.True(string.IsNullOrEmpty(written[2].QueryMemoryDepth));
+
+        // The next launch finds it filled, and writes nothing.
+        DateTime before = File.GetLastWriteTimeUtc(this.OwnModelsFile);
+        File.SetLastWriteTimeUtc(this.OwnModelsFile, before.AddMinutes(-5));
+        DataManager.LoadFrom(this.thisWorkspace.Root, MainFiles.Write(this.thisWorkspace.Root, [AnyBoard], []), this.OwnModelsFile);
+        Assert.Equal(before.AddMinutes(-5), File.GetLastWriteTimeUtc(this.OwnModelsFile));
+    }
+
     // Saves follow each other and the file ends with the latest list, whichever finishes last.
     [Fact]
     public async Task Saves_one_after_another_leave_the_latest_list_in_the_file()

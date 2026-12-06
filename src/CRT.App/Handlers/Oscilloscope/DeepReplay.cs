@@ -1,18 +1,21 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Handlers.DataHandling;
 
 namespace Handlers.Oscilloscope
 {
-    // Why a deep capture's replay stands still: it plays, or nothing at the trigger level, or nothing crosses it, or the
-    // screen is as wide as the recording or wider, or moved so far from the trigger that no screen lies inside it.
+    // Why a deep capture's replay stands still: it plays, or nothing at the trigger level, or nothing crosses it, or no pulse is as long or as
+    // short as asked, or the screen is as wide as the recording or wider, or every trigger is too near the recording's ends for a whole screen
+    // round it.
     public enum DeepReplayStill
     {
         Plays,
         NoTriggerLevel,
         NothingCrosses,
+        NoSuchPulse,
         WholeOnScreen,
-        OutsideRecording,
+        TooNearTheEnds,
     }
 
     // ###########################################################################################
@@ -46,12 +49,15 @@ namespace Handlers.Oscilloscope
     // GIF", and of "Snapshots": "I want to see more when I zoom out with T/DIV" - "Do it for deep memory"). The capture is
     // ONE continuous recording, so an oscilloscope triggering on it again and again is played back: every place the trace
     // crosses the trigger level in the trigger's direction is a trigger (CrossingsAt), and a frame is the screen around one
-    // of them - the replay's own time and volts per division and trigger level (ReplayView), so the dials act on it as on a
+    // of them - in its middle, or as far from it as the view was zoomed where the pointer was (ReplayView.TimeOffset) - the replay's own
+    // time and volts per division, trigger level and edge (ReplayView), so the dials act on it as on a
     // live oscilloscope: a longer time per division shows more of the recording, a trigger level turned triggers elsewhere.
     //
     //   - A crossing is a trigger only once the trace has been HysteresisDivisions on the other side of the level since the
     //     one before, as an oscilloscope's trigger ignores the noise on an edge; it is placed between the two points either
     //     side of the level, so a trace zoomed in to a few points a division jitters no more than the oscilloscope's own.
+    //   - A PULSE'S TRIGGER (PulseTrigger; owner request, 2026-12-03) is its end: high pulses from a rising edge to the falling one after it,
+    //     low ones the other way round, those as long or as short as asked.
     //   - A frame needs its whole screen inside the recording - so a screen as wide as the recording, or wider, stands still,
     //     the whole recording on it.
     //   - At most MostFrames frames, spread evenly over the triggers there are: played FramesPerSecond a second, the loop
@@ -70,21 +76,42 @@ namespace Handlers.Oscilloscope
         public const double HysteresisDivisions = 0.3;
         private const int LevelsKept = 8;
 
-        private readonly Dictionary<double, double[]> thisCrossings = new();
-        private readonly Queue<double> thisLevelsKept = new();
+        private readonly Dictionary<(double Level, string Edge), double[]> thisCrossings = new();
+        private readonly Queue<(double Level, string Edge)> thisLevelsKept = new();
+        private readonly Lazy<double?> thisFrequency;
+        private readonly Lazy<double?> thisDuty;
+
+        // The points measured for where the middle of its swing is.
+        private const long PointsForLevels = 20_000;
 
         public DeepReplay(DeepTrace trace)
         {
             this.Trace = trace;
+            this.thisFrequency = new Lazy<double?>(() =>
+                trace.MeasureBetween(0, trace.Count, PointsForLevels) is { IsSteady: false } measured ? PinReadingWords.FrequencyOf(trace, measured) : null);
+            this.thisDuty = new Lazy<double?>(() => CycleDuty.Of(trace));
         }
 
         public DeepTrace Trace { get; }
 
+        // ###########################################################################################
+        // The frequency of a regular clock, OF THE WHOLE RECORDING, or the oscilloscope's own counter's - so it is the same on every frame (owner report, 2026-12-03: "it is stable on
+        // scope and always show same number, but when I have captured the data ... it can vary a little"; a screen's few periods, each
+        // edge of them a point or two off, were measured frame by frame). Null for anything that is no clock.
+        // ###########################################################################################
+        public double? Frequency => this.thisFrequency.Value;
+
+        // ###########################################################################################
+        // Its duty cycle, OF THE WHOLE RECORDING as its frequency (CycleDuty; owner request, 2026-12-04: "Isn't "Duty" more for the general
+        // picture, and not one-frame?") - the same on every frame. Null for a steady trace, or fewer than two rising edges.
+        // ###########################################################################################
+        public double? Duty => this.thisDuty.Value;
+
         public static TimeSpan FrameEvery => TimeSpan.FromSeconds(1.0 / FramesPerSecond);
 
         // ###########################################################################################
-        // The frames for `view`: the triggers at its level whose screen - at its time per division, moved by its offset -
-        // lies inside the recording, thinned out evenly to MostFrames.
+        // The frames for `view`: the triggers at its level whose screen - at its time per division and offset - lies inside the recording, thinned
+        // out evenly to MostFrames.
         // ###########################################################################################
         public DeepReplayFrames FramesFor(ReplayView view)
         {
@@ -93,10 +120,11 @@ namespace Handlers.Oscilloscope
                 return DeepReplayFrames.StillFor(DeepReplayStill.NoTriggerLevel);
             }
 
-            double[] crossings = this.CrossingsAt(level);
+            double[] crossings = this.TriggersOf(view);
             if (crossings.Length == 0)
             {
-                return DeepReplayFrames.StillFor(DeepReplayStill.NothingCrosses);
+                return DeepReplayFrames.StillFor(
+                    view.Pulse is not null && this.CrossingsAt(level, TriggerEdges.Rising).Length > 0 ? DeepReplayStill.NoSuchPulse : DeepReplayStill.NothingCrosses);
             }
 
             double half = view.SecondsPerDivision * this.Trace.ScreenDivisions / 2;
@@ -107,12 +135,13 @@ namespace Handlers.Oscilloscope
                 return DeepReplayFrames.StillFor(DeepReplayStill.WholeOnScreen);
             }
 
-            int from = DeepReplay.FirstAtOrAfter(crossings, first - view.TimeOffset + half);
-            int to = DeepReplay.FirstAtOrAfter(crossings, Math.BitIncrement(last - view.TimeOffset - half));
+            // The screen's middle is the view's TimeOffset from its trigger.
+            int from = DeepReplay.FirstAtOrAfter(crossings, first + half - view.TimeOffset);
+            int to = DeepReplay.FirstAtOrAfter(crossings, Math.BitIncrement(last - half - view.TimeOffset));
             int triggers = to - from;
             if (triggers <= 0)
             {
-                return DeepReplayFrames.StillFor(DeepReplayStill.OutsideRecording);
+                return DeepReplayFrames.StillFor(DeepReplayStill.TooNearTheEnds);
             }
 
             int count = Math.Min(triggers, MostFrames);
@@ -126,22 +155,56 @@ namespace Handlers.Oscilloscope
             return frames with { Start = frames.NearestTo(0) };
         }
 
-        // The crossings at `level` in the capture's trigger direction, in seconds from its trigger - worked out once a level.
-        public double[] CrossingsAt(double level)
+        // The triggers of `view`, in seconds from the capture's own: its edges, or the ends of the pulses it takes.
+        public double[] TriggersOf(ReplayView view) =>
+            view.TriggerLevel is not double level ? []
+            : view.Pulse is not { } pulse ? this.CrossingsAt(level, view.TriggerSlope)
+            : this.PulsesAt(level, pulse.High).Where(each => pulse.Takes(each.Width)).Select(each => each.End).ToArray();
+
+        // The pulse a replay's pulse trigger begins as: the shortest high ones - the glitches, where there are any - or low ones.
+        public PulseTrigger PulseToStartWith(double level, bool high) =>
+            new(high, false, PulseTrigger.Over(this.PulsesAt(level, high).Select(each => each.Width).DefaultIfEmpty(1e-6).Min()));
+
+        // Every pulse at `level`: its end and its width - from an edge to the next one back.
+        private IEnumerable<(double End, double Width)> PulsesAt(double level, bool high)
         {
-            if (this.thisCrossings.TryGetValue(level, out double[]? kept))
+            double[] starts = this.CrossingsAt(level, high ? TriggerEdges.Rising : TriggerEdges.Falling);
+            double[] ends = this.CrossingsAt(level, high ? TriggerEdges.Falling : TriggerEdges.Rising);
+            int start = 0;
+
+            for (int end = 0; end < ends.Length; end++)
+            {
+                // The last start before this end - there is none where the recording began inside the pulse, or it had no edge back.
+                int latest = -1;
+
+                while (start < starts.Length && starts[start] < ends[end])
+                {
+                    latest = start++;
+                }
+
+                if (latest >= 0)
+                {
+                    yield return (ends[end], ends[end] - starts[latest]);
+                }
+            }
+        }
+
+        // The crossings at `level` in `edge`'s direction, in seconds from the capture's trigger - worked out once.
+        public double[] CrossingsAt(double level, string edge)
+        {
+            if (this.thisCrossings.TryGetValue((level, edge), out double[]? kept))
             {
                 return kept;
             }
 
-            double[] crossings = DeepReplay.CrossingsOf(this.Trace, level, this.Trace.Settings.TriggerSlope);
+            double[] crossings = DeepReplay.CrossingsOf(this.Trace, level, edge);
             if (this.thisLevelsKept.Count == LevelsKept)
             {
                 this.thisCrossings.Remove(this.thisLevelsKept.Dequeue());
             }
 
-            this.thisCrossings[level] = crossings;
-            this.thisLevelsKept.Enqueue(level);
+            this.thisCrossings[(level, edge)] = crossings;
+            this.thisLevelsKept.Enqueue((level, edge));
             return crossings;
         }
 
@@ -158,9 +221,9 @@ namespace Handlers.Oscilloscope
                 return [];
             }
 
-            string direction = slope.Trim().ToUpperInvariant();
-            bool rising = direction is not ("NEG" or "NEGATIVE");
-            bool falling = direction is "NEG" or "NEGATIVE" or "RFAL";
+            string edge = TriggerEdges.Of(slope);
+            bool rising = edge != TriggerEdges.Falling;
+            bool falling = edge is TriggerEdges.Falling or TriggerEdges.Either;
 
             // The level and the hysteresis as codes, as the points are kept.
             double threshold = level / preamble.YIncrement + preamble.YOrigin + preamble.YReference;

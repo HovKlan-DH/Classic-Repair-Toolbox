@@ -162,6 +162,8 @@ namespace CRT
             // Where "Capture from oscilloscope pin-by-pin"'s window was left (owner request, 2026-11-20: "remember size and position").
             this.ComponentPane.CaptureWindowPlace = () => UserSettings.BaselineCaptureWindowPlace;
             this.ComponentPane.RememberCaptureWindowPlace = UserSettings.SaveBaselineCaptureWindowPlace;
+            this.ComponentPane.RunWindowPlace = () => UserSettings.BaselineRunWindowPlace;
+            this.ComponentPane.RememberRunWindowPlace = UserSettings.SaveBaselineRunWindowPlace;
 
             // The widths dragged on the tab, kept per board (TabDrafts.Splitters.cs, 2026-10-29).
             this.NavWidthFor = UserSettings.ContributeNavWidthFor;

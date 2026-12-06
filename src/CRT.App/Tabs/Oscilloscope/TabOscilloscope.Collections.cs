@@ -119,26 +119,44 @@ namespace CRT
                 : null;
 
         // ###########################################################################################
-        // "Communication log", "Collections" or "Deep capture test".
+        // A screen of the strip over the right side - "Edit my model" (there only while the editor is open), "Test results",
+        // "Communication log" or "Collections" - each taking all its height (owner request, 2026-12-05: "When doing an "Edit my
+        // model" I want this as its own seperate tab"; the editor stood above the log until then).
         // ###########################################################################################
         private void OnOutputTabClick(object? sender, RoutedEventArgs e) =>
             this.ShowOutputTab(
-                ReferenceEquals(sender, this.CollectionsTabButton) ? OscilloscopeScreen.Collections
-                : ReferenceEquals(sender, this.DeepCaptureTestTabButton) ? OscilloscopeScreen.DeepCaptureTest
+                ReferenceEquals(sender, this.ModelEditorTabButton) ? OscilloscopeScreen.ModelEditor
+                : ReferenceEquals(sender, this.TestResultsTabButton) ? OscilloscopeScreen.TestResults
+                : ReferenceEquals(sender, this.CollectionsTabButton) ? OscilloscopeScreen.Collections
                 : OscilloscopeScreen.CommunicationLog);
 
         internal void ShowOutputTab(OscilloscopeScreen screen)
         {
-            this.OutputTextBox.IsVisible = screen == OscilloscopeScreen.CommunicationLog;
+            // The editor's screen only while it is open - its tab is there only then.
+            if (screen == OscilloscopeScreen.ModelEditor && !this.ModelEditorTabButton.IsVisible)
+            {
+                screen = OscilloscopeScreen.CommunicationLog;
+            }
+
+            this.ModelEditorBorder.IsVisible = screen == OscilloscopeScreen.ModelEditor;
+            this.TestResultsPanel.IsVisible = screen == OscilloscopeScreen.TestResults;
+            this.CommunicationLogPanel.IsVisible = screen == OscilloscopeScreen.CommunicationLog;
             this.CollectionsPanel.IsVisible = screen == OscilloscopeScreen.Collections;
-            this.DeepTestPanel.IsVisible = screen == OscilloscopeScreen.DeepCaptureTest;
+            this.ModelEditorTabButton.Classes.Set("Selected", screen == OscilloscopeScreen.ModelEditor);
+            this.TestResultsTabButton.Classes.Set("Selected", screen == OscilloscopeScreen.TestResults);
             this.CommunicationLogTabButton.Classes.Set("Selected", screen == OscilloscopeScreen.CommunicationLog);
             this.CollectionsTabButton.Classes.Set("Selected", screen == OscilloscopeScreen.Collections);
-            this.DeepCaptureTestTabButton.Classes.Set("Selected", screen == OscilloscopeScreen.DeepCaptureTest);
 
             if (screen == OscilloscopeScreen.Collections)
                 this.ShowCollections();
         }
+
+        // The screen of the strip shown now.
+        internal OscilloscopeScreen ScreenShown =>
+            this.ModelEditorBorder.IsVisible ? OscilloscopeScreen.ModelEditor
+            : this.TestResultsPanel.IsVisible ? OscilloscopeScreen.TestResults
+            : this.CollectionsPanel.IsVisible ? OscilloscopeScreen.Collections
+            : OscilloscopeScreen.CommunicationLog;
 
         // ###########################################################################################
         // The collections as they are now - the rows and the words over them.

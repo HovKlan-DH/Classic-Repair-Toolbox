@@ -81,9 +81,7 @@ namespace CRT
             // typing pause or the box left. (The keys pick no row of these lists - Down highlights none - so Enter only closes one,
             // committing once.)
             // ###########################################################################################
-            if (e is FocusChangedEventArgs { NewFocusedElement: Visual to } && e.Source is Visual from &&
-                ((ComponentPane.AutoCompleteBoxOf(from) is { } box && ComponentPane.IsInBox(box, to)) ||
-                 (ComponentPane.AutoCompleteBoxOf(to) is { } into && ComponentPane.IsInBox(into, from))))
+            if (ComponentPane.IsWithinOneBox(e))
             {
                 return;
             }
@@ -157,8 +155,14 @@ namespace CRT
             }
         }
 
+        // A focus going between a box and its own list (`e` a LostFocus) - no box left.
+        internal static bool IsWithinOneBox(RoutedEventArgs e) =>
+            e is FocusChangedEventArgs { NewFocusedElement: Visual to } && e.Source is Visual from &&
+            ((ComponentPane.AutoCompleteBoxOf(from) is { } box && ComponentPane.IsInBox(box, to)) ||
+             (ComponentPane.AutoCompleteBoxOf(to) is { } into && ComponentPane.IsInBox(into, from)));
+
         // The AutoCompleteBox `element` stands in - its text box, or the box itself - null for any other.
-        private static AutoCompleteBox? AutoCompleteBoxOf(object? element) =>
+        internal static AutoCompleteBox? AutoCompleteBoxOf(object? element) =>
             element is Visual visual ? visual as AutoCompleteBox ?? visual.FindAncestorOfType<AutoCompleteBox>() : null;
     }
 }

@@ -65,13 +65,15 @@ namespace Handlers.Oscilloscope
         }
 
         // ###########################################################################################
-        // THE BASELINE A CAPTURE MAKES - ONE RULE for what "Capture from oscilloscope pin-by-pin" shows before it is accepted and what
-        // the pane puts into the draft once it is (code review, 2026-11-21: the window showed a new pin's baseline as "All regions",
-        // and the pane put it in the region shown). `baseline` as the pane holds it, with the image `file` and what the oscilloscope
+        // THE BASELINE A CAPTURE MAKES - ONE RULE for what "Capture from oscilloscope pin-by-pin" shows of a pin and what the pane puts
+        // into the draft as it is captured (code review, 2026-11-21: the window showed a new pin's baseline as "All regions", and the
+        // pane put it in the region shown). `baseline` as the pane holds it, with the image `file` and what the oscilloscope
         // said it is set to - a setting it did not say keeping the baseline's - or, with none, a new baseline of `pin` named `signal`,
         // measured in `machineState`, in `region` (where a new baseline goes: the region shown on a board with regions, else all).
         // A deep capture gives `recording` in place of an image: its picture is drawn from that - and `reading`, what the pin reads
-        // as, where the baseline has no expected reading: one typed is never replaced (owner decisions, 2026-12-01).
+        // as, where the baseline has no expected reading: one typed is never replaced (owner decisions, 2026-12-01) but by a clock's
+        // frequency (owner request, 2026-12-03) - and the
+        // `thumbnailView` chosen for its picture before it was accepted, "" as captured.
         // ###########################################################################################
         public static ComponentImageEntry Captured(
             ComponentImageEntry? baseline,
@@ -82,7 +84,8 @@ namespace Handlers.Oscilloscope
             string machineState,
             string region,
             string? recording = null,
-            string? reading = null)
+            string? reading = null,
+            string thumbnailView = "")
         {
             ArgumentNullException.ThrowIfNull(settings);
 
@@ -100,12 +103,13 @@ namespace Handlers.Oscilloscope
                 BaselineSettingWords.VoltsDiv(settings.VoltsDivVolts) ?? from.VoltsDiv,
                 BaselineSettingWords.TriggerLevel(settings.TriggerLevelVolts) ?? from.TriggerLevelVolts);
 
-            if (!string.IsNullOrWhiteSpace(reading) && string.IsNullOrWhiteSpace(captured.ExpectedOscilloscopeReading))
+            if (!string.IsNullOrWhiteSpace(reading) &&
+                (string.IsNullOrWhiteSpace(captured.ExpectedOscilloscopeReading) || PinReadingWords.IsFrequency(reading)))
             {
                 captured = captured.WithExpectedReading(reading.Trim());
             }
 
-            return recording is null ? captured : captured.WithRecording(recording);
+            return recording is null ? captured : captured.WithRecording(recording).WithThumbnailView(thumbnailView);
         }
     }
 

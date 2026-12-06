@@ -19,11 +19,9 @@ public sealed class TabOscilloscopeDeepBaselinesTests : IDisposable
         MainDocument.OscilloscopeRow deep = Model("DS2000A");
         deep.WaveformReading = "Rigol DS";
         deep.MemoryDepths = "14k,140k,1.4M";
-        deep.ScreenDivisions = "14";
         deep.FastestSampleRate = "2GSa/s";
         deep.PointsPerRead = "250k";
-        deep.ReadSpeed = "200KB/s";
-        deep.ForceTrigger = ":TFORce";
+        deep = RigolDsCommands.Filled(deep);
 
         string main = MainFiles.Write(
             this.thisWorkspace.Root,
@@ -31,7 +29,13 @@ public sealed class TabOscilloscopeDeepBaselinesTests : IDisposable
             [deep, Model("DS1000Z")]);
 
         DataManager.LoadFrom(this.thisWorkspace.Root, main, this.thisWorkspace.Path_("own-oscilloscopes.json"));
+
+        // "Test deep capture" passed on it as it is - what offers a deep capture, with what it measured (2026-12-05).
+        UserSettings.SetDeepCaptureTestPassed("Rigol", "DS2000A", DeepCaptureTestPass.Of(deep, Measured, DateTime.UtcNow));
     }
+
+    // What "Test deep capture" measured on the owner's DS2202A.
+    private static readonly DeepCaptureMeasured Measured = new(14, 200_000);
 
     public void Dispose()
     {
@@ -48,9 +52,15 @@ public sealed class TabOscilloscopeDeepBaselinesTests : IDisposable
         Identify = "*IDN?",
         TimeDivList = "1ms,2ms",
         VoltsDivList = "1V,2V",
+        OperationComplete = "*OPC?",
+        DrainErrorQueue = ":SYSTem:ERRor?",
+        SetTimeDiv = ":TIMebase:SCALe {0}",
+        SetVoltsDiv = ":CHANnel1:SCALe {0}",
+        SetTriggerLevel = ":TRIGger:EDGe:LEVel {0}",
     };
 
-    private static (TabOscilloscope Tab, IBaselineScope Scope, List<CaptureBeep> Beeps) Connected(IScopeClient client, string model = "DS2000A")
+    private static (TabOscilloscope Tab, IBaselineScope Scope, List<CaptureBeep> Beeps) Connected(
+        IScopeClient client, string model = "DS2000A", bool autoConnect = false)
     {
         var tab = new TabOscilloscope();
         var beeps = new List<CaptureBeep>();
@@ -59,27 +69,47 @@ public sealed class TabOscilloscopeDeepBaselinesTests : IDisposable
         tab.HostTextBox.Text = "192.0.2.10";
         tab.PortTextBox.Text = "5555";
         Dispatcher.UIThread.RunJobs();
-        tab.UseConnectedClientForTests(client);
-        tab.UseAdministrator(true);
+        tab.UseConnectedClientForTests(client, autoConnect);
         tab.BeepOverrideForTests = beeps.Add;
         return (tab, tab, beeps);
     }
 
-    // Owner decision, 2026-12-02: the administrator's alone, and only for a model whose values CRT can read.
+    // For everybody since 2026-12-03 - and only for a model whose values CRT can read, with what the test measured.
     [Fact]
-    public void Deep_capture_is_offered_to_the_administrator_for_a_model_CRT_can_read()
+    public void Deep_capture_is_offered_for_a_model_CRT_can_read()
     {
         UiTest.Run(() =>
         {
-            (TabOscilloscope tab, IBaselineScope scope, _) = Connected(new SimulatedRigol());
+            (_, IBaselineScope scope, _) = Connected(new SimulatedRigol());
 
             Assert.Equal(1_400_000, scope.DeepCapture!.PinDepth);
+            Assert.Equal((14, 200_000d), (scope.DeepCapture.ScreenDivisions, scope.DeepCapture.ReadBytesPerSecond));
             Assert.Equal("DS2000A", scope.Model!.SeriesOrModel);
 
-            tab.UseAdministrator(false);
-            Assert.Null(scope.DeepCapture);
-
             Assert.Null(Connected(new SimulatedRigol(), "DS1000Z").Scope.DeepCapture);
+        });
+    }
+
+    // ###########################################################################################
+    // ONLY ONCE "Test deep capture" PASSED ON THE MODEL AS IT IS (owner request, 2026-12-05: "the speed value from the test, that
+    // should be mandatory to pass, before "Deep capture" can be run"): with no pass kept, or one of other values - a box changed,
+    // the published model updated - none is offered; a model renamed keeps its pass.
+    // ###########################################################################################
+    [Fact]
+    public void Deep_capture_is_offered_only_once_the_test_passed_on_the_model_as_it_is()
+    {
+        UiTest.Run(() =>
+        {
+            OscilloscopeEntry model = DataManager.Oscilloscopes.Single(entry => entry.SeriesOrModel == "DS2000A");
+            Assert.Equal(Measured, TabOscilloscope.MeasuredOn(model));
+
+            MainDocument.OscilloscopeRow changed = OscilloscopeModelRules.With(model.Row!, copy => copy.PointsPerRead = "125k");
+            Assert.Null(TabOscilloscope.MeasuredOn(OscilloscopeEntry.From(changed)));
+
+            UserSettings.MoveDeepCaptureTestPassed("Rigol", "DS2000A", "Rigol", "DS2000A plus");
+            Assert.Null(Connected(new SimulatedRigol()).Scope.DeepCapture);
+            MainDocument.OscilloscopeRow renamed = OscilloscopeModelRules.With(model.Row!, copy => copy.SeriesOrModel = "DS2000A plus");
+            Assert.Equal(Measured, TabOscilloscope.MeasuredOn(OscilloscopeEntry.From(renamed)));
         });
     }
 
@@ -125,11 +155,11 @@ public sealed class TabOscilloscopeDeepBaselinesTests : IDisposable
     }
 
     // ###########################################################################################
-    // A deep capture of the depth a pin is captured at, its steps told and its two sounds made - and the oscilloscope as it was
-    // found: running, its depth, its read range.
+    // A deep capture of the depth a pin is captured at, its steps told - and the oscilloscope as it was found: running, its depth, its
+    // read range. The sounds are the window's.
     // ###########################################################################################
     [Fact]
-    public async Task A_deep_capture_reads_the_pins_depth_with_its_two_sounds_and_puts_the_oscilloscope_back()
+    public async Task A_deep_capture_reads_the_pins_depth_and_puts_the_oscilloscope_back()
     {
         var rigol = new SimulatedRigol();
 
@@ -139,14 +169,14 @@ public sealed class TabOscilloscopeDeepBaselinesTests : IDisposable
             var steps = new List<DeepCaptureStage>();
             string depth = rigol.State[":ACQuire:MDEPth?"];
 
-            DeepCaptureResult result = await scope.CaptureDeepAsync(step => steps.Add(step.Stage), CancellationToken.None);
+            DeepCaptureResult result = await scope.CaptureDeepAsync(step => steps.Add(step.Stage), null, CancellationToken.None);
 
             Assert.Null(result.Problem);
             Assert.Equal(1_400_000, result.Trace!.Count);
             Assert.Equal(
                 [DeepCaptureStage.Waiting, DeepCaptureStage.Triggered, DeepCaptureStage.Full, DeepCaptureStage.Reading],
                 steps.Distinct());
-            Assert.Equal([CaptureBeep.Started, CaptureBeep.Done], beeps);
+            Assert.Empty(beeps);
             Assert.True(rigol.Running);
             Assert.Equal((depth, "1400"), (rigol.State[":ACQuire:MDEPth?"], rigol.State[":WAVeform:STOP?"]));
         });
@@ -167,16 +197,161 @@ public sealed class TabOscilloscopeDeepBaselinesTests : IDisposable
 
         await UiTest.RunAsync(async () =>
         {
-            (_, IBaselineScope scope, List<CaptureBeep> beeps) = Connected(rigol);
+            (_, IBaselineScope scope, _) = Connected(rigol);
             var steps = new List<DeepCaptureStage>();
 
-            DeepCaptureResult result = await scope.CaptureDeepAsync(step => steps.Add(step.Stage), CancellationToken.None);
+            DeepCaptureResult result = await scope.CaptureDeepAsync(step => steps.Add(step.Stage), null, CancellationToken.None);
 
             Assert.Equal(points, result.Trace!.Count);
             Assert.Equal(14, result.Trace.ScreenDivisions);
             Assert.Equal(armed, rigol.Sent.Contains(":SINGle"));
             Assert.Equal(!armed, steps.Contains(DeepCaptureStage.Steady));
-            Assert.Equal([CaptureBeep.Started, CaptureBeep.Done], beeps);
+        });
+    }
+
+    // ###########################################################################################
+    // An automatic run's captures: the settings read a moment ago are not read again, the depth stays the pin's between two, and
+    // the run's end puts back what the first found - its depth, running.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_runs_captures_keep_the_depth_until_the_run_ends()
+    {
+        var rigol = new SimulatedRigol();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (_, IBaselineScope scope, _) = Connected(rigol);
+            VirtualScopeSettings known = (await scope.ReadLiveAsync(true, true, CancellationToken.None))!.Frame.Settings;
+            rigol.Sent.Clear();
+
+            DeepCaptureResult first = await scope.CaptureDeepAsync(_ => { }, new DeepCaptureInRun(known, _ => true), CancellationToken.None);
+
+            Assert.Equal((1_400_000, null, false), (first.Trace!.Count, first.Problem, first.HasSlipped));
+            Assert.Equal(known, first.Trace.Settings);
+            Assert.DoesNotContain(":TIMebase:SCALe?", rigol.Sent);
+
+            // Asked of it next, it is back on its live screen.
+            Assert.Equal(1400, (await scope.ReadLiveAsync(false, true, CancellationToken.None))!.Frame.Channels[0].Codes.Length);
+            Assert.True(rigol.Running);
+            Assert.Equal(("1400000", "1", "1400"), (rigol.State[":ACQuire:MDEPth?"], rigol.State[":WAVeform:STARt?"], rigol.State[":WAVeform:STOP?"]));
+
+            DeepCaptureResult slipped = await scope.CaptureDeepAsync(_ => { }, new DeepCaptureInRun(known, _ => false), CancellationToken.None);
+            Assert.Equal((null, null, true), (slipped.Trace, slipped.Problem, slipped.HasSlipped));
+
+            await scope.EndDeepRunAsync();
+            Assert.Equal("56000000", rigol.State[":ACQuire:MDEPth?"]);
+            Assert.True(rigol.Running);
+
+            // Over, there is nothing more to put back.
+            rigol.Sent.Clear();
+            await scope.EndDeepRunAsync();
+            Assert.Empty(rigol.Sent);
+        });
+    }
+
+    // ###########################################################################################
+    // A session just opened is one at once, as the window's title says it is - not only once its first ping is answered (owner report,
+    // 2026-12-02: "It now states the scope is not connected, though the window title clearly shows it is connected").
+    // ###########################################################################################
+    [Fact]
+    public async Task A_session_just_opened_is_read_at_once()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            (TabOscilloscope tab, IBaselineScope scope, _) = Connected(new SimulatedRigol());
+
+            Assert.True(tab.IsSessionEstablishedForTests);
+            Assert.NotNull(await scope.ReadLiveAsync(true, true, CancellationToken.None));
+        });
+    }
+
+    // ###########################################################################################
+    // The 0 V position: the oscilloscope's own channel offset by half a volt, the steps asked for while one is on its way gathered into the
+    // next.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_zero_position_is_the_oscilloscopes_own()
+    {
+        var rigol = new SimulatedRigol();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (TabOscilloscope tab, IBaselineScope scope, _) = Connected(rigol);
+
+            // 1 V a division, 0 V three divisions under the middle.
+            for (int i = 0; i < 5; i++)
+            {
+                scope.StepZero(1);
+            }
+
+            await tab.ZeroMovingForTests;
+            Assert.Equal("-0.5", rigol.State[":CHANnel1:OFFSet?"]);
+            Assert.InRange(rigol.Sent.Count(command => command.StartsWith(":CHANnel1:OFFSet ", StringComparison.Ordinal)), 1, 5);
+
+            scope.StepZero(-2);
+            await tab.ZeroMovingForTests;
+            Assert.Equal("-1.5", rigol.State[":CHANnel1:OFFSet?"]);
+
+            // Set as a run starts - a step asked for after it goes from there.
+            scope.StepZero(3);
+            scope.SetZero(-3);
+            scope.StepZero(1);
+            await tab.ZeroMovingForTests;
+            Assert.Equal("-2.5", rigol.State[":CHANnel1:OFFSet?"]);
+        });
+    }
+
+    // ###########################################################################################
+    // The session dropped and opened again in the middle of a run: what the run found at first is kept - its depth goes back to that
+    // as it ends, not to the run's own - and the depth is set on the new session, as the oscilloscope may have been switched off.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_session_opened_again_in_a_run_keeps_what_the_run_found()
+    {
+        var rigol = new SimulatedRigol();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (TabOscilloscope tab, IBaselineScope scope, _) = Connected(rigol);
+            VirtualScopeSettings known = (await scope.ReadLiveAsync(true, true, CancellationToken.None))!.Frame.Settings;
+            Assert.NotNull((await scope.CaptureDeepAsync(_ => { }, new DeepCaptureInRun(known, _ => true), CancellationToken.None)).Trace);
+            await scope.ReadLiveAsync(false, true, CancellationToken.None);
+
+            // Another session, the oscilloscope switched off and on: at a depth of its own.
+            rigol.State[":ACQuire:MDEPth?"] = "14000";
+            tab.UseConnectedClientForTests(new AnotherSession(rigol));
+            Assert.NotNull((await scope.CaptureDeepAsync(_ => { }, new DeepCaptureInRun(known, _ => true), CancellationToken.None)).Trace);
+            await scope.ReadLiveAsync(false, true, CancellationToken.None);
+            Assert.Equal("1400000", rigol.State[":ACQuire:MDEPth?"]);
+
+            await scope.EndDeepRunAsync();
+            Assert.Equal("56000000", rigol.State[":ACQuire:MDEPth?"]);
+        });
+    }
+
+    private sealed class AnotherSession(IScopeClient scope) : IScopeClient
+    {
+        public Task SendAsync(string commandText, CancellationToken cancellationToken) => scope.SendAsync(commandText, cancellationToken);
+
+        public Task<string> QueryLineAsync(string commandText, CancellationToken cancellationToken) => scope.QueryLineAsync(commandText, cancellationToken);
+
+        public Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken) => scope.QueryBinaryBlockAsync(commandText, cancellationToken);
+    }
+
+    // A steady pin's screen is asked about too: the probe slipped off it, the air's screen is not kept.
+    [Fact]
+    public async Task A_steady_screen_the_probe_slipped_off_is_not_kept()
+    {
+        var rigol = new SimulatedRigol { IdleStatus = "AUTO", ScreenIsSteady = true };
+
+        await UiTest.RunAsync(async () =>
+        {
+            (_, IBaselineScope scope, _) = Connected(rigol);
+
+            DeepCaptureResult slipped = await scope.CaptureDeepAsync(_ => { }, new DeepCaptureInRun(null, _ => false), CancellationToken.None);
+
+            Assert.Equal((null, null, true), (slipped.Trace, slipped.Problem, slipped.HasSlipped));
+            Assert.DoesNotContain(":SINGle", rigol.Sent);
         });
     }
 
@@ -189,7 +364,7 @@ public sealed class TabOscilloscopeDeepBaselinesTests : IDisposable
         {
             (TabOscilloscope tab, IBaselineScope scope, List<CaptureBeep> beeps) = Connected(rigol);
 
-            DeepCaptureResult result = await scope.CaptureDeepAsync(_ => { }, CancellationToken.None);
+            DeepCaptureResult result = await scope.CaptureDeepAsync(_ => { }, null, CancellationToken.None);
 
             Assert.Equal((null, VirtualScopeWording.ChannelOff), (result.Trace, result.Problem));
             Assert.Empty(beeps);
@@ -217,6 +392,7 @@ public sealed class TabOscilloscopeDeepBaselinesTests : IDisposable
                         cancel.Cancel();
                     }
                 },
+                null,
                 cancel.Token);
 
             Assert.Equal((null, null), (result.Trace, result.Problem));
@@ -237,10 +413,65 @@ public sealed class TabOscilloscopeDeepBaselinesTests : IDisposable
             Assert.Null(await scope.ReadLiveAsync(true, false, CancellationToken.None));
             Assert.False(tab.IsSessionEstablishedForTests);
 
-            DeepCaptureResult result = await scope.CaptureDeepAsync(_ => { }, CancellationToken.None);
+            DeepCaptureResult result = await scope.CaptureDeepAsync(_ => { }, null, CancellationToken.None);
             Assert.Null(result.Trace);
             Assert.Equal(VirtualScopeWording.DeepNoSession, result.Problem);
+
+            // A run's end with no session says nothing.
+            await scope.EndDeepRunAsync();
         });
+    }
+
+    // ###########################################################################################
+    // A READING LEFT UNANSWERED ENDS THE SESSION, AND AUTOMATIC CONNECTING BRINGS IT BACK (owner report, 2026-12-04: "the scope
+    // is not available, though I think it did show as available when launching the application ... All I then did was to click
+    // the "Connect to oscilloscope" and it then connected"): the first live reading after minutes with nothing sent went
+    // unanswered, and its failure held automatic connecting back - saying so of the Identify command, which nothing had sent.
+    // Only "Try it" holds it: connecting would send the very command it tried again and again. The output names the command.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_reading_left_unanswered_holds_no_automatic_connect_and_names_its_command()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            (TabOscilloscope tab, IBaselineScope scope, _) = Connected(new UnansweringScope(), autoConnect: true);
+            tab.StartRecordingOutputLinesForTests();
+
+            Assert.Null(await scope.ReadLiveAsync(true, false, CancellationToken.None));
+
+            Assert.False(tab.IsSessionEstablishedForTests);
+            Assert.False(tab.IsAutomaticConnectHeldForTests);
+            Assert.DoesNotContain(
+                tab.RecordedOutputLinesForTests, line => line.Contains(TabOscilloscope.AutomaticConnectHeldLine, StringComparison.Ordinal));
+            Assert.Contains(
+                tab.RecordedOutputLinesForTests,
+                line => line.Contains(
+                    ScopeFailureWording.WithLastSent(VirtualScopeWording.NoAnswerInTime, ":WAVeform:SOURce?"), StringComparison.Ordinal));
+        });
+    }
+
+    // Takes a command and lets the wait for its answer run out - at once, as the five seconds would.
+    private sealed class UnansweringScope : IScopeClient
+    {
+        public string LastSent { get; private set; } = string.Empty;
+
+        public Task SendAsync(string commandText, CancellationToken cancellationToken)
+        {
+            this.LastSent = commandText;
+            return Task.CompletedTask;
+        }
+
+        public Task<string> QueryLineAsync(string commandText, CancellationToken cancellationToken)
+        {
+            this.LastSent = commandText;
+            throw new OperationCanceledException();
+        }
+
+        public Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken)
+        {
+            this.LastSent = commandText;
+            throw new OperationCanceledException();
+        }
     }
 
     private sealed class DeadScope : IScopeClient

@@ -13,8 +13,8 @@ namespace Handlers.Collections
     // (CollectionSharing.WorklogCommentOf) - and, while the collection's page is up, that page as a link of interest. The
     // worklog then stands alone, whatever happens to the collection later.
     //
-    // The writes are the worklog's own (WorklogAttachmentWriter - the oscilloscope capture's "Attach image to worklog" files
-    // into an entry the same way); the collection window's "Attach to worklog" picks the worklog (Main.Collections.cs).
+    // The writes are the worklog's own (WorklogAttachmentWriter); the collection window's "Attach collection to worklog" picks
+    // the worklog (Main.Collections.cs, WorklogAttachCaptureWindow).
     // ###########################################################################################
     public static class CollectionWorklogAttach
     {

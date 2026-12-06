@@ -73,6 +73,7 @@ CRT.Data.Tests.csproj, which solved this first.
   <!-- The PNG files the collection tests are made of, from CRT.App.Tests/Shared (TestPng's header). -->
   <ItemGroup>
     <Compile Include="..\CRT.App.Tests\Shared\TestPng.cs" Link="Shared\TestPng.cs" />
+    <Compile Include="..\CRT.App.Tests\Shared\TestRecording.cs" Link="Shared\TestRecording.cs" />
   </ItemGroup>
 
   <ItemGroup>

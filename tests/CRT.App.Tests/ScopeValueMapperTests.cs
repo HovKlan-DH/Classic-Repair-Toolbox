@@ -145,6 +145,22 @@ public class ScopeValueMapperTests
         Assert.False(ScopeValueMapper.TryMapTimeDiv(component, scope, out _));
     }
 
+    // A baseline whose picture is a view of its recording (2026-12-02), zoomed with the wheel: the nearest of the scope's steps.
+    [Theory]
+    [InlineData("563ns", "500ns")]
+    [InlineData("1.4us", "1us")]
+    [InlineData("1.48us", "2us")]
+    [InlineData("3ms", "5us")]
+    [InlineData("1us", "1us")]
+    public void TryMapTimeDiv_takes_the_nearest_for_a_view_of_a_recording(string timeDiv, string mapped)
+    {
+        var component = new ComponentImageEntry { TimeDiv = timeDiv, Recording = "a.crtrec", ThumbnailView = "timeDiv=1E-06; voltsDiv=1" };
+
+        Assert.True(ScopeValueMapper.TryMapTimeDiv(component, Scope(timeDivList: "500ns, 1us, 2us, 5us"), out ScopeMappedValue value));
+        Assert.Equal((timeDiv, mapped), (value.RawValue, value.MatchedDisplayValue));
+        Assert.False(ScopeValueMapper.TryMapTimeDiv(component, Scope(timeDivList: ""), out _));
+    }
+
     [Theory]
     [InlineData("", "1ms, 2ms")]   // component has no value
     [InlineData("5ms", "")]        // scope has no supported list
@@ -239,33 +255,16 @@ public class ScopeValueMapperTests
         Assert.False(ScopeValueMapper.TryGetAdjacentTimeDivValue(scope, 3e-3, +1, out _));
     }
 
-    // ------------------------------------------------------ TryGetAdjacentVoltsDivValue
-
-    // The volts per division stepped through the model's own list, as the time per division is (the "Virtual
-    // oscilloscope" try-out's dial, 2026-11-30 - numpad 1 and 2 only ever set 1V and 2V).
+    // The values of a model's own lists, in its order - none for no model, and none of what cannot be read (ScopeSteps steps through them).
     [Fact]
-    public void TryGetAdjacentVoltsDivValue_steps_forward_and_back_in_the_scopes_own_order()
+    public void A_models_lists_are_read_as_values()
     {
-        var scope = Scope(voltsDivList: "200mV, 500mV, 1V, 2V");
+        var scope = new OscilloscopeEntry { TimeDivList = "2nS, 1uS,what,5mS", VoltsDivList = "200mV, 1V" };
 
-        Assert.True(ScopeValueMapper.TryGetAdjacentVoltsDivValue(scope, 1.0, +1, out ScopeMappedValue next));
-        Assert.Equal("2V", next.MatchedDisplayValue);
-        Assert.Equal(2.0, next.NumericValue);
-
-        Assert.True(ScopeValueMapper.TryGetAdjacentVoltsDivValue(scope, 1.0, -2, out ScopeMappedValue down));
-        Assert.Equal("200mV", down.MatchedDisplayValue);
-        Assert.Equal(0.2, down.NumericValue, 12);
-    }
-
-    [Theory]
-    [InlineData(0.2, -1)]  // already at the first entry
-    [InlineData(2.0, +1)]  // already at the last entry
-    [InlineData(1.5, +1)]  // not on the list at all
-    [InlineData(1.0, 0)]   // no step
-    public void TryGetAdjacentVoltsDivValue_returns_false_where_there_is_no_step_to_take(double current, int offset)
-    {
-        var scope = Scope(voltsDivList: "200mV, 500mV, 1V, 2V");
-        Assert.False(ScopeValueMapper.TryGetAdjacentVoltsDivValue(scope, current, offset, out _));
+        Assert.Equal([2e-9, 1e-6, 5e-3], ScopeValueMapper.TimeDivsOf(scope).Select(value => Math.Round(value, 12)));
+        Assert.Equal([0.2, 1], ScopeValueMapper.VoltsDivsOf(scope).Select(value => Math.Round(value, 12)));
+        Assert.Empty(ScopeValueMapper.TimeDivsOf(null));
+        Assert.Empty(ScopeValueMapper.VoltsDivsOf(new OscilloscopeEntry()));
     }
 
     // ----------------------------------------------------- TryGetSupportedVoltsDivValue

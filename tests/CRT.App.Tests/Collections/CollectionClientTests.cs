@@ -119,6 +119,29 @@ public sealed class CollectionClientTests
         Assert.Equal(HttpMethod.Post, server.Requests[2].Method);
     }
 
+    // A deep capture's recording is asked for as a picture is, and goes as what it is.
+    [Fact]
+    public async Task A_recording_the_server_asks_for_is_sent_as_one()
+    {
+        byte[] recording = CRT.Data.Tests.TestRecording.Of(100);
+        var server = new Server
+        {
+            Answer = (request, count) => count switch
+            {
+                1 => Answer(HttpStatusCode.Conflict, new CollectionRefusalAnswer(["The server does not hold 2 of the captures yet"], [ShaA, ShaB])),
+                < 4 => Answer(HttpStatusCode.OK, new CollectionImageUploadAnswer(ShaB, 0, 0)),
+                _ => Answer(HttpStatusCode.Created, Shared())
+            }
+        };
+
+        CollectionClient.Result result = await server.Client().ShareAsync(Collection(), Captures(new() { [ShaA] = [7, 7, 7], [ShaB] = recording }), Now);
+
+        Assert.Equal(CollectionClient.Outcome.Shared, result.Kind);
+        Assert.Equal("image/png", server.Requests[1].ContentType);
+        Assert.Equal(CollectionRecording.ContentType, server.Requests[2].ContentType);
+        Assert.Equal(recording, server.Requests[2].Body);
+    }
+
     // A collection with no key of the right shape - one shared with an account before 2026-11-28 - is the window's to give one
     // (CollectionWindow.WithOwnerKey); the client sends nothing without.
     [Theory]

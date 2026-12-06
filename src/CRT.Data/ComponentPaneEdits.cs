@@ -612,6 +612,7 @@ namespace Handlers.DataHandling
                     TriggerLevelVolts = row.TriggerLevelVolts?.Trim() ?? string.Empty,
                     MachineState = row.MachineState?.Trim() ?? string.Empty,
                     Recording = row.Recording?.Trim() ?? string.Empty,
+                    ThumbnailView = string.IsNullOrWhiteSpace(row.Recording) ? string.Empty : row.ThumbnailView?.Trim() ?? string.Empty,
                 })
                 .Where(row => row.Name.Length > 0 || row.File.Length > 0 || row.Note.Length > 0 || row.Pin.Length > 0 || row.Recording.Length > 0)
                 .ToList();
@@ -732,7 +733,8 @@ namespace Handlers.DataHandling
                 row.VoltsDiv?.Trim(),
                 row.TriggerLevelVolts?.Trim(),
                 row.MachineState?.Trim(),
-                row.Recording?.Trim());
+                row.Recording?.Trim(),
+                row.ThumbnailView?.Trim());
 
         // A link and a file by every value they hold - what tells two rows apart when several components are edited
         // together (ComponentBulk), as the keys above do there.

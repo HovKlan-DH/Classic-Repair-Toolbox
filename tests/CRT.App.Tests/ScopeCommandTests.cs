@@ -93,6 +93,28 @@ public class ScopeCommandTests
     [InlineData(ScopeCommand.QueryTriggerLevel)]
     [InlineData(ScopeCommand.QueryTimeDiv)]
     [InlineData(ScopeCommand.QueryVoltsDiv)]
+    [InlineData(ScopeCommand.QueryTriggerEdge)]
+    [InlineData(ScopeCommand.QueryPulseTrigger)]
+    [InlineData(ScopeCommand.QueryPulseWidthLonger)]
+    [InlineData(ScopeCommand.QueryPulseWidthShorter)]
+    [InlineData(ScopeCommand.QueryPulseTriggerLevel)]
+    [InlineData(ScopeCommand.QueryEdgeTriggerSource)]
+    [InlineData(ScopeCommand.QueryPulseTriggerSource)]
+    [InlineData(ScopeCommand.QueryMemoryDepth)]
+    [InlineData(ScopeCommand.QuerySampleRate)]
+    [InlineData(ScopeCommand.QueryTriggerSweep)]
+    [InlineData(ScopeCommand.QueryTimeOffset)]
+    [InlineData(ScopeCommand.QueryChannelShown)]
+    [InlineData(ScopeCommand.QueryChannelOffset)]
+    [InlineData(ScopeCommand.QueryChannelCoupling)]
+    [InlineData(ScopeCommand.QueryWaveformSource)]
+    [InlineData(ScopeCommand.QueryWaveformMode)]
+    [InlineData(ScopeCommand.QueryWaveformFormat)]
+    [InlineData(ScopeCommand.QueryWaveformStart)]
+    [InlineData(ScopeCommand.QueryWaveformStop)]
+    [InlineData(ScopeCommand.QueryWaveformPreamble)]
+    [InlineData(ScopeCommand.QueryCounterSource)]
+    [InlineData(ScopeCommand.QueryCounterValue)]
     public void Query_style_commands_expect_a_text_response(ScopeCommand command)
     {
         Assert.True(ScopeCommandResolver.ExpectsTextResponse(command));
@@ -102,11 +124,34 @@ public class ScopeCommandTests
     [InlineData(ScopeCommand.ClearStatistics)]
     [InlineData(ScopeCommand.Stop)]
     [InlineData(ScopeCommand.Single)]
+    [InlineData(ScopeCommand.ForceTrigger)]
     [InlineData(ScopeCommand.Run)]
     [InlineData(ScopeCommand.SetTriggerLevel)]
+    [InlineData(ScopeCommand.TriggerRisingEdge)]
+    [InlineData(ScopeCommand.TriggerFallingEdge)]
+    [InlineData(ScopeCommand.TriggerHighPulseLonger)]
+    [InlineData(ScopeCommand.TriggerHighPulseShorter)]
+    [InlineData(ScopeCommand.TriggerLowPulseLonger)]
+    [InlineData(ScopeCommand.TriggerLowPulseShorter)]
+    [InlineData(ScopeCommand.SetPulseTriggerLevel)]
     [InlineData(ScopeCommand.SetTimeDiv)]
     [InlineData(ScopeCommand.SetVoltsDiv)]
     [InlineData(ScopeCommand.DumpImage)]
+    [InlineData(ScopeCommand.EdgeTriggerOnChannel1)]
+    [InlineData(ScopeCommand.PulseTriggerOnChannel1)]
+    [InlineData(ScopeCommand.SetMemoryDepth)]
+    [InlineData(ScopeCommand.SetTriggerSweep)]
+    [InlineData(ScopeCommand.SetChannelOffset)]
+    [InlineData(ScopeCommand.SetWaveformSource)]
+    [InlineData(ScopeCommand.WaveformFromChannel1)]
+    [InlineData(ScopeCommand.SetWaveformMode)]
+    [InlineData(ScopeCommand.WaveformFromScreen)]
+    [InlineData(ScopeCommand.WaveformFromMemory)]
+    [InlineData(ScopeCommand.SetWaveformFormat)]
+    [InlineData(ScopeCommand.WaveformAsBytes)]
+    [InlineData(ScopeCommand.SetWaveformStart)]
+    [InlineData(ScopeCommand.SetWaveformStop)]
+    [InlineData(ScopeCommand.QueryWaveformData)]
     public void Action_style_commands_do_not_expect_a_text_response(ScopeCommand command)
     {
         // Waiting for a reply that never comes is how the scope client hangs.
@@ -122,9 +167,46 @@ public class ScopeCommandTests
             ScopeCommand.Identify, ScopeCommand.DrainErrorQueue, ScopeCommand.OperationComplete,
             ScopeCommand.QueryActiveTrigger, ScopeCommand.QueryTriggerMode, ScopeCommand.QueryTriggerLevel,
             ScopeCommand.QueryTimeDiv, ScopeCommand.QueryVoltsDiv,
-            ScopeCommand.ClearStatistics, ScopeCommand.Stop, ScopeCommand.Single, ScopeCommand.Run,
+            ScopeCommand.QueryTriggerEdge, ScopeCommand.QueryPulseTrigger, ScopeCommand.QueryPulseWidthLonger,
+            ScopeCommand.QueryPulseWidthShorter, ScopeCommand.QueryPulseTriggerLevel,
+            ScopeCommand.ClearStatistics, ScopeCommand.Stop, ScopeCommand.Single, ScopeCommand.ForceTrigger, ScopeCommand.Run,
             ScopeCommand.SetTriggerLevel, ScopeCommand.SetTimeDiv, ScopeCommand.SetVoltsDiv,
-            ScopeCommand.DumpImage
+            ScopeCommand.TriggerRisingEdge, ScopeCommand.TriggerFallingEdge, ScopeCommand.TriggerHighPulseLonger,
+            ScopeCommand.TriggerHighPulseShorter, ScopeCommand.TriggerLowPulseLonger, ScopeCommand.TriggerLowPulseShorter,
+            ScopeCommand.SetPulseTriggerLevel,
+            ScopeCommand.DumpImage,
+            ScopeCommand.QueryEdgeTriggerSource,
+            ScopeCommand.QueryPulseTriggerSource,
+            ScopeCommand.QueryMemoryDepth,
+            ScopeCommand.QuerySampleRate,
+            ScopeCommand.QueryTriggerSweep,
+            ScopeCommand.QueryTimeOffset,
+            ScopeCommand.QueryChannelShown,
+            ScopeCommand.QueryChannelOffset,
+            ScopeCommand.QueryChannelCoupling,
+            ScopeCommand.QueryWaveformSource,
+            ScopeCommand.QueryWaveformMode,
+            ScopeCommand.QueryWaveformFormat,
+            ScopeCommand.QueryWaveformStart,
+            ScopeCommand.QueryWaveformStop,
+            ScopeCommand.QueryWaveformPreamble,
+            ScopeCommand.QueryCounterSource,
+            ScopeCommand.QueryCounterValue,
+            ScopeCommand.EdgeTriggerOnChannel1,
+            ScopeCommand.PulseTriggerOnChannel1,
+            ScopeCommand.SetMemoryDepth,
+            ScopeCommand.SetTriggerSweep,
+            ScopeCommand.SetChannelOffset,
+            ScopeCommand.SetWaveformSource,
+            ScopeCommand.WaveformFromChannel1,
+            ScopeCommand.SetWaveformMode,
+            ScopeCommand.WaveformFromScreen,
+            ScopeCommand.WaveformFromMemory,
+            ScopeCommand.SetWaveformFormat,
+            ScopeCommand.WaveformAsBytes,
+            ScopeCommand.SetWaveformStart,
+            ScopeCommand.SetWaveformStop,
+            ScopeCommand.QueryWaveformData,
         };
 
         var missing = AllCommands.Where(c => !covered.Contains(c)).ToList();
@@ -171,8 +253,24 @@ public class ScopeCommandTests
         var stateChanging = new[]
         {
             ScopeCommandPalette.ClearStatistics, ScopeCommandPalette.Stop, ScopeCommandPalette.Single,
-            ScopeCommandPalette.Run, ScopeCommandPalette.SetTriggerLevel, ScopeCommandPalette.SetTimeDiv,
-            ScopeCommandPalette.SetVoltsDiv
+            ScopeCommandPalette.ForceTrigger, ScopeCommandPalette.Run, ScopeCommandPalette.SetTriggerLevel, ScopeCommandPalette.SetTimeDiv,
+            ScopeCommandPalette.SetVoltsDiv, ScopeCommandPalette.TriggerRisingEdge, ScopeCommandPalette.TriggerFallingEdge,
+            ScopeCommandPalette.TriggerHighPulseLonger, ScopeCommandPalette.TriggerHighPulseShorter, ScopeCommandPalette.TriggerLowPulseLonger,
+            ScopeCommandPalette.TriggerLowPulseShorter, ScopeCommandPalette.SetPulseTriggerLevel,
+            ScopeCommandPalette.EdgeTriggerOnChannel1,
+            ScopeCommandPalette.PulseTriggerOnChannel1,
+            ScopeCommandPalette.SetMemoryDepth,
+            ScopeCommandPalette.SetTriggerSweep,
+            ScopeCommandPalette.SetChannelOffset,
+            ScopeCommandPalette.SetWaveformSource,
+            ScopeCommandPalette.WaveformFromChannel1,
+            ScopeCommandPalette.SetWaveformMode,
+            ScopeCommandPalette.WaveformFromScreen,
+            ScopeCommandPalette.WaveformFromMemory,
+            ScopeCommandPalette.SetWaveformFormat,
+            ScopeCommandPalette.WaveformAsBytes,
+            ScopeCommandPalette.SetWaveformStart,
+            ScopeCommandPalette.SetWaveformStop,
         };
 
         foreach (ScopeCommandPalette palette in stateChanging)
@@ -194,7 +292,27 @@ public class ScopeCommandTests
             ScopeCommandPalette.OperationComplete, ScopeCommandPalette.QueryActiveTrigger,
             ScopeCommandPalette.QueryTriggerMode, ScopeCommandPalette.QueryTriggerLevel,
             ScopeCommandPalette.QueryTimeDiv, ScopeCommandPalette.QueryVoltsDiv,
-            ScopeCommandPalette.DumpImage
+            ScopeCommandPalette.QueryTriggerEdge, ScopeCommandPalette.QueryPulseTrigger, ScopeCommandPalette.QueryPulseWidthLonger,
+            ScopeCommandPalette.QueryPulseWidthShorter, ScopeCommandPalette.QueryPulseTriggerLevel,
+            ScopeCommandPalette.DumpImage,
+            ScopeCommandPalette.QueryEdgeTriggerSource,
+            ScopeCommandPalette.QueryPulseTriggerSource,
+            ScopeCommandPalette.QueryMemoryDepth,
+            ScopeCommandPalette.QuerySampleRate,
+            ScopeCommandPalette.QueryTriggerSweep,
+            ScopeCommandPalette.QueryTimeOffset,
+            ScopeCommandPalette.QueryChannelShown,
+            ScopeCommandPalette.QueryChannelOffset,
+            ScopeCommandPalette.QueryChannelCoupling,
+            ScopeCommandPalette.QueryWaveformSource,
+            ScopeCommandPalette.QueryWaveformMode,
+            ScopeCommandPalette.QueryWaveformFormat,
+            ScopeCommandPalette.QueryWaveformStart,
+            ScopeCommandPalette.QueryWaveformStop,
+            ScopeCommandPalette.QueryWaveformPreamble,
+            ScopeCommandPalette.QueryCounterSource,
+            ScopeCommandPalette.QueryCounterValue,
+            ScopeCommandPalette.QueryWaveformData,
         };
 
         foreach (ScopeCommandPalette palette in queryOnly)
@@ -203,14 +321,57 @@ public class ScopeCommandTests
         }
     }
 
+    // "Run full test suite" runs every palette once - but a deep capture's own commands, which move the waveform reader and the memory
+    // that only a whole capture puts back in order: "Test deep capture" and their own "Try it" are theirs.
     [Fact]
-    public void The_full_execution_order_contains_every_palette_exactly_once()
+    public void The_full_execution_order_contains_every_palette_but_a_deep_capture_s_exactly_once()
     {
         var order = ScopeCommandPaletteDefinitions.GetFullCommandPaletteExecutionOrder();
+        ScopeCommandPalette[] expected = AllPalettes
+            .Where(palette => !DeepCaptureCommands.All.Contains(ScopeCommandPaletteDefinitions.GetCommands(palette)[0]))
+            .ToArray();
 
-        Assert.Equal(AllPalettes.Count(), order.Count);
-        Assert.Equal(AllPalettes.OrderBy(p => p), order.OrderBy(p => p));
+        Assert.Equal(expected.OrderBy(p => p), order.OrderBy(p => p));
         Assert.Equal(order.Count, order.Distinct().Count());
+    }
+
+    // "Run full test suite" stops at a command with no text: the ones a model may do without are passed over - forcing a trigger and what it
+    // triggers on (ScopeTriggerTypes, 2026-12-04), which no model published before CRT 4.1 has - every other is needed.
+    [Fact]
+    public void Only_a_forced_trigger_and_what_it_triggers_on_may_be_left_out()
+    {
+        Assert.Equal(
+            [ScopeCommandPalette.ForceTrigger, .. ScopeTriggerTypes.All.Select(ScopeCommandPaletteDefinitions.PaletteOf)],
+            AllPalettes.Where(ScopeCommandPaletteDefinitions.IsOptional).OrderBy(palette => palette == ScopeCommandPalette.ForceTrigger ? 0 : 1).ThenBy(palette => palette));
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("  ", true)]
+    [InlineData(":TFORce", false)]
+    public void A_forced_trigger_is_passed_over_on_a_model_with_no_command_for_it(string command, bool passedOver)
+    {
+        var model = new OscilloscopeEntry { ForceTrigger = command };
+
+        Assert.Equal(
+            passedOver,
+            AllPalettes.Where(palette => ScopeCommandPaletteDefinitions.IsPassedOver(palette, model)).Contains(ScopeCommandPalette.ForceTrigger));
+        Assert.All(
+            AllPalettes.Where(palette => ScopeCommandPaletteDefinitions.IsPassedOver(palette, model)),
+            palette => Assert.True(ScopeCommandPaletteDefinitions.IsOptional(palette)));
+    }
+
+    // In the suite what it triggers on is read before any type is set, so that it can be put back as found.
+    [Fact]
+    public void The_suite_reads_what_it_triggers_on_before_it_sets_a_type()
+    {
+        List<ScopeCommandPalette> order = [.. ScopeCommandPaletteDefinitions.GetFullCommandPaletteExecutionOrder()];
+        int firstType = ScopeTriggerTypes.Setting.Select(type => order.IndexOf(ScopeCommandPaletteDefinitions.PaletteOf(type))).Min();
+
+        foreach (ScopeCommand read in ScopeTriggerTypes.All.Except(ScopeTriggerTypes.Setting).Append(ScopeCommand.QueryTriggerMode))
+        {
+            Assert.True(order.IndexOf(ScopeCommandPaletteDefinitions.PaletteOf(read)) < firstType, $"{read} comes after a type is set");
+        }
     }
 
     [Fact]

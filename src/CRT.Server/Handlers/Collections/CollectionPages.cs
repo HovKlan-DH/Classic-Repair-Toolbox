@@ -61,6 +61,9 @@ namespace CRT.Server.Handlers.Collections
         public static string ImageUrl(string siteBaseUrl, string id, string sha256) =>
             $"{CollectionRules.PageUrl(siteBaseUrl, id)}/{sha256}.png";
 
+        public static string RecordingUrl(string siteBaseUrl, string id, string sha256) =>
+            $"{CollectionRules.PageUrl(siteBaseUrl, id)}/{sha256}{OscilloscopeRecording.Extension}";
+
         // ###########################################################################################
         // THE PAGE OF A COLLECTION SHOWN.
         //
@@ -170,7 +173,8 @@ namespace CRT.Server.Handlers.Collections
 
             return CollectionPages.Layout(
                 name, body.ToString(), preview.ToString(), middle: middle, actions: actions, panelled: false,
-                footer: CollectionPages.ReportForm(siteBaseUrl, collection.Id));
+                footer: CollectionPages.ReportForm(siteBaseUrl, collection.Id),
+                script: collection.Images.Any(image => image.Entry.RecordingSha256 is not null) ? CollectionReplay.Script : string.Empty);
         }
 
         // ###########################################################################################
@@ -258,6 +262,7 @@ namespace CRT.Server.Handlers.Collections
                     .Append($"<a class=\"thumb\" href=\"#{viewer}\" aria-label=\"{Encode($"Open {where} large")}\">")
                     .Append($"<img class=\"thumb-img\" src=\"{Encode(CollectionPages.ImageUrl(siteBaseUrl, collection.Id, image.Sha256))}\" ")
                     .Append($"width=\"{collection.Images[i].Width}\" height=\"{collection.Images[i].Height}\" loading=\"lazy\" alt=\"{Encode($"Oscilloscope capture of {where}")}\">")
+                    .Append(image.RecordingSha256 is null ? string.Empty : $"<span class=\"deep\">{CollectionPages.DeepCapture}</span>")
                     .Append("</a><figcaption class=\"caption\"><div class=\"cap-left\">")
                     .Append($"<div class=\"cap-title\">{CollectionPages.TitleOf(collection, image)}</div>");
 
@@ -284,6 +289,9 @@ namespace CRT.Server.Handlers.Collections
 
             return html.Append("</div>").ToString();
         }
+
+        // What a capture with a recording says on its thumbnail: seen large, it is replayed.
+        public const string DeepCapture = "Deep capture";
 
         // A capture's own headline, typed in CRT's collection window (owner request, 2026-11-29: "For each image, then do have an
         // editable headline") - over its note, beside the component on its card and seen large.
@@ -376,6 +384,17 @@ namespace CRT.Server.Handlers.Collections
                     .Append("<div class=\"viewer\">")
                     .Append($"<div class=\"stage\"><img src=\"{Encode(picture)}\" loading=\"lazy\" alt=\"{Encode($"Oscilloscope capture of {CollectionRules.WhereOf(image)}")}\"></div>");
 
+                // A deep capture is replayed AS IT IS OPENED by the page's second script (CollectionReplay; owner request, 2026-12-06: "it
+                // should show the same interactive virtual oscilloscope" - a "Replay" button until then), over its picture: this line, in
+                // the middle of the picture, says the recording is being read - or that it could not be - and carries what the script
+                // reads. Not there without the script, the picture alone then.
+                if (image.RecordingSha256 is { } recording)
+                {
+                    html.Append($"<div class=\"replay\" role=\"status\" data-recording=\"{Encode(CollectionPages.RecordingUrl(siteBaseUrl, collection.Id, recording))}\" ")
+                        .Append($"data-view=\"{Encode(image.RecordingView)}\">")
+                        .Append($"<span>{CollectionPages.ReadingRecording}</span></div>");
+                }
+
                 if (previous is not null && next is not null)
                 {
                     html.Append($"<a class=\"zone zone-left prev\" href=\"#{Encode(previous)}\" title=\"{CollectionPages.PreviousImage}\"><span>&#8249;</span></a>")
@@ -413,6 +432,8 @@ namespace CRT.Server.Handlers.Collections
             }
         }
 
+        public const string ReadingRecording = "Reading the recording";
+
         public const string PreviousImage = "Previous image";
 
         public const string NextImage = "Next image";
@@ -442,8 +463,8 @@ namespace CRT.Server.Handlers.Collections
             if (CollectionPages.PinValueOf(image) is { Length: > 0 } pin)
                 Row("Pin", pin);
 
-            Value("T/DIV", image.TimePerDivision);
-            Value("V/DIV", image.VoltsPerDivision);
+            Value("T/DIV", MicroSign.Shown(image.TimePerDivision));
+            Value("V/DIV", MicroSign.Shown(image.VoltsPerDivision));
             Value("Trigger level", image.TriggerLevel);
 
             return html.Append("</tbody></table>").ToString();
@@ -1180,7 +1201,8 @@ namespace CRT.Server.Handlers.Collections
             string middle = "",
             string actions = "",
             bool panelled = true,
-            string footer = "")
+            string footer = "",
+            string script = "")
         {
             return "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">" +
                 "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
@@ -1202,6 +1224,7 @@ namespace CRT.Server.Handlers.Collections
                 // advertising") - the name in the top left corner leads to the project.
                 (footer.Length == 0 ? string.Empty : $"<footer>{footer}</footer>") +
                 $"<script>{CollectionPages.Script}</script>" +
+                (script.Length == 0 ? string.Empty : $"<script>{script}</script>") +
                 "</body></html>";
         }
 
@@ -1352,6 +1375,47 @@ namespace CRT.Server.Handlers.Collections
             ".m-note{line-height:1.3;white-space:pre-wrap;overflow-wrap:anywhere}" +
             ".modal .actions{display:grid;grid-template-columns:auto auto;gap:8px;margin:0;font-size:13px}.modal .actions .wide{grid-column:1/-1}" +
             "button.btn{font:inherit;font-weight:650;cursor:pointer}" +
+            // A deep capture: its badge on the thumbnail, "Reading the recording" in the middle of the picture while the script reads it - there
+            // once the script is - and the replay over the picture (CollectionReplay.js): its controls over the graph - the viewer's own "x" at their right - its readings under
+            // it, and what it triggers on under them. The look "Bench", as CRT's own screen (the owner's pick of six, 2026-12-03). Each name is beside
+            // its value, or over it on a narrower window - by the window's width alone and never wrapped, or a longer value would move the graph.
+            ".thumb{position:relative}.deep{position:absolute;left:22px;top:22px;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:650;color:#ffe14a;" +
+            "background:rgba(0,0,0,.86);border:1px solid rgba(255,225,74,.55)}" +
+            ".replay{display:none;position:absolute;z-index:2;left:50%;top:50%;transform:translate(-50%,-50%);max-width:60%;padding:10px 22px;text-align:center;" +
+            "border-radius:16px;color:#ffe14a;background:rgba(0,0,0,.86);border:1px solid rgba(255,225,74,.55);font-weight:650;box-shadow:0 6px 22px rgba(0,0,0,.4)}" +
+            ".replays .replay{display:block}" +
+            ".close{z-index:5}.scope{position:absolute;inset:0;z-index:3;display:grid;grid-template:auto minmax(0,1fr) auto auto/minmax(0,1fr);color:#fff;background:#000}" +
+            ".scope-screen{width:100%;height:100%;min-width:0;min-height:0;display:block;touch-action:none;cursor:crosshair;outline:none}" +
+            ".scope-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.45fr) minmax(0,1fr);gap:8px;padding:10px 60px 4px 12px}" +
+            // "Trigger type": the word for the kind triggered on, and three kinds, each drawn as an oscilloscope draws it, the one triggered on
+            // framed in the trigger's color - wider than the other controls, as on CRT's own screen (ScopePanelGeometry), and here so far that
+            // "Trigger type" is whole beside the word and the kinds at 1500 px, where the names first stand beside their values. The kinds stay
+            // on one line beside the name and the word, the name cut short before the word; where the names stand over their values, under them.
+            ".scope-kinds{display:flex;align-items:center;gap:2px 6px;min-width:0;min-height:40px;padding:2px 8px;border:1px solid #3d464e;border-radius:6px;background:#1c2126}" +
+            ".scope-kind-label{display:flex;align-items:center;gap:6px;flex:1 1 0;min-width:0}" +
+            ".scope-kind-label .scope-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+            ".scope-kind-word{flex:none;margin-right:4px;font-size:16px;color:#ff9a3c;white-space:nowrap}" +
+            ".scope-kind{display:inline-flex;align-items:center;justify-content:center;width:32px;height:26px;padding:0;background:transparent;border:1px solid transparent;border-radius:5px}" +
+            ".scope-kind:hover{background:#333b43}.scope-kind.on{border-color:#ff9a3c}" +
+            ".scope-kind canvas{width:18px;height:14px}" +
+            ".scope-ctl{display:grid;grid-template-columns:34px minmax(0,1fr) 34px;min-height:40px;border:1px solid #3d464e;border-radius:6px;overflow:hidden;background:#1c2126}" +
+            ".scope-ctl-mid,.scope-read div{display:flex;justify-content:space-between;align-items:center;gap:0 8px;min-width:0;overflow:hidden;padding:2px 10px;line-height:1.2;white-space:nowrap}" +
+            ".scope-ctl-mid{font-size:16px;font-variant-numeric:tabular-nums}" +
+            ".scope-level b{color:#ff9a3c}.scope-volts b,.scope-zero b,.scope-read dd{color:#ffe14a}" +
+            ".scope-name{font-size:13px;color:#c3cad0}.scope-btn{padding:5px 12px;color:#fff;background:#1c2126;border:1px solid #3d464e;border-radius:6px;font-size:14px}" +
+            ".scope-btn:hover{background:#333b43}.scope-ctl .scope-btn{padding:0;border:0;border-radius:0;background:#262c32;font-size:18px}.scope-ctl .scope-btn:hover{background:#3d464e}" +
+            ".scope-read{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:0;padding:4px 12px 10px}" +
+            ".scope-read div{min-height:38px;border:1px solid #3d464e;border-radius:6px;background:#1c2126}.scope-read.selected div{border-color:#5ab4ff}" +
+            ".scope-read dt{font-size:13px;color:#c3cad0}.scope-read dd{margin:0;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}" +
+            ".scope-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px 10px;border-top:1px solid #3d464e}" +
+            ".scope-width{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px}.scope-width[hidden]{display:none}.scope-width b{min-width:56px;text-align:center;font-size:14px}" +
+            ".scope-btn.on{color:#ff9a3c;border-color:#ff9a3c}" +
+            ".scope-line{flex:1 1 200px;min-width:0;text-align:center;font-size:13px;color:#c3cad0}" +
+            // Over its value below 1500 px: on one line, a 1200 px window cut "0.75V" to "0" and "1.15233 MHz" to "1.15233 M" (2026-12-04).
+            "@media (max-width:1499px){.scope-ctl-mid,.scope-read div{flex-direction:column;justify-content:center;align-items:flex-start}.scope-line{order:9;flex-basis:100%;min-height:1.6em}" +
+            ".scope-kinds{flex-wrap:wrap}.scope-kind-label{flex-basis:100%}}" +
+            "@media (max-width:720px){.scope{padding-top:46px}.scope-controls{grid-template-columns:1fr 1fr;gap:6px;padding:8px 10px 2px}.scope-ctl-mid{font-size:15px}" +
+            ".scope-read{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:2px 10px 8px}.scope-read div{padding:2px 8px}.scope-read dt{font-size:12px}.scope-read dd{font-size:15px}.scope-line{min-height:3.2em}}" +
             "@media (max-width:720px){.topbar{position:static;height:auto;grid-template-columns:1fr;justify-items:center;padding:10px 14px;gap:8px}" +
             ".brand,.meta,.header-actions{grid-column:1;justify-self:center;align-items:center;text-align:center}.meta{white-space:normal}" +
             ".container{padding:14px 10px 6px}html{scroll-padding-top:12px}.panel{padding:14px}" +
@@ -1430,13 +1494,14 @@ namespace CRT.Server.Handlers.Collections
         public static readonly string ScriptHash =
             "sha256-" + Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(CollectionPages.Script)));
 
-        // Nothing but the style and the script above may run, pictures only from this site (the captures and their pinout
+        // Nothing but the style, the script above and the replay's may run - which fetches a recording, from this site alone - pictures
+        // only from this site (the captures and their pinout
         // drawings - nothing of the published data since the baseline went, server 16.0.0), and forms post only to this site
         // ("Report content", the administrator's delete and signing out). The script copies to the clipboard, which asks for
         // nothing more.
         public static string ContentSecurityPolicy() =>
-            $"default-src 'none'; style-src '{CollectionPages.StyleHash}'; script-src '{CollectionPages.ScriptHash}'; " +
-            "img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+            $"default-src 'none'; style-src '{CollectionPages.StyleHash}'; script-src '{CollectionPages.ScriptHash}' '{CollectionReplay.ScriptHash}'; " +
+            "img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
     }
 
     // ###########################################################################################

@@ -18,7 +18,7 @@ namespace CRT.Server.Handlers.Collections
 
         private const string ImageColumns =
             "position, sha256, width, height, component_label, pin, signal_name, expected_reading, time_per_division, " +
-            "volts_per_division, trigger_level, caption, captured_utc, pinout_sha256, headline";
+            "volts_per_division, trigger_level, caption, captured_utc, pinout_sha256, headline, recording_sha256, recording_view";
 
         private readonly string thisConnectionString;
 
@@ -59,10 +59,10 @@ namespace CRT.Server.Handlers.Collections
 
             await using (MySqlCommand select = connection.CreateCommand())
             {
-                // A picture is a capture or a capture's pinout drawing (migration 0029).
+                // A capture, its pinout drawing (migration 0029) or its recording (0036).
                 select.CommandText =
                     $"SELECT {ImageColumns} FROM collection_images WHERE collection_id = @id" +
-                    (sha256 is null ? string.Empty : " AND (sha256 = @sha OR pinout_sha256 = @sha)") + " ORDER BY position;";
+                    (sha256 is null ? string.Empty : " AND (sha256 = @sha OR pinout_sha256 = @sha OR recording_sha256 = @sha)") + " ORDER BY position;";
                 select.Parameters.AddWithValue("@id", id);
 
                 if (sha256 is not null)
@@ -413,15 +413,16 @@ namespace CRT.Server.Handlers.Collections
                     return false;
             }
 
-            // Its captures - never their pinout drawings, CRT's own drawing of a chip, the same for everybody - listed first; one
-            // another collection had blocked already keeps that collection's row.
+            // Its captures, a deep capture's recording too - never their pinout drawings, CRT's own drawing of a chip, the same for
+            // everybody - listed first; one another collection had blocked already keeps that collection's row.
             if (forGood)
             {
                 await using MySqlCommand block = connection.CreateCommand();
                 block.Transaction = transaction;
                 block.CommandText =
                     "INSERT IGNORE INTO collection_blocked_captures (sha256, collection_id, blocked_utc) " +
-                    "SELECT DISTINCT sha256, @id, @when FROM collection_images WHERE collection_id = @id;";
+                    "SELECT sha256, @id, @when FROM collection_images WHERE collection_id = @id UNION " +
+                    "SELECT recording_sha256, @id, @when FROM collection_images WHERE collection_id = @id AND recording_sha256 IS NOT NULL;";
                 block.Parameters.AddWithValue("@id", id);
                 block.Parameters.AddWithValue("@when", whenUtc.UtcDateTime);
                 await block.ExecuteNonQueryAsync(cancellationToken);
@@ -604,11 +605,11 @@ namespace CRT.Server.Handlers.Collections
                 select.Transaction = transaction;
 
                 // An upload is in use while a collection not deleted of ITS OWNER shows it - the same key, or, for an upload from
-                // before server 17.0.0 (migration 0031), the same account - a capture, or a capture's pinout drawing (0029).
+                // before server 17.0.0 (migration 0031), the same account - a capture, its pinout drawing (0029) or its recording (0036).
                 select.CommandText =
                     "SELECT u.id, u.sha256 FROM collection_uploads u WHERE u.uploaded_utc < @before AND NOT EXISTS (" +
                     "SELECT 1 FROM collection_images i JOIN collections c ON c.id = i.collection_id " +
-                    "WHERE c.deleted_utc IS NULL AND (i.sha256 = u.sha256 OR i.pinout_sha256 = u.sha256) AND (" +
+                    "WHERE c.deleted_utc IS NULL AND (i.sha256 = u.sha256 OR i.pinout_sha256 = u.sha256 OR i.recording_sha256 = u.sha256) AND (" +
                     "c.owner_key_hash = u.owner_key_hash OR (u.account_id IS NOT NULL AND c.account_id = u.account_id))) FOR UPDATE;";
                 select.Parameters.AddWithValue("@before", uploadedBeforeUtc.UtcDateTime);
 
@@ -676,7 +677,7 @@ namespace CRT.Server.Handlers.Collections
                 insert.Transaction = transaction;
                 insert.CommandText =
                     $"INSERT INTO collection_images (collection_id, {ImageColumns}) VALUES " +
-                    "(@id, @position, @sha, @width, @height, @label, @pin, @signal, @reading, @tdiv, @vdiv, @trigger, @caption, @captured, @pinout, @headline);";
+                    "(@id, @position, @sha, @width, @height, @label, @pin, @signal, @reading, @tdiv, @vdiv, @trigger, @caption, @captured, @pinout, @headline, @recording, @view);";
                 insert.Parameters.AddWithValue("@id", collection.Id);
                 insert.Parameters.AddWithValue("@position", position);
                 insert.Parameters.AddWithValue("@sha", entry.Sha256);
@@ -693,6 +694,8 @@ namespace CRT.Server.Handlers.Collections
                 insert.Parameters.AddWithValue("@captured", (object?)entry.CapturedUtc?.UtcDateTime ?? DBNull.Value);
                 insert.Parameters.AddWithValue("@pinout", (object?)entry.PinoutSha256 ?? DBNull.Value);
                 insert.Parameters.AddWithValue("@headline", (object?)entry.Headline ?? DBNull.Value);
+                insert.Parameters.AddWithValue("@recording", (object?)entry.RecordingSha256 ?? DBNull.Value);
+                insert.Parameters.AddWithValue("@view", (object?)entry.RecordingView ?? DBNull.Value);
 
                 await insert.ExecuteNonQueryAsync(cancellationToken);
             }
@@ -746,7 +749,9 @@ namespace CRT.Server.Handlers.Collections
                 MySqlCollectionStore.Text(reader, 11),
                 reader.IsDBNull(12) ? null : MySqlCollectionStore.Utc(reader.GetDateTime(12)),
                 MySqlCollectionStore.Text(reader, 13),
-                MySqlCollectionStore.Text(reader, 14));
+                MySqlCollectionStore.Text(reader, 14),
+                MySqlCollectionStore.Text(reader, 15),
+                MySqlCollectionStore.Text(reader, 16));
 
             return new CollectionImageRecord(entry, reader.GetInt32(2), reader.GetInt32(3));
         }

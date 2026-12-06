@@ -320,6 +320,7 @@ answer BoardTableAnswer | .rows.componentImages[].note string
 answer BoardTableAnswer | .rows.componentImages[].pin string
 answer BoardTableAnswer | .rows.componentImages[].recording string
 answer BoardTableAnswer | .rows.componentImages[].region string
+answer BoardTableAnswer | .rows.componentImages[].thumbnailView string
 answer BoardTableAnswer | .rows.componentImages[].timeDiv string
 answer BoardTableAnswer | .rows.componentImages[].triggerLevelVolts string
 answer BoardTableAnswer | .rows.componentImages[].voltsDiv string
@@ -639,6 +640,7 @@ answer ReviewTableData | .published.componentImages[].note string
 answer ReviewTableData | .published.componentImages[].pin string
 answer ReviewTableData | .published.componentImages[].recording string
 answer ReviewTableData | .published.componentImages[].region string
+answer ReviewTableData | .published.componentImages[].thumbnailView string
 answer ReviewTableData | .published.componentImages[].timeDiv string
 answer ReviewTableData | .published.componentImages[].triggerLevelVolts string
 answer ReviewTableData | .published.componentImages[].voltsDiv string
@@ -741,6 +743,7 @@ answer ReviewTableData | .submitted.componentImages[].note string
 answer ReviewTableData | .submitted.componentImages[].pin string
 answer ReviewTableData | .submitted.componentImages[].recording string
 answer ReviewTableData | .submitted.componentImages[].region string
+answer ReviewTableData | .submitted.componentImages[].thumbnailView string
 answer ReviewTableData | .submitted.componentImages[].timeDiv string
 answer ReviewTableData | .submitted.componentImages[].triggerLevelVolts string
 answer ReviewTableData | .submitted.componentImages[].voltsDiv string
@@ -1003,6 +1006,7 @@ answer SubmissionDetailAnswer | .manifest.rows.componentImages[].note string
 answer SubmissionDetailAnswer | .manifest.rows.componentImages[].pin string
 answer SubmissionDetailAnswer | .manifest.rows.componentImages[].recording string
 answer SubmissionDetailAnswer | .manifest.rows.componentImages[].region string
+answer SubmissionDetailAnswer | .manifest.rows.componentImages[].thumbnailView string
 answer SubmissionDetailAnswer | .manifest.rows.componentImages[].timeDiv string
 answer SubmissionDetailAnswer | .manifest.rows.componentImages[].triggerLevelVolts string
 answer SubmissionDetailAnswer | .manifest.rows.componentImages[].voltsDiv string
@@ -1257,6 +1261,8 @@ body POST /api/collections | .images[].expectedReading string
 body POST /api/collections | .images[].headline string
 body POST /api/collections | .images[].pin string
 body POST /api/collections | .images[].pinoutSha256 string
+body POST /api/collections | .images[].recordingSha256 string
+body POST /api/collections | .images[].recordingView string
 body POST /api/collections | .images[].sha256 string
 body POST /api/collections | .images[].signalName string
 body POST /api/collections | .images[].timePerDivision string
@@ -1302,6 +1308,7 @@ body POST /api/review/boards/edit | .rows.componentImages[].note string
 body POST /api/review/boards/edit | .rows.componentImages[].pin string
 body POST /api/review/boards/edit | .rows.componentImages[].recording string
 body POST /api/review/boards/edit | .rows.componentImages[].region string
+body POST /api/review/boards/edit | .rows.componentImages[].thumbnailView string
 body POST /api/review/boards/edit | .rows.componentImages[].timeDiv string
 body POST /api/review/boards/edit | .rows.componentImages[].triggerLevelVolts string
 body POST /api/review/boards/edit | .rows.componentImages[].voltsDiv string
@@ -1409,6 +1416,7 @@ body POST /api/review/boards/edit/check | .rows.componentImages[].note string
 body POST /api/review/boards/edit/check | .rows.componentImages[].pin string
 body POST /api/review/boards/edit/check | .rows.componentImages[].recording string
 body POST /api/review/boards/edit/check | .rows.componentImages[].region string
+body POST /api/review/boards/edit/check | .rows.componentImages[].thumbnailView string
 body POST /api/review/boards/edit/check | .rows.componentImages[].timeDiv string
 body POST /api/review/boards/edit/check | .rows.componentImages[].triggerLevelVolts string
 body POST /api/review/boards/edit/check | .rows.componentImages[].voltsDiv string
@@ -1539,6 +1547,7 @@ body POST /api/review/submissions/{submissionId:long}/amend | .rows.componentIma
 body POST /api/review/submissions/{submissionId:long}/amend | .rows.componentImages[].pin string
 body POST /api/review/submissions/{submissionId:long}/amend | .rows.componentImages[].recording string
 body POST /api/review/submissions/{submissionId:long}/amend | .rows.componentImages[].region string
+body POST /api/review/submissions/{submissionId:long}/amend | .rows.componentImages[].thumbnailView string
 body POST /api/review/submissions/{submissionId:long}/amend | .rows.componentImages[].timeDiv string
 body POST /api/review/submissions/{submissionId:long}/amend | .rows.componentImages[].triggerLevelVolts string
 body POST /api/review/submissions/{submissionId:long}/amend | .rows.componentImages[].voltsDiv string
@@ -1672,6 +1681,7 @@ body POST /api/submissions | .rows.componentImages[].note string
 body POST /api/submissions | .rows.componentImages[].pin string
 body POST /api/submissions | .rows.componentImages[].recording string
 body POST /api/submissions | .rows.componentImages[].region string
+body POST /api/submissions | .rows.componentImages[].thumbnailView string
 body POST /api/submissions | .rows.componentImages[].timeDiv string
 body POST /api/submissions | .rows.componentImages[].triggerLevelVolts string
 body POST /api/submissions | .rows.componentImages[].voltsDiv string
@@ -1806,6 +1816,8 @@ body PUT /api/collections/{id} | .images[].expectedReading string
 body PUT /api/collections/{id} | .images[].headline string
 body PUT /api/collections/{id} | .images[].pin string
 body PUT /api/collections/{id} | .images[].pinoutSha256 string
+body PUT /api/collections/{id} | .images[].recordingSha256 string
+body PUT /api/collections/{id} | .images[].recordingView string
 body PUT /api/collections/{id} | .images[].sha256 string
 body PUT /api/collections/{id} | .images[].signalName string
 body PUT /api/collections/{id} | .images[].timePerDivision string

@@ -14,6 +14,7 @@ namespace Handlers.Oscilloscope
         // Channel 1's, as CRT captures no other - what a trace read from a file says it was triggered by.
         private const string TriggerSource = "CHAN1";
         private const string TriggerMode = "EDGE";
+        private const string PulseMode = "PULS";
 
         public static byte[] Write(DeepTrace trace)
         {
@@ -30,6 +31,7 @@ namespace Handlers.Oscilloscope
                     ZeroCode = preamble.YOrigin + preamble.YReference,
                     MemoryPoints = trace.MemoryPoints,
                     ScreenDivisions = trace.ScreenDivisions,
+                    ScreenDivisionsDown = trace.DivisionsDown == Geometry.VirtualScopeGeometry.VerticalDivisions ? 0 : trace.DivisionsDown,
                     SecondsPerDivision = trace.Settings.SecondsPerDivision,
                     TimeOffset = trace.Settings.TimeOffset,
                     VoltsPerDivision = trace.Channel.VoltsPerDivision,
@@ -37,6 +39,8 @@ namespace Handlers.Oscilloscope
                     Coupling = trace.Channel.Coupling,
                     TriggerLevel = trace.Settings.TriggerLevel,
                     TriggerSlope = trace.Settings.TriggerSlope,
+                    TriggerPulse = trace.Settings.Pulse?.ToText(),
+                    CounterHertz = trace.Settings.CounterHertz,
                 },
                 trace.Codes);
         }
@@ -52,23 +56,27 @@ namespace Handlers.Oscilloscope
             var preamble = new WaveformPreamble(
                 header.Points, header.SecondsPerPoint, header.FirstPointSeconds, 0, header.VoltsPerCode, header.ZeroCode, 0);
             var channel = new VirtualScopeChannelSettings(1, header.VoltsPerDivision, header.ChannelOffset, header.Coupling, preamble);
+            PulseTrigger? pulse = PulseTrigger.TryRead(header.TriggerPulse);
             var settings = new VirtualScopeSettings(
                 header.SecondsPerDivision,
                 header.TimeOffset,
                 1 / header.SecondsPerPoint,
-                TriggerMode,
+                pulse is null ? TriggerMode : PulseMode,
                 TriggerSource,
                 header.TriggerLevel,
                 header.TriggerSlope,
                 string.Empty,
-                [channel]);
+                [channel],
+                header.CounterHertz,
+                header.ScreenDivisionsDown == 0 ? Geometry.VirtualScopeGeometry.VerticalDivisions : header.ScreenDivisionsDown,
+                pulse);
 
             return new DeepTrace(codes, preamble, settings, channel, header.MemoryPoints, header.ScreenDivisions);
         }
 
         // ###########################################################################################
-        // The capture in the recording at `path` - opened so that it can be deleted meanwhile, as a capture waiting is
-        // (BaselineCaptureTarget.OpenCapture says why); null for a file that is none, or cannot be read.
+        // The capture in the recording at `path` - opened so that it can be deleted meanwhile (WorklogPhotoViewerWindow's Decode says
+        // why); null for a file that is none, or cannot be read.
         // ###########################################################################################
         public static DeepTrace? ReadFile(string? path, out string reason)
         {

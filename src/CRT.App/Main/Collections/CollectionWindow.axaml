@@ -87,14 +87,26 @@
 								<Border BorderBrush="{DynamicResource Form_Border}" BorderThickness="0,1,0,0" Padding="10,8">
 									<Grid ColumnDefinitions="200,12,*,6,Auto">
 										<!-- Clicked, the capture large in the worklogs' zooming viewer, as every small picture in CRT
-										     opens (owner request, 2026-11-27). -->
-										<Image Source="{Binding Thumbnail}"
-											   Width="200"
-											   Stretch="Uniform"
+										     opens (owner request, 2026-11-27) - a deep capture replayed. -->
+										<Panel Width="200"
 											   VerticalAlignment="Top"
 											   Cursor="Hand"
-											   ToolTip.Tip="Click to see it larger"
-											   Tapped="OnThumbnailTapped" />
+											   Background="Transparent"
+											   ToolTip.Tip="{Binding OpenTip}"
+											   Tapped="OnThumbnailTapped">
+											<Image Source="{Binding Thumbnail}" Width="200" Stretch="Uniform" />
+											<Border IsVisible="{Binding IsDeep}"
+													HorizontalAlignment="Left"
+													VerticalAlignment="Top"
+													Margin="4"
+													Padding="6,1"
+													CornerRadius="8"
+													Background="{DynamicResource Card_Bg}"
+													BorderBrush="{DynamicResource Form_Border}"
+													BorderThickness="1">
+												<TextBlock Text="Deep capture" FontSize="11" FontWeight="SemiBold" />
+											</Border>
+										</Panel>
 
 										<StackPanel Grid.Column="2" Spacing="4">
 											<!-- Its own headline, over it on its page (owner request, 2026-11-29: "For each image, then do have an

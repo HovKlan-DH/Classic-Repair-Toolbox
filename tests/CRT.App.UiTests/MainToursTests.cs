@@ -558,6 +558,10 @@ public sealed class MainToursTests : IDisposable
     {
         await this.WithMainAsync(main =>
         {
+            // Nothing else holding it back first - the board's own load settles its KiCad data a moment after the board is drawn, and
+            // on a slow runner that held the tour back past the list's closing (the flake hunt, 2026-12-06).
+            Assert.True(MainToursTests.WaitedOut(main), main.TourWaitReasonForTests());
+
             ComboBox hardware = main.GetControl<ComboBox>("HardwareComboBox");
             hardware.IsDropDownOpen = true;
             MainToursTests.Settle(main);
@@ -567,7 +571,7 @@ public sealed class MainToursTests : IDisposable
 
             hardware.IsDropDownOpen = false;
             MainToursTests.Settle(main);
-            Assert.False(main.TourMustWait());
+            Assert.True(MainToursTests.WaitedOut(main), main.TourWaitReasonForTests());
             return Task.CompletedTask;
         });
     }
@@ -579,6 +583,9 @@ public sealed class MainToursTests : IDisposable
     {
         await this.WithMainAsync(main =>
         {
+            // Nothing else holding it back first, as for a drop-down list above.
+            Assert.True(MainToursTests.WaitedOut(main), main.TourWaitReasonForTests());
+
             var flyout = new Flyout { Content = new TextBlock { Text = "A flyout" } };
             flyout.ShowAt(main.GetControl<ComboBox>("HardwareComboBox"));
             MainToursTests.Settle(main);
@@ -587,7 +594,7 @@ public sealed class MainToursTests : IDisposable
 
             flyout.Hide();
             MainToursTests.Settle(main);
-            Assert.False(main.TourMustWait());
+            Assert.True(MainToursTests.WaitedOut(main), main.TourWaitReasonForTests());
             return Task.CompletedTask;
         });
     }
@@ -761,10 +768,11 @@ public sealed class MainToursTests : IDisposable
             Assert.True(main.TourMustWait());
             Assert.False(main.OfferTourNow());
 
+            // Waited for, not looked at once: on a slow runner the window is not back in front at once, and its own timer may show the
+            // tour first (the flake hunt, 2026-12-02).
             main.WindowState = WindowState.Normal;
             main.Activate();
-            Dispatcher.UIThread.RunJobs();
-            Assert.False(main.TourMustWait());
+            Assert.True(Offered(main), main.TourWaitReasonForTests());
             return Task.CompletedTask;
         });
     }

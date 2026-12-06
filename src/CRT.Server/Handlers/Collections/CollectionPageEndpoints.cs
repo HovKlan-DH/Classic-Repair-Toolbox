@@ -18,7 +18,7 @@ namespace CRT.Server.Handlers.Collections
     //                                                      Its owner stopped sharing it: 404 saying it is not shared at the
     //                                                      moment - but to the administrator, who sees it, said so.
     //   GET  /collections/{id}/{sha256}.png                a capture - only one the collection shows, while it is shown (to
-    //                                                      this reader)
+    //                                                      this reader); {sha256}.crtrec a deep capture's recording (21.1.0)
     //   GET  /collections/{id}/download                    every capture in one ZIP ("Download all", 15.1.0) - as its pictures
     //   POST /collections/{id}/delete                      the administrator deletes the collection (step 4) - with "forGood",
     //                                                      not to be shared again (20.0.0)
@@ -296,7 +296,8 @@ namespace CRT.Server.Handlers.Collections
         {
             context.Response.Headers["X-Robots-Tag"] = CollectionPageEndpoints.RobotsTag;
 
-            string sha256 = file.EndsWith(".png", StringComparison.Ordinal) ? file[..^4] : string.Empty;
+            bool recording = file.EndsWith(OscilloscopeRecording.Extension, StringComparison.Ordinal);
+            string sha256 = recording || file.EndsWith(".png", StringComparison.Ordinal) ? Path.GetFileNameWithoutExtension(file) : string.Empty;
 
             if (!options.IsCollectionSharingConfigured || !DataTreeLayout.IsSha256(sha256))
                 return Results.NotFound();
@@ -313,7 +314,7 @@ namespace CRT.Server.Handlers.Collections
             if (shown is null)
                 return Results.NotFound();
 
-            Stream? bytes = new CollectionFiles(options.CollectionsRoot!).OpenRead(sha256);
+            Stream? bytes = new CollectionFiles(options.CollectionsRoot!).OpenRead(sha256, recording);
 
             if (bytes is null)
                 return Results.NotFound();
@@ -325,7 +326,7 @@ namespace CRT.Server.Handlers.Collections
             // down was still served from caches) - its checksum the ETag, so a picture unchanged costs a 304, never its bytes.
             context.Response.Headers.CacheControl = shown.IsOffline ? "private, no-store" : "public, no-cache";
 
-            return Results.Stream(bytes, CollectionPng.ContentType, entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"{sha256}\""));
+            return Results.Stream(bytes, recording ? CollectionRecording.ContentType : CollectionPng.ContentType, entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"{sha256}\""));
         }
 
         // ###########################################################################################
@@ -362,7 +363,7 @@ namespace CRT.Server.Handlers.Collections
             context.Response.Headers.CacheControl = "private, no-store";
 
             return Results.Stream(
-                body => CollectionDownload.WriteAsync(body, entries, files.OpenRead, cancellationToken),
+                body => CollectionDownload.WriteAsync(body, entries, sha => files.OpenRead(sha), cancellationToken),
                 CollectionDownload.ContentType,
                 CollectionDownload.FileNameOf(shown.Collection));
         }

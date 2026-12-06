@@ -49,6 +49,7 @@ namespace Handlers.DataHandling
             BoardWorkbookSchema.ColTriggerLevelVolts,
             BoardWorkbookSchema.ColMachineState,
             BoardWorkbookSchema.ColRecording,
+            BoardWorkbookSchema.ColThumbnailView,
         };
 
         public static bool IsSplit(string? sheetName) =>

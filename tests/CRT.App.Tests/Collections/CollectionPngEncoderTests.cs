@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 using Handlers.DataHandling;
+using Handlers.Oscilloscope;
 using SkiaSharp;
 
 namespace ClassicRepairToolbox.Tests.Collections;
@@ -93,6 +94,27 @@ public sealed class CollectionPngEncoderTests
         }
 
         return bmp;
+    }
+
+    // ###########################################################################################
+    // A deep capture's picture, drawn from its recording, is a capture the server takes too - and another view of it another picture.
+    // ###########################################################################################
+    [Fact]
+    public void A_recording_drawn_as_a_file_is_a_capture_the_server_takes()
+    {
+        DeepTrace trace = RecordingTrace.Read(CRT.Data.Tests.TestRecording.Of(), out _)!;
+
+        byte[] png = RecordingPicture.PngOf(trace, null);
+        CollectionPng.Result result = CollectionPng.Check(png);
+
+        Assert.True(result.IsCapture, $"{result.Problem} Its chunks: {ChunksOf(png)}");
+        Assert.Equal((RecordingPicture.FileWidth, RecordingStill.SizeFor(RecordingPicture.FileWidth).Height), (result.Width, result.Height));
+
+        using SKBitmap drawn = SKBitmap.Decode(png);
+        Assert.Equal(unchecked((uint)RecordingStill.Draw(trace, RecordingStill.SizeFor(RecordingPicture.FileWidth))[0]), (uint)drawn.GetPixel(0, 0));
+
+        ReplayView view = ReplayView.Of(trace) with { SecondsPerDivision = 5e-5 };
+        Assert.NotEqual(png, RecordingPicture.PngOf(trace, view.PictureOf(trace, 0)));
     }
 
     // "IHDR 13, sRGB 1, IDAT 4096, IEND 0" - so a failure says what the encoder wrote.

@@ -6,11 +6,11 @@ namespace ClassicRepairToolbox.Tests;
 public sealed class PinReadingWordsTests
 {
     // 1 ns a point, 0.04 V a code, 0 V at code 100.
-    private static DeepTrace Trace(byte[] codes, double secondsPerPoint = 1e-9)
+    private static DeepTrace Trace(byte[] codes, double secondsPerPoint = 1e-9, double? counter = null)
     {
         var preamble = new WaveformPreamble(codes.Length, secondsPerPoint, -codes.Length / 2 * secondsPerPoint, 0, 0.04, 100, 0);
         var channel = new VirtualScopeChannelSettings(1, 1, 0, "DC", preamble);
-        var settings = new VirtualScopeSettings(1e-6, 0, 1 / secondsPerPoint, "EDGE", "CHAN1", 1.5, "POS", "TD", [channel]);
+        var settings = new VirtualScopeSettings(1e-6, 0, 1 / secondsPerPoint, "EDGE", "CHAN1", 1.5, "POS", "TD", [channel], CounterHertz: counter);
         return new DeepTrace(codes, preamble, settings, channel, codes.Length, 14);
     }
 
@@ -89,6 +89,74 @@ public sealed class PinReadingWordsTests
         Assert.Equal("1.00000 MHz", PinReadingWords.Of(Square(1000), "Ground"));
     }
 
+    // ###########################################################################################
+    // A CLOCK'S FREQUENCY IS THE OSCILLOSCOPE'S OWN COUNTER'S where that is of this very clock (owner report, 2026-12-03: "stable on
+    // 985.257 kHz, but it shows as 985.261 kHz"): the DS2202A's counter said 985,257.3 Hz where its memory's points are 985,261.4 Hz.
+    // ###########################################################################################
+    [Theory]
+    [InlineData(985_257.3, "985.257 kHz")]
+    // Not asked, or an oscilloscope with no counter: the recording's own.
+    [InlineData(null, "985.261 kHz")]
+    // Another signal's, or a counter halfway through counting: the recording's own.
+    [InlineData(1_000_000.0, "985.261 kHz")]
+    [InlineData(492_630.0, "985.261 kHz")]
+    public void A_clocks_frequency_is_the_oscilloscopes_own(double? counter, string reading) =>
+        Assert.Equal(reading, PinReadingWords.Of(Sine(985_261.4, counter), "Output"));
+
+    // What is no clock is none by the counter either, which counts anything.
+    [Fact]
+    public void A_bus_line_pulses_whatever_the_counter_says() =>
+        Assert.Equal("Pulsing", PinReadingWords.Of(new DeepTrace(
+            Square(1000, jitter: 200).Codes, Sine(1e6, 1e6).Preamble, Sine(1e6, 1e6).Settings, Sine(1e6, 1e6).Channel, 500_000, 14), "Output"));
+
+    // ###########################################################################################
+    // By EVERY edge, never the first and the last alone: each is placed between two points, so one of them a nanosecond off was four hertz
+    // of 985,257 - one flank halfway gone at the very start of a capture does that.
+    // ###########################################################################################
+    [Fact]
+    public void A_clocks_frequency_is_by_every_edge_of_it()
+    {
+        DeepTrace clock = Sine(985_261.5, null);
+        byte[] codes = [.. clock.Codes];
+        int first = Array.FindIndex(codes, 800, code => code >= 137);
+
+        // Its first whole edge 60 points - 30 ns - early.
+        for (int i = first - 60; i < first; i++)
+        {
+            codes[i] = 140;
+        }
+
+        var late = new DeepTrace(codes, clock.Preamble, clock.Settings, clock.Channel, codes.Length, 14);
+        TraceMeasurements measured = late.MeasureBetween(0, late.Count, 200_000)!;
+
+        // By its first edge and its last it would be 42 Hz off.
+        Assert.Equal(985_261.5, PinReadingWords.ClockOf(late, measured)!.Value, 2.0);
+    }
+
+    // A sine of 0.5 V to 2.5 V, 1.4 million points 0.5 ns apart - as the DS2202A captures 1 us/div.
+    private static DeepTrace Sine(double hertz, double? counter)
+    {
+        var codes = new byte[1_400_000];
+
+        for (int i = 0; i < codes.Length; i++)
+        {
+            codes[i] = (byte)Math.Round(137.5 + 25 * Math.Sin(2 * Math.PI * hertz * i * 5e-10));
+        }
+
+        return Trace(codes, 5e-10, counter);
+    }
+
+    [Theory]
+    [InlineData("985.257 kHz", true)]
+    [InlineData("1.02272 MHz ", true)]
+    [InlineData("50.0000 Hz", true)]
+    [InlineData("Pulsing", false)]
+    [InlineData("High", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void A_frequency_is_told_from_the_other_readings(string? reading, bool isFrequency) =>
+        Assert.Equal(isFrequency, PinReadingWords.IsFrequency(reading));
+
     // A bus line with gaps of its own, at random - the everyday pin.
     [Fact]
     public void A_bus_line_pulses()
@@ -106,17 +174,14 @@ public sealed class PinReadingWordsTests
         Assert.Equal("Pulsing", PinReadingWords.Of(Trace(codes), "Output"));
     }
 
-    // Which pins an automatic run cannot feel: near 0 V and still, as the air reads.
+    // Which pins an automatic run captures though it feels nothing on them: near 0 V and still whatever is wrong with the board.
     [Theory]
-    [InlineData("Ground", null, true)]
-    [InlineData("not connected", "", true)]
-    [InlineData("Input", "Low", true)]
-    [InlineData(null, "0V (GND)", true)]
-    [InlineData("Input", "Floating", false)]
-    [InlineData("Output", "Pulsing", false)]
-    [InlineData("Power", "5.0V (+5VDC power rail)", false)]
-    [InlineData("Input", "Low (or floating?)", false)]
-    [InlineData(null, null, false)]
-    public void A_pin_that_reads_as_the_air_is_known_by_what_it_is_or_reads(string? direction, string? reading, bool asTheAir) =>
-        Assert.Equal(asTheAir, PinReadingWords.ReadsAsTheAir(direction, reading));
+    [InlineData("Ground", true)]
+    [InlineData(" not connected ", true)]
+    [InlineData("Input", false)]
+    [InlineData("Power", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void A_pin_that_reads_as_the_air_is_known_by_the_pinout(string? direction, bool asTheAir) =>
+        Assert.Equal(asTheAir, PinReadingWords.ReadsAsTheAir(direction));
 }

@@ -45,6 +45,24 @@ namespace Handlers.Collections
         }
 
         // ###########################################################################################
+        // A deep capture's picture drawn by another view of its recording ("Set view as thumbnail"; "" as captured): its settings are that
+        // view's, as a baseline's are - what is seen is what they say.
+        // ###########################################################################################
+        public static LocalCapture WithView(LocalCapture capture, string? view, ScopeSettingsReading settings)
+        {
+            ArgumentNullException.ThrowIfNull(capture);
+            ArgumentNullException.ThrowIfNull(settings);
+
+            return capture with
+            {
+                RecordingView = CollectionCaptures.Blank(view),
+                TimePerDivision = BaselineSettingWords.TimeDiv(settings.TimeDivSeconds),
+                VoltsPerDivision = BaselineSettingWords.VoltsDiv(settings.VoltsDivVolts),
+                TriggerLevel = BaselineSettingWords.TriggerLevel(settings.TriggerLevelVolts)
+            };
+        }
+
+        // ###########################################################################################
         // THE OSCILLOSCOPE A CAPTURE IS TAKEN WITH (owner requests, 2026-11-28: "the oscilloscope brand and model should be shown";
         // 2026-11-29: "Oscilloscope: <b>Rigol</b> | <b>DS2202A</b>"): its vendor and model as the "Oscilloscope" tab lists them,
         // a "|" between them - "Rigol" and "DS2202A", "Rigol | DS2202A" - which the page shows each part bold, as a component's

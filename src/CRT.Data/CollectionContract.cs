@@ -18,7 +18,8 @@ namespace Handlers.DataHandling
     //   1. POST /api/collections (or PUT /api/collections/<id> for one shared before) with the WHOLE collection as it is now -
     //      its captures named by checksum. The server answers 201/200, or 409 naming the captures it does not hold yet
     //      (CollectionRefusalAnswer.MissingImages).
-    //   2. Each of those PUT /api/collections/images/<sha256>, the PNG's bytes as the body - checked by CollectionPng.
+    //   2. Each of those PUT /api/collections/images/<sha256>, the PNG's bytes as the body - checked by CollectionPng - or a deep
+    //      capture's recording's (server 21.1.0), checked by CollectionRecording.
     //   3. The first request again.
     //
     // So a collection changed later sends only the captures added since, and a capture the server lost (its upload gone after
@@ -89,6 +90,10 @@ namespace Handlers.DataHandling
     // - owner decision, 2026-11-27: "that is not relevant".) `Headline`: the capture's own, one line typed in CRT's collection
     // window (server 18.1.0; owner request, 2026-11-29: "For each image, then do have an editable headline") - shown over the
     // capture on its page; null for none, the page then heading it by its component.
+    //
+    // `RecordingSha256`: a DEEP CAPTURE's recording (owner request, 2026-12-03: "a possibility to do an image capture or a "deep capture"";
+    // server 21.1.0), uploaded as the captures are - the page replays it, beginning with the view the capture's picture is drawn by
+    // (`RecordingView`, CRT.Data's RecordingView as text; null as captured). Null for an image capture.
     // ###########################################################################################
     public sealed record CollectionImageEntry(
         string Sha256,
@@ -102,7 +107,9 @@ namespace Handlers.DataHandling
         string? Caption,
         DateTimeOffset? CapturedUtc,
         string? PinoutSha256 = null,
-        string? Headline = null);
+        string? Headline = null,
+        string? RecordingSha256 = null,
+        string? RecordingView = null);
 
     // ###########################################################################################
     // A COMPONENT AS CRT'S COMPONENT INFO WINDOW SHOWED IT (owner request, 2026-11-27: "show something like the component info
@@ -164,7 +171,7 @@ namespace Handlers.DataHandling
         IReadOnlyList<string> Errors,
         IReadOnlyList<string>? MissingImages = null);
 
-    // A capture taken (PUT /api/collections/images/<sha256>).
+    // A capture taken (PUT /api/collections/images/<sha256>) - its size, 0 by 0 for a recording.
     public sealed record CollectionImageUploadAnswer(
         string Sha256,
         int Width,

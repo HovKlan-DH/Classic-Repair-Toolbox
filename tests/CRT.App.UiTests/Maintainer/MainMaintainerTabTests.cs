@@ -96,44 +96,6 @@ public sealed class MainMaintainerTabTests : IDisposable
     }
 
     // ###########################################################################################
-    // The "Oscilloscope" tab's deep capture is the administrator's alone (owner request, 2026-12-02: "only support it for my
-    // login"): shown once the SERVER says the account signed in is one, gone at sign-out - and an account signed in after the
-    // administrator is none until the server says so of it. Fails if Main stops passing it on.
-    // ###########################################################################################
-    [Fact]
-    public void Deep_capture_is_shown_once_the_server_says_the_account_is_an_administrator()
-    {
-        UiTest.Run(() =>
-        {
-            var window = new CRT.Main();
-            Button button = window.TabOscilloscopeControl.TestDeepCaptureButton;
-            void ServerSays(bool isAdministrator) =>
-                typeof(TabMaintainer).GetMethod("SetAdministrator", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                    .Invoke(window.TabMaintainer, [isAdministrator]);
-
-            Assert.False(button.IsVisible);
-
-            window.TabMaintainer.UseSessionForTests(new ReviewSession("token", DateTimeOffset.UtcNow.AddDays(30), 7, "dh@example.com", "Dennis"));
-            Assert.False(button.IsVisible);
-
-            ServerSays(true);
-            Assert.True(button.IsVisible);
-
-            window.TabMaintainer.UseSessionForTests(null);
-            Assert.False(button.IsVisible);
-
-            window.TabMaintainer.UseSessionForTests(new ReviewSession("another", DateTimeOffset.UtcNow.AddDays(30), 8, "anna@example.com", "Anna"));
-            Assert.False(button.IsVisible);
-
-            ServerSays(true);
-            Assert.True(button.IsVisible);
-
-            ServerSays(false);
-            Assert.False(button.IsVisible);
-        });
-    }
-
-    // ###########################################################################################
     // *** SIGNED IN IS SIGNED IN, WHATEVER THE CONFIGURATION TAB SAYS (owner request, 2026-10-02:
     // "As long as the maintainer is logged in, then use email from that, no matter what is checked
     // in "Configuration" tab. The maintainer will need to logoff to be forgotten"). *** Turning the

@@ -1,8 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Handlers.DataHandling;
 using Handlers.Oscilloscope;
@@ -22,14 +24,19 @@ namespace CRT
     // Before 4.0 the way was a row added to the main Excel file, which the launch's data check put
     // back unless it was switched off.
     //
-    // The editor sits above the output, which keeps showing every command sent:
+    // The editor is a screen of the strip over the tab's right side, "Edit my model" (or "My scope is
+    // not listed") its tab while it is open - beside "Test results" and "Communication log", which
+    // keeps showing every command sent (owner request, 2026-12-05: "I want this as its own seperate
+    // tab"; it stood above the log until then). Over it, "Let an AI assistant help" - the Wiki page to
+    // give an AI, and a request to paste into one (ScopeModelAiRequest):
     //
     //   - "My scope is not listed" opens a form: the model to START FROM (the one shown, preselected
     //     - often one of the same vendor) and the new model's vendor and name. "Create model" copies
     //     every command of it under that name into the user's own models (OscilloscopeModelRules)
     //     and shows it in the drop-downs, ready to edit.
-    //   - A model of the user's own shows "Edit my model": its name, its two settings, its sixteen
-    //     commands with "Try it" each, and its two lists of steps (ScopeModelFields). A box is SAVED
+    //   - A model of the user's own shows "Edit my model": its name, then its values in two framed
+    //     parts (ScopeModelFields.GroupOf) - the scope's settings, commands with "Try it" each and two
+    //     lists of steps, then what a deep capture needs and sends. A box is SAVED
     //     AS IT IS LEFT, or Enter is pressed (Escape puts it back) - there is no Save button, as in
     //     the rest of 4.0. A setting CRT could not use is held back with the reason under it; a list
     //     of steps is saved anyway, its unreadable steps named.
@@ -59,14 +66,53 @@ namespace CRT
             "puts back. Connect to your scope, then press \"Try it\" beside a command to see its answer; \"Run full test " +
             "suite\" tries them all in turn and changes the scope's settings while it runs.";
 
+        // The scope's part (owner request, 2026-12-05: "what most people want to focus on").
+        internal const string ScopeGroupIntro =
+            "What the numpad keys, synchronizing a baseline and a screen capture send - most scopes need only these.";
+
         internal const string CommandsIntro =
             "\"Try it\" sends the command as you typed it and shows the scope's answer under it - and every command sent " +
-            "in the output below.";
+            "in \"Communication log\". \"Learn more\" explains a value on CRT's Wiki.";
 
-        internal const string DeepCaptureIntro =
-            "What CRT needs to read your scope's own memory, for a deep capture of a pin. Each box says where its value comes " +
-            "from. Then press \"Test deep capture\": it checks them on your scope, measures how fast it sends its memory, and " +
-            "puts back every setting it touches.";
+        // A deep capture's part - each step a line, a name of CRT's in quotes; what each value is, its "Learn more" says (owner requests,
+        // 2026-12-04 and 2026-12-05: "only a few hardcore wants to tackle the commands for the deep scan").
+        internal static readonly IReadOnlyList<string> DeepCaptureIntro =
+        [
+            "Only needed for a deep capture, which reads your scope's own memory - millions of points of a pin - to replay, zoom and measure " +
+            "them afterwards. Fill in the values and the commands from your scope's programming manual; choosing \"Rigol DS\" under \"How " +
+            "CRT reads its points\" fills in Rigol's commands where a box is empty.",
+            "Then put the probe on a pin that changes and press \"Test deep capture\" - it checks them all on your scope, measures how fast " +
+            "it reads and how many divisions the screen has, and puts back every setting it touches. A deep capture is offered only once it " +
+            "has passed on the model as it is - a value changed is tested again. \"Submit\" then sends your model in, so everybody with " +
+            "that scope gets a deep capture too.",
+        ];
+
+        // ###########################################################################################
+        // "Let an AI assistant help" - over the editor, the new-model form's and a model's alike (owner request, 2026-12-05).
+        // ###########################################################################################
+        internal const string AiHelpHeading = "Let an AI assistant help";
+
+        internal const string AiHelpIntro =
+            "An AI assistant - ChatGPT, Claude, Gemini or another - can find your scope's commands in its programming manual and " +
+            "help you fill in the values below. Give it the page below, or press \"Copy a request for my AI\" and paste that into " +
+            "it: the request points it at the page and lists every value your model has now. Then type what it answers into the " +
+            "boxes and check each with \"Try it\" - an AI can be wrong.";
+
+        internal const string AiRequestCopied = "Copied - paste it into your AI assistant";
+
+        internal const string DeepCaptureTriggerIntro =
+            "Forcing a trigger, what a deep capture triggers on, and on which channel.";
+
+        internal const string DeepCaptureCommandsIntro =
+            "Reading the scope's memory, and putting back every setting a capture changes.";
+
+        internal const string LearnMoreTip = "Opens this part of the \"Oscilloscope model\" page of CRT's Wiki in your web browser";
+
+        // What "Learn more" opens - a test's own, so nothing is opened.
+        internal Action<string> OpensWikiSection { get; set; } = url => ExternalTargetLauncher.OpenOrSay(url);
+
+        // "Test deep capture" at the foot of a deep capture's part - the tab's own button, as "Run full test suite" is.
+        private readonly Button thisModelTestDeepCaptureButton = new() { Content = "Test deep capture", FontSize = 12, Padding = new Thickness(8, 4) };
 
         // While the editor's own refresh of the drop-downs runs: a selection change then is the model
         // being worked on, on the same scope, and keeps the session (see the header).
@@ -90,6 +136,9 @@ namespace CRT
             public required TextBlock Reply { get; init; }
 
             public Button? TryIt { get; init; }
+
+            // A value chosen, not typed: its drop-down list, in its box's place.
+            public ComboBox? Choice { get; init; }
         }
 
         private readonly List<ModelFieldRow> thisModelFieldRows = new();
@@ -99,7 +148,8 @@ namespace CRT
 
         internal Task LastModelSaveForTests => this.thisLastModelSave;
 
-        internal bool IsModelEditorOpen => this.ModelEditorBorder.IsVisible;
+        // Open while its tab is in the strip - shown or not.
+        internal bool IsModelEditorOpen => this.ModelEditorTabButton.IsVisible;
 
         internal (string Vendor, string Model)? EditedModelForTests => this.thisEditedModel;
 
@@ -119,64 +169,94 @@ namespace CRT
 
             this.SubmitModelAsComboBox.SelectionChanged += (_, _) => this.ShowSendAsNote();
 
+            this.AiHelpTitleLine.Children.Add(this.LearnMoreButton(WikiAnchors.Of(TabOscilloscope.AiHelpHeading)));
+            this.AiHelpText.Text = TabOscilloscope.AiHelpIntro;
+            this.AiHelpPageText.Text = AppConfig.WikiPageUrl(AppConfig.WikiPageOscilloscopeModel);
+
             this.BuildModelFieldRows();
             this.FollowSelectionInModelEditor();
         }
 
         // ###########################################################################################
         // One row per value (ScopeModelFields), made once: label, box, Try it for a command, its
-        // help, its problem and its answer - a heading where the kind of value changes.
+        // help, its problem and its answer - in the frame of its part (ScopeModelFields.GroupOf: the
+        // scope's, then a deep capture's), its title over the first, a heading where the kind of
+        // value changes.
         // ###########################################################################################
         private void BuildModelFieldRows()
         {
+            string? group = null;
             ScopeModelFieldKind? kind = null;
+            StackPanel into = this.ModelScopeFieldsPanel;
 
             foreach (ScopeModelField field in ScopeModelFields.All)
             {
+                if (ScopeModelFields.GroupOf(field.Kind) != group)
+                {
+                    group = ScopeModelFields.GroupOf(field.Kind);
+                    bool isDeep = group == ScopeModelFields.DeepCaptureGroup;
+                    into = isDeep ? this.ModelDeepFieldsPanel : this.ModelScopeFieldsPanel;
+
+                    var titleLine = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                    titleLine.Children.Add(new TextBlock { Classes = { "ModelHeading" }, Text = group });
+                    titleLine.Children.Add(this.LearnMoreButton(WikiAnchors.Of(group)));
+                    into.Children.Add(titleLine);
+
+                    foreach (string said in isDeep ? TabOscilloscope.DeepCaptureIntro : [TabOscilloscope.ScopeGroupIntro])
+                    {
+                        into.Children.Add(new TextBlock { Classes = { "ModelIntro" }, Text = said });
+                    }
+                }
+
                 if (field.Kind != kind)
                 {
                     kind = field.Kind;
 
-                    if (field.Kind == ScopeModelFieldKind.DeepCapture)
-                    {
-                        // The administrator's alone for now (ShowDeepCapture), so its heading has the padlock.
-                        this.AddDeepCaptureControl(TabOscilloscope.BuildDeepCaptureHeading());
-                        this.AddDeepCaptureControl(new TextBlock { Classes = { "ModelIntro" }, Text = TabOscilloscope.DeepCaptureIntro });
-                    }
-                    else
-                    {
-                        this.ModelFieldsPanel.Children.Add(new TextBlock
-                        {
-                            Classes = { "ModelHeading" },
-                            Margin = new Thickness(0, 14, 0, 0),
-                            Text = field.Kind switch
-                            {
-                                ScopeModelFieldKind.Setting => "Settings",
-                                ScopeModelFieldKind.Command => "Commands",
-                                _ => "Steps",
-                            },
-                        });
-                    }
+                    string heading = ScopeModelFields.HeadingOf(field.Kind);
+                    var headingLine = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 12, 0, 0) };
+                    headingLine.Children.Add(new TextBlock { Classes = { "ModelSectionHeading" }, Text = heading });
+                    headingLine.Children.Add(this.LearnMoreButton(WikiAnchors.Of(heading)));
+                    into.Children.Add(headingLine);
 
-                    if (field.Kind == ScopeModelFieldKind.Command)
+                    string? intro = field.Kind switch
                     {
-                        this.ModelFieldsPanel.Children.Add(new TextBlock { Classes = { "ModelIntro" }, Text = TabOscilloscope.CommandsIntro });
+                        ScopeModelFieldKind.Command => TabOscilloscope.CommandsIntro,
+                        ScopeModelFieldKind.DeepCaptureTrigger => TabOscilloscope.DeepCaptureTriggerIntro,
+                        ScopeModelFieldKind.DeepCaptureCommand => TabOscilloscope.DeepCaptureCommandsIntro,
+                        _ => null,
+                    };
+
+                    if (intro is not null)
+                    {
+                        into.Children.Add(new TextBlock { Classes = { "ModelIntro" }, Text = intro });
                     }
                 }
 
+                bool isCommand = field.Command is not null;
                 var box = new TextBox
                 {
                     FontSize = 12,
-                    FontFamily = field.Kind == ScopeModelFieldKind.Command ? new Avalonia.Media.FontFamily("Consolas") : Avalonia.Media.FontFamily.Default,
+                    FontFamily = isCommand ? new Avalonia.Media.FontFamily("Consolas") : Avalonia.Media.FontFamily.Default,
                     TextWrapping = field.Kind == ScopeModelFieldKind.StepList ? Avalonia.Media.TextWrapping.Wrap : Avalonia.Media.TextWrapping.NoWrap,
+                    PlaceholderText = field.Example.Length == 0 ? null : $"Such as {field.Example}",
                 };
 
-                Button? tryIt = field.Command is null
+                ComboBox? choice = field.Key == ScopeModelFields.FamilyKey
+                    ? new ComboBox { FontSize = 12, HorizontalAlignment = HorizontalAlignment.Stretch }
+                    : null;
+                box.IsVisible = choice is null;
+
+                Button? tryIt = field.Command is null && !DeepValueTrial.CanTry(field)
                     ? null
                     : new Button { Content = "Try it", FontSize = 12, Padding = new Thickness(8, 4), VerticalAlignment = VerticalAlignment.Top };
 
                 var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,Auto") };
                 line.Children.Add(box);
+
+                if (choice is not null)
+                {
+                    line.Children.Add(choice);
+                }
 
                 if (tryIt is not null)
                 {
@@ -191,7 +271,13 @@ namespace CRT
                     Problem = new TextBlock { Classes = { "FieldProblem" }, IsVisible = false },
                     Reply = new TextBlock { Classes = { "TrialReply" }, IsVisible = false },
                     TryIt = tryIt,
+                    Choice = choice,
                 };
+
+                if (choice is not null)
+                {
+                    choice.SelectionChanged += (_, _) => this.TakeChoice(row);
+                }
 
                 box.LostFocus += (_, _) => this.CommitModelField(row);
                 box.KeyDown += (_, e) => this.OnModelFieldKeyDown(row, e);
@@ -201,25 +287,143 @@ namespace CRT
                     tryIt.Click += (_, _) => this.OnTryItClick(row);
                 }
 
+                var labelLine = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                labelLine.Children.Add(new TextBlock { Classes = { "FieldLabel" }, Text = field.Label, VerticalAlignment = VerticalAlignment.Center });
+                labelLine.Children.Add(this.LearnMoreButton(field.WikiAnchor));
+
                 var panel = new StackPanel { Spacing = 2 };
-                panel.Children.Add(new TextBlock { Classes = { "FieldLabel" }, Text = field.Label });
+                panel.Children.Add(labelLine);
                 panel.Children.Add(line);
                 panel.Children.Add(new TextBlock { Classes = { "FieldHelp" }, Text = field.Help });
                 panel.Children.Add(row.Problem);
                 panel.Children.Add(row.Reply);
-
-                if (field.Kind == ScopeModelFieldKind.DeepCapture)
-                {
-                    this.AddDeepCaptureControl(panel);
-                }
-                else
-                {
-                    this.ModelFieldsPanel.Children.Add(panel);
-                }
-
+                into.Children.Add(panel);
                 this.thisModelFieldRows.Add(row);
             }
+
+            // At the foot of a deep capture's part, as "Run full test suite" is at the scope's.
+            this.thisModelTestDeepCaptureButton.Margin = new Thickness(0, 12, 0, 0);
+            this.thisModelTestDeepCaptureButton.Click += this.OnTestDeepCaptureClick;
+            this.ModelDeepFieldsPanel.Children.Add(this.thisModelTestDeepCaptureButton);
         }
+
+        // ###########################################################################################
+        // "Learn more" for the section of the Wiki's "Oscilloscope-model" page under `anchor` - App.axaml's link look.
+        // ###########################################################################################
+        private Button LearnMoreButton(string anchor)
+        {
+            var button = new Button
+            {
+                Classes = { "LearnMore" },
+                VerticalAlignment = VerticalAlignment.Center,
+                Content = new TextBlock { Text = "Learn more", FontSize = 12, TextDecorations = Avalonia.Media.TextDecorations.Underline },
+                Tag = anchor,
+            };
+            ToolTip.SetTip(button, TabOscilloscope.LearnMoreTip);
+            button.Click += (_, _) => this.OpensWikiSection(AppConfig.WikiSectionUrl(AppConfig.WikiPageOscilloscopeModel, anchor));
+            return button;
+        }
+
+        // The anchor each "Learn more" of the editor opens, in their order.
+        internal IReadOnlyList<string> LearnMoreAnchorsForTests =>
+            this.ModelFieldsPanel.GetLogicalDescendants().OfType<Button>()
+                .Where(button => button.Classes.Contains("LearnMore"))
+                .Select(button => (string)button.Tag!)
+                .ToList();
+
+        internal void ClickLearnMoreForTests(string anchor) =>
+            this.ModelFieldsPanel.GetLogicalDescendants().OfType<Button>()
+                .Single(button => button.Classes.Contains("LearnMore") && Equals(button.Tag, anchor))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        internal const string NoFamilyChosen = "No deep capture";
+
+        // While a drop-down list is being filled, its selection is nobody's choice.
+        private bool thisShowingChoice;
+
+        // ###########################################################################################
+        // A value chosen: its list filled, with the value the model has - one CRT does not know as a choice of its own, so showing
+        // it changes nothing.
+        // ###########################################################################################
+        private void ShowChoice(ModelFieldRow row)
+        {
+            if (row.Choice is not { } choice)
+            {
+                return;
+            }
+
+            string value = row.Box.Text?.Trim() ?? string.Empty;
+            string shown = value.Length == 0 ? TabOscilloscope.NoFamilyChosen : WaveformFamilies.Find(value) ?? value;
+            List<string> choices = [TabOscilloscope.NoFamilyChosen, .. WaveformFamilies.All];
+
+            if (!choices.Contains(shown, StringComparer.Ordinal))
+            {
+                choices.Add(shown);
+            }
+
+            this.thisShowingChoice = true;
+
+            try
+            {
+                choice.ItemsSource = choices;
+                choice.SelectedItem = shown;
+            }
+            finally
+            {
+                this.thisShowingChoice = false;
+            }
+        }
+
+        private void TakeChoice(ModelFieldRow row)
+        {
+            if (this.thisShowingChoice || row.Choice?.SelectedItem is not string chosen)
+            {
+                return;
+            }
+
+            row.Box.Text = chosen == TabOscilloscope.NoFamilyChosen ? string.Empty : chosen;
+            this.CommitModelField(row);
+
+            if (string.Equals(chosen, WaveformFamilies.RigolDs, StringComparison.Ordinal))
+            {
+                this.FillRigolsCommands();
+            }
+        }
+
+        // ###########################################################################################
+        // "Rigol DS" chosen: Rigol's commands written into every empty command box of the model (owner decision, 2026-12-04: no command of
+        // CRT's own, every one the model's, where it is seen and changed - RigolDsCommands) - ONE save, the boxes following.
+        // ###########################################################################################
+        private void FillRigolsCommands()
+        {
+            if (this.EditedModelRowFollowingReload() is not MainDocument.OscilloscopeRow model)
+            {
+                return;
+            }
+
+            MainDocument.OscilloscopeRow filled = RigolDsCommands.Filled(model);
+            List<ModelFieldRow> changed = this.thisModelFieldRows
+                .Where(fieldRow => !string.Equals(fieldRow.Field.Get(model), fieldRow.Field.Get(filled), StringComparison.Ordinal))
+                .ToList();
+
+            if (changed.Count == 0)
+            {
+                return;
+            }
+
+            this.SaveEditedModel(filled);
+
+            foreach (ModelFieldRow fieldRow in changed)
+            {
+                fieldRow.Box.Text = fieldRow.Field.Get(filled);
+                ShowTrialMark(fieldRow, null);
+                fieldRow.Reply.IsVisible = false;
+            }
+        }
+
+        internal ComboBox FamilyChoiceForTests => this.thisModelFieldRows.Single(row => row.Choice is not null).Choice!;
+
+        internal Button ModelTestDeepCaptureButtonForTests => this.thisModelTestDeepCaptureButton;
 
         // ###########################################################################################
         // The editor follows the model selected: "Edit my model" only for one of the user's own, and
@@ -381,7 +585,7 @@ namespace CRT
             this.ModelEditorSaveStateText.IsVisible = false;
             this.NewModelPanel.IsVisible = true;
             this.EditModelPanel.IsVisible = false;
-            this.OpenModelEditor();
+            this.OpenModelEditor("My scope is not listed");
         }
 
         private async void OnCreateModelClick(object? sender, RoutedEventArgs e)
@@ -441,6 +645,55 @@ namespace CRT
         }
 
         // ###########################################################################################
+        // What "Copy a request for my AI" copies (ScopeModelAiRequest): the model edited and its values as they are now - on the
+        // new-model form, the name typed and the values of the model it starts from. Null with neither.
+        // ###########################################################################################
+        internal string? AiRequest()
+        {
+            string page = AppConfig.WikiPageUrl(AppConfig.WikiPageOscilloscopeModel);
+            string plainPage = AppConfig.WikiPagePlainUrl(AppConfig.WikiPageOscilloscopeModel);
+
+            if (this.EditModelPanel.IsVisible)
+            {
+                return this.EditedModelRow() is MainDocument.OscilloscopeRow row
+                    ? ScopeModelAiRequest.Of(row.Brand, row.SeriesOrModel, row, null, page, plainPage)
+                    : null;
+            }
+
+            int startFrom = this.StartFromComboBox.SelectedIndex;
+            if (startFrom < 0 || startFrom >= this.thisStartFromModels.Count)
+            {
+                return null;
+            }
+
+            MainDocument.OscilloscopeRow similar = this.thisStartFromModels[startFrom];
+            return ScopeModelAiRequest.Of(
+                this.NewModelVendorTextBox.Text ?? string.Empty,
+                this.NewModelNameTextBox.Text ?? string.Empty,
+                similar,
+                $"{similar.Brand.Trim()} {similar.SeriesOrModel.Trim()}",
+                page,
+                plainPage);
+        }
+
+        private async void OnCopyAiRequestClick(object? sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (this.AiRequest() is string request && TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+                {
+                    await clipboard.SetTextAsync(request);
+                    this.AiRequestCopiedText.Text = TabOscilloscope.AiRequestCopied;
+                }
+            }
+            catch (Exception ex)
+            {
+                this.AiRequestCopiedText.Text = "The clipboard could not be used just now - try again";
+                Logger.Info($"Copying the request for an AI assistant failed - [{ex.Message}]");
+            }
+        }
+
+        // ###########################################################################################
         // The edit panel on the user's own model named `vendor` + `model`: every box filled from it,
         // the answers of an earlier model's tries gone.
         // ###########################################################################################
@@ -461,10 +714,14 @@ namespace CRT
             foreach (ModelFieldRow fieldRow in this.thisModelFieldRows)
             {
                 fieldRow.Box.Text = fieldRow.Field.Get(row);
+                this.ShowChoice(fieldRow);
                 fieldRow.Reply.IsVisible = false;
                 ShowTrialMark(fieldRow, null);
                 this.ShowFieldProblem(fieldRow, TabOscilloscope.IsKeptWhenWrong(fieldRow.Field) ? ScopeModelFields.ProblemOf(fieldRow.Field, fieldRow.Box.Text) : null);
             }
+
+            // What the last test on this model said of its boxes (TabOscilloscope.TestResults.cs).
+            this.ShowTestMarks();
 
             this.ModelEditorHeading.Text = $"{row.Brand.Trim()} {row.SeriesOrModel.Trim()}";
             this.ModelEditorIntro.Text = TabOscilloscope.EditModelIntro;
@@ -479,30 +736,31 @@ namespace CRT
             this.SubmitModelMessageTextBox.Text = string.Empty;
             this.ShowSubmitPanel();
 
-            this.OpenModelEditor();
+            this.OpenModelEditor("Edit my model");
         }
 
-        private void OpenModelEditor()
+        // ###########################################################################################
+        // The editor a screen of the strip, its tab named as what it shows, and shown (owner request, 2026-12-05: "When doing an
+        // "Edit my model" I want this as its own seperate tab"). Closed, its tab goes and the log is shown.
+        // ###########################################################################################
+        private void OpenModelEditor(string tabLabel)
         {
-            if (!this.ModelEditorBorder.IsVisible)
-            {
-                this.OutputColumnGrid.RowDefinitions[0].Height = new GridLength(3, GridUnitType.Star);
-                this.OutputColumnGrid.RowDefinitions[1].Height = new GridLength(4);
-                this.OutputColumnGrid.RowDefinitions[2].Height = new GridLength(1, GridUnitType.Star);
-            }
-
-            this.ModelEditorBorder.IsVisible = true;
-            this.ModelEditorSplitter.IsVisible = true;
+            this.AiRequestCopiedText.Text = string.Empty;
+            this.ModelEditorTabLabel.Text = tabLabel;
+            this.ModelEditorTabButton.IsVisible = true;
+            this.ShowOutputTab(OscilloscopeScreen.ModelEditor);
         }
 
         internal void CloseModelEditor()
         {
             this.thisEditedModel = null;
-            this.ModelEditorBorder.IsVisible = false;
-            this.ModelEditorSplitter.IsVisible = false;
-            this.OutputColumnGrid.RowDefinitions[0].Height = new GridLength(0);
-            this.OutputColumnGrid.RowDefinitions[1].Height = new GridLength(0);
-            this.OutputColumnGrid.RowDefinitions[2].Height = new GridLength(1, GridUnitType.Star);
+            bool wasShown = this.ModelEditorBorder.IsVisible;
+            this.ModelEditorTabButton.IsVisible = false;
+
+            if (wasShown)
+            {
+                this.ShowOutputTab(OscilloscopeScreen.CommunicationLog);
+            }
         }
 
         // ###########################################################################################
@@ -548,8 +806,8 @@ namespace CRT
 
             this.SaveEditedModel(OscilloscopeModelRules.With(model, copy => row.Field.Set(copy, value)));
 
-            // What its frame said was of the command before.
-            ShowTrialMark(row, null);
+            // What its frame said was of the command before - and what the last test said of it.
+            this.FrameRow(row, null);
 
             // The model's port is the one "Connect" uses, as when a model is picked - but never under
             // a session, which the box's change would end (OnSeriesOrModelSelectionChanged's rule).
@@ -617,6 +875,8 @@ namespace CRT
             }
 
             this.ModelNameProblemText.IsVisible = false;
+            this.MoveTestMarks(edited.Vendor, edited.Model, vendor, name);
+            UserSettings.MoveDeepCaptureTestPassed(edited.Vendor, edited.Model, vendor, name);
             this.thisEditedModel = (vendor, name);
             this.SaveEditedModel(OscilloscopeModelRules.With(model, copy =>
             {
@@ -782,7 +1042,7 @@ namespace CRT
             // Guarded as a whole: an "async void" handler has no caller to take an exception.
             try
             {
-                await this.TryModelCommandAsync(row.Field.Command!.Value);
+                await this.TryModelRowAsync(row);
             }
             catch (Exception ex)
             {
@@ -791,10 +1051,15 @@ namespace CRT
             }
         }
 
-        internal async Task TryModelCommandAsync(ScopeCommand command)
-        {
-            ModelFieldRow row = this.thisModelFieldRows.Single(candidate => candidate.Field.Command == command);
+        internal Task TryModelCommandAsync(ScopeCommand command) =>
+            this.TryModelRowAsync(this.thisModelFieldRows.Single(candidate => candidate.Field.Command == command));
 
+        internal Task TryModelValueAsync(string key) =>
+            this.TryModelRowAsync(this.thisModelFieldRows.Single(candidate => candidate.Field.Key == key));
+
+        private async Task TryModelRowAsync(ModelFieldRow row)
+        {
+            ScopeCommand? command = row.Field.Command;
             this.CommitModelField(row);
 
             if (this.EditedModelRowFollowingReload() is not MainDocument.OscilloscopeRow model)
@@ -811,8 +1076,11 @@ namespace CRT
             }
 
             // A command the scope does not know is often met with silence: the answer is waited for a shorter time than
-            // the session's, but a picture can take a while.
-            TimeSpan limit = this.TrialAnswerLimitForTests ?? (command == ScopeCommand.DumpImage ? TimeSpan.FromSeconds(30) : TimeSpan.FromSeconds(10));
+            // the session's, but a picture can take a while - and so can setting every memory depth.
+            TimeSpan limit = this.TrialAnswerLimitForTests ??
+                             (command is ScopeCommand.DumpImage or ScopeCommand.QueryWaveformData || row.Field.Key == ScopeModelFields.DepthsKey
+                                 ? TimeSpan.FromSeconds(30)
+                                 : TimeSpan.FromSeconds(10));
 
             DispatcherTimer countdown = this.ShowWaitingFor(row, limit);
             this.AppendOutputLine("Debug", "---");
@@ -832,12 +1100,18 @@ namespace CRT
 
                         try
                         {
-                            outcome = await ScopeCommandTrial.TryAsync(
-                                scopeClient,
-                                model,
-                                command,
-                                line => this.AppendOutputLine("Debug", line),
-                                linked.Token).ConfigureAwait(false);
+                            outcome = command is { } sent
+                                ? await ScopeCommandTrial.TryAsync(
+                                    scopeClient,
+                                    model,
+                                    sent,
+                                    line => this.AppendOutputLine("Debug", line),
+                                    linked.Token).ConfigureAwait(false)
+                                : await DeepValueTrial.TryAsync(
+                                    new LoggedScopeClient(scopeClient, this.AppendOutputLine),
+                                    model,
+                                    row.Field.Key,
+                                    linked.Token).ConfigureAwait(false);
                         }
                         catch (OperationCanceledException)
                         {
@@ -907,7 +1181,10 @@ namespace CRT
 
             // "Connect first" says nothing of the command: no frame for it.
             bool noOutcome = string.Equals(outcome.Reply, TabOscilloscope.NotConnectedReply, StringComparison.Ordinal);
-            ShowTrialMark(row, noOutcome ? null : outcome.Worked);
+            if (!noOutcome)
+            {
+                this.FrameRow(row, outcome.Worked);
+            }
         }
 
         // ###########################################################################################
@@ -920,6 +1197,8 @@ namespace CRT
         {
             row.Box.Classes.Set("TrialPassed", worked == true);
             row.Box.Classes.Set("TrialFailed", worked == false);
+            row.Choice?.Classes.Set("TrialPassed", worked == true);
+            row.Choice?.Classes.Set("TrialFailed", worked == false);
         }
 
         // How a command's box is framed now - true green, false red, null none. For the tests.
@@ -948,31 +1227,19 @@ namespace CRT
 
         private void NoteSuiteCommand(ScopeCommand command, bool worked)
         {
-            if (!this.thisMarkingSuite)
+            if (this.thisMarkingSuite)
             {
-                return;
-            }
-
-            void Mark()
-            {
-                foreach (ModelFieldRow row in this.thisModelFieldRows.Where(row => row.Field.Command == command))
-                {
-                    ShowTrialMark(row, worked);
-                }
-            }
-
-            if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
-            {
-                Mark();
-            }
-            else
-            {
-                Avalonia.Threading.Dispatcher.UIThread.Post(Mark);
+                this.NoteTestMark(ScopeModelFields.Of(command).Key, worked);
             }
         }
 
         internal void NoteSuiteCommandForTests(ScopeCommand command, bool worked)
         {
+            if (this.thisTestMarks is null && this.thisEditedModel is { } edited)
+            {
+                this.StartTestMarks(edited.Vendor, edited.Model);
+            }
+
             this.thisMarkingSuite = true;
             this.NoteSuiteCommand(command, worked);
             this.thisMarkingSuite = false;
@@ -992,9 +1259,12 @@ namespace CRT
         }
 
         // The answer shown under a command's box - for a test.
-        internal (string Text, bool Worked)? ReplyShownForTests(ScopeCommand command)
+        internal (string Text, bool Worked)? ReplyShownForTests(ScopeCommand command) =>
+            this.ReplyShownForTests(ScopeModelFields.Of(command).Key);
+
+        internal (string Text, bool Worked)? ReplyShownForTests(string key)
         {
-            ModelFieldRow row = this.thisModelFieldRows.Single(candidate => candidate.Field.Command == command);
+            ModelFieldRow row = this.thisModelFieldRows.Single(candidate => candidate.Field.Key == key);
 
             return row.Reply.IsVisible ? (row.Reply.Text ?? string.Empty, !row.Reply.Classes.Contains("failed")) : null;
         }

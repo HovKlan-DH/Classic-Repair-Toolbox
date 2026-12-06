@@ -224,6 +224,10 @@ namespace CRT
         // stopped by the same prompt again. See OnWindowClosing.
         private bool _unsavedTableEditsSettledForExit;
 
+        // Set once a round of deep captures has put the oscilloscope back on the way out (PutOscilloscopeBackAsync), so the Close() that
+        // follows goes ahead.
+        private bool _oscilloscopePutBackForExit;
+
         // Lets a headless test put the window into the shutting-down state without actually closing
         // it, which would tear the test's own window down. Set by OnWindowClosing in the real app.
         internal bool IsApplicationShuttingDownForTests
@@ -293,7 +297,6 @@ namespace CRT
                 boardId => UserSettings.MaintainerLastBoardId = boardId);
             this.TabMaintainer.UseTabBadge(() => this.MaintainerTabBadgeCanBeSeen, this.ShowMaintainerTabBadge);
             this.TabMaintainer.SignedInChanged += this.ShareMaintainerSignIn;
-            this.TabMaintainer.AdministratorChanged += this.ShareAdministrator;
             this.WireAccountWindow();
 
             // The "Oscilloscope" tab's "Collections" list (Main.Collections.cs).
@@ -1253,6 +1256,34 @@ namespace CRT
                 return;
             }
 
+            // ###########################################################################################
+            // *** A ROUND OF DEEP CAPTURES PUTS THE OSCILLOSCOPE BACK BEFORE CRT GOES (2026-12-06). *** "Capture from oscilloscope
+            // pin-by-pin" keeps the oscilloscope's memory deep from pin to pin and puts it back as the round ends - which, started as
+            // its window closed with CRT, never finished: the owner's DS2202A was left at 1.4M, its screen ghosting. The close waits for
+            // it (at most TabOscilloscope.PutBackOnLeavingWithin), then goes ahead.
+            // ###########################################################################################
+            if (!e.Cancel && !this._oscilloscopePutBackForExit && this.TabOscilloscope.HoldsDeepRun)
+            {
+                e.Cancel = true;
+
+                Dispatcher.UIThread.Post(async () =>
+                {
+                    try
+                    {
+                        await this.PutOscilloscopeBackAsync();
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Warning($"The oscilloscope could not be put back on the way out - [{ex.Message}]");
+                    }
+
+                    this._oscilloscopePutBackForExit = true;
+                    this.Close();
+                });
+
+                return;
+            }
+
             // Set before anything closes, but only once the close is known to be going ahead: the
             // detached thumbnails window is owned by this one, so Avalonia closes it as part of
             // this shutdown and its Closed handler would otherwise read that as the user dismissing
@@ -1282,6 +1313,16 @@ namespace CRT
         }
 
         // ###########################################################################################
+        // "Capture from oscilloscope pin-by-pin" closed - its round over - and the oscilloscope put back as that round found it, waited
+        // for: before CRT quits, and before an update's restart (BeforeUpdateRestartAsync).
+        // ###########################################################################################
+        internal async Task PutOscilloscopeBackAsync()
+        {
+            this.TabDrafts.CloseBaselineCaptureWindow();
+            await this.TabOscilloscope.PutBackDeepRunAsync();
+        }
+
+        // ###########################################################################################
         // Unsaved edits in the Drafts tab's table, then in the Maintainer tab's - each tab brought
         // forward and asked. True when CRT may go: nothing unsaved, or every one saved or discarded.
         //
@@ -1296,14 +1337,6 @@ namespace CRT
         // ###########################################################################################
         internal async Task<bool> ConfirmLeavingTablesAsync()
         {
-            // Captures "Capture from oscilloscope pin-by-pin" holds not yet accepted call the leaving off, its window asking about them
-            // (code review, 2026-11-22) - installing an update restarts with no Closing event for that window to ask in. Quitting is
-            // called off by the window itself, asked before CRT's own Closing.
-            if (this.TabDrafts.KeepsWaitingCaptures())
-            {
-                return false;
-            }
-
             // A cell still being typed in counts (code review, 2026-10-13) - committed first.
             if (this.TabDrafts.CommitCellsAndHasUnsavedTableEdits() && !await this.TabDrafts.SaveDraftEditorsNowAsync())
             {

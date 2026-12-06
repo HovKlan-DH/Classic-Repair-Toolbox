@@ -1,46 +1,118 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Handlers.DataHandling;
 using Handlers.Oscilloscope;
 using Handlers.Theming;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 
 namespace CRT
 {
     // ###########################################################################################
-    // BaselineCaptureWindow's AUTOMATIC RUN (see BaselineCaptureWindow.axaml.cs for the file map; the deep capture plan, phase 4,
-    // 2026-12-02): the picked pins gone round with the probe alone, the eyes on the board.
+    // BaselineCaptureWindow's ROUND OF CAPTURES IN THE VIRTUAL OSCILLOSCOPE (see BaselineCaptureWindow.axaml.cs for the file map; the deep
+    // capture plan, phase 4, 2026-12-02 - "Start automatic run" until 2026-12-06, owner request: "rename the button "Start automatic run"
+    // to "Capture baseline for pin [4]""): "Capture baseline" opens the virtual oscilloscope on the pins CHECKED - else the one selected -
+    // and captures them in turn, each into the draft as it is taken. What the probe does is ProbeWatch's, told from the live readings; what
+    // is heard is CaptureBeep's.
     //
-    //   - THE PROBE IN THE AIR, then - a tick - ON THE PIN SHOWN: held there, it is captured (the two sounds of every deep
-    //     capture); LIFTED, the capture is accepted by itself - one step of the draft, "Undo" takes it back (owner decision,
-    //     2026-12-01) - and the next picked pin shown, the oscilloscope set for it. Every step of it is ProbeWatch's, told from
-    //     the live readings, which go on while a capture is replayed.
-    //   - NEVER THE SAME PIN TWICE: armed only once the probe was seen in the air. GROUND reads as the air does: Enter - the
-    //     footswitch - captures the pin shown at any time, as it always did.
-    //   - A PIN CLICKED, Left and Right go to another pin, and the run goes on from there - a pin accepted may be captured again so.
-    //   - IT STOPS, a low tone and the reason said, when nothing came of a capture, one cannot be accepted (a new pin with no
-    //     signal name), it was called off, or the oscilloscope is gone - and, three rising tones, with every picked pin accepted.
-    //     Escape stops it, and so does closing that asks about captures not yet accepted.
+    //   - WHERE THE LIVE SCREEN IS OFFERED (the model's deep capture values), THE PROBE ALONE: in the air, a long beep: touch the pin shown.
+    //     FELT, a short one: hold. Held, it is captured, and two high beeps: lift - or it has SLIPPED, no beeps: touch the same pin again. A
+    //     slip is told by the live readings before the capture (ProbeWatch), and by the capture itself, its part round the trigger, before the
+    //     rest is read (ProbeSlip) - twice in a row at most, so a signal that happens to look like it is captured all the same.
+    //   - WITHOUT IT (Round.Probe null), each pin waits for Enter or "Capture" - and so does every pin with "ENTER to start each capture"
+    //     (owner request, 2026-12-02: "I would maybe like to tweak my measurement before each measurement"; "ENTER to start capture" until
+    //     2026-12-06): the touch is felt, not heard, and nothing is captured until Enter. NO LONG BEEP BEFORE THE FIRST CAPTURE (owner
+    //     request, 2026-12-04): the long beep is the one after a capture, ready for the next pin (CaptureBeeps.IsReadyHeard).
+    //   - IN THE DRAFT AS SOON AS IT IS READ - one step "Undo" takes back - and the next pin of the round shown, the oscilloscope set for
+    //     it, while the probe is on its way there (owner request, 2026-12-02: "can this be faster"). The oscilloscope is put back as it was
+    //     found when the round ends, not after every pin (DeepMemoryRun) - the window closed, CRT quitting or an update installed too.
+    //   - NEVER THE SAME PIN TWICE: a pin is felt only once the probe was seen in the air.
+    //   - GROUND, AND A PIN NOT CONNECTED (owner report, 2026-12-02): felt by the board's noise it picks up (ProbeWatch) - and captured by
+    //     itself after AutomaticAtGroundSeconds, felt or not, as it reads as the air does.
+    //   - THE 0V POSITION SET AS IT STARTS (owner request, 2026-12-04): where the previous baseline of the pin it starts on puts it, a
+    //     recording - else ZeroPosition.RunDefaultVolts. Once going the oscilloscope is left as it is set.
+    //   - IN THE VIRTUAL OSCILLOSCOPE (BaselineRunWindow; owner request, 2026-12-02: "popout to its own window ... The live view should be
+    //     largest"). It STAYS as the round ends (owner request, the same day: "I cannot finish processing the image before it closes"), the
+    //     last capture on its screen - until closed by hand, which ends a round too, or this window closes.
+    //   - A CAPTURE LOOKED AT IN A ROUND ("Show capture", on a pin captured before): the round waits, nothing felt, until "Show live", or
+    //     another pin is shown.
+    //   - A PIN CLICKED, Left and Right go to another pin, and the round goes on from there.
+    //   - IT STOPS, the reason said, when nothing came of a capture or it could not go in (a new pin with no signal name), it was called off
+    //     - and, the long beep, with every pin of it captured. Escape stops it. THE OSCILLOSCOPE GONE IT WAITS FOR, and goes on once it is
+    //     back (owner report, 2026-12-02).
     // ###########################################################################################
     public partial class BaselineCaptureWindow
     {
-        // The probe's watch - null with no run going. A clock for it, and whether the capture of the pin shown waits for the lift.
-        private ProbeWatch? thisRun;
-        private readonly Stopwatch thisRunClock = new();
-        private bool thisRunLifting;
-        private TimeSpan thisRunLoggedAt;
         private static readonly TimeSpan RunLoggedEvery = TimeSpan.FromSeconds(1);
+
+        // A scope on its way from a capture back to its live screen says "STOP" for some tenths of a second.
+        private static readonly TimeSpan StoppedSaidAfter = TimeSpan.FromSeconds(1.5);
+
+        // In a row, on one pin - a third capture is taken as it is.
+        private const int MostSlips = 2;
+
+        // ###########################################################################################
+        // A round going: the lines it captures, in the list's order, those not captured yet, and the probe's watch - null where there is
+        // no live screen to feel it on, each pin then waiting for Enter or "Capture".
+        // ###########################################################################################
+        private sealed class Round(IReadOnlyList<BaselineCaptureTarget> targets, ProbeWatch? probe)
+        {
+            internal IReadOnlyList<BaselineCaptureTarget> Targets { get; } = targets;
+
+            internal HashSet<BaselineCaptureTarget> Left { get; } = [.. targets];
+
+            internal ProbeWatch? Probe { get; } = probe;
+        }
+
+        // The round going - null with none - and a clock for its probe.
+        private Round? thisRun;
+        private readonly Stopwatch thisRunClock = new();
+        private TimeSpan thisRunLoggedAt;
+        private TimeSpan thisRunReadyAt;
+        private TimeSpan? thisRunStoppedSince;
+
+        // The live screen the probe was felt on - null where nothing is known of what it should read - and whether the capture slipped.
+        private VirtualScopeChannel? thisRunFelt;
+
+        // With "ENTER to start each capture": the probe held on the pin shown, waiting for Enter.
+        private bool thisRunAwaitsEnter;
+
+        // The short beep was made as the probe was felt - so the capture it began makes none.
+        private bool thisRunTouchHeard;
+
+        // A capture of the round taken since the last long beep.
+        private bool thisRunCaptured;
+        private bool thisRunSlipped;
+        private int thisRunSlips;
+
+        // The virtual oscilloscope, open - null while it is closed.
+        private BaselineRunWindow? thisRunWindow;
+
+        // "Show capture" pressed in a round, which waits - until another pin is shown or it is captured again.
+        private bool thisShowCapture;
+
+        internal BaselineRunWindow? RunWindowForTests => this.thisRunWindow;
+
+        // The capture a round began, its going into the draft included.
         private Task thisRunWork = Task.CompletedTask;
+
+        private bool IsEnterToCapture => this.EnterToCaptureCheckBox.IsChecked == true;
 
         internal bool IsRunningForTests => this.thisRun is not null;
 
         internal string RunSaidForTests => this.DeepNotice.IsVisible ? BoldRuns.TextOf(this.DeepNoticeText) : string.Empty;
 
-        // The capture or the accepting a run began - a test waits for it.
         internal Task RunWorkForTests => this.thisRunWork;
+
+        // Stands in for how long a ground pin is waited for.
+        internal TimeSpan AtGroundAfterForTests { get; set; } = TimeSpan.FromSeconds(VirtualScopeWording.AutomaticAtGroundSeconds);
 
         private void OnRunClick(object? sender, RoutedEventArgs e)
         {
@@ -54,63 +126,294 @@ namespace CRT
             }
         }
 
+        // The lines "Capture baseline" captures: those checked, in the list's order - else the one selected; none with neither.
+        private List<BaselineCaptureTarget> RoundTargets()
+        {
+            List<BaselineCaptureTarget> picked = this.thisTargets.Where(target => target.Step.IsPicked).ToList();
+
+            return picked.Count > 0 ? picked : this.CurrentForTests is { } shown ? [shown] : [];
+        }
+
+        // Their pins, each once, as the button names them.
+        private IReadOnlyList<string> RoundPins() =>
+            this.RoundTargets()
+                .GroupBy(target => target.Step.Pin.Pin, StringComparer.OrdinalIgnoreCase)
+                .Select(lines => lines.First().Step.PinText)
+                .ToList();
+
         // ###########################################################################################
-        // The run begun at the pin shown while it is picked and not accepted - else at the next that is.
+        // "CAPTURE BASELINE FOR PIN [4]" / "... FOR [12] PINS": the round begun in the virtual oscilloscope, at the pin shown when it is one of
+        // it, else at its first.
         // ###########################################################################################
         internal void StartRun()
         {
-            if (this.IsBusy || !this.IsDeepWanted || this.CurrentForTests is not { } shown)
+            if (this.IsBusy || !this.thisConnected || this.thisClosed)
             {
                 return;
             }
 
-            int start = shown.Step is { IsPicked: true, IsAccepted: false } ? this.thisCurrentIndex : BaselineRunPins.NextToAccept(this.Steps(), this.thisCurrentIndex);
+            List<BaselineCaptureTarget> targets = this.RoundTargets();
 
-            if (start < 0)
+            if (targets.Count == 0)
             {
-                this.SayProblem(VirtualScopeWording.RunNothingToDo);
+                this.SayProblem(ComponentPaneWording.RunNothingPicked);
                 return;
             }
 
-            this.CommitName();
+            this.CommitEdits();
             this.SayProblem(null);
-            this.thisRun = new ProbeWatch();
+
+            BaselineCaptureTarget first = this.CurrentForTests is { } shown && targets.Contains(shown) ? shown : targets[0];
+            ProbeWatch? probe = this.IsLiveOffered ? new ProbeWatch() : null;
+
+            this.thisRun = new Round(targets, probe);
+            this.thisRunCaptured = false;
             this.thisRunClock.Restart();
             this.thisRunLoggedAt = TimeSpan.Zero;
+            this.thisRunStoppedSince = null;
 
-            if (start == this.thisCurrentIndex)
+            // The probe is felt on the live screen, so its 0 V is set where the pin's previous baseline put it.
+            if (probe is not null)
+            {
+                this.WithScope(scope => scope.SetZero(this.PreviousZeroOf(first) ?? ZeroPosition.RunDefaultVolts));
+                this.thisSettingsAgainAt = Environment.TickCount64 + SettingsAgainAfterMilliseconds;
+                this.WantSettings();
+            }
+
+            this.OpenRunWindow();
+
+            int index = this.thisTargets.IndexOf(first);
+
+            if (index == this.thisCurrentIndex)
             {
                 this.OnRunPinShown();
                 this.ShowCurrent();
+                this.ShowProgress();
             }
             else
             {
-                this.GoTo(start, setScope: true);
+                this.GoTo(index, setScope: true);
+                this.ShowProgress();
+            }
+        }
+
+        // Where the previous baseline of `target` puts 0 V - null where it is no recording on this computer, which says no number.
+        private double? PreviousZeroOf(BaselineCaptureTarget target)
+        {
+            ComponentImageEntry? baseline = target.Row?.Committed ?? target.BeforeEntry;
+            string? path = baseline is null ? null : this.thisHost?.ResolvePictureOf(baseline);
+
+            if (!OscilloscopeRecording.IsRecording(path) || !File.Exists(path))
+            {
+                return null;
+            }
+
+            try
+            {
+                using FileStream file = File.OpenRead(path!);
+                byte[] head = new byte[Math.Min(file.Length, OscilloscopeRecording.BytesNeeded)];
+                file.ReadExactly(head);
+
+                return OscilloscopeRecording.TryReadHeader(head, out OscilloscopeRecordingHeader header, out _)
+                    ? ZeroPosition.OfRecording(header, baseline!.ThumbnailView)
+                    : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Logger.Warning($"Could not read the previous baseline [{path}] - [{ex.Message}]");
+                return null;
+            }
+        }
+
+        // ---- the virtual oscilloscope ----------------------------------------------------------------
+
+        // ###########################################################################################
+        // THE VIRTUAL OSCILLOSCOPE OPENED - or brought to the front - on the pin shown, the oscilloscope set for it (owner request, 2026-12-05:
+        // "the controlling should only happen in the "virtual oscilloscope" window"): by "Capture baseline", Enter here, a capture, and a
+        // recording's picture clicked. ("Open virtual oscilloscope" went 2026-12-06 - owner request: "no need for that".)
+        // ###########################################################################################
+        internal void OpenRunWindow()
+        {
+            if (this.thisHost is not { } host || this.thisClosed || this.thisTargets.Count == 0)
+            {
+                return;
+            }
+
+            if (this.thisRunWindow is { } open)
+            {
+                open.Activate();
+                return;
+            }
+
+            var window = new BaselineRunWindow();
+
+            window.Follow(window.CurrentText, this.CurrentText);
+            window.Follow(window.ProgressText, this.ProgressText);
+            window.FollowValue(window.NextText, BoldRuns.MarkedTextProperty, this.NextText, BoldRuns.MarkedTextProperty);
+            window.FollowValue(window.NextText, IsVisibleProperty, this.NextBorder, IsVisibleProperty);
+            window.FollowValue(window.CurrentDetails, TextBlock.TextProperty, this.CurrentDetails, TextBlock.TextProperty);
+            window.FollowValue(window.SaidText, BoldRuns.MarkedTextProperty, this.DeepNoticeText, BoldRuns.MarkedTextProperty);
+            window.FollowValue(window.SaidText, IsVisibleProperty, this.DeepNotice, IsVisibleProperty);
+            window.FollowValue(window.IdleText, IsVisibleProperty, this.DeepNotice, IsVisibleProperty, shown => !shown);
+            window.FollowValue(window.CancelDeepButton, IsVisibleProperty, this.CancelDeepButton, IsVisibleProperty);
+
+            // Its label and whether it can be pressed - shown only while a round goes (ShowButtons).
+            window.FollowValue(window.RunButton, ContentControl.ContentProperty, this.RunButton, ContentControl.ContentProperty);
+            window.FollowValue(window.RunButton, IsEnabledProperty, this.RunButton, IsEnabledProperty);
+            window.Follow(window.SetThumbnailButton, this.SetThumbnailButton);
+            window.Follow(window.AsCapturedButton, this.AsCapturedButton);
+            window.Follow(window.PauseReplayButton, this.PauseReplayButton);
+            window.Follow(window.ShowLiveButton, this.ShowLiveButton);
+            window.FollowValue(window.ScreenLineText, TextBlock.TextProperty, this.ScreenLineText, TextBlock.TextProperty);
+            window.FollowValue(window.ReplayHintText, TextBlock.TextProperty, this.ReplayHintText, TextBlock.TextProperty);
+            window.FollowValue(window.ReplayHintText, IsVisibleProperty, this.ReplayHintText, IsVisibleProperty);
+            window.FollowValue(window.ProblemText, TextBlock.TextProperty, this.ProblemText, TextBlock.TextProperty);
+            window.FollowValue(window.ProblemText, IsVisibleProperty, this.ProblemText, IsVisibleProperty);
+            window.Follow(window.LiveHeaderText, this.NewHeaderText);
+            window.FollowValue(window.PictureImage, Image.SourceProperty, this.NowImage, Image.SourceProperty);
+            window.Follow(window.BaselineHeaderText, this.OldHeaderText);
+            window.FollowValue(window.BaselineFrame, IsVisibleProperty, this.OldFrame, IsVisibleProperty);
+            window.FollowValue(window.BaselineImage, Image.SourceProperty, this.OldImage, Image.SourceProperty);
+
+            // The baseline's picture replays as it is pointed at, and is replayed on the screen as it is clicked.
+            window.BaselineHover.Recording = this.thisHoverRecording;
+            window.BaselinePicture.PointerPressed += this.OnOldPicturePressed;
+            window.BaselinePicture.PointerMoved += this.OnPicturePointerMoved;
+            window.BaselinePicture.PointerExited += this.OnPicturePointerExited;
+            this.FollowFacts(window);
+
+            this.WireScreen(window.ScreenView);
+            this.WirePicker(window.PulsePicker);
+            window.ImageModeButton.Click += this.OnImageModeClick;
+            window.DeepModeButton.Click += this.OnDeepModeClick;
+            window.CaptureButton.Click += this.OnCaptureClick;
+            window.RunButton.Click += this.OnRunClick;
+            window.CancelDeepButton.Click += this.OnCancelDeepClick;
+            window.SetThumbnailButton.Click += this.OnSetThumbnailClick;
+            window.AsCapturedButton.Click += this.OnAsCapturedClick;
+            window.PauseReplayButton.Click += this.OnPauseReplayClick;
+            window.ShowLiveButton.Click += this.OnShowLiveClick;
+            window.PreviousButton.Click += this.OnPreviousClick;
+            window.NextButton.Click += this.OnNextClick;
+            window.AddHandler(InputElement.KeyDownEvent, this.OnRunWindowKeyDown, RoutingStrategies.Tunnel);
+            window.Closing += (_, _) => host.RememberRunWindowPlace?.Invoke(window.CurrentPlace());
+
+            // Closed by hand: a round ends with it, and nothing sets the oscilloscope any more - a replay or the live screen no longer read.
+            window.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(this.thisRunWindow, window))
+                {
+                    this.thisRunWindow = null;
+                    this.thisShowLive = false;
+                    this.thisBaselineOnScreen = null;
+                    this.StopRun(null);
+
+                    if (!this.thisClosed)
+                    {
+                        this.ShowCurrent();
+                    }
+
+                    // A collection's capturing is the virtual oscilloscope alone - it ends with it.
+                    if (this.IsForCollection)
+                    {
+                        this.EndForCollection();
+                    }
+                }
+            };
+
+            this.thisRunWindow = window;
+            this.ShowTitles();
+
+            // The screen as it is now with its readings, whether or not the next one differs.
+            this.thisReadingsSaidAt = 0;
+            window.UsePlace(host.RunWindowPlace?.Invoke(), this.OwnerScreenOf(host));
+
+            // Over this page - or, into a collection, over the component info window it was asked from, this page never shown (by itself
+            // while that window is not on screen: Avalonia shows no window over one that is not).
+            if (!this.IsForCollection)
+            {
+                window.Show(this);
+            }
+            else if (host.OwnerWindow is { IsVisible: true } owner)
+            {
+                window.Show(owner);
+            }
+            else
+            {
+                window.Show();
+            }
+
+            // The oscilloscope set for the pin shown - nothing set it while this window was closed - and the screen of it.
+            if (this.CurrentForTests?.Row is { } row)
+            {
+                this.SetScopeFor(row);
+            }
+
+            this.ShowCurrent();
+        }
+
+        // Its keys are this window's - Escape with no round going and nothing under way closes that window, and not this one.
+        private void OnRunWindowKeyDown(object? sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape && this.thisRun is null && !this.IsBusy && sender is BaselineRunWindow window)
+            {
+                e.Handled = true;
+                window.Close();
+                return;
+            }
+
+            this.OnWindowKeyDown(sender, e);
+        }
+
+        // The fields of the baseline shown, one under the other there.
+        private void FollowFacts(BaselineRunWindow window)
+        {
+            int row = 0;
+
+            foreach ((string name, _, _) in FactPlaces)
+            {
+                (TextBlock label, TextBlock value) = this.thisFactCells[name];
+                var theirLabel = new TextBlock { Text = name };
+                var theirValue = new TextBlock();
+
+                Grid.SetRow(theirLabel, row);
+                Grid.SetRow(theirValue, row);
+                Grid.SetColumn(theirValue, 2);
+                window.FactsGrid.Children.Add(theirLabel);
+                window.FactsGrid.Children.Add(theirValue);
+                window.FollowValue(theirLabel, IsVisibleProperty, label, IsVisibleProperty);
+                window.Follow(theirValue, value);
+                row++;
+            }
+        }
+
+        private void CloseRunWindow()
+        {
+            if (this.thisRunWindow is { } window)
+            {
+                this.thisRunWindow = null;
+                window.Close();
             }
         }
 
         // ###########################################################################################
-        // The run over - why said, with its tone, or "" for one the contributor stopped.
+        // The round over - why said, or null for one stopped or done. Its last capture stays on the screen.
         // ###########################################################################################
-        private void StopRun(string? why, CaptureBeep? beep = null)
+        private void StopRun(string? why)
         {
             if (this.thisRun is null)
             {
                 return;
             }
 
-            this.thisRun = null;
-            this.thisRunLifting = false;
+            this.LeaveRun();
             this.DeepNotice.IsVisible = this.thisDeepCancel is not null;
-
-            if (beep is { } sound)
-            {
-                this.thisPane?.Scope?.Beep(sound);
-            }
 
             if (!this.thisClosed)
             {
                 this.ShowButtons();
+                this.ShowNext();
+                this.ShowProgress();
 
                 if (this.CurrentForTests is { } shown)
                 {
@@ -124,14 +427,71 @@ namespace CRT
             }
         }
 
-        // Another pin shown, or the run just begun: the probe in the air first. With none going, what the last one said goes.
+        // The oscilloscope gone: the round waits for it - nothing is felt until it is back, and the probe is seen in the air again then.
+        private void PauseRun()
+        {
+            if (this.thisRun is not null)
+            {
+                this.thisRun.Probe?.SeeAirFirst();
+                this.thisRunAwaitsEnter = false;
+                this.ShowRun(VirtualScopeWording.RunScopeGone);
+            }
+        }
+
+        // ###########################################################################################
+        // No round any more: THE OSCILLOSCOPE PUT BACK AS THE ROUND FOUND IT (DeepMemoryRun) - its memory depth above all, which a deep
+        // capture of the round sets and keeps from pin to pin (2026-12-06: a depth left at 1.4M ghosted the owner's DS2202A's screen). The
+        // scope is the "Oscilloscope" tab's, whose session outlives this window; CRT quitting waits for it (IBaselineScope.EndDeepRunAsync).
+        // ###########################################################################################
+        private void LeaveRun()
+        {
+            if (this.thisRun is null)
+            {
+                return;
+            }
+
+            this.thisRun = null;
+            this.thisRunFelt = null;
+            this.thisRunAwaitsEnter = false;
+            this.thisShowCapture = false;
+
+            if (this.thisHost?.Scope is { } scope)
+            {
+                _ = BaselineCaptureWindow.EndDeepRunAsync(scope);
+            }
+        }
+
+        private static async Task EndDeepRunAsync(IBaselineScope scope)
+        {
+            try
+            {
+                await scope.EndDeepRunAsync();
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning($"The oscilloscope was not put back after going round the pins - [{ex.Message}]");
+            }
+        }
+
+        // ###########################################################################################
+        // Another pin shown, or the round just begun: the probe in the air first - or, with no probe, the pin waits for Enter or "Capture".
+        // With none going, what the last one said goes.
+        // ###########################################################################################
         private void OnRunPinShown()
         {
-            if (this.thisRun is { } run)
+            if (this.thisRun is { Probe: { } probe })
             {
-                this.thisRunLifting = false;
-                run.SeeAirFirst();
-                this.ShowRun(VirtualScopeWording.RunAirFirst);
+                this.thisRunSlips = 0;
+                this.thisRunAwaitsEnter = false;
+                probe.SeeAirFirst();
+                this.ShowRun(
+                    this.thisShowCapture ? VirtualScopeWording.RunHeldForCapture
+                    : this.thisScreen == CaptureScreen.Baseline ? VirtualScopeWording.RunHeldForBaseline
+                    : VirtualScopeWording.RunAirFirst);
+            }
+            else if (this.thisRun is not null && this.CurrentForTests is { } shown)
+            {
+                this.ShowRun(VirtualScopeWording.RunProbe(ComponentPaneWording.RunPinMarked(shown.Step)));
             }
             else if (this.thisDeepCancel is null)
             {
@@ -141,57 +501,145 @@ namespace CRT
 
         private void ShowRun(string text)
         {
-            BoldRuns.ShowMarked(this.DeepNoticeText, text);
+            BoldRuns.SetMarkedText(this.DeepNoticeText, text);
             this.CancelDeepButton.IsVisible = false;
             this.DeepNotice.IsVisible = true;
         }
 
         // ###########################################################################################
-        // A live reading, and what the probe does in it - nothing while a capture is taken or put in, nor while the oscilloscope is
-        // still being set for the pin shown: what it reads then is the pin's before.
+        // A live reading, and what the probe does in it - nothing while a capture is taken, put in or looked at, nor while the
+        // oscilloscope is still being set, its settings not read since: what it reads then is as it was set before.
         // ###########################################################################################
         private void OnRunReading(LiveReading reading)
         {
-            if (this.thisRun is not { } run || this.IsBusy || !this.thisScopeSet.IsCompleted || this.CurrentForTests is not { } shown)
+            if (this.thisRun?.Probe is not { } run || this.thisScreen != CaptureScreen.Live || this.IsBusy || !this.thisScopeSet.IsCompleted ||
+                this.thisKnownSettings is null || this.CurrentForTests is not { } shown)
             {
                 return;
             }
 
             VirtualScopeChannel? channel = reading.Frame.Channels.FirstOrDefault();
-            TraceMeasurements? now = channel is null ? null : TraceMeasurements.Of(channel.Volts, channel.Settings.Preamble.XIncrement);
+            WaveformPreamble? scale = channel?.Settings.Preamble;
+            TraceMeasurements? now = channel is null ? null : TraceMeasurements.Of(channel.Volts, scale!.XIncrement);
+            TimeSpan at = this.thisRunClock.Elapsed;
 
-            ProbeSign sign = run.Observe(this.thisRunClock.Elapsed, reading.TriggerStatus, now);
+            ProbeSign sign = run.Observe(
+                at, reading.TriggerStatus, now, scale?.YIncrement ?? 0,
+                string.Create(CultureInfo.InvariantCulture, $"{scale?.XIncrement} {scale?.YIncrement}"));
             this.LogRun(sign, reading.TriggerStatus, now, shown);
+
+            this.thisRunStoppedSince = sign == ProbeSign.ScopeStopped ? this.thisRunStoppedSince ?? at : null;
+
+            // Waiting for Enter: what the pin reads as it is being set, the last of it what the capture is held against.
+            if (this.thisRunAwaitsEnter && sign == ProbeSign.None && this.thisRunFelt is not null)
+            {
+                this.thisRunFelt = channel;
+            }
 
             switch (sign)
             {
-                case ProbeSign.InTheAir when this.thisRunLifting:
-                    this.thisRunWork = this.AcceptInRunAsync();
+                // Lifted with nothing captured: let go of before Enter.
+                case ProbeSign.InTheAir when this.thisRunAwaitsEnter:
+                    this.thisRunAwaitsEnter = false;
+                    this.thisRunFelt = null;
+                    this.SaySlipped(shown);
                     break;
 
                 case ProbeSign.InTheAir:
-                    this.thisPane?.Scope?.Beep(CaptureBeep.Ready);
-                    this.ShowRun(VirtualScopeWording.RunTouch(
-                        ComponentPaneWording.RunPinMarked(shown.Step),
-                        PinReadingWords.ReadsAsTheAir(shown.Step.Pin.Direction, shown.Row?.Committed.ExpectedOscilloscopeReading)));
+                    this.SayReady(shown);
+                    break;
+
+                case ProbeSign.Held:
+                    this.SayFelt();
+                    this.ShowRun(VirtualScopeWording.RunHold);
+                    break;
+
+                case ProbeSign.Slipped:
+                    this.SaySlipped(shown);
+                    break;
+
+                case ProbeSign.Touched when this.IsEnterToCapture:
+                    this.thisRunFelt = run.TouchedFaintly ? null : channel;
+                    this.SayEnter(shown);
                     break;
 
                 case ProbeSign.Touched:
+                    this.thisRunFelt = run.TouchedFaintly ? null : channel;
                     this.thisRunWork = this.CaptureInRunAsync();
                     break;
 
-                case ProbeSign.ScopeStopped:
+                case ProbeSign.ScopeStopped when at - this.thisRunStoppedSince >= StoppedSaidAfter:
                     this.ShowRun(VirtualScopeWording.RunScopeStopped);
                     run.SeeAirFirst();
                     break;
+
+                // A ground pin not felt: it reads as the air does, so it is captured all the same.
+                case ProbeSign.None when run.IsReady && !this.IsEnterToCapture && PinReadingWords.ReadsAsTheAir(shown.Step.Pin.Direction) &&
+                                         at - this.thisRunReadyAt >= this.AtGroundAfterForTests:
+                    this.SayFelt();
+                    this.thisRunFelt = null;
+                    this.thisRunWork = this.CaptureInRunAsync();
+                    break;
             }
+        }
+
+        // Nothing is heard of a touch that Enter is yet to make a capture of.
+        private void SayFelt()
+        {
+            this.thisRunTouchHeard = !this.IsEnterToCapture;
+
+            if (this.thisRunTouchHeard)
+            {
+                this.thisHost?.Scope?.Beep(CaptureBeep.Felt);
+            }
+        }
+
+        private void SayReady(BaselineCaptureTarget shown)
+        {
+            bool atGround = PinReadingWords.ReadsAsTheAir(shown.Step.Pin.Direction);
+
+            this.thisRunReadyAt = this.thisRunClock.Elapsed;
+
+            if (CaptureBeeps.IsReadyHeard(this.IsEnterToCapture, this.thisRunCaptured))
+            {
+                this.thisHost?.Scope?.Beep(CaptureBeep.Ready);
+            }
+
+            this.thisRunCaptured = false;
+            this.ShowRun(VirtualScopeWording.RunTouch(ComponentPaneWording.RunPinMarked(shown.Step), atGround, this.IsEnterToCapture));
+        }
+
+        private void SayEnter(BaselineCaptureTarget shown)
+        {
+            this.thisRunAwaitsEnter = true;
+            this.ShowRun(VirtualScopeWording.RunEnter(ComponentPaneWording.RunPinMarked(shown.Step)));
+        }
+
+        // Checked or unchecked in a round: the probe is felt anew, so what is said is what happens next.
+        private void OnEnterToCaptureChanged()
+        {
+            if (this.thisHost is { } host)
+            {
+                host.EnterToCapture = this.IsEnterToCapture;
+            }
+
+            if (!this.IsBusy)
+            {
+                this.OnRunPinShown();
+            }
+        }
+
+        private void SaySlipped(BaselineCaptureTarget shown)
+        {
+            this.thisRunReadyAt = this.thisRunClock.Elapsed;
+            this.ShowRun(VirtualScopeWording.RunSlipped(ComponentPaneWording.RunPinMarked(shown.Step)));
         }
 
         // Into the log: what each sign was told from, and once a second what is read while there is none - why a touch or a lift was
         // not felt can be read off it.
         private void LogRun(ProbeSign sign, string status, TraceMeasurements? now, BaselineCaptureTarget shown)
         {
-            if (sign == ProbeSign.None && this.thisRunClock.Elapsed - this.thisRunLoggedAt < RunLoggedEvery)
+            if (sign is ProbeSign.None or ProbeSign.ScopeStopped && this.thisRunClock.Elapsed - this.thisRunLoggedAt < RunLoggedEvery)
             {
                 return;
             }
@@ -200,10 +648,31 @@ namespace CRT
             string read = now is null
                 ? "nothing read"
                 : string.Create(CultureInfo.InvariantCulture, $"average {now.Average:0.00} V, peak to peak {now.PeakToPeak:0.00} V");
-            Logger.Debug($"Automatic run, pin [{shown.Step.PinText}]: [{sign}] - trigger [{status.Trim()}], {read}");
+            Logger.Debug(string.Create(
+                CultureInfo.InvariantCulture,
+                $"Going round the pins, {this.thisRunClock.Elapsed.TotalSeconds:0.00} s, pin [{shown.Step.PinText}]: [{sign}] - trigger [{status.Trim()}], {read}"));
         }
 
-        // Enter, or "Capture": the pin shown captured - in a run, as a touch captures it.
+        // How a capture is taken now - null with no round going on the probe: a capture of its own, the oscilloscope put back after it.
+        private DeepCaptureInRun? CaptureInRun()
+        {
+            if (this.thisRun?.Probe is not { } run)
+            {
+                return null;
+            }
+
+            VirtualScopeChannel? felt = this.thisRunSlips < MostSlips ? this.thisRunFelt : null;
+            double? air = run.AirLevel;
+
+            // Set by hand a moment ago, as Enter may follow: its settings are asked for, not taken as last read.
+            return new DeepCaptureInRun(
+                this.IsEnterToCapture ? null : this.thisKnownSettings, part => felt is null || air is not { } level || !ProbeSlip.HasSlipped(felt, level, part));
+        }
+
+        // ###########################################################################################
+        // Enter, or "Capture": the pin shown captured - with no round going, that pin alone, the capture then on the screen; in a round, as a
+        // touch captures it, and the round goes on.
+        // ###########################################################################################
         private Task CaptureAsAskedAsync()
         {
             if (this.thisRun is null)
@@ -211,78 +680,115 @@ namespace CRT
                 return this.CaptureCurrentAsync();
             }
 
-            if (!this.IsBusy)
+            if (!this.IsBusy && this.thisConnected)
             {
+                if (this.thisShowCapture || this.thisBaselineOnScreen is not null)
+                {
+                    this.thisShowCapture = false;
+                    this.thisBaselineOnScreen = null;
+                    this.ShowCurrent();
+                }
+
+                // Waited for, the probe is on the pin, and what it read there is known; else nothing is.
+                this.thisRunFelt = this.thisRunAwaitsEnter ? this.thisRunFelt : null;
+                this.thisRunTouchHeard = false;
                 this.thisRunWork = this.CaptureInRunAsync();
             }
 
             return this.thisRunWork;
         }
 
-        // The pin shown captured - by a touch, or Enter - and then the lift waited for.
+        // ###########################################################################################
+        // The pin shown captured in a round - by a touch, or Enter - into the draft, and the next pin of the round shown; with none left, the
+        // round done, its last capture on the screen.
+        // ###########################################################################################
         private async Task CaptureInRunAsync()
         {
             try
             {
-                ComponentPane.ScopeCapture? before = this.CurrentForTests?.Waiting;
+                BaselineCaptureTarget? capturing = this.CurrentForTests;
 
-                await this.CaptureCurrentAsync();
+                this.thisRunSlipped = false;
+                bool captured = await this.CaptureCurrentAsync();
 
                 if (this.thisRun is not { } run)
                 {
                     return;
                 }
 
-                if (this.CurrentForTests?.Waiting is not { } captured || ReferenceEquals(captured, before))
+                this.thisRunAwaitsEnter = false;
+
+                if (this.thisRunSlipped && this.CurrentForTests is { } slipped)
                 {
-                    // Called off, or nothing came of it - said already.
-                    this.StopRun(null, CaptureBeep.Stopped);
+                    this.thisRunSlips++;
+                    run.Probe?.TouchAgain();
+                    this.SaySlipped(slipped);
                     return;
                 }
 
-                run.SeeAirFirst();
-                this.thisRunLifting = true;
-                this.ShowRun(VirtualScopeWording.RunCaptured);
+                if (!captured || capturing is null)
+                {
+                    // Called off, or nothing came of it - said already; the oscilloscope gone in the middle of it is waited for.
+                    if (this.thisConnected)
+                    {
+                        this.StopRun(null);
+                    }
+                    else
+                    {
+                        this.PauseRun();
+                    }
+
+                    return;
+                }
+
+                run.Left.Remove(capturing);
+                this.thisRunCaptured = true;
+                run.Probe?.SeeAirFirst();
+
+                if (this.NextInRound() is int next and >= 0)
+                {
+                    this.GoTo(next, setScope: true);
+                    this.ShowProgress();
+                    return;
+                }
+
+                // Every pin of it captured: the long beep, and the last capture on the screen.
+                this.StopRun(null);
+                this.thisHost?.Scope?.Beep(CaptureBeep.Ready);
+                this.ShowRun(VirtualScopeWording.RunDone);
             }
             catch (Exception ex)
             {
-                // Nothing may leave it: no one awaits a run's work.
-                Logger.Critical($"Capturing a pin in an automatic run failed - [{ex}]");
-                this.StopRun(null, CaptureBeep.Stopped);
+                // Nothing may leave it: no one awaits a round's work.
+                Logger.Critical($"Capturing a pin while going round the pins failed - [{ex}]");
+                this.StopRun(null);
             }
         }
 
-        // The capture accepted as the probe was lifted, and the next pin shown - or the run done, or stopped where it cannot be.
-        private async Task AcceptInRunAsync()
+        // ###########################################################################################
+        // In a round, the next line after the pin shown not captured yet - round to the start - -1 for none.
+        // ###########################################################################################
+        private int NextInRound()
         {
-            try
+            if (this.thisRun is not { Left.Count: > 0 } run)
             {
-                BaselineCaptureTarget? accepting = this.CurrentForTests;
+                return -1;
+            }
 
-                await this.AcceptAndContinueAsync();
+            int count = this.thisTargets.Count;
+            int from = this.thisCurrentIndex;
 
-                if (this.thisRun is null)
+            for (int offset = 1; offset <= count; offset++)
+            {
+                int index = ((from + offset) % count + count) % count;
+
+                if (index != from && run.Left.Contains(this.thisTargets[index]))
                 {
-                    return;
-                }
-
-                if (accepting is { IsWaiting: true })
-                {
-                    this.StopRun(null, CaptureBeep.Stopped);
-                    return;
-                }
-
-                if (this.Steps().Where(step => step.IsPicked).All(step => step.IsAccepted))
-                {
-                    this.StopRun(null, CaptureBeep.Finished);
-                    this.ShowRun(VirtualScopeWording.RunDone);
+                    return index;
                 }
             }
-            catch (Exception ex)
-            {
-                Logger.Critical($"Accepting a pin in an automatic run failed - [{ex}]");
-                this.StopRun(null, CaptureBeep.Stopped);
-            }
+
+            return -1;
         }
     }
 }

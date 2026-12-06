@@ -417,7 +417,8 @@ namespace CRT
 
             Dispatcher.UIThread.Post(() =>
             {
-                if (!this.CloseOnDeactivate || !this.IsVisible || this.IsActive || this.thisPinoutWindow?.IsActive == true)
+                if (!this.CloseOnDeactivate || !this.IsVisible || this.IsActive || this.thisPinoutWindow?.IsActive == true ||
+                    this.HasCollectionCapture)
                 {
                     return;
                 }

@@ -97,6 +97,7 @@ namespace Handlers.DataHandling
                         TriggerLevel = BoardDocumentMapping.WhenGiven(row.TriggerLevelVolts),
                         MachineState = BoardDocumentMapping.WhenGiven(row.MachineState),
                         Recording = BoardDocumentMapping.WhenGiven(Name(row.Recording)),
+                        ThumbnailView = BoardDocumentMapping.WhenGiven(row.ThumbnailView),
                     }).ToList(),
                 ScopeBaselines = board.ComponentImages
                     .Where(ComponentImageKinds.IsScopeBaseline)
@@ -114,6 +115,7 @@ namespace Handlers.DataHandling
                         TriggerLevel = row.TriggerLevelVolts,
                         MachineState = BoardDocumentMapping.WhenGiven(row.MachineState),
                         Recording = BoardDocumentMapping.WhenGiven(Name(row.Recording)),
+                        ThumbnailView = BoardDocumentMapping.WhenGiven(row.ThumbnailView),
                     }).ToList(),
                 ComponentFiles = board.ComponentLocalFiles.Select(row => new BoardDocument.ComponentFileRow
                 {
@@ -263,6 +265,7 @@ namespace Handlers.DataHandling
                         TriggerLevelVolts = row.TriggerLevel ?? string.Empty,
                         MachineState = row.MachineState ?? string.Empty,
                         Recording = row.Recording ?? string.Empty,
+                        ThumbnailView = row.ThumbnailView ?? string.Empty,
                     })
                     .Concat(document.ScopeBaselines.Select(row => new ComponentImageEntry
                     {
@@ -278,6 +281,7 @@ namespace Handlers.DataHandling
                         TriggerLevelVolts = row.TriggerLevel,
                         MachineState = row.MachineState ?? string.Empty,
                         Recording = row.Recording ?? string.Empty,
+                        ThumbnailView = row.ThumbnailView ?? string.Empty,
                     }))
                     .ToList(),
                 ComponentHighlights = document.Highlights.Select(row => new ComponentHighlightEntry

@@ -559,6 +559,9 @@ namespace CRT
         // The add under way, the next waiting for it to end (AddToDraftAsync).
         private Task thisAddsInTurn = Task.CompletedTask;
 
+        // Run as the files have been copied in, before anything is asked of them - where a test changes the draft under an add.
+        internal Action? FilesCopiedForTests { get; set; }
+
         // The files copied into the draft folder, then `change` and the save - AddToDraftAsync's work, its turn come.
         private async Task<bool> CopyIntoDraftAsync(
             string draftFolder,
@@ -568,6 +571,7 @@ namespace CRT
             Func<bool>? stillWanted)
         {
             DraftPickedFiles copies = await Task.Run(() => DraftPickedFiles.CopyInto(draftFolder, files));
+            this.FilesCopiedForTests?.Invoke();
 
             if (!copies.AnyLying)
             {
@@ -908,8 +912,9 @@ namespace CRT
             {
                 row.File = name;
 
-                // Another picture is another capture: the recording was of the one before.
+                // Another picture is another capture: the recording was of the one before, and the view of that.
                 row.Recording = string.Empty;
+                row.ThumbnailView = string.Empty;
                 row.Thumbnail = null;
                 this.CommitBaselines();
             });
@@ -1058,7 +1063,7 @@ namespace CRT
 
         private async Task LoadNewBaselineThumbnailAsync(string path)
         {
-            Bitmap? bitmap = await Task.Run(() => ComponentPane.DecodeThumbnail(path));
+            Bitmap? bitmap = await Task.Run(() => ComponentPane.DecodeThumbnail(path, string.Empty));
 
             if (string.Equals(this.thisNewBaselineSource, path, StringComparison.Ordinal))
             {
@@ -1154,18 +1159,21 @@ namespace CRT
         {
             string file = row.File;
             string recording = row.Recording;
+            string view = row.ThumbnailView;
             int generation = this.thisImages.Generation;
             Func<string, Task>? decoded = this.ImageDecodedForTests;
 
             (string? path, string? key) = await Task.Run(() =>
             {
                 string? found = RecordingPicture.PathOf(file, recording, name => DraftFileResolver.Resolve(dataRoot, draftFolder, name, identity));
-                return (found, PaneImageCache.KeyOf(found, ComponentPane.ThumbnailWidth));
+                string? kept = PaneImageCache.KeyOf(found, ComponentPane.ThumbnailWidth);
+
+                return (found, kept is not null && view.Length > 0 && OscilloscopeRecording.IsRecording(found) ? $"{kept}\u001F{view}" : kept);
             });
 
             if (key is null || !this.thisImages.TryGet(key, out PaneImage image))
             {
-                Bitmap? bitmap = await Task.Run(() => ComponentPane.DecodeThumbnail(path));
+                Bitmap? bitmap = await Task.Run(() => ComponentPane.DecodeThumbnail(path, view));
 
                 if (decoded is not null)
                 {
@@ -1183,18 +1191,19 @@ namespace CRT
             // Not for a row of a component or board shown before (the cache let go since).
             if (generation == this.thisImages.Generation &&
                 string.Equals(row.File, file, StringComparison.Ordinal) &&
-                string.Equals(row.Recording, recording, StringComparison.Ordinal))
+                string.Equals(row.Recording, recording, StringComparison.Ordinal) &&
+                string.Equals(row.ThumbnailView, view, StringComparison.Ordinal))
             {
                 row.Thumbnail = image.Bitmap;
             }
         }
 
-        // A picture decoded small - a recording drawn small - null for one that is not there or cannot be read.
-        private static Bitmap? DecodeThumbnail(string? path)
+        // A picture decoded small - a recording drawn small, by its `view` - null for one that is not there or cannot be read.
+        private static Bitmap? DecodeThumbnail(string? path, string view)
         {
             if (OscilloscopeRecording.IsRecording(path))
             {
-                return RecordingPicture.OfFile(path!, ComponentPane.ThumbnailWidth);
+                return RecordingPicture.OfFile(path!, ComponentPane.ThumbnailWidth, view);
             }
 
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || !ContributionPackaging.IsDisplayableImageFile(path))
@@ -1224,6 +1233,9 @@ namespace CRT
         // Its recording, which its picture is drawn from where it is on this computer - "" without one.
         string Recording { get; }
 
+        // The view that picture is drawn by (RecordingView) - "" as captured.
+        string ThumbnailView { get; }
+
         Bitmap? Thumbnail { get; set; }
     }
 
@@ -1251,6 +1263,9 @@ namespace CRT
 
         // Its recording (OscilloscopeRecording), which the pane keeps as it was read.
         public string Recording { get; set; } = string.Empty;
+
+        // The view its picture is drawn by (RecordingView), "" as captured - set by "Set view as baseline" (ComponentPane.BaselineRun.cs).
+        public string ThumbnailView { get; set; } = string.Empty;
 
         // "Capture again" offered - while the "Oscilloscope" tab has a session (ComponentPane.ShowCaptureOffer).
         public bool CaptureOffered
@@ -1345,6 +1360,7 @@ namespace CRT
             Note = row.Note ?? string.Empty,
             File = row.File ?? string.Empty,
             Recording = row.Recording ?? string.Empty,
+            ThumbnailView = row.ThumbnailView ?? string.Empty,
 
             // Said as it is shown, not only once a commit holds an edit back: its tab is marked already.
             Problem = ComponentPaneWording.BaselineProblem(row.Pin, row.Name, ComponentImageKinds.ImageSourceOf(row)) is { } problem
@@ -1365,6 +1381,7 @@ namespace CRT
             TriggerLevelVolts = this.thisTriggerLevel,
             MachineState = this.thisMachineState,
             Recording = this.Recording,
+            ThumbnailView = this.ThumbnailView,
         };
     }
 
@@ -1416,6 +1433,8 @@ namespace CRT
 
         public string Recording => this.thisRead.Recording;
 
+        public string ThumbnailView => this.thisRead.ThumbnailView;
+
         public Bitmap? Thumbnail
         {
             get => this.thisThumbnail;
@@ -1451,6 +1470,7 @@ namespace CRT
             TriggerLevelVolts = this.thisRead.TriggerLevelVolts,
             MachineState = this.thisRead.MachineState,
             Recording = this.thisRead.Recording,
+            ThumbnailView = this.thisRead.ThumbnailView,
         };
     }
 

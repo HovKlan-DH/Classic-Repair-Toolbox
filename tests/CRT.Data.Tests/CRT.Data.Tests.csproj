@@ -68,6 +68,7 @@ command-line (global) property - see the comment on SelfContained below.
        CRT.App.Tests/Shared (CLAUDE.md), compiled in here and into CRT.Server.Tests too. -->
   <ItemGroup>
     <Compile Include="..\CRT.App.Tests\Shared\TestPng.cs" Link="Shared\TestPng.cs" />
+    <Compile Include="..\CRT.App.Tests\Shared\TestRecording.cs" Link="Shared\TestRecording.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -41,13 +41,17 @@ namespace CRT
         //   TabOscilloscope.ModelSubmit.cs - "Submit this model": an own model sent in for everybody
         //   TabOscilloscope.Baselines.cs   - the oscilloscope for the component pane's baselines (IBaselineScope),
         //                                   and its settings read back
-        //   TabOscilloscope.Collections.cs - the output column's tabs, "Communication log", "Collections" - every
-        //                                   oscilloscope collection on this computer, opened and deleted from here - and
-        //                                   "Deep capture test"
+        //   TabOscilloscope.Collections.cs - the strip over the right side - "Edit my model" while the editor is open,
+        //                                   "Test results", "Communication log", "Collections" - and "Collections", every
+        //                                   oscilloscope collection on this computer, opened and deleted from here
+        //   TabOscilloscope.TestResults.cs - "Test results": the steps of "Run full test suite" or "Test deep capture" as
+        //                                   they end, and what a test said of the model's boxes, framed in "Edit my model"
         //   TabOscilloscope.DeepCaptureTest.cs - "Test deep capture": whether CRT can take a deep capture of a pin on the
-        //                                   scope connected, step by step on the "Deep capture test" screen
+        //                                   scope connected - its pass, kept per model, is what offers a deep capture
         //   TabOscilloscope.DeepBaselines.cs - the live screen and the deep captures of "Capture from oscilloscope
         //                                   pin-by-pin" (IBaselineScope), over the tab's one session
+        //   TabOscilloscope.TriggerTypes.cs - "Run full test suite" on what the model triggers on (ScopeTriggerTypes):
+        //                                   each trigger type set, and the trigger put back as found
         // ###########################################################################################
 
         private double? thisLastTriggerLevelVolts;
@@ -97,6 +101,7 @@ namespace CRT
 
             this.InitializeModelEditor();
             this.InitializeCollectionsTab();
+            this.InitializeTestResults();
             this.InitializeDeepCaptureTest();
         }
 
@@ -365,7 +370,7 @@ namespace CRT
         // ###########################################################################################
         // Executes a named scope command palette and logs every sent and received SCPI command.
         // ###########################################################################################
-        private async Task ExecutePaletteAsync(
+        private async Task<PaletteOutcome> ExecutePaletteAsync(
             IScopeClient scopeClient,
             OscilloscopeEntry selectedOscilloscope,
             ScopeCommandPalette palette,
@@ -373,6 +378,13 @@ namespace CRT
         {
             this.AppendOutputLine("Debug", "---");
             this.AppendOutputLine("Debug", GetPaletteDescription(palette));
+
+            // What the palette did, as "Run full test suite"'s step says it (TabOscilloscope.TestResults.cs): what its main - first -
+            // command sent or got back, and whether the scope's "Last error" said it took what was sent.
+            ScopeCommand main = ScopeCommandPaletteDefinitions.GetCommands(palette)[0];
+            string mainSaid = string.Empty;
+            bool taken = true;
+            string? refusal = null;
 
             // ###########################################################################################
             // *** A COMMAND THAT ANSWERS NOTHING IS FRAMED BY THE SCOPE'S "LAST ERROR", NOT BY ITS BYTES GOING OUT (code
@@ -401,13 +413,12 @@ namespace CRT
                     throw new InvalidOperationException($"No test value is available for {command}");
                 }
 
-                this.AppendOutputLine("Debug", $"SCPI >> {effectiveCommandText}");
-
                 // Each command's box in the model editor framed as it goes, while the full suite runs (NoteSuiteCommand).
                 try
                 {
                     if (ScopeCommandResolver.ExpectsTextResponse(command))
                     {
+                        this.AppendOutputLine("Debug", $"SCPI >> {effectiveCommandText}");
                         string response = await scopeClient.QueryLineAsync(effectiveCommandText, cancellationToken).ConfigureAwait(false);
                         string loggedResponse = command == ScopeCommand.Identify
                             ? ScopeFormatting.MaskIdentifyResponseSerial(response)
@@ -416,13 +427,24 @@ namespace CRT
                         this.AppendOutputLine("Debug", $"SCPI << {loggedResponse}");
                         this.ProcessTextResponse(command, response);
 
+                        if (command == main)
+                        {
+                            mainSaid = $"Answered {loggedResponse.Trim()}";
+                        }
+
                         if (command == ScopeCommand.DrainErrorQueue)
                         {
-                            bool taken = !ScopeCommandTrial.IsAnError(response);
+                            bool tookThem = !ScopeCommandTrial.IsAnError(response);
 
                             foreach (ScopeCommand sent in waitingForLastError)
                             {
-                                this.NoteSuiteCommand(sent, worked: taken);
+                                this.NoteSuiteCommand(sent, worked: tookThem);
+                            }
+
+                            if (!tookThem && waitingForLastError.Count > 0)
+                            {
+                                taken = false;
+                                refusal = response.Trim();
                             }
 
                             waitingForLastError.Clear();
@@ -430,7 +452,18 @@ namespace CRT
                     }
                     else
                     {
-                        await scopeClient.SendAsync(effectiveCommandText, cancellationToken).ConfigureAwait(false);
+                        // A value of several commands, each on its own (ScopeFormatting.SplitCommands).
+                        foreach (string part in ScopeFormatting.SplitCommands(effectiveCommandText))
+                        {
+                            this.AppendOutputLine("Debug", $"SCPI >> {part}");
+                            await scopeClient.SendAsync(part, cancellationToken).ConfigureAwait(false);
+                        }
+
+                        if (command == main)
+                        {
+                            mainSaid = $"Sent {effectiveCommandText.Trim()}";
+                        }
+
                         waitingForLastError.Add(command);
                         continue;
                     }
@@ -450,6 +483,7 @@ namespace CRT
             }
 
             this.AppendPaletteCompletionInfo(palette);
+            return new PaletteOutcome(taken, refusal is null ? mainSaid : $"{mainSaid} - the scope's \"Last error\" said {refusal}");
         }
 
         // ###########################################################################################
@@ -496,6 +530,11 @@ namespace CRT
                     ? ScopeFormatting.FillValue(baseCommandText, this.thisLastVoltsDivVolts.Value)
                     : string.Empty,
 
+                // What it triggers on, at the value the scope has (TabOscilloscope.TriggerTypes.cs).
+                _ when ScopeTriggerTypes.ReadFor(command) is ScopeCommand read => this.TriggerValueRead(read) is double value
+                    ? ScopeFormatting.FillValue(baseCommandText, value)
+                    : string.Empty,
+
                 _ => baseCommandText
             };
         }
@@ -537,6 +576,10 @@ namespace CRT
                         this.thisLastVoltsDivVolts = voltsDiv;
                         this.AppendOutputLine("Info", $"VOLTS/DIV read as {ScopeFormatting.FormatVoltage(voltsDiv)} per division");
                     }
+                    break;
+
+                case var read when read == ScopeCommand.QueryTriggerMode || ScopeTriggerTypes.All.Contains(read):
+                    this.NoteTriggerAnswer(command, response);
                     break;
             }
         }
@@ -585,10 +628,23 @@ namespace CRT
                 ScopeCommandPalette.QueryActiveTrigger => "Query active trigger:",
                 ScopeCommandPalette.Stop => "Set \"Stop\" mode:",
                 ScopeCommandPalette.Single => "Set \"Single\" mode:",
+                ScopeCommandPalette.ForceTrigger => "Force a trigger:",
                 ScopeCommandPalette.Run => "Set \"Run\" mode:",
                 ScopeCommandPalette.QueryTriggerMode => "Query trigger mode:",
                 ScopeCommandPalette.QueryTriggerLevel => "Query trigger level:",
                 ScopeCommandPalette.SetTriggerLevel => "Set trigger level:",
+                ScopeCommandPalette.QueryTriggerEdge => "Query trigger edge:",
+                ScopeCommandPalette.TriggerRisingEdge => "Set trigger on a rising edge:",
+                ScopeCommandPalette.TriggerFallingEdge => "Set trigger on a falling edge:",
+                ScopeCommandPalette.QueryPulseTrigger => "Query pulse trigger:",
+                ScopeCommandPalette.QueryPulseWidthLonger => "Query pulse width (longer than):",
+                ScopeCommandPalette.QueryPulseWidthShorter => "Query pulse width (shorter than):",
+                ScopeCommandPalette.TriggerHighPulseLonger => "Set trigger on a high pulse longer than:",
+                ScopeCommandPalette.TriggerHighPulseShorter => "Set trigger on a high pulse shorter than:",
+                ScopeCommandPalette.TriggerLowPulseLonger => "Set trigger on a low pulse longer than:",
+                ScopeCommandPalette.TriggerLowPulseShorter => "Set trigger on a low pulse shorter than:",
+                ScopeCommandPalette.QueryPulseTriggerLevel => "Query pulse trigger level:",
+                ScopeCommandPalette.SetPulseTriggerLevel => "Set pulse trigger level:",
                 ScopeCommandPalette.QueryTimeDiv => "Query TIME/DIV:",
                 ScopeCommandPalette.SetTimeDiv => "Set TIME/DIV:",
                 ScopeCommandPalette.QueryVoltsDiv => "Query VOLTS/DIV:",
@@ -632,6 +688,25 @@ namespace CRT
                 _ = this.FlushPendingOutputLinesAsync();
             }
         }
+
+        // ###########################################################################################
+        // "Clear log": the communication log emptied - what is shown and what waits to be - so what a test run next sends is all
+        // that is in it (owner request, 2026-12-05: "I want it possible to clear the log, so I can see all context for a specific
+        // test I will run"). The logfile keeps every line.
+        // ###########################################################################################
+        private void OnClearLogClick(object? sender, RoutedEventArgs e) => this.ClearLog();
+
+        internal void ClearLog()
+        {
+            lock (this.thisPendingOutputLinesLock)
+            {
+                this.thisPendingOutputLines.Clear();
+            }
+
+            this.OutputTextBox.Text = string.Empty;
+        }
+
+        internal string LogShownForTests => this.OutputTextBox.Text ?? string.Empty;
 
         // ###########################################################################################
         // Flushes buffered oscilloscope output lines to the UI in a small batch so repeated SCPI
@@ -691,8 +766,7 @@ namespace CRT
             }
 
             this.ConnectToOscilloscopeButton.IsEnabled = isEnabled;
-            this.RunFullTestSuiteButton.IsEnabled = isEnabled &&
-                this.thisLastOscilloscopeConnectionState == true;
+            this.RunFullTestSuiteButton.IsEnabled = isEnabled && this.HasSession;
             this.SetTryItButtonsEnabled(isEnabled);
         }
 

@@ -150,7 +150,7 @@ namespace CRT.Server.Configuration
         // -----------------------------------------------------------------------------------
         // Oscilloscope collections (owner request, 2026-11-25 - CRT.Data's CollectionRules).
         //
-        // CollectionsRoot is where the captures shared in collections are kept, "<ab>/<sha256>.png" - e.g.
+        // CollectionsRoot is where the captures shared in collections are kept, "<ab>/<sha256>.png" (a recording ".crtrec") - e.g.
         // /mydir/http/classic-repair-toolbox.dk/crt-server/collections, outside the web document root (the service serves
         // them itself, only as part of a collection's page). OPTIONAL, unlike the folders above: NOT SET, sharing a collection
         // is off and CRT is told so - a service updated before the folder is made keeps running. It can move to another disk

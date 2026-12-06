@@ -13,5 +13,7 @@ namespace Handlers.Oscilloscope
         VoltsDivDown,
         VoltsDivOne,
         VoltsDivTwo,
+        ZeroUp,
+        ZeroDown,
     }
 }

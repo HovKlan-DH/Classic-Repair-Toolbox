@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
-using System.Threading.Tasks;
 using Avalonia.Interactivity;
 using Handlers.Collections;
 using Handlers.DataHandling;
@@ -13,8 +11,8 @@ namespace CRT
 {
     // ###########################################################################################
     // WHAT A POPUP NEEDS TO COLLECT CAPTURES (2026-11-26) - handed over by Main with the component (Main.ComponentPopup.cs): the
-    // collections on this computer, the board shown, the region shown when the board has regions, how to read the oscilloscope's
-    // settings back, and how to open a collection's window. Null for none: the row is not shown.
+    // collections on this computer, the board shown, the region shown when the board has regions, and how to open a collection's
+    // window. Null for none: the row is not shown.
     // ###########################################################################################
     internal sealed record CollectionContext(
         CollectionStore Store,
@@ -22,26 +20,36 @@ namespace CRT
         string HardwareName,
         string BoardName,
         string? Region,
-        Func<Task<ScopeSettingsReading?>> ReadScopeSettings,
         Action<string> OpenCollection,
-        // A collection's captures changed in this popup (its local id) - or, null, only the board's pick: every popup shows it.
+        // A collection's captures changed (its local id) - or, null, only the board's pick: every popup shows it.
         Action<string?>? CollectionChanged = null,
         Func<string, bool>? IsBeingShared = null,
         // The oscilloscope a capture is taken with - its vendor and model as the "Oscilloscope" tab has them, null without a session
         // (owner request, 2026-11-28: shown on the page).
-        Func<string?>? OscilloscopeName = null);
+        Func<string?>? OscilloscopeName = null,
+        // The oscilloscope the virtual oscilloscope captures with ("Capture into collection"; CollectionCaptureHost), and where that
+        // window was left - the place "Capture from oscilloscope pin-by-pin"'s is kept by too.
+        Func<IBaselineScope?>? Scope = null,
+        Func<WindowPlace?>? ScopeWindowPlace = null,
+        Action<WindowPlace>? RememberScopeWindowPlace = null);
+
+    // What a popup showed as the virtual oscilloscope opened on it: its component, its drawn pinout, and the oscilloscope connected.
+    internal sealed record ShownForCollection(CollectionComponent? Component, byte[]? Pinout, string? Oscilloscope);
 
     // ###########################################################################################
     // "COLLECT CAPTURES INTO" (owner request, 2026-11-25: "the UI for this should ... be visible from the component info window,
     // as the user maybe are diagnosic a specific component and want some help with that. And maybe he then later want to add
-    // another component to the same collection"). A row above the footer, shown once an oscilloscope session has been seen:
+    // another component to the same collection"). ONE line above the footer (owner request, 2026-12-06: "Have the "Capture into
+    // collection" in same line as the "Manage collection", having then only one line for this"), shown once an oscilloscope
+    // session has been seen:
     //
     //   - a drop-down of the board's collections on this computer, "None" first and "New collection" last - the pick kept
     //     PER BOARD (UserSettings.CollectionOfBoard), so another component's popup, or the same one another day, fills the same;
-    //   - every capture taken while one is picked goes into it too - the PNG, its pin, the oscilloscope's settings read back,
-    //     and the baseline shown (CollectionCaptures) - the banner saying so, with "Take out of the collection";
     //   - "Manage collection" ("Show collection" until 2026-11-30 - owner request) opens it (CollectionWindow), where it is named,
-    //     described and shared.
+    //     described and shared;
+    //   - "Capture into collection" opens the virtual oscilloscope on the image shown, each capture there going into the
+    //     collection picked (ComponentInfoWindow.CaptureButtons.cs, CollectionCaptureHost). Until 2026-12-06 Enter captured here,
+    //     the capture shown over the image with "Take out of the collection".
     //
     // Nothing is sent anywhere from here: a collection stays on this computer until "Share" in its window.
     // ###########################################################################################
@@ -54,9 +62,6 @@ namespace CRT
 
         // The choices asked for again while the list was open - shown once it closes.
         private bool thisCollectionChoicesWaiting;
-
-        // The capture the banner says went into a collection - what "Take out of the collection" takes out.
-        private (string LocalId, string Sha256)? thisCollected;
 
         internal sealed record CollectionChoice(string? LocalId, bool IsNew, string Text)
         {
@@ -139,6 +144,7 @@ namespace CRT
             CollectionChoice pick = choices.FirstOrDefault(choice => !choice.IsNew && choice.LocalId == picked) ?? choices[0];
 
             this.ShowCollectionButton.IsEnabled = picked is not null;
+            this.ShowCaptureButtons();
 
             // *** NEVER UNDER AN OPEN LIST, AND NOTHING DONE FOR CHOICES AS SHOWN (code review, 2026-11-27). *** This runs at every
             // push of the oscilloscope's state: the list open, it was replaced under the pointer
@@ -201,12 +207,13 @@ namespace CRT
                 if (localId is null)
                 {
                     this.ShowCollectionChoices();
-                    this.CollectedText.IsVisible = true;
-                    this.CollectedText.Text = ComponentInfoWindow.NewCollectionNotKept;
+                    this.CollectionProblemText.Text = ComponentInfoWindow.NewCollectionNotKept;
+                    this.CollectionProblemText.IsVisible = true;
                     return;
                 }
             }
 
+            this.CollectionProblemText.IsVisible = false;
             UserSettings.SetCollectionOfBoard(context.BoardKey, localId);
             this.ShowCollectionChoices();
 
@@ -225,140 +232,8 @@ namespace CRT
                 context.OpenCollection(collection.LocalId);
         }
 
-        // ###########################################################################################
-        // A capture just saved, into the collection picked too: its bytes copied in, its pin and the settings read back from the
-        // oscilloscope with it - and what this window shows of its component AS IT IS NOW (owner request, 2026-11-27: the page
-        // shows "something like the component info window" beside a capture seen large): its facts and pins, and a picture of
-        // the drawn pinout with the shown image's pin marked. Taken before anything is awaited, so moving on meanwhile changes
-        // nothing of it. Nothing when no collection is picked.
-        // ###########################################################################################
-        internal async Task CollectCaptureAsync(ComponentImageEntry shown, string savedFilePath)
-        {
-            if (!this.OffersCollections || this.thisCollections is not { } context || this.PickedCollection is not { } collection)
-                return;
-
-            CollectionComponent? component = this.ComponentShownForCollection();
-            byte[]? pinout = this.PinoutPictureForCollection();
-            string? oscilloscope = context.OscilloscopeName?.Invoke();
-
-            try
-            {
-                ScopeSettingsReading? reading = null;
-
-                try
-                {
-                    reading = await context.ReadScopeSettings();
-                }
-                catch (Exception ex)
-                {
-                    Logger.Warning($"Could not read the oscilloscope's settings for a capture into a collection: {ex.Message}");
-                }
-
-                byte[] png = await Task.Run(() => File.ReadAllBytes(savedFilePath));
-
-                LocalCapture capture = CollectionCaptures.CaptureOf(shown, reading, component, oscilloscope, DateTimeOffset.UtcNow);
-                CaptureAdded added = await Task.Run(() => context.Store.AddCapture(collection.LocalId, png, capture, pinout));
-
-                // *** THE BANNER IS THE CAPTURE ON SCREEN'S (code review, 2026-11-27). *** Moved to another image while the settings
-                // were read, it showed "Added to" and "Take out" under that image - and took this capture out. The capture is
-                // in the collection all the same; only its window says so then.
-                if (!string.Equals(this.thisCapturedScopeImagePath, savedFilePath, StringComparison.Ordinal))
-                {
-                    if (added.Kind == CaptureAddedKind.Added)
-                    {
-                        this.ShowCollectionChoices();
-                        context.CollectionChanged?.Invoke(collection.LocalId);
-                    }
-
-                    return;
-                }
-
-                this.CollectedText.IsVisible = true;
-
-                // "Take out" only for a capture THIS click added (code review, 2026-11-27: the same screen twice - two ground
-                // pins - took the earlier capture out).
-                this.thisCollected = null;
-                this.TakeOutOfCollectionButton.IsVisible = false;
-
-                switch (added.Kind)
-                {
-                    case CaptureAddedKind.Added:
-                        this.thisCollected = (collection.LocalId, Convert.ToHexStringLower(SHA256.HashData(png)));
-                        this.CollectedText.Text = $"Added to [{CollectionSharing.NameOf(added.Collection!)}]";
-                        this.TakeOutOfCollectionButton.IsVisible = true;
-                        this.ShowCollectionChoices();
-
-                        // Its window, if open, lists it - and a shared one offers "Share" (code review, 2026-11-27).
-                        context.CollectionChanged?.Invoke(collection.LocalId);
-                        break;
-
-                    case CaptureAddedKind.AlreadyIn:
-                        this.CollectedText.Text = $"The very same screen is in [{CollectionSharing.NameOf(collection)}] already";
-                        break;
-
-                    case CaptureAddedKind.Refused:
-                        this.CollectedText.Text = $"Not added to [{CollectionSharing.NameOf(collection)}]: {added.Problem}";
-                        break;
-
-                    default:
-                        this.CollectedText.Text = $"Could not add it to [{CollectionSharing.NameOf(collection)}]";
-                        break;
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // Said where it happened - a screen held by a virus scanner as it was read is missing from the collection - under its
-                // own capture alone, as above; moved on from it, the "Something went wrong" card says it instead.
-                bool shownHere = string.Equals(this.thisCapturedScopeImagePath, savedFilePath, StringComparison.Ordinal);
-
-                if (shownHere)
-                {
-                    this.CollectedText.IsVisible = true;
-                    this.CollectedText.Text = $"Could not add it to [{CollectionSharing.NameOf(collection)}]";
-                    this.thisCollected = null;
-                    this.TakeOutOfCollectionButton.IsVisible = false;
-                }
-
-                Logger.Critical($"Could not add a capture to the oscilloscope collection [{CollectionSharing.NameOf(collection)}]: {ex.Message}", alreadyShown: shownHere);
-            }
-        }
-
-        private void OnTakeOutOfCollectionClick(object? sender, RoutedEventArgs e)
-        {
-            if (this.thisCollections is not { } context || this.thisCollected is not { } collected)
-                return;
-
-            // Its window may be sharing it - the share reads the capture's file as it goes (code review, 2026-11-27).
-            if (context.IsBeingShared?.Invoke(collected.LocalId) == true)
-            {
-                this.CollectedText.Text = CollectionWindow.WaitForTheShare;
-                return;
-            }
-
-            LocalCollection? changed = context.Store.RemoveCapture(collected.LocalId, collected.Sha256);
-
-            this.thisCollected = null;
-            this.TakeOutOfCollectionButton.IsVisible = false;
-            this.CollectedText.Text = changed is null ? "Could not take it out of the collection" : $"Taken out of [{CollectionSharing.NameOf(changed)}]";
-            this.ShowCollectionChoices();
-
-            if (changed is not null)
-                context.CollectionChanged?.Invoke(collected.LocalId);
-        }
-
-        // The banner gone with its capture: what it said of the collection goes too.
-        private void ForgetCollectedCapture()
-        {
-            this.thisCollected = null;
-            this.CollectedText.IsVisible = false;
-            this.TakeOutOfCollectionButton.IsVisible = false;
-        }
-
-        internal string? CollectedTextForTests => this.CollectedText.IsVisible ? this.CollectedText.Text : null;
-
-        // The capture on screen, as showing it makes it (ShowTemporaryCapturedOscilloscopeImage) - without decoding a picture,
-        // so a test can hand CollectCaptureAsync a file that is none.
-        internal void CaptureOnScreenForTests(string? savedFilePath) => this.thisCapturedScopeImagePath = savedFilePath;
+        private ShownForCollection ShownForCollectionNow(CollectionContext context) =>
+            new(this.ComponentShownForCollection(), this.PinoutPictureForCollection(), context.OscilloscopeName?.Invoke());
 
         // ###########################################################################################
         // THE COMPONENT AS THIS WINDOW SHOWS IT NOW (CollectionCaptures.ComponentOf): its title, category line, description and

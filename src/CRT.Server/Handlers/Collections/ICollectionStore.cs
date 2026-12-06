@@ -14,7 +14,8 @@ namespace CRT.Server.Handlers.Collections
         // A collection with its captures - deleted or not - or null when there is none of that id.
         Task<CollectionRecord?> FindAsync(string id, CancellationToken cancellationToken = default);
 
-        // The same, its Images only the rows of the capture `sha256` names (none when it shows no such capture) - what a
+        // The same, its Images only the rows showing the picture or recording `sha256` names (CollectionFileOfCapture.Shows; none when it
+        // shows no such one) - what a
         // picture's every request asks (code review, 2026-11-27: each read every capture of the collection, 300 rows a picture
         // on a page of 300).
         Task<CollectionRecord?> FindWithImageAsync(string id, string sha256, CancellationToken cancellationToken = default);
@@ -57,7 +58,8 @@ namespace CRT.Server.Handlers.Collections
         // ###########################################################################################
         // The administrator deletes a collection FOR GOOD (migration 0035; owner request, 2026-11-30): deleted as MarkDeletedAsync
         // deletes it - reason "administrator" - and, as one step with it, its key marked (resharing_blocked_utc) and every
-        // capture it shows listed among the blocked captures, never their pinout drawings. False when it was deleted already.
+        // capture it shows - a deep capture's recording too - listed among the blocked captures, never their pinout drawings. False
+        // when it was deleted already.
         // ###########################################################################################
         Task<bool> MarkDeletedForGoodAsync(string id, DateTimeOffset whenUtc, CancellationToken cancellationToken = default);
 
@@ -174,6 +176,17 @@ namespace CRT.Server.Handlers.Collections
     }
 
     public sealed record CollectionImageRecord(CollectionImageEntry Entry, int Width, int Height);
+
+    public static class CollectionFileOfCapture
+    {
+        // Whether the capture shows the file of that checksum: its picture, its pinout drawing (server 16.0.0) or its recording (21.1.0).
+        public static bool Shows(this CollectionImageEntry entry, string sha256)
+        {
+            ArgumentNullException.ThrowIfNull(entry);
+
+            return entry.Sha256 == sha256 || entry.PinoutSha256 == sha256 || entry.RecordingSha256 == sha256;
+        }
+    }
 
     // ###########################################################################################
     // Every collection ever shared, counted (ICollectionStore.CountTotalsAsync): `All` of them, `Active` - not deleted and their

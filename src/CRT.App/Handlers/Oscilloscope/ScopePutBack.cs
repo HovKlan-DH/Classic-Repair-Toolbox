@@ -14,44 +14,38 @@ namespace Handlers.Oscilloscope
     // write within the same millisecond - and the scope took the mode and the depth but kept the deep read's read range,
     // 20,001 to 120,000; the second time it stayed stopped too. Sent one at a time it still kept that range one run of five
     // - start and stop each refused twice, no error said - so silence is no proof anything was taken. So:
-    //   - each command is followed by "*OPC?" - once the scope answers, it has taken or refused what came before;
-    //   - a setting "<header> <value>" is read back as "<header>?" and sent once more when it did not hold
+    //   - each command is followed by the model's "Finished" ("*OPC?") - once the scope answers, it has taken or refused what came
+    //     before;
+    //   - a setting is read back by the model's own reading of it (ScopeSetting) and sent once more when it did not hold
     //     (ScopeSnapshot.SameAnswer: "1.400000e+06" is 1400000) - a range's two halves together (RangeAsync);
     //   - running again is waited for: asked at once after ":RUN" the DS2202A says "STOP", and runs some 0.3 s later.
-    // What still did not go back the caller's snapshot says (ScopeSnapshot.ChangesTo).
-    // Rigol's commands - the readers using it are Rigol's (WaveformFamilies.RigolDs). Channel 1 only.
+    // What still did not go back the caller's snapshot says (ScopeSnapshot.ChangesTo). Every command is the model's (ScopeCommands).
     // ###########################################################################################
     public static class ScopePutBack
     {
-        // The scope has taken every command before it once it answers this.
-        public const string Finished = "*OPC?";
-
-        public const string Run = ":RUN";
-
-        public const string Status = ":TRIGger:STATus?";
-
         // A whole put-back: every step, its checks and the wait for running again.
         public static readonly TimeSpan Within = TimeSpan.FromSeconds(10);
 
-        // How long running again is waited for - ":RUN" sent once more halfway.
+        // How long running again is waited for - "Run" sent once more halfway.
         public static readonly TimeSpan RunningAgainWithin = TimeSpan.FromSeconds(2);
 
         public static readonly TimeSpan LookEvery = TimeSpan.FromMilliseconds(50);
 
         // ###########################################################################################
-        // Each command sent and waited for, a setting read back and sent once more when it did not hold. One that fails
-        // leaves the others to try; only the token ends it.
+        // Each setting sent and waited for, read back and sent once more when it did not hold. One that fails leaves the others to
+        // try; only the token ends it. An empty command is nothing to send.
         // ###########################################################################################
-        public static async Task SendAsync(IScopeClient scope, IEnumerable<string> commands, CancellationToken cancellationToken)
+        public static async Task SendAsync(
+            IScopeClient scope, ScopeCommands commands, IEnumerable<ScopeSetting> settings, CancellationToken cancellationToken)
         {
-            foreach (string command in commands.Where(command => command.Length > 0))
+            foreach (ScopeSetting setting in settings.Where(setting => setting.Command.Trim().Length > 0))
             {
                 try
                 {
-                    await SendAndWaitAsync(scope, command, cancellationToken);
-                    if (!await HoldsAsync(scope, command, cancellationToken))
+                    await SendAndWaitAsync(scope, commands, setting.Command, cancellationToken);
+                    if (!await HoldsAsync(scope, setting, cancellationToken))
                     {
-                        await SendAndWaitAsync(scope, command, cancellationToken);
+                        await SendAndWaitAsync(scope, commands, setting.Command, cancellationToken);
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -65,19 +59,20 @@ namespace Handlers.Oscilloscope
         // A range's start and stop - the waveform reader's - each waited for and both read back; when either did not hold,
         // sent once more in the other order: a start past the stop there is, or a stop before the start, is no range.
         // ###########################################################################################
-        public static async Task RangeAsync(IScopeClient scope, string startCommand, string stopCommand, CancellationToken cancellationToken)
+        public static async Task RangeAsync(
+            IScopeClient scope, ScopeCommands commands, ScopeSetting start, ScopeSetting stop, CancellationToken cancellationToken)
         {
             try
             {
-                await SendAndWaitAsync(scope, startCommand, cancellationToken);
-                await SendAndWaitAsync(scope, stopCommand, cancellationToken);
-                if (await HoldsAsync(scope, startCommand, cancellationToken) && await HoldsAsync(scope, stopCommand, cancellationToken))
+                await SendAndWaitAsync(scope, commands, start.Command, cancellationToken);
+                await SendAndWaitAsync(scope, commands, stop.Command, cancellationToken);
+                if (await HoldsAsync(scope, start, cancellationToken) && await HoldsAsync(scope, stop, cancellationToken))
                 {
                     return;
                 }
 
-                await SendAndWaitAsync(scope, stopCommand, cancellationToken);
-                await SendAndWaitAsync(scope, startCommand, cancellationToken);
+                await SendAndWaitAsync(scope, commands, stop.Command, cancellationToken);
+                await SendAndWaitAsync(scope, commands, start.Command, cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -85,29 +80,35 @@ namespace Handlers.Oscilloscope
             }
         }
 
-        // Whether the setting a command sets reads back as it sets it - a command without a value always does.
-        public static async Task<bool> HoldsAsync(IScopeClient scope, string command, CancellationToken cancellationToken) =>
-            SettingOf(command) is not { } setting
-            || ScopeSnapshot.SameAnswer((await scope.QueryLineAsync(setting.Query, cancellationToken)).Trim(), setting.Value);
+        // Whether a setting reads back as it was set - one with nothing to read it by always does.
+        public static async Task<bool> HoldsAsync(IScopeClient scope, ScopeSetting setting, CancellationToken cancellationToken) =>
+            string.IsNullOrWhiteSpace(setting.Query) || setting.Value is null
+            || ScopeSnapshot.SameAnswer((await scope.QueryLineAsync(setting.Query.Trim(), cancellationToken)).Trim(), setting.Value);
 
         // ###########################################################################################
         // Until it says it runs - anything but "STOP" (armed, triggered, "AUTO") - at most RunningAgainWithin.
         // ###########################################################################################
         public static async Task RunningAgainAsync(
-            IScopeClient scope, Func<TimeSpan, CancellationToken, Task> pause, CancellationToken cancellationToken)
+            IScopeClient scope, ScopeCommands commands, Func<TimeSpan, CancellationToken, Task> pause, CancellationToken cancellationToken)
         {
+            string status = commands[ScopeCommand.QueryActiveTrigger];
+            if (status.Length == 0)
+            {
+                return;
+            }
+
             bool sentAgain = false;
             for (TimeSpan waited = TimeSpan.Zero; waited <= RunningAgainWithin; waited += LookEvery)
             {
-                string status = (await scope.QueryLineAsync(Status, cancellationToken)).Trim();
-                if (!string.Equals(status, "STOP", StringComparison.OrdinalIgnoreCase))
+                string answer = (await scope.QueryLineAsync(status, cancellationToken)).Trim();
+                if (!string.Equals(answer, "STOP", StringComparison.OrdinalIgnoreCase))
                 {
                     return;
                 }
 
                 if (!sentAgain && waited >= RunningAgainWithin / 2)
                 {
-                    await SendAndWaitAsync(scope, Run, cancellationToken);
+                    await SendAndWaitAsync(scope, commands, commands[ScopeCommand.Run], cancellationToken);
                     sentAgain = true;
                 }
 
@@ -119,12 +120,12 @@ namespace Handlers.Oscilloscope
         // The same, each within its own Within and saying nothing - the snapshot after says what did not go back. For a
         // put-back in a "finally": the caller's own token may be what ended the work.
         // ###########################################################################################
-        public static async Task QuietlyAsync(IScopeClient scope, IEnumerable<string> commands)
+        public static async Task QuietlyAsync(IScopeClient scope, ScopeCommands commands, IEnumerable<ScopeSetting> settings)
         {
             using var within = new CancellationTokenSource(Within);
             try
             {
-                await SendAsync(scope, commands, within.Token);
+                await SendAsync(scope, commands, settings, within.Token);
             }
             catch (Exception)
             {
@@ -132,12 +133,12 @@ namespace Handlers.Oscilloscope
             }
         }
 
-        public static async Task RunningAgainQuietlyAsync(IScopeClient scope, Func<TimeSpan, CancellationToken, Task> pause)
+        public static async Task RunningAgainQuietlyAsync(IScopeClient scope, ScopeCommands commands, Func<TimeSpan, CancellationToken, Task> pause)
         {
             using var within = new CancellationTokenSource(Within);
             try
             {
-                await RunningAgainAsync(scope, pause, within.Token);
+                await RunningAgainAsync(scope, commands, pause, within.Token);
             }
             catch (Exception)
             {
@@ -145,19 +146,27 @@ namespace Handlers.Oscilloscope
             }
         }
 
-        // "<header> <value>" read back as "<header>?" - none for a command without a value (":RUN").
-        internal static (string Query, string Value)? SettingOf(string command)
+        // ###########################################################################################
+        // `command` sent - each of its commands on its own (ScopeFormatting.SplitCommands) - and the model's "Finished" asked after it,
+        // where it has one. Nothing for an empty command.
+        // ###########################################################################################
+        public static async Task SendAndWaitAsync(IScopeClient scope, ScopeCommands commands, string command, CancellationToken cancellationToken)
         {
-            int space = command.IndexOf(' ', StringComparison.Ordinal);
-            return space > 0 && space < command.Length - 1
-                ? (command[..space] + "?", command[(space + 1)..].Trim())
-                : null;
-        }
+            IReadOnlyList<string> parts = ScopeFormatting.SplitCommands(command);
+            if (parts.Count == 0)
+            {
+                return;
+            }
 
-        private static async Task SendAndWaitAsync(IScopeClient scope, string command, CancellationToken cancellationToken)
-        {
-            await scope.SendAsync(command, cancellationToken);
-            await scope.QueryLineAsync(Finished, cancellationToken);
+            foreach (string part in parts)
+            {
+                await scope.SendAsync(part, cancellationToken);
+            }
+
+            if (commands.Has(ScopeCommand.OperationComplete))
+            {
+                await scope.QueryLineAsync(commands[ScopeCommand.OperationComplete], cancellationToken);
+            }
         }
     }
 }

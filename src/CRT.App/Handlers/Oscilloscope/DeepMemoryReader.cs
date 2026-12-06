@@ -1,12 +1,15 @@
+using Handlers.DataHandling;
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace Handlers.Oscilloscope
 {
-    // How far a deep capture is: waiting for the trigger, triggered and filling, full, or reading - or Steady, a pin that never
-    // triggers, of which the screen's points are all there is to keep.
+    // How far a deep capture is: waiting for the trigger, triggered and filling, full - and, in an automatic run, found to be of the
+    // pin - or reading; or Steady, a pin that never triggers, of which the screen's points are all there is to keep.
     public enum DeepCaptureStage
     {
         Waiting,
@@ -19,11 +22,77 @@ namespace Handlers.Oscilloscope
     public sealed record DeepCaptureProgress(DeepCaptureStage Stage, long Read = 0, long Total = 0);
 
     // ###########################################################################################
+    // What an automatic run keeps from one capture to the next (owner request, 2026-12-02: "can this be faster, so I can finish the
+    // full capture of the IC faster?"): how the oscilloscope was found, before the first - put back as the run ends (EndRunAsync),
+    // and only its live screen in between.
+    // ###########################################################################################
+    public sealed class DeepMemoryRun
+    {
+        internal DeepMemoryFound? Found { get; set; }
+
+        // On a session opened anew since: the depth is set again by the next capture, as the oscilloscope may have been switched off.
+        internal bool IsOnNewSession { get; set; }
+    }
+
+    // An oscilloscope as it was found: its depth, sweep and trigger status, and its waveform reader's channel, mode, format and range -
+    // and the depth it was given.
+    internal sealed record DeepMemoryFound(
+        string Depth, string DepthGiven, string Sweep, string Status, string Source, string Mode, string Format, string Start, string Stop)
+    {
+        public bool WasRunning => !string.Equals(this.Status, "STOP", StringComparison.OrdinalIgnoreCase);
+
+        // As said in the "Oscilloscope" tab's output: what a capture puts back once it is done.
+        public string Said =>
+            $"memory depth {this.Depth}, trigger sweep {this.Sweep}, {(this.WasRunning ? "running" : "stopped")}, waveform reader " +
+            $"{this.Source} {this.Mode} {this.Format} points {this.Start} to {this.Stop}";
+
+        // ###########################################################################################
+        // What `now` - the oscilloscope read again after it was put back - has otherwise than it was found, each "memory depth 1400000 (was
+        // 56000000)"; none when it is as found. Its words compared as the oscilloscope says them, capitals aside; running or not by its
+        // trigger status, which says more than whether it runs.
+        // ###########################################################################################
+        public IReadOnlyList<string> NotAsFound(DeepMemoryFound now)
+        {
+            ArgumentNullException.ThrowIfNull(now);
+
+            var differs = new List<string>();
+
+            void Compare(string name, string was, string isNow)
+            {
+                if (!string.Equals(was.Trim(), isNow.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    differs.Add($"{name} {isNow.Trim()} (was {was.Trim()})");
+                }
+            }
+
+            Compare("memory depth", this.Depth, now.Depth);
+            Compare("trigger sweep", this.Sweep, now.Sweep);
+
+            if (this.WasRunning != now.WasRunning)
+            {
+                differs.Add(now.WasRunning ? "running (was stopped)" : "stopped (was running)");
+            }
+
+            Compare("waveform source", this.Source, now.Source);
+            Compare("waveform mode", this.Mode, now.Mode);
+            Compare("waveform format", this.Format, now.Format);
+            Compare("first point", this.Start, now.Start);
+            Compare("last point", this.Stop, now.Stop);
+            return differs;
+        }
+
+        // Whether `now` has another memory depth than it was found with.
+        public bool DepthDiffers(DeepMemoryFound now) =>
+            !string.Equals(this.Depth.Trim(), now.Depth.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ###########################################################################################
     // ONE DEEP CAPTURE OF THE OSCILLOSCOPE'S MEMORY (owner request, 2026-11-30): the memory depth asked for,
-    // one acquisition armed (":SINGle") - waiting, as the snapshots' capture does, for the probe: here the trigger alone, as
+    // one acquisition armed ("Single") - waiting, as the snapshots' capture does, for the probe: here the trigger alone, as
     // a single acquisition begins at nothing else - then, the scope stopped by itself with its memory full, the part asked
     // for read out in blocks (DeepMemoryPlan), as the DS2000 programming guide reads the internal memory: RAW mode, BYTE
-    // format, :WAVeform:STARt and :WAVeform:STOP.
+    // format, :WAVeform:STARt and :WAVeform:STOP. EVERY COMMAND IS THE MODEL'S (ScopeCommands; owner request, 2026-12-04: "do not
+    // use any builtin commands") - its answers read as Rigol's.
     //
     // Whatever happens - done, called off, failed - the oscilloscope is put back as it was found: the waveform reader to the
     // screen's points, the memory depth, the trigger's sweep and running again if it was - and returns only once it runs
@@ -31,8 +100,11 @@ namespace Handlers.Oscilloscope
     //
     // A single acquisition stops by itself once full. One filled between two looks shows as stopped at once: so a stop is
     // taken as the end only after the acquisition was seen armed or triggered, or after ArmGrace - a scope that stopped
-    // straight away triggered straight away. Found RUNNING, a stop can only be the acquisition's own, and ArmGraceRunning is
-    // enough (2026-12-02: every capture of a fast signal waited the whole second for nothing).
+    // straight away triggered straight away. Found RUNNING, a stop can only be the acquisition's own: the DS2202A answers the
+    // first look after ":SINGle" only once it has armed, some 0.15 s later, and ArmGraceRunning is enough (2026-12-02: every
+    // capture of a fast signal waited a second for nothing). The waits go by the clock, not by the pauses counted: each look
+    // takes its own time, and 0.3 s of pauses were 0.9 s. And NO STOP IS THE END BEFORE THE MEMORY CAN HAVE FILLED - 14 divisions
+    // of 10 ms take 0.14 s: there the DS2202A, just put back from another depth, said "STOP" at once with nothing in its memory.
     //
     // A SIGNAL THAT NEVER CROSSES THE TRIGGER LEVEL - a pin sitting at one level, a probe on nothing - never fills the memory
     // by itself: given the model's "force trigger" command, it is sent once the acquisition has waited ForceAfter, and the
@@ -45,29 +117,50 @@ namespace Handlers.Oscilloscope
     // ###########################################################################################
     public sealed class DeepMemoryReader
     {
-        public static readonly TimeSpan PollEvery = TimeSpan.FromMilliseconds(50);
+        public static readonly TimeSpan PollEvery = TimeSpan.FromMilliseconds(20);
         public static readonly TimeSpan ArmGrace = TimeSpan.FromSeconds(1);
-        public static readonly TimeSpan ArmGraceRunning = TimeSpan.FromSeconds(0.3);
+        public static readonly TimeSpan ArmGraceRunning = TimeSpan.FromSeconds(0.1);
         public static readonly TimeSpan ForceAfter = TimeSpan.FromSeconds(2);
+
+        // Read first in a run, round the trigger: 0.25 s of the DS2202A's, and 25 us at its fastest.
+        public const long FirstPointsInARun = 50_000;
+
+        // A time per division read wrong holds no capture up for ever.
+        private const double MostFillSeconds = 60;
+
+        // An empty memory is asked again for this long.
+        private static readonly TimeSpan FilledWithin = TimeSpan.FromSeconds(2);
+
         private static readonly TimeSpan AnswerWithin = TimeSpan.FromSeconds(10);
         private static readonly TimeSpan BlockWithin = TimeSpan.FromSeconds(60);
 
         private readonly IScopeClient thisScope;
         private readonly DeepMemoryProfile thisProfile;
-        private readonly string? thisForceTrigger;
+        private readonly ScopeCommands thisCommands;
+        private readonly ScopeCounter? thisCounter;
         private readonly Func<TimeSpan, CancellationToken, Task> thisPause;
+        private readonly Action<string>? thisSaid;
 
-        // `forceTrigger` the model's command, none without; `pause` is Task.Delay - a test's waits nothing.
+        // `commands` the model's - its "Force trigger" sent to a pin that never triggers, none without; `counter` its frequency counter,
+        // asked as the memory is full - the probe is on the pin still - and null not asked; `pause` is Task.Delay - a test's waits nothing.
+        // `said` hears how the oscilloscope was found and whether it was put back so - read again once it is (SayPutBackAsync); null, it
+        // is not read again.
         public DeepMemoryReader(
             IScopeClient scope,
             DeepMemoryProfile profile,
-            string? forceTrigger = null,
-            Func<TimeSpan, CancellationToken, Task>? pause = null)
+            ScopeCommands commands,
+            Func<TimeSpan, CancellationToken, Task>? pause = null,
+            ScopeCounter? counter = null,
+            Action<string>? said = null)
         {
+            ArgumentNullException.ThrowIfNull(commands);
+
             this.thisScope = scope;
+            this.thisCounter = counter;
             this.thisProfile = profile;
-            this.thisForceTrigger = string.IsNullOrWhiteSpace(forceTrigger) ? null : forceTrigger.Trim();
+            this.thisCommands = commands;
             this.thisPause = pause ?? Task.Delay;
+            this.thisSaid = said;
         }
 
         public async Task<DeepTrace> CaptureAsync(
@@ -76,47 +169,128 @@ namespace Handlers.Oscilloscope
             VirtualScopeSettings settings,
             VirtualScopeChannelSettings channel,
             Action<DeepCaptureProgress> progress,
+            CancellationToken cancellationToken) =>
+            (await this.CaptureAsync(depth, aroundTrigger, settings, channel, progress, null, null, null, cancellationToken))!;
+
+        // ###########################################################################################
+        // One capture of an automatic run (DeepMemoryRun): the depth set once, by the first; the points round the trigger read first
+        // and asked of `isGood` - null, nothing read on, when it is not; `read` handed the capture before the oscilloscope is on
+        // its way back to its live screen, which is all that is put back.
+        // ###########################################################################################
+        public Task<DeepTrace?> CaptureInRunAsync(
+            DeepMemoryRun run,
+            long depth,
+            VirtualScopeSettings settings,
+            VirtualScopeChannelSettings channel,
+            Func<DeepTrace, bool> isGood,
+            Action<DeepTrace> read,
+            Action<DeepCaptureProgress> progress,
+            CancellationToken cancellationToken) =>
+            this.CaptureAsync(depth, null, settings, channel, progress, run, isGood, read, cancellationToken);
+
+        // The run over: the oscilloscope as it was found before its first capture.
+        public async Task EndRunAsync(DeepMemoryRun run)
+        {
+            ArgumentNullException.ThrowIfNull(run);
+
+            if (run.Found is { } found)
+            {
+                run.Found = null;
+                await this.PutBackAsync(found, afterRun: true);
+            }
+        }
+
+        private async Task<DeepMemoryFound> FoundAsync(string depthText, CancellationToken cancellationToken) => new(
+            await this.Ask(ScopeCommand.QueryMemoryDepth, cancellationToken),
+            depthText,
+            await this.Ask(ScopeCommand.QueryTriggerSweep, cancellationToken),
+            await this.Ask(ScopeCommand.QueryActiveTrigger, cancellationToken),
+            await this.Ask(ScopeCommand.QueryWaveformSource, cancellationToken),
+            await this.Ask(ScopeCommand.QueryWaveformMode, cancellationToken),
+            await this.Ask(ScopeCommand.QueryWaveformFormat, cancellationToken),
+            await this.Ask(ScopeCommand.QueryWaveformStart, cancellationToken),
+            await this.Ask(ScopeCommand.QueryWaveformStop, cancellationToken));
+
+        private async Task<DeepTrace?> CaptureAsync(
+            long depth,
+            long? aroundTrigger,
+            VirtualScopeSettings settings,
+            VirtualScopeChannelSettings channel,
+            Action<DeepCaptureProgress> progress,
+            DeepMemoryRun? run,
+            Func<DeepTrace, bool>? isGood,
+            Action<DeepTrace>? read,
             CancellationToken cancellationToken)
         {
-            string depthBefore = await this.Ask(":ACQuire:MDEPth?", cancellationToken);
-            string sweepBefore = await this.Ask(":TRIGger:SWEep?", cancellationToken);
-            string statusBefore = await this.Ask(":TRIGger:STATus?", cancellationToken);
-            var readerBefore = new WaveformReaderState(
-                await this.Ask(":WAVeform:SOURce?", cancellationToken),
-                await this.Ask(":WAVeform:MODE?", cancellationToken),
-                await this.Ask(":WAVeform:FORMat?", cancellationToken),
-                await this.Ask(":WAVeform:STARt?", cancellationToken),
-                await this.Ask(":WAVeform:STOP?", cancellationToken));
             string depthText = depth.ToString(CultureInfo.InvariantCulture);
+            bool setsDepth = run is null || run.Found is null || run.IsOnNewSession;
+            DeepMemoryFound? kept = run?.Found;
+            DeepMemoryFound found = kept ?? await this.FoundAsync(depthText, cancellationToken);
+
+            if (kept is null)
+            {
+                this.thisSaid?.Invoke($"Found the oscilloscope with {found.Said} - put back so once {(run is null ? "the capture" : "going round the pins")} is done");
+            }
+
+            if (run is not null)
+            {
+                run.Found = found;
+            }
+
             try
             {
-                if (depthBefore != depthText)
+                if (setsDepth && (found.Depth != depthText || run?.IsOnNewSession == true))
                 {
-                    await this.Send(":ACQuire:MDEPth " + depthText, cancellationToken);
+                    await this.Send(ScopeFormatting.FillText(this.thisCommands[ScopeCommand.SetMemoryDepth], depthText), cancellationToken);
                 }
 
-                await this.Send(":SINGle", cancellationToken);
+                if (run is not null)
+                {
+                    run.IsOnNewSession = false;
+                }
+
+                await this.Send(ScopeCommand.Single, cancellationToken);
                 progress(new DeepCaptureProgress(DeepCaptureStage.Waiting));
                 await this.WaitForTheAcquisitionAsync(
-                    string.Equals(statusBefore, "STOP", StringComparison.OrdinalIgnoreCase) ? ArmGrace : ArmGraceRunning, progress, cancellationToken);
-                progress(new DeepCaptureProgress(DeepCaptureStage.Full));
+                    found.WasRunning ? ArmGraceRunning : ArmGrace,
+                    TimeSpan.FromSeconds(Math.Min(MostFillSeconds, this.FillSecondsOf(depth, settings))),
+                    progress,
+                    cancellationToken);
 
-                await this.Send(":WAVeform:SOURce CHANnel1", cancellationToken);
-                await this.Send(":WAVeform:MODE RAW", cancellationToken);
-                await this.Send(":WAVeform:FORMat BYTE", cancellationToken);
-                string preambleAnswer = await this.Ask(":WAVeform:PREamble?", cancellationToken);
-                WaveformPreamble memory = WaveformPreamble.TryParse(preambleAnswer)
-                    ?? throw new InvalidOperationException($"The memory's scale could not be read: \"{preambleAnswer}\"");
+                if (this.thisCounter is not null)
+                {
+                    settings = settings with { CounterHertz = await this.thisCounter.ReadAsync(this.thisScope, this.thisCommands, cancellationToken) ?? settings.CounterHertz };
+                }
 
+                if (isGood is null)
+                {
+                    progress(new DeepCaptureProgress(DeepCaptureStage.Full));
+                }
+
+                await this.Send(ScopeCommand.WaveformFromChannel1, cancellationToken);
+                await this.Send(ScopeCommand.WaveformFromMemory, cancellationToken);
+                await this.Send(ScopeCommand.WaveformAsBytes, cancellationToken);
+                WaveformPreamble memory = await this.MemoryAsync(cancellationToken);
                 (long start, long count) = DeepMemoryPlan.Range(memory, aroundTrigger);
                 var codes = new byte[count];
-                long read = 0;
-                progress(new DeepCaptureProgress(DeepCaptureStage.Reading, 0, count));
-                foreach ((long blockStart, long blockCount) in DeepMemoryPlan.Blocks(start, count, this.thisProfile.PointsPerRead))
+                long done = 0;
+
+                if (isGood is null)
+                {
+                    progress(new DeepCaptureProgress(DeepCaptureStage.Reading, 0, count));
+                }
+
+                foreach ((long blockStart, long blockCount) in isGood is null
+                             ? DeepMemoryPlan.Blocks(start, count, this.thisProfile.PointsPerRead)
+                             : DeepMemoryPlan.BlocksFromTheTrigger(memory, start, count, this.thisProfile.PointsPerRead, FirstPointsInARun))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    await this.Send($":WAVeform:STARt {blockStart}", cancellationToken);
-                    await this.Send($":WAVeform:STOP {blockStart + blockCount - 1}", cancellationToken);
+                    await this.Send(
+                        ScopeFormatting.FillText(this.thisCommands[ScopeCommand.SetWaveformStart], blockStart.ToString(CultureInfo.InvariantCulture)),
+                        cancellationToken);
+                    await this.Send(
+                        ScopeFormatting.FillText(this.thisCommands[ScopeCommand.SetWaveformStop], (blockStart + blockCount - 1).ToString(CultureInfo.InvariantCulture)),
+                        cancellationToken);
                     byte[] raw = await this.ReadBlock(cancellationToken);
                     if (!ScopePayloadParser.TryExtractBinaryPayload(raw, out byte[] points) || points.Length != blockCount)
                     {
@@ -124,46 +298,109 @@ namespace Handlers.Oscilloscope
                             $"The memory from point {blockStart:N0} came back with {points.Length:N0} of its {blockCount:N0} points");
                     }
 
-                    Buffer.BlockCopy(points, 0, codes, (int)read, points.Length);
-                    read += points.Length;
-                    progress(new DeepCaptureProgress(DeepCaptureStage.Reading, read, count));
+                    Buffer.BlockCopy(points, 0, codes, (int)(blockStart - start), points.Length);
+
+                    if (done == 0 && isGood is not null)
+                    {
+                        if (!isGood(PartOf(points, blockStart)))
+                        {
+                            return null;
+                        }
+
+                        progress(new DeepCaptureProgress(DeepCaptureStage.Full));
+                    }
+
+                    done += points.Length;
+                    progress(new DeepCaptureProgress(DeepCaptureStage.Reading, done, count));
                 }
 
-                WaveformPreamble part = memory with
-                {
-                    Points = (int)count,
-                    XOrigin = memory.SecondsAt((int)(start - 1)),
-                    XReference = 0,
-                };
-                return new DeepTrace(codes, part, settings, channel, memory.Points, this.thisProfile.ScreenDivisions);
+                // Its 0 s on its trigger, which the memory's own is not (DeepTrigger).
+                WaveformPreamble whole = ScaleFrom(start, codes.Length);
+                DeepTrace trace = TraceOf(
+                    codes, whole with { XOrigin = whole.XOrigin - DeepTrigger.OffsetOf(codes, whole, memory.Points, settings, channel) });
+                read?.Invoke(trace);
+                return trace;
+
+                WaveformPreamble ScaleFrom(long first, int points) =>
+                    memory with { Points = points, XOrigin = memory.SecondsAt((int)(first - 1)), XReference = 0 };
+
+                // What was read from `first` on, as a trace of its own.
+                DeepTrace PartOf(byte[] points, long first) => TraceOf(points, ScaleFrom(first, points.Length));
+
+                DeepTrace TraceOf(byte[] points, WaveformPreamble scale) => new(
+                    points,
+                    scale,
+                    settings,
+                    channel,
+                    memory.Points,
+                    this.thisProfile.ScreenDivisions);
             }
             finally
             {
-                await this.PutBackAsync(depthBefore, depthText, sweepBefore, statusBefore, readerBefore);
+                if (run is null)
+                {
+                    await this.PutBackAsync(found);
+                }
+                else
+                {
+                    await this.BackToLiveAsync(found);
+                }
+            }
+        }
+
+        // How long a memory of `depth` takes to fill: at its fastest, or - a deep memory - as long as the screen is.
+        private double FillSecondsOf(long depth, VirtualScopeSettings settings) =>
+            Math.Max(depth / this.thisProfile.FastestSampleRate, settings.SecondsPerDivision * this.thisProfile.ScreenDivisions);
+
+        // The memory's scale - asked again while it says it holds nothing.
+        private async Task<WaveformPreamble> MemoryAsync(CancellationToken cancellationToken)
+        {
+            TimeSpan waited = TimeSpan.Zero;
+
+            while (true)
+            {
+                string answer = await this.Ask(ScopeCommand.QueryWaveformPreamble, cancellationToken);
+                WaveformPreamble memory = WaveformPreamble.TryParse(answer)
+                    ?? throw new InvalidOperationException($"The memory's scale could not be read: \"{answer}\"");
+
+                if (memory.Points > 0)
+                {
+                    return memory;
+                }
+
+                if (waited >= FilledWithin)
+                {
+                    throw new InvalidOperationException("The oscilloscope stopped with its memory empty");
+                }
+
+                await this.thisPause(PollEvery, cancellationToken);
+                waited += PollEvery;
             }
         }
 
         // ###########################################################################################
-        // Until the single acquisition is done: "TD" triggered (filling), "WAIT"/"RUN"/"AUTO" armed, "STOP" done - once it
-        // was seen armed or triggered, or after the grace given.
+        // Until the single acquisition is done: "TD" triggered (filling), "WAIT"/"RUN"/"AUTO" armed, "STOP" done - once its memory
+        // can have filled, and it was seen armed or triggered, or the grace given is over too.
         // ###########################################################################################
-        private async Task WaitForTheAcquisitionAsync(TimeSpan grace, Action<DeepCaptureProgress> progress, CancellationToken cancellationToken)
+        private async Task WaitForTheAcquisitionAsync(TimeSpan grace, TimeSpan fills, Action<DeepCaptureProgress> progress, CancellationToken cancellationToken)
         {
             bool armed = false;
             bool triggered = false;
             bool forced = false;
-            TimeSpan waited = TimeSpan.Zero;
+            TimeSpan paused = TimeSpan.Zero;
+            var clock = Stopwatch.StartNew();
+            TimeSpan Waited() => clock.Elapsed > paused ? clock.Elapsed : paused;
             while (true)
             {
                 await this.thisPause(PollEvery, cancellationToken);
-                waited += PollEvery;
-                if (!triggered && !forced && waited >= ForceAfter && this.thisForceTrigger is { } force)
+                paused += PollEvery;
+                if (!triggered && !forced && Waited() >= ForceAfter && this.thisCommands.Has(ScopeCommand.ForceTrigger))
                 {
-                    await this.Send(force, cancellationToken);
+                    await this.Send(ScopeCommand.ForceTrigger, cancellationToken);
                     forced = true;
                 }
 
-                string status = (await this.Ask(":TRIGger:STATus?", cancellationToken)).ToUpperInvariant();
+                string status = (await this.Ask(ScopeCommand.QueryActiveTrigger, cancellationToken)).ToUpperInvariant();
                 if (status == "TD")
                 {
                     armed = true;
@@ -175,7 +412,7 @@ namespace Handlers.Oscilloscope
                 }
                 else if (status == "STOP")
                 {
-                    if (armed || waited >= grace)
+                    if (Waited() >= (armed ? fills : fills + grace))
                     {
                         break;
                     }
@@ -201,9 +438,6 @@ namespace Handlers.Oscilloscope
             }
         }
 
-        // The waveform reader as found: its channel, mode, format and read range.
-        private sealed record WaveformReaderState(string Source, string Mode, string Format, string Start, string Stop);
-
         // ###########################################################################################
         // The oscilloscope as it was found - each step sent, waited for and checked (ScopePutBack), whatever came of the one
         // before. Three things measured on the DS2202A, none with an error said:
@@ -219,68 +453,155 @@ namespace Handlers.Oscilloscope
         //     while the memory's own mode, which every block of the read set a range in, takes any range within the memory. So
         //     the range goes back in RAW and the mode after it - and should the mode change not keep it, in RAW once more.
         // ###########################################################################################
-        private async Task PutBackAsync(
-            string depthBefore, string depthAsked, string sweepBefore, string statusBefore, WaveformReaderState readerBefore)
+        private async Task PutBackAsync(DeepMemoryFound found, bool afterRun = false)
         {
             using var within = new CancellationTokenSource(ScopePutBack.Within);
-            bool depthChanged = depthBefore != depthAsked;
-            bool wasRunning = !string.Equals(statusBefore, "STOP", StringComparison.OrdinalIgnoreCase);
-            string rangeStart = ":WAVeform:STARt " + readerBefore.Start;
-            string rangeStop = ":WAVeform:STOP " + readerBefore.Stop;
-            string modeFound = ":WAVeform:MODE " + readerBefore.Mode;
+            bool depthChanged = found.Depth != found.DepthGiven;
+            ScopeCommands commands = this.thisCommands;
             try
             {
-                await ScopePutBack.SendAsync(this.thisScope, [":WAVeform:SOURce " + readerBefore.Source], within.Token);
-                await ScopePutBack.RangeAsync(this.thisScope, rangeStart, rangeStop, within.Token);
-                await ScopePutBack.SendAsync(this.thisScope, [modeFound], within.Token);
-                if (!await ScopePutBack.HoldsAsync(this.thisScope, rangeStart, within.Token)
-                    || !await ScopePutBack.HoldsAsync(this.thisScope, rangeStop, within.Token))
-                {
-                    await ScopePutBack.SendAsync(this.thisScope, [":WAVeform:MODE RAW"], within.Token);
-                    await ScopePutBack.RangeAsync(this.thisScope, rangeStart, rangeStop, within.Token);
-                    await ScopePutBack.SendAsync(this.thisScope, [modeFound], within.Token);
-                }
-
+                await ScopePutBack.SendAsync(
+                    this.thisScope, commands, [commands.Setting(ScopeCommand.SetWaveformSource, ScopeCommand.QueryWaveformSource, found.Source)], within.Token);
+                await this.RangeAndModeAsync(found, within.Token);
                 await ScopePutBack.SendAsync(
                     this.thisScope,
+                    commands,
                     [
-                        ":WAVeform:FORMat " + readerBefore.Format,
-                        ":TRIGger:SWEep " + sweepBefore,
-                        wasRunning || depthChanged ? ScopePutBack.Run : string.Empty,
-                        depthChanged ? ":ACQuire:MDEPth " + depthBefore : string.Empty,
-                        !wasRunning && depthChanged ? ":STOP" : string.Empty,
+                        commands.Setting(ScopeCommand.SetWaveformFormat, ScopeCommand.QueryWaveformFormat, found.Format),
+                        commands.Setting(ScopeCommand.SetTriggerSweep, ScopeCommand.QueryTriggerSweep, found.Sweep),
+                        found.WasRunning || depthChanged ? commands.Plain(ScopeCommand.Run) : Nothing,
+                        depthChanged ? commands.Setting(ScopeCommand.SetMemoryDepth, ScopeCommand.QueryMemoryDepth, found.Depth) : Nothing,
+                        !found.WasRunning && (depthChanged || afterRun) ? commands.Plain(ScopeCommand.Stop) : Nothing,
                     ],
                     within.Token);
-                if (wasRunning)
+                if (found.WasRunning)
                 {
-                    await ScopePutBack.RunningAgainAsync(this.thisScope, this.thisPause, within.Token);
+                    await ScopePutBack.RunningAgainAsync(this.thisScope, commands, this.thisPause, within.Token);
                 }
+            }
+            catch (Exception ex)
+            {
+                // Out of time, or the scope gone - whoever asks next hears of it; what did not go back is said as it is read again.
+                this.thisSaid?.Invoke($"Putting the oscilloscope back stopped: {ex.Message}");
+            }
+
+            await this.SayPutBackAsync(found);
+        }
+
+        // ###########################################################################################
+        // *** WHETHER IT WAS PUT BACK AS FOUND, SAID (2026-12-06). *** A put-back that failed said nothing - every error is swallowed, the
+        // capture is done - and the owner's DS2202A was left at a memory depth of 1.4M, its screen ghosting, with nothing in CRT's log to
+        // say when. Read again with the very queries a capture reads it with: what differs said in the "Oscilloscope" tab's output and
+        // listed under "Errors and warnings" - THE DEPTH AN ERROR, said on the screen, as only the person at the oscilloscope can set it
+        // back. Only where `said` was handed over; a test's reader asks nothing more.
+        // ###########################################################################################
+        private async Task SayPutBackAsync(DeepMemoryFound found)
+        {
+            if (this.thisSaid is not { } said)
+            {
+                return;
+            }
+
+            try
+            {
+                using var within = new CancellationTokenSource(ScopePutBack.Within);
+                DeepMemoryFound now = await this.FoundAsync(found.DepthGiven, within.Token);
+                IReadOnlyList<string> notBack = found.NotAsFound(now);
+
+                if (notBack.Count == 0)
+                {
+                    said("Put back as found");
+                    return;
+                }
+
+                said($"NOT put back as found: {string.Join(", ", notBack)}");
+
+                if (found.DepthDiffers(now))
+                {
+                    Logger.Critical(
+                        $"The oscilloscope's memory depth could not be put back to {found.Depth.Trim()} after a deep capture - it is {now.Depth.Trim()} " +
+                        "now. Set it back on the oscilloscope.");
+                }
+                else
+                {
+                    Logger.Warning($"The oscilloscope was not put back as found after a deep capture: {string.Join(", ", notBack)}");
+                }
+            }
+            catch (Exception ex)
+            {
+                said($"Could not read the oscilloscope again after putting it back: {ex.Message}");
+            }
+        }
+
+        private static readonly ScopeSetting Nothing = new(string.Empty);
+
+        // ###########################################################################################
+        // Between two captures of a run: the screen's range and mode, the sweep and running - 0.25 s of the DS2202A's where the whole
+        // put-back took 0.7 s. It RUNS, found stopped or not: the next pin is felt on its live screen - it is stopped again as the run
+        // ends. That it runs is not waited for: it says "STOP" until it does, which tells nothing of the probe.
+        // ###########################################################################################
+        private async Task BackToLiveAsync(DeepMemoryFound found)
+        {
+            using var within = new CancellationTokenSource(ScopePutBack.Within);
+            ScopeCommands commands = this.thisCommands;
+            try
+            {
+                await this.RangeAndModeAsync(found, within.Token);
+                await ScopePutBack.SendAsync(
+                    this.thisScope,
+                    commands,
+                    [commands.Setting(ScopeCommand.SetTriggerSweep, ScopeCommand.QueryTriggerSweep, found.Sweep), commands.Plain(ScopeCommand.Run)],
+                    within.Token);
             }
             catch (Exception)
             {
-                // Out of time, or the scope gone - whoever asks next hears of it; a snapshot says what did not go back.
+                // Out of time, or the scope gone - whoever asks next hears of it.
             }
         }
 
-        private async Task Send(string command, CancellationToken cancellationToken)
+        private async Task RangeAndModeAsync(DeepMemoryFound found, CancellationToken cancellationToken)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            using var within = new CancellationTokenSource(AnswerWithin);
-            await this.thisScope.SendAsync(command, within.Token);
+            ScopeCommands commands = this.thisCommands;
+            ScopeSetting rangeStart = commands.Setting(ScopeCommand.SetWaveformStart, ScopeCommand.QueryWaveformStart, found.Start);
+            ScopeSetting rangeStop = commands.Setting(ScopeCommand.SetWaveformStop, ScopeCommand.QueryWaveformStop, found.Stop);
+            ScopeSetting modeFound = commands.Setting(ScopeCommand.SetWaveformMode, ScopeCommand.QueryWaveformMode, found.Mode);
+
+            await ScopePutBack.RangeAsync(this.thisScope, commands, rangeStart, rangeStop, cancellationToken);
+            await ScopePutBack.SendAsync(this.thisScope, commands, [modeFound], cancellationToken);
+            if (!await ScopePutBack.HoldsAsync(this.thisScope, rangeStart, cancellationToken)
+                || !await ScopePutBack.HoldsAsync(this.thisScope, rangeStop, cancellationToken))
+            {
+                await ScopePutBack.SendAsync(this.thisScope, commands, [commands.Plain(ScopeCommand.WaveformFromMemory)], cancellationToken);
+                await ScopePutBack.RangeAsync(this.thisScope, commands, rangeStart, rangeStop, cancellationToken);
+                await ScopePutBack.SendAsync(this.thisScope, commands, [modeFound], cancellationToken);
+            }
         }
 
-        private async Task<string> Ask(string query, CancellationToken cancellationToken)
+        private Task Send(ScopeCommand command, CancellationToken cancellationToken) => this.Send(this.thisCommands[command], cancellationToken);
+
+        // `command` - each of its commands on its own (ScopeFormatting.SplitCommands); nothing for an empty one.
+        private async Task Send(string command, CancellationToken cancellationToken)
+        {
+            foreach (string part in ScopeFormatting.SplitCommands(command))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                using var within = new CancellationTokenSource(AnswerWithin);
+                await this.thisScope.SendAsync(part, within.Token);
+            }
+        }
+
+        private async Task<string> Ask(ScopeCommand query, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var within = new CancellationTokenSource(AnswerWithin);
-            return (await this.thisScope.QueryLineAsync(query, within.Token)).Trim();
+            return (await this.thisScope.QueryLineAsync(this.thisCommands[query], within.Token)).Trim();
         }
 
         private async Task<byte[]> ReadBlock(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var within = new CancellationTokenSource(BlockWithin);
-            return await this.thisScope.QueryBinaryBlockAsync(":WAVeform:DATA?", within.Token);
+            return await this.thisScope.QueryBinaryBlockAsync(this.thisCommands[ScopeCommand.QueryWaveformData], within.Token);
         }
     }
 }

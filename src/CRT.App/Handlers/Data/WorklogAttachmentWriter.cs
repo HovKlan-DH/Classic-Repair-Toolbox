@@ -8,9 +8,10 @@ namespace Handlers.DataHandling
     // Copies one file into a saved entry's attachments folder and records it - the write half of
     // "add a photo/file to a worklog entry", with no dialog and no UI attached.
     //
-    // This exists because there are now TWO ways to attach a photo: the full editor's own Photos
-    // section, and the oscilloscope capture's "Attach image to worklog" flow, which files into an
-    // entry that is not open in any editor. The sequence below has four separate subtleties that
+    // This exists because there are TWO ways to attach a photo: the full editor's own Photos
+    // section, and an oscilloscope collection's "Attach collection to worklog" (CollectionWorklogAttach),
+    // which files into an entry that is not open in any editor (the component info window's "Attach
+    // image to worklog" did too, until 2026-12-06). The sequence below has four separate subtleties that
     // were each fixed once already in the editor's copy:
     //
     //  - the id is allocated through AllocateAttachmentId, which SKIPS ids whose file is already in
@@ -21,12 +22,12 @@ namespace Handlers.DataHandling
     //  - a failed persist rolls the copied bytes back out, or the folder keeps a file that
     //    entries.json never mentions.
     //
-    // Duplicating all four in the capture flow would mean fixing the next one twice, so the editor
+    // Duplicating all four in the collection's flow would mean fixing the next one twice, so the editor
     // now calls this too rather than keeping its own copy.
     //
     // Deliberately takes the records list and a persist callback rather than a workbook id: the
     // editor attaches to an entry it holds in memory and persists via its own PersistEntrySilently
-    // (which knows about draft entries), while the capture flow attaches to an entry read fresh off
+    // (which knows about draft entries), while the collection's flow attaches to an entry read fresh off
     // disk. Both shapes fit this; a workbook-id-only API would not fit the editor's.
     // ###########################################################################################
     public static class WorklogAttachmentWriter
@@ -113,7 +114,7 @@ namespace Handlers.DataHandling
 
         // ###########################################################################################
         // The same attach, against an entry identified by id rather than one held in memory - the
-        // shape the oscilloscope capture flow needs, where nothing has the entry open.
+        // shape an oscilloscope collection's attach needs, where nothing has the entry open.
         //
         // Reads the entry fresh, appends to it and writes the whole record back through
         // WorklogManager.UpdateEntry. Reading it here rather than taking one from the caller is

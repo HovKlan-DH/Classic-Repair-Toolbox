@@ -251,15 +251,6 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // Returns the configured per-scope image auto-sync debounce delay in milliseconds.
-        // Falls back to 250ms when the current oscilloscope has no valid Debounce-Time value.
-        // ###########################################################################################
-        public int GetComponentImageSyncDebounceDelayMilliseconds()
-        {
-            return this.CreateOscilloscopeSelectionSnapshot().DebounceDelayMilliseconds;
-        }
-
-        // ###########################################################################################
         // Queues the latest component image for oscilloscope sync using latest-wins semantics.
         // Intermediate rapid image changes are collapsed so the UI remains responsive.
         // ###########################################################################################

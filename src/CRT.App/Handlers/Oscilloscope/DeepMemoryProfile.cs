@@ -28,13 +28,26 @@ namespace Handlers.Oscilloscope
     }
 
     // ###########################################################################################
-    // A MODEL'S DEEP MEMORY, as its values in the main file say it: the family it is read by, the memory depths it offers with
-    // one channel on, the divisions across its screen, its fastest sample rate with one channel on, the most points one read
-    // gives and how fast it sends them. They decide how its memory fills (DeepMemoryPlan), how it is read (DeepMemoryReader)
-    // and how much a pin's capture holds:
+    // WHAT "TEST DEEP CAPTURE" MEASURED OF A MODEL ON THIS COMPUTER (owner request, 2026-12-05: "I do not understand the value for
+    // the user to provide this, when it can be measured ... use the speed value from the test, that should be mandatory to pass,
+    // before "Deep capture" can be run"; asked, "Read speed + X-axis"): how many divisions its screen's points span from left to right,
+    // and how fast it sends its points - no values of the model any more, kept with the test's pass (UserSettings).
+    // ###########################################################################################
+    public sealed record DeepCaptureMeasured(int ScreenDivisions, double ReadBytesPerSecond);
+
+    // A value of the model a deep capture cannot use as it is, and what is wrong - the keys of the values (ScopeModelFields) to look
+    // at, which "Test deep capture" frames in "Edit my model".
+    public sealed record DeepValueProblem(IReadOnlyList<string> Keys, string Text);
+
+    // ###########################################################################################
+    // A MODEL'S DEEP MEMORY, as its values in the main file and what "Test deep capture" measured say it: the family it is read
+    // by, the memory depths it offers with one channel on, the divisions across its screen (measured) and down it, its fastest
+    // sample rate with one channel on, the most points one read gives and how fast it sends them (measured). They decide how its
+    // memory fills (DeepMemoryPlan), how it is read (DeepMemoryReader) and how much a pin's capture holds:
     //
     //   A PIN'S CAPTURE READS THE DEEPEST MEMORY THAT TAKES PinReadSeconds OR LESS (PinDepth; owner's decision, 2026-12-01: 1.4M
-    //   points and "All of it" on his DS2202A, about 7 s a pin, at the time per division the pin's baseline is measured at).
+    //   points and "All of it" on his DS2202A, at the time per division the pin's baseline is measured at - 7 to 8 s, by the read
+    //   speed measured; kept on 2026-12-02, with 8.4 s a pin and 140k at 2 s the choice).
     //
     // The values are read as typed by ScopeModelNumbers, the model editor's rules too.
     // ###########################################################################################
@@ -44,9 +57,11 @@ namespace Handlers.Oscilloscope
         int ScreenDivisions,
         double FastestSampleRate,
         long PointsPerRead,
-        double ReadBytesPerSecond)
+        double ReadBytesPerSecond,
+        int DivisionsDown = Geometry.VirtualScopeGeometry.VerticalDivisions)
     {
-        public const double PinReadSeconds = 7.5;
+        // Well over what the decided depth takes: a read speed measured a little slower chose the next depth down, unsaid (2026-12-02).
+        public const double PinReadSeconds = 12;
 
         public int BytesPerPoint => WaveformFamilies.BytesPerPointOf(this.Family);
 
@@ -57,22 +72,27 @@ namespace Handlers.Oscilloscope
         public double ReadSecondsOf(long points) => points * this.BytesPerPoint / this.ReadBytesPerSecond;
 
         // ###########################################################################################
-        // The profile of a model's values as typed - null, with what is wrong said, when any is missing or cannot be read.
+        // The profile of a model's values as typed, with what "Test deep capture" measured - null, with what is wrong said, when
+        // any value is missing or cannot be read.
         // ###########################################################################################
         public static DeepMemoryProfile? Read(
             string? family,
             string? depths,
-            string? screenDivisions,
             string? fastestSampleRate,
             string? pointsPerRead,
-            string? readSpeed,
-            out IReadOnlyList<string> problems)
+            string? divisionsDown,
+            DeepCaptureMeasured measured,
+            out IReadOnlyList<DeepValueProblem> problems)
         {
-            var said = new List<string>();
+            ArgumentNullException.ThrowIfNull(measured);
+
+            var said = new List<DeepValueProblem>();
+            void Said(string key, string text) => said.Add(new DeepValueProblem([key], text));
+
             string? known = WaveformFamilies.Find(family);
             if (known == null)
             {
-                said.Add(string.IsNullOrWhiteSpace(family)
+                Said(ScopeModelFields.FamilyKey, string.IsNullOrWhiteSpace(family)
                     ? "No way of reading its trace is chosen."
                     : $"CRT has no way of reading \"{family!.Trim()}\" - choose one of {string.Join(", ", WaveformFamilies.All)}.");
             }
@@ -80,53 +100,48 @@ namespace Handlers.Oscilloscope
             IReadOnlyList<long>? depthList = ScopeModelNumbers.TryParsePointsList(depths, out IReadOnlyList<long> parsedDepths) ? parsedDepths : null;
             if (depthList == null)
             {
-                said.Add("Memory depths: " + ScopeModelNumbers.PointsListProblem(depths));
-            }
-
-            int divisions = 0;
-            if (!ScopeModelNumbers.TryParseDivisions(screenDivisions, out divisions))
-            {
-                said.Add("Divisions across the screen: " + ScopeModelNumbers.DivisionsProblem);
+                Said(ScopeModelFields.DepthsKey, "Memory depths: " + ScopeModelNumbers.PointsListProblem(depths));
             }
 
             double rate = 0;
             if (!ScopeModelNumbers.TryParseSampleRate(fastestSampleRate, out rate))
             {
-                said.Add("Fastest sample rate: " + ScopeModelNumbers.SampleRateProblem);
+                Said(ScopeModelFields.SampleRateKey, "Fastest sample rate: " + ScopeModelNumbers.SampleRateProblem);
             }
 
             long perRead = 0;
             if (!ScopeModelNumbers.TryParsePoints(pointsPerRead, out perRead))
             {
-                said.Add("Points a read: " + ScopeModelNumbers.PointsProblem);
+                Said(ScopeModelFields.PointsPerReadKey, "Points a read: " + ScopeModelNumbers.PointsProblem);
             }
 
-            double speed = 0;
-            if (!ScopeModelNumbers.TryParseBytesPerSecond(readSpeed, out speed))
+            // 8 on most oscilloscopes, so empty is no problem.
+            int down = Geometry.VirtualScopeGeometry.VerticalDivisions;
+            if (!string.IsNullOrWhiteSpace(divisionsDown) && !ScopeModelNumbers.TryParseDivisions(divisionsDown, out down))
             {
-                said.Add("Read speed: " + ScopeModelNumbers.ReadSpeedProblem);
+                Said(ScopeModelFields.DivisionsDownKey, "Y-axis divisions: " + ScopeModelNumbers.DivisionsDownProblem);
             }
 
             problems = said;
-            return said.Count == 0 ? new DeepMemoryProfile(known!, depthList!, divisions, rate, perRead, speed) : null;
+            return said.Count == 0
+                ? new DeepMemoryProfile(known!, depthList!, measured.ScreenDivisions, rate, perRead, measured.ReadBytesPerSecond, down)
+                : null;
         }
     }
 
     // ###########################################################################################
     // A model's deep-memory values as they are typed into the main file and the model editor - with their units, as the time
-    // and volts steps are: points as "14k", "1.4M" or "250000", a sample rate as "2GSa/s", "500MSa/s" or "2G", a read speed as
-    // "200KB/s" (a thousand bytes a KB, as a network is counted). Each rule's sentence is what the editor says under a value
-    // it cannot read.
+    // and volts steps are: points as "14k", "1.4M" or "250000", a sample rate as "2GSa/s", "500MSa/s" or "2G". A read speed is
+    // said as "200KB/s" (a thousand bytes a KB, as a network is counted). Each rule's sentence is what the editor says under a
+    // value it cannot read.
     // ###########################################################################################
     public static class ScopeModelNumbers
     {
         public const string PointsProblem = "Write a number of points, such as 250k or 1.4M.";
 
-        public const string DivisionsProblem = "Write how many divisions the screen has across, such as 10, 12 or 14.";
+        public const string DivisionsDownProblem = "Write how many divisions the screen has from top to bottom, such as 8 or 10 - or leave it empty for 8.";
 
         public const string SampleRateProblem = "Write a sample rate with its unit, such as 2GSa/s or 500MSa/s.";
-
-        public const string ReadSpeedProblem = "Write how fast it sends points, such as 200KB/s - \"Test deep capture\" measures it.";
 
         public static bool TryParsePoints(string? text, out long points)
         {
@@ -191,20 +206,7 @@ namespace Handlers.Oscilloscope
                 && samplesPerSecond >= 1e3 && samplesPerSecond <= 1e12;
         }
 
-        public static bool TryParseBytesPerSecond(string? text, out double bytesPerSecond)
-        {
-            bytesPerSecond = 0;
-            string trimmed = (text ?? string.Empty).Trim();
-            if (trimmed.EndsWith("/s", StringComparison.OrdinalIgnoreCase))
-            {
-                trimmed = trimmed[..^2];
-            }
-
-            return ScopeModelNumbers.TryParseScaled(trimmed, [("kb", 1e3), ("mb", 1e6), ("b", 1)], out bytesPerSecond)
-                && bytesPerSecond >= 100 && bytesPerSecond <= 1e10;
-        }
-
-        // A read speed as the main file keeps it: "200KB/s", "1.5MB/s".
+        // A read speed as it is said: "200KB/s", "1.5MB/s".
         public static string BytesPerSecondText(double bytesPerSecond) => bytesPerSecond >= 1e6
             ? (bytesPerSecond / 1e6).ToString("0.##", CultureInfo.InvariantCulture) + "MB/s"
             : (bytesPerSecond / 1e3).ToString("0", CultureInfo.InvariantCulture) + "KB/s";

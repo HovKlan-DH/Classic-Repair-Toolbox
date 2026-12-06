@@ -6,6 +6,7 @@ using ClassicRepairToolbox.Tests.Maintainer;
 using CRT;
 using Handlers.Collections;
 using Handlers.DataHandling;
+using Handlers.Oscilloscope;
 using Handlers.Theming;
 
 namespace ClassicRepairToolbox.Tests.Ui;
@@ -190,7 +191,7 @@ public sealed class CollectionWindowTests : IDisposable
             CollectionCaptureRow row = Assert.Single(window.RowsForTests);
 
             Assert.Equal("Component: <b>U21</b> | <b>VIC-II</b> | <b>8566</b>", row.ComponentLine);
-            Assert.Equal("T/DIV <b>50us</b> | V/DIV not read | Trigger level <b>1.5V</b>", row.Settings);
+            Assert.Equal("T/DIV <b>50µs</b> | V/DIV not read | Trigger level <b>1.5V</b>", row.Settings);
             Assert.Equal((null, null, string.Empty), (row.Headline, row.Pin, row.Signal));
 
             row.Headline = "  Stays low after reset ";
@@ -216,7 +217,7 @@ public sealed class CollectionWindowTests : IDisposable
                 .OfType<TextBlock>()
                 .Single(block => BoldRuns.TextOf(block).StartsWith("T/DIV ", StringComparison.Ordinal));
 
-            Assert.Equal(["50us", "1.5V", "Pulsing"], BoldRuns.BoldPiecesOf(settings));
+            Assert.Equal(["50µs", "1.5V", "Pulsing"], BoldRuns.BoldPiecesOf(settings));
             window.Close();
         });
     }
@@ -1095,6 +1096,174 @@ public sealed class CollectionWindowTests : IDisposable
             Assert.Equal("U7, pin 12", shown.ShownTitleForTests);
             Assert.Equal(CollectionSharing.WorklogCommentOf(collection.Captures[0]), shown.CommentForTests);
             Assert.True(shown.ClosesWhenLeft);
+        });
+    }
+
+    // ---- deep captures (owner request, 2026-12-03) ----------------------------------------------
+
+    private LocalCollection DeepCollection(bool shared = false)
+    {
+        LocalCollection made = this.thisStore.Create("Commodore 64", "250407", "PAL", "No picture", DateTimeOffset.UtcNow)!;
+        byte[] recording = CRT.Data.Tests.TestRecording.Of();
+        var capture = new LocalCapture
+        {
+            ComponentLabel = "U7", Pin = "12", SignalName = "/RAS", TimePerDivision = "200us", VoltsPerDivision = "1V", TriggerLevel = "1.5V", CapturedUtc = DateTimeOffset.UtcNow
+        };
+
+        this.thisStore.AddCapture(made.LocalId, RecordingPicture.PngOf(RecordingTrace.Read(recording, out _)!, null), capture, pinout: null, recording);
+
+        if (shared)
+        {
+            this.thisStore.Update(
+                made.LocalId,
+                current => current with { OwnerKey = Key, ServerId = "k7mq3x9vbn2p", PageUrl = "https://x/collections/k7mq3x9vbn2p", DeleteAtUtc = DateTimeOffset.UtcNow.AddYears(1) },
+                out _);
+        }
+
+        return this.thisStore.Find(made.LocalId)!;
+    }
+
+    // A deep capture is marked, and a click on it replays it - by the view its picture is drawn by - in a window of its own.
+    [Fact]
+    public async Task A_deep_capture_opened_from_its_thumbnail_is_replayed()
+    {
+        LocalCollection collection = this.DeepCollection();
+
+        await UiTest.RunAsync(async () =>
+        {
+            CollectionWindow window = this.Window(collection);
+            CollectionReplayWindow? shown = null;
+            window.ShowReplayOverrideForTests = opened => shown = opened;
+
+            CollectionCaptureRow row = Assert.Single(window.RowsForTests);
+            Assert.Equal((true, "Click to replay it"), (row.IsDeep, row.OpenTip));
+
+            await window.OpenCaptureAsync(row.Sha256);
+
+            Assert.Equal("U7, pin 12 - /RAS", shown!.Title);
+            Assert.Equal("Component: U7 - pin 12 - /RAS", BoldRuns.TextOf(shown.FindControl<TextBlock>("CaptureText")!));
+            Assert.Equal(20_000, shown.FindControl<ScopeReplayPanel>("Replay")!.Trace!.Count);
+
+            // Opened again, it is the same window.
+            shown = null;
+            await window.OpenCaptureAsync(row.Sha256);
+            Assert.Null(shown);
+            Assert.NotNull(window.ReplayWindowForTests);
+            window.ReplayWindowForTests!.Close();
+        });
+    }
+
+    // Its recording gone from this computer, its picture is shown large, and it is said.
+    [Fact]
+    public async Task A_deep_capture_whose_recording_is_gone_is_shown_as_its_picture()
+    {
+        LocalCollection collection = this.DeepCollection();
+        File.Delete(this.thisStore.RecordingPath(collection.LocalId, collection.Captures[0].RecordingSha256!));
+
+        await UiTest.RunAsync(async () =>
+        {
+            CollectionWindow window = this.Window(collection);
+            WorklogPhotoViewerWindow? shown = null;
+            window.ShowPictureOverrideForTests = viewer => shown = viewer;
+
+            await window.OpenCaptureAsync(collection.Captures[0].Sha256);
+
+            Assert.NotNull(shown);
+            Assert.Equal(CollectionWindow.RecordingGone, window.FindControl<TextBlock>("StatusText")!.Text);
+        });
+    }
+
+    // "Set view as thumbnail": the capture's picture is the view's, its settings too - and a shared page gets it with the next share.
+    [Fact]
+    public async Task A_view_set_as_thumbnail_is_the_capture_s_picture_and_its_settings()
+    {
+        LocalCollection collection = this.DeepCollection(shared: true);
+        string before = collection.Captures[0].Sha256;
+
+        await UiTest.RunAsync(async () =>
+        {
+            CollectionWindow window = this.Window(collection);
+            CollectionReplayWindow? replay = null;
+            window.ShowReplayOverrideForTests = opened => replay = opened;
+            await window.OpenCaptureAsync(before);
+
+            DeepTrace trace = replay!.FindControl<ScopeReplayPanel>("Replay")!.Trace!;
+            ReplayView view = ReplayView.Of(trace) with { SecondsPerDivision = 5e-5, VoltsPerDivision = 2 };
+            string text = view.PictureOf(trace, 0);
+
+            await window.SetThumbnailViewAsync(replay!, text, view.Settings);
+
+            LocalCapture capture = Assert.Single(this.thisStore.Find(collection.LocalId)!.Captures);
+            Assert.Equal((text, "50us", "2V"), (capture.RecordingView, capture.TimePerDivision, capture.VoltsPerDivision));
+            Assert.Equal(RecordingPicture.PngOf(trace, text), this.thisStore.ReadFile(collection.LocalId, capture.Sha256));
+            Assert.Equal(before, capture.PictureOnPage);
+            Assert.Equal(capture.Sha256, Assert.Single(window.RowsForTests).Sha256);
+            Assert.Equal(CollectionWindow.ThumbnailSetShared, replay!.StatusForTests);
+            Assert.NotNull(window.ReplayWindowForTests);
+
+            // "Delete image" takes the picture its page still shows off it - and the replay closes with its capture.
+            this.thisAnswer = _ => Json(HttpStatusCode.OK, Page());
+            await window.TakeOutAsync(capture.Sha256);
+
+            Assert.Equal((HttpMethod.Delete, $"/api/collections/k7mq3x9vbn2p/images/{before}"), this.thisRequests[^1]);
+            Assert.Empty(this.thisStore.Find(collection.LocalId)!.Captures);
+            Assert.Null(window.ReplayWindowForTests);
+        });
+    }
+
+    // Shared, the page shows the new picture: the one before is forgotten - and the recording goes up with it.
+    [Fact]
+    public async Task A_share_sends_the_recording_and_forgets_the_picture_before()
+    {
+        LocalCollection collection = this.DeepCollection(shared: true);
+        this.thisStore.Update(
+            collection.LocalId, current => current with { Captures = [current.Captures[0] with { PictureOnPage = new string('8', 64) }] }, out _);
+        string recording = collection.Captures[0].RecordingSha256!;
+
+        await UiTest.RunAsync(async () =>
+        {
+            CollectionWindow window = this.Window(collection);
+            this.thisAnswer = request => this.thisRequests.Count == 1
+                ? Json(HttpStatusCode.Conflict, new CollectionRefusalAnswer(["The server does not hold 1 of the captures yet"], [recording]))
+                : request.RequestUri!.AbsolutePath.Contains("/images/", StringComparison.Ordinal)
+                    ? Json(HttpStatusCode.OK, new CollectionImageUploadAnswer(recording, 0, 0))
+                    : Json(HttpStatusCode.OK, Page());
+
+            await window.ShareAsync();
+
+            Assert.Equal((HttpMethod.Put, $"/api/collections/images/{recording}"), this.thisRequests[1]);
+            Assert.Null(Assert.Single(this.thisStore.Find(collection.LocalId)!.Captures).PictureOnPage);
+        });
+    }
+
+    // The replay's window takes the component info window's keys, Space pauses, and Escape closes it.
+    [Fact]
+    public async Task The_replay_window_takes_the_component_info_window_s_keys()
+    {
+        LocalCollection collection = this.DeepCollection();
+
+        await UiTest.RunAsync(async () =>
+        {
+            CollectionWindow window = this.Window(collection);
+            window.ShowReplayOverrideForTests = opened => opened.Show();
+            await window.OpenCaptureAsync(collection.Captures[0].Sha256);
+
+            CollectionReplayWindow replay = window.ReplayWindowForTests!;
+            ScopeReplayPanel panel = replay.FindControl<ScopeReplayPanel>("Replay")!;
+
+            void Press(Avalonia.Input.Key key) =>
+                Avalonia.Headless.HeadlessWindowExtensions.KeyPress(replay, key, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.None, keySymbol: null);
+
+            Press(Avalonia.Input.Key.Add);
+            Assert.Equal(1e-4, panel.View!.SecondsPerDivision, 9);
+            Press(Avalonia.Input.Key.NumPad2);
+            Assert.Equal(2, panel.View!.VoltsPerDivision);
+
+            Press(Avalonia.Input.Key.Space);
+            Assert.Equal("Play", panel.FindControl<Button>("PauseButton")!.Content);
+
+            Press(Avalonia.Input.Key.Escape);
+            Assert.Null(window.ReplayWindowForTests);
         });
     }
 

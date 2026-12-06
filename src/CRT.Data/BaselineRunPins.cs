@@ -116,17 +116,9 @@ namespace Handlers.DataHandling
         public static IReadOnlyList<BaselineRunPin> WithoutBaseline(IEnumerable<BaselineRunPin> pins) =>
             pins.Where(pin => !pin.HasBaseline).ToList();
 
-        // Every pin.
+        // Every pin. A run starts with none picked (owner request, 2026-12-05: "Do not automatically select "Every pin" when I go to this
+        // page - select "No pins" as default").
         public static IReadOnlyList<BaselineRunPin> EveryPin(IEnumerable<BaselineRunPin> pins) => pins.ToList();
-
-        // What a run starts with chosen: the pins with a baseline, else - none yet - every pin.
-        public static IReadOnlyList<BaselineRunPin> FirstChoice(IReadOnlyList<BaselineRunPin> pins)
-        {
-            ArgumentNullException.ThrowIfNull(pins);
-
-            IReadOnlyList<BaselineRunPin> withBaseline = BaselineRunPins.WithBaseline(pins);
-            return withBaseline.Count > 0 ? withBaseline : BaselineRunPins.EveryPin(pins);
-        }
 
         // ---- the steps ----------------------------------------------------------------------------
 
@@ -170,7 +162,7 @@ namespace Handlers.DataHandling
 
         // ###########################################################################################
         // Which baseline each step is of now - its index in `baselines`, -1 for none - EACH BASELINE ONE STEP'S: by the step's file,
-        // else the file it started from, else - a step of a baseline the component had, or one accepted - its pin and signal name,
+        // else the file it started from, else - a step of a baseline the component had, or one captured - its pin and signal name,
         // the very pin text before the pin's number ("2 [64K]" is never taken for "2 [256K]" while that one is there). Steps first
         // in their order at each rule; a baseline taken is never another's. ALWAYS OF THE STEP'S PIN, the file passes too (code
         // review, 2026-11-21): a baseline given another pin in the pane is another pin's, and a capture of the step's pin went into it.
@@ -214,7 +206,7 @@ namespace Handlers.DataHandling
             Pass(step => step.File.Length > 0, (step, row) => SamePin(step, row) && string.Equals(BaselineRunPins.FileOf(row), step.File, StringComparison.Ordinal));
             Pass(step => step.OriginalFile.Length > 0, (step, row) => SamePin(step, row) && string.Equals(BaselineRunPins.FileOf(row), step.OriginalFile, StringComparison.Ordinal));
 
-            static bool OfABaseline(BaselineRunStep step) => step.HadBaseline || step.IsAccepted;
+            static bool OfABaseline(BaselineRunStep step) => step.HadBaseline || step.IsCaptured;
 
             Pass(OfABaseline, (step, row) => string.Equals(Trimmed(row.Pin), step.PinText, StringComparison.OrdinalIgnoreCase) && SameName(step, row));
             Pass(OfABaseline, (step, row) => SamePin(step, row) && SameName(step, row));
@@ -243,15 +235,14 @@ namespace Handlers.DataHandling
         }
 
         // ###########################################################################################
-        // THE RUN'S LINES AS THEY STAND NOW, THE BASELINES READ AGAIN (code review, 2026-11-21: an "Undo" of an accepted capture
-        // left its line "Accepted", and a baseline added, deleted or given another pin in the pane while the window was open had no
-        // line, or one that captured into the wrong row). `steps` the lines as they were, `pins` the pins a run can go round now.
-        //   - A capture accepted that the draft no longer has is no longer accepted - its line is as it was before it - unless the
-        //     draft holds another capture of the line accepted in this run, which it is then accepted as (FollowAccepted).
+        // THE RUN'S LINES AS THEY STAND NOW, THE BASELINES READ AGAIN (code review, 2026-11-21: an "Undo" of a capture left its line
+        // "Captured", and a baseline added, deleted or given another pin in the pane while the window was open had no line, or one
+        // that captured into the wrong row). `steps` the lines as they were, `pins` the pins a run can go round now.
+        //   - A capture that the draft no longer has is no longer captured - its line is as it was before it - unless the draft
+        //     holds another capture of the line taken in this run, which it is then captured as (FollowCaptured).
         //   - Every line finds its baseline (Match), and says its signal name as the baseline now does; a baseline no line holds - one
         //     added, or given another pin - gets a new line in its pin's place, in place of the pin's new line with nothing captured.
-        //   - A line of a baseline gone goes, unless a capture of it waits to be accepted - that stays, to go in as a new baseline;
-        //     a pin left with no line gets a new one, as a pin with no baseline has.
+        //   - A line of a baseline gone goes; a pin left with no line gets a new one, as a pin with no baseline has.
         //   - A new line is picked when a line of its pin was.
         // The lines kept are the very steps they were.
         // ###########################################################################################
@@ -266,10 +257,10 @@ namespace Handlers.DataHandling
 
             var files = baselines.Select(BaselineRunPins.FileOf).Where(file => file.Length > 0).ToHashSet(StringComparer.Ordinal);
 
-            // Each line accepted as the draft now holds its accepted captures - an "Undo" or a "Redo" moved them.
+            // Each line captured as the draft now holds its captures - an "Undo" or a "Redo" moved them.
             foreach (BaselineRunStep step in steps)
             {
-                step.FollowAccepted(files);
+                step.FollowCaptured(files);
             }
 
             IReadOnlyList<int> rowOf = BaselineRunPins.Match(steps, baselines);
@@ -307,31 +298,13 @@ namespace Handlers.DataHandling
             {
                 foreach (BaselineRunLine line in BaselineRunPins.Lines([pin], baselines))
                 {
-                    // A pin with no baseline: its new line, else a line of a baseline gone with a capture waiting.
+                    // A pin with no baseline: its new line, as it was.
                     int holder = line.Row >= 0
                         ? Enumerable.Range(0, steps.Count).FirstOrDefault(index => rowOf[index] == line.Row, -1)
                         : Enumerable.Range(0, steps.Count).FirstOrDefault(
-                            index => rowOf[index] < 0 && (!steps[index].HadBaseline || steps[index].IsWaiting) && !used.Contains(steps[index]) && OfPin(steps[index], pin), -1);
+                            index => rowOf[index] < 0 && !steps[index].HadBaseline && !used.Contains(steps[index]) && OfPin(steps[index], pin), -1);
 
                     lines.Add(holder >= 0 ? Kept(holder) : Fresh(line, pin));
-                }
-
-                // A capture waiting on a line of this pin no baseline holds now stays, after the pin's lines.
-                for (int index = 0; index < steps.Count; index++)
-                {
-                    if (rowOf[index] < 0 && steps[index].IsWaiting && !used.Contains(steps[index]) && OfPin(steps[index], pin))
-                    {
-                        lines.Add(Kept(index));
-                    }
-                }
-            }
-
-            // A capture waiting on a pin the run no longer lists stays too, last.
-            for (int index = 0; index < steps.Count; index++)
-            {
-                if (rowOf[index] < 0 && steps[index].IsWaiting && !used.Contains(steps[index]))
-                {
-                    lines.Add(Kept(index));
                 }
             }
 
@@ -341,29 +314,9 @@ namespace Handlers.DataHandling
         // ---- going round them ("Capture from oscilloscope pin-by-pin"'s window, owner requests 2026-11-20) ------------------------
 
         // ###########################################################################################
-        // The step to go on to after `from` ("Accept and continue to next pin"): the first PICKED step not accepted yet after it,
-        // round to the start - never `from` itself. -1 when every other picked step is accepted.
-        // ###########################################################################################
-        public static int NextToAccept(IReadOnlyList<BaselineRunStep> steps, int from)
-        {
-            ArgumentNullException.ThrowIfNull(steps);
-
-            for (int offset = 1; offset <= steps.Count; offset++)
-            {
-                int index = BaselineRunPins.Wrapped(from + offset, steps.Count);
-
-                if (index != from && steps[index].IsPicked && !steps[index].IsAccepted)
-                {
-                    return index;
-                }
-            }
-
-            return -1;
-        }
-
-        // ###########################################################################################
-        // The picked step before (-1) or after (+1) `from`, round past either end - Left and Right in the window, as the popup goes
-        // round its images. `from` itself when no other step is picked, -1 when none is.
+        // The step before (-1) or after (+1) `from`, round past either end - Left and Right in the virtual oscilloscope, as the popup
+        // goes round its images (owner request, 2026-12-06: "Arrow Left/Right: Go to previous/next pin"): among the PICKED steps while
+        // any is, else among them all. `from` itself when it is the only one there is.
         // ###########################################################################################
         public static int Neighbour(IReadOnlyList<BaselineRunStep> steps, int from, int direction)
         {
@@ -375,12 +328,13 @@ namespace Handlers.DataHandling
             }
 
             int by = direction > 0 ? 1 : -1;
+            bool anyPicked = steps.Any(step => step.IsPicked);
 
             for (int offset = 1; offset <= steps.Count; offset++)
             {
                 int index = BaselineRunPins.Wrapped(from + (offset * by), steps.Count);
 
-                if (steps[index].IsPicked)
+                if (steps[index].IsPicked || !anyPicked)
                 {
                     return index;
                 }
@@ -389,8 +343,7 @@ namespace Handlers.DataHandling
             return -1;
         }
 
-        // The first step of the pin `typed` names - the number keys, as the popup's go to a pin's first image ("2" is "2 [64K]"
-        // too). -1 for none.
+        // The first step of the pin `typed` names - a pin clicked on the case ("2" is "2 [64K]" too). -1 for none.
         public static int IndexOfPin(IReadOnlyList<BaselineRunStep> steps, string? typed)
         {
             ArgumentNullException.ThrowIfNull(steps);
@@ -422,11 +375,9 @@ namespace Handlers.DataHandling
     // One step of a run: the pin, the baseline's own pin text and signal name, and the file of the baseline it captures again - its
     // image's, or its recording's - "" for a new one. The window notes each capture of it as the run goes (the step is its own, for the run).
     //
-    // CAPTURED, THEN ACCEPTED - AND ONLY THEN IN THE DRAFT (owner requests, 2026-11-20: "When I have captured an image ... then it
-    // must stay on the pin, so I can check that it is good ... "Accept and continue to next pin". The "Previous pin" should not
-    // "unmark" it as accepted", then "New capture - not yet accepted", "so it is clear this must be accepted before it will be
-    // used"): a capture waits to be checked, and accepting it puts it into the draft under a file of its own - so a capture taken
-    // again waits again, and only a capture can be accepted. Going back and forth changes neither.
+    // A CAPTURE IS IN THE DRAFT AS IT IS TAKEN (owner request, 2026-12-06: "Remove "Previous pin" and "Accept and continue to next
+    // pin", as this now will be handled in the capture part" - from 2026-11-20 a capture waited "not yet accepted" until then): under
+    // a file of its own, which a capture taken again replaces. Going back and forth changes nothing.
     // ###########################################################################################
     public sealed class BaselineRunStep(BaselineRunPin pin, string pinText, string name, string file, bool hadBaseline = false)
     {
@@ -437,7 +388,7 @@ namespace Handlers.DataHandling
 
         public string Name { get; set; } = name;
 
-        // The baseline's file as the draft has it - "" for a new one until a capture of it is accepted.
+        // The baseline's file as the draft has it - "" for a new one until it is captured.
         public string File { get; private set; } = file;
 
         // The baseline's file as the run started - what a capture is compared with. "" for a new baseline, or one with no image.
@@ -449,82 +400,59 @@ namespace Handlers.DataHandling
         // Whether it is of a baseline the component had when the run started - one with no image yet too, whose capture goes into it.
         public bool HadBaseline { get; } = hadBaseline || file.Length > 0;
 
-        // Captured in this run - waiting to be accepted, or accepted.
+        // Captured in this run - in the draft.
         public bool IsCaptured { get; private set; }
-
-        // Its capture checked, accepted and in the draft.
-        public bool IsAccepted { get; private set; }
-
-        // A capture not yet accepted - not in the draft.
-        public bool IsWaiting => this.IsCaptured && !this.IsAccepted;
 
         // Picked to go round - the window's checkbox, its quick picks and the case's pins set it.
         public bool IsPicked { get; set; }
 
-        // Every file a capture of it was accepted as in this run, the latest last - which of them the draft holds decides whether it is
-        // accepted, and as which, as an "Undo" or a "Redo" moves them (FollowAccepted).
-        private readonly List<string> thisAcceptedFiles = [];
+        // Every file a capture of it went into the draft as in this run, the latest last - which of them the draft holds decides whether
+        // it is captured, and as which, as an "Undo" or a "Redo" moves them (FollowCaptured).
+        private readonly List<string> thisCapturedFiles = [];
 
-        // A capture taken: waiting to be accepted - again, when one was before.
-        public void Captured()
+        // Captured, in the draft as `capturedFile`.
+        public void Captured(string capturedFile)
         {
+            ArgumentNullException.ThrowIfNull(capturedFile);
+
+            this.File = capturedFile.Trim();
             this.IsCaptured = true;
-            this.IsAccepted = false;
+            this.thisCapturedFiles.Remove(this.File);
+            this.thisCapturedFiles.Add(this.File);
         }
 
-        // Its capture accepted, in the draft as `acceptedFile` - false, and nothing changed, when it has none in this run.
-        public bool Accepted(string acceptedFile)
+        // ###########################################################################################
+        // CAPTURED AS THE DRAFT HOLDS ITS CAPTURES NOW (`filesNow`, the baselines' files) - an "Undo" or a "Redo" moved them:
+        //   - Captured, its file gone: captured still as the latest capture of this run the draft has - the first, after an "Undo" of
+        //     the second of two (code review, 2026-11-22: it read as never captured, its check gone) - else as it was before the run,
+        //     its baseline the one it started from, nothing captured (code review, 2026-11-21: an "Undo" left it captured).
+        //   - Not captured, one of them back - a "Redo": captured as it again (code review, 2026-11-21: it stayed "Has a baseline").
+        // True when anything changed.
+        // ###########################################################################################
+        public bool FollowCaptured(IReadOnlySet<string> filesNow)
         {
-            ArgumentNullException.ThrowIfNull(acceptedFile);
+            ArgumentNullException.ThrowIfNull(filesNow);
+
+            if (this.IsCaptured && filesNow.Contains(this.File))
+            {
+                return false;
+            }
+
+            if (this.thisCapturedFiles.LastOrDefault(filesNow.Contains) is { } held)
+            {
+                bool changed = !this.IsCaptured || !string.Equals(this.File, held, StringComparison.Ordinal);
+
+                this.File = held;
+                this.IsCaptured = true;
+                return changed;
+            }
 
             if (!this.IsCaptured)
             {
                 return false;
             }
 
-            this.File = acceptedFile.Trim();
-            this.IsAccepted = true;
-            this.thisAcceptedFiles.Remove(this.File);
-            this.thisAcceptedFiles.Add(this.File);
-            return true;
-        }
-
-        // ###########################################################################################
-        // ACCEPTED AS THE DRAFT HOLDS ITS ACCEPTED CAPTURES NOW (`filesNow`, the baselines' files) - an "Undo" or a "Redo" moved them:
-        //   - Accepted, its file gone: accepted still as the latest capture of this run the draft has - the first, after an "Undo" of
-        //     the second of two (code review, 2026-11-22: it read as never accepted, its check gone and "Next" sending the contributor
-        //     back to a pin done) - else as it was before the run, its baseline the one it started from, nothing captured (code review,
-        //     2026-11-21: an "Undo" left it "Accepted").
-        //   - Not accepted, one of them back - a "Redo": accepted as it again (code review, 2026-11-21: it stayed "Has a baseline").
-        //   - A capture waiting stays as it is: taken since, it is the one to accept.
-        // True when anything changed.
-        // ###########################################################################################
-        public bool FollowAccepted(IReadOnlySet<string> filesNow)
-        {
-            ArgumentNullException.ThrowIfNull(filesNow);
-
-            if (this.IsWaiting || (this.IsAccepted && filesNow.Contains(this.File)))
-            {
-                return false;
-            }
-
-            if (this.thisAcceptedFiles.LastOrDefault(filesNow.Contains) is { } held)
-            {
-                bool changed = !this.IsAccepted || !string.Equals(this.File, held, StringComparison.Ordinal);
-
-                this.File = held;
-                this.IsCaptured = true;
-                this.IsAccepted = true;
-                return changed;
-            }
-
-            if (!this.IsAccepted)
-            {
-                return false;
-            }
-
             this.File = this.OriginalFile;
-            this.IsAccepted = false;
             this.IsCaptured = false;
             return true;
         }

@@ -117,10 +117,10 @@ namespace CRT
         // Set once, as a test assembly loads (tests/CRT.App.Tests/Shared/TestKiCadCache.cs).
         internal static string? KiCadCacheFolderForTests { get; set; }
 
-        // Where a scope capture waits until it is in the draft - in the user's OWN app data folder,
-        // for the KiCad cache's reason (code review, 2026-10-26): under the shared /tmp another
-        // account could swap the screenshot before it went into the draft.
-        // Used by: ComponentPane.TakeCaptureAsync
+        // Where a scope capture waits until it is in the draft or a collection - in the user's OWN app
+        // data folder, for the KiCad cache's reason (code review, 2026-10-26): under the shared /tmp
+        // another account could swap the screenshot before it went in.
+        // Used by: ScopeCaptureFiles (IBaselineCaptureHost.cs)
         public static string ScopeCaptureWaitFolder => ScopeCaptureWaitFolderForTests ?? DefaultScopeCaptureWaitFolder;
 
         public static string DefaultScopeCaptureWaitFolder => Path.Combine(
@@ -351,7 +351,7 @@ namespace CRT
         // deleting one of these pages breaks a button in builds already installed, which no update
         // can fix - so they are named here once rather than as literals at each call site, and
         // WikiHelpPageNamesTests asserts each one still matches a file in Assets/Wiki/.
-        // Used by: TabConfiguration, ComponentInfoWindow, BoardTableEditor
+        // Used by: TabConfiguration, ComponentInfoWindow, BaselineRunWindow, BoardTableEditor
         public const string WikiPageWorkbooks = "Workbooks-tab";
         public const string WikiPageMiniPro = "MiniPro-programmer";
         public const string WikiPageScopeKeyboard = "Controlling-oscilloscope-with-keyboard";
@@ -363,11 +363,23 @@ namespace CRT
         // Wiki, so the user can see what options there is - e.g. how to copy/paste etc.").
         public const string WikiPageTableView = "Table-view";
 
+        // Every value of an oscilloscope model, a section each - "Learn more" beside each value in the "Oscilloscope" tab's model
+        // editor opens its section (owner request, 2026-12-04: "I would like a "Learn more" per field on this tab, navigating to Wiki
+        // and then have some elaborative information there, instead of having so much text in the UI"; ScopeModelField.WikiAnchor).
+        public const string WikiPageOscilloscopeModel = "Oscilloscope-model";
+
+        // A section of a Wiki page, by its heading's anchor (WikiAnchors).
+        public static string WikiSectionUrl(string pageName, string anchor) => $"{WikiPageUrl(pageName)}#{anchor}";
+
         // Builds the full URL of a Wiki page from the repository owner/name above, so a repository
         // rename does not have to be chased through five string literals.
         // Used by: TabConfiguration, ComponentInfoWindow
         public static string WikiPageUrl(string pageName) =>
             $"https://github.com/{GitHubOwner}/{GitHubRepo}/wiki/{pageName}";
+
+        // The same page as its Markdown, plain text - what an AI assistant reads most easily (ScopeModelAiRequest).
+        public static string WikiPagePlainUrl(string pageName) =>
+            $"https://raw.githubusercontent.com/wiki/{GitHubOwner}/{GitHubRepo}/{pageName}.md";
 
         // ===== Schematics Viewer ==================================================================
 

@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Handlers.DataHandling;
 using Handlers.Geometry;
@@ -9,8 +8,6 @@ using Handlers.Oscilloscope;
 using Handlers.Theming;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -19,9 +16,10 @@ using System.Threading.Tasks;
 namespace CRT
 {
     // ###########################################################################################
-    // BaselineCaptureWindow's PICTURES (see BaselineCaptureWindow.axaml.cs for the file map): the pin shown's pictures as tall as
-    // the window allows - its baseline alone, or the old baseline framed beside the new capture - read off the UI thread, and every
-    // picture clicked to see it large, "Click to see it larger" following the pointer.
+    // BaselineCaptureWindow's PICTURES AND BUTTONS (see BaselineCaptureWindow.axaml.cs for the file map): the pin shown's ONE picture as
+    // tall as the window allows - its baseline as the draft has it - read off the UI thread, replaying as it is pointed at where it is a
+    // recording; a recording's replayed in the virtual oscilloscope as it is clicked, any other picture large, the hint following the
+    // pointer saying which. And what can be pressed now, in both windows.
     // ###########################################################################################
     public partial class BaselineCaptureWindow
     {
@@ -34,142 +32,58 @@ namespace CRT
         private const int ImagesKept = 24;
 
         // ###########################################################################################
-        // The pictures of the pin shown, as tall as the window allows: its baseline alone - or, captured again, the old baseline framed
-        // beside the new capture, a strip over each saying which it is (owner requests, 2026-11-20: "have it more clear/visible what is
-        // the old and new image", "a red'ish background color") - the old red, a capture amber while not yet accepted and green once
-        // accepted. A capture not yet accepted is its own picture, read from where it waits.
+        // THE PIN SHOWN'S ONE PICTURE, as tall as the window allows (owner request, 2026-12-05: "I only want to see the thumbnail or
+        // baseline"): its baseline as the draft has it, green once captured in this window, the strip over it saying WHAT IT IS - a
+        // "Baseline image", a picture of the oscilloscope's screen, or a "Baseline capture", a deep capture's recording (owner request,
+        // 2026-12-06: "it needs to be clear if the image is a "Baseline image" or a "Baseline capture", so put this in the header instead of
+        // only "Baseline""). The virtual oscilloscope's screen follows (ShowScreen).
         // ###########################################################################################
         private void ShowPictures(BaselineCaptureTarget target)
         {
-            // The oscilloscope's own screen beside the baseline, where a deep capture is offered (DeepCapture.cs).
-            if (this.ShowScreen(target))
-            {
-                return;
-            }
-
-            BaselineRunStep step = target.Step;
             ComponentPaneBaselineRow? row = target.Row;
-            bool waiting = target.Waiting is not null;
-            bool compare = target.IsComparable && row is not null;
-            ComponentImageEntry? shown = target.WaitingEntry(row, this.MachineStateBox.Text ?? string.Empty, this.CapturedBaselineRegion) ?? row?.Committed;
-            string settings = shown is null ? string.Empty : ComponentPaneWording.RunSettings(shown);
+            ComponentImageEntry? baseline = target.HasBaselinePicture ? row!.Committed : null;
 
-            this.SingleFrame.IsVisible = !compare;
-            this.ComparePanel.IsVisible = compare;
+            this.SingleFrame.IsVisible = true;
+            this.SingleHeader.IsVisible = baseline is not null;
+            this.NoImageText.IsVisible = baseline is null;
+            this.NoImageText.Text = ComponentPaneWording.RunNoPicture(row is not null);
 
-            if (!compare)
+            if (baseline is not null)
             {
-                this.NoImageText.IsVisible = shown is null;
-                this.SingleHeader.IsVisible = shown is not null;
                 BoldRuns.ShowMarked(this.SingleHeaderText, ComponentPaneWording.RunPictureHeader(
-                    step.IsCaptured ? ComponentPaneWording.PictureNewTitle(step.IsAccepted) : ComponentPaneWording.PictureBaseline,
-                    settings));
-                BaselineCaptureWindow.ShowCaptureState(this.SingleFrame, this.SingleHeader, step);
-
-                if (waiting)
-                {
-                    BaselineCaptureWindow.ShowWaitingPicture(this.CurrentImage, target);
-                }
-                else
-                {
-                    this.ShowImage(this.CurrentImage, row);
-                }
-
-                this.ShowImage(this.NowImage, null);
-                this.OldImage.Source = null;
-                return;
+                    ComponentPaneWording.PictureKind(BaselineCaptureWindow.RecordingOf(baseline).Length > 0), ComponentPaneWording.RunSettings(baseline)));
             }
 
-            this.ShowImage(this.CurrentImage, null);
-
-            if (waiting)
-            {
-                BaselineCaptureWindow.ShowWaitingPicture(this.NowImage, target);
-            }
-            else
-            {
-                this.ShowImage(this.NowImage, row);
-            }
-
-            BoldRuns.ShowMarked(this.OldHeaderText, ComponentPaneWording.RunPictureHeader(
-                ComponentPaneWording.PictureOld,
-                target.BeforeEntry is null ? string.Empty : ComponentPaneWording.RunSettings(target.BeforeEntry)));
-            BoldRuns.ShowMarked(this.NewHeaderText, ComponentPaneWording.RunPictureHeader(ComponentPaneWording.PictureNewTitle(step.IsAccepted), settings));
-            BaselineCaptureWindow.ShowCaptureState(this.NewFrame, this.NewHeader, step);
-
-            this.ShowOldPicture(target);
+            BaselineCaptureWindow.ShowCaptureState(this.SingleFrame, this.SingleHeader, target.Step);
+            this.ShowImage(this.CurrentImage, baseline is null ? null : row);
+            this.ShowScreen(target);
         }
 
         // No pin shown: no screen of one.
         private void ShowNoScreen()
         {
             this.thisScreen = CaptureScreen.None;
-            this.StopReplay();
-            this.ScreenView.IsVisible = false;
-            this.DeepPanel.IsVisible = false;
+            this.thisReplay?.Stop();
+
+            if (this.thisRunWindow is { } window)
+            {
+                window.ScreenView.IsVisible = false;
+                window.PictureImage.IsVisible = false;
+                window.NoScreenText.IsVisible = false;
+            }
         }
 
-        // A capture's frame and strip: amber while it is not yet accepted, green once accepted - a baseline not captured again quiet.
+        // Whether `target`'s picture here is replayed in the virtual oscilloscope as it is clicked: its deep capture taken here, or a
+        // baseline whose recording is on this computer.
+        private bool IsReplayedInScope(BaselineCaptureTarget target) =>
+            (target.Step.IsCaptured && target.Trace is not null) ||
+            (target.HasBaselinePicture && this.IsRecordingHere(target.Row!.Committed));
+
+        // A picture's frame and strip: green once captured in this window - any other quiet.
         private static void ShowCaptureState(Border frame, Border header, BaselineRunStep step)
         {
-            frame.Classes.Set("ToCheck", step.IsWaiting);
-            frame.Classes.Set("Accepted", step.IsAccepted);
-            header.Classes.Set("ToCheck", step.IsWaiting);
-            header.Classes.Set("Accepted", step.IsAccepted);
-        }
-
-        // A capture not yet accepted, as read from where it waits - nothing until it is read.
-        private static void ShowWaitingPicture(Image image, BaselineCaptureTarget target)
-        {
-            image.Tag = string.Empty;
-            image.Source = target.WaitingPicture;
-        }
-
-        // ###########################################################################################
-        // The old baseline's picture - read off the UI thread from the bytes kept before a capture could replace it, once - or why
-        // there is none.
-        // ###########################################################################################
-        private void ShowOldPicture(BaselineCaptureTarget target)
-        {
-            this.OldImage.Tag = string.Empty;
-
-            if (target.BeforeBytes is not { } bytes)
-            {
-                this.OldImage.Source = null;
-                this.NoOldImageText.IsVisible = true;
-                return;
-            }
-
-            if (target.OldPictureRead is null)
-            {
-                target.OldPictureRead = Task.Run(() => BaselineCaptureWindow.DecodeBytes(bytes), CancellationToken.None);
-                this.thisPictureReads.Add(this.ShowOnceReadAsync(target, target.OldPictureRead));
-            }
-
-            Bitmap? picture = target.OldPicture;
-
-            this.OldImage.Source = picture;
-            this.NoOldImageText.IsVisible = target.OldPictureRead.IsCompleted && picture is null;
-        }
-
-        // A picture of `target` read - the old baseline's, or a capture's - shown if it is the pin shown still, and in its line.
-        private async Task ShowOnceReadAsync(BaselineCaptureTarget target, Task<Bitmap?> read)
-        {
-            try
-            {
-                await read;
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning($"Could not read a picture of pin [{target.Step.PinText}] - [{ex.Message}]");
-            }
-
-            target.ShowPictures();
-
-            if (this.CurrentForTests is { } shown && ReferenceEquals(shown, target))
-            {
-                this.ShowPictures(target);
-            }
+            frame.Classes.Set("Captured", step.IsCaptured);
+            header.Classes.Set("Captured", step.IsCaptured);
         }
 
         private void ShowCase()
@@ -177,29 +91,23 @@ namespace CRT
             static List<int> Numbers(IEnumerable<BaselineRunStep> steps) =>
                 steps.Where(step => step.Pin.Number is not null).Select(step => step.Pin.Number!.Value).Distinct().ToList();
 
-            this.CasePinout.ShowChosen(Numbers(this.Steps().Where(step => step.IsPicked)), Numbers(this.Steps().Where(step => step.IsAccepted)));
-            this.CasePinout.MarkPin(this.thisCurrentIndex >= 0 ? this.thisTargets[this.thisCurrentIndex].Step.Pin.Number : null);
+            this.CasePinout.ShowChosen(Numbers(this.Steps().Where(step => step.IsPicked)), Numbers(this.Steps().Where(step => step.IsCaptured)));
+            this.CasePinout.MarkPin(this.CurrentForTests?.Step.Pin.Number);
         }
 
         private bool IsNextTarget(BaselineCaptureTarget target) =>
-            this.NextIndex() is int next and >= 0 && ReferenceEquals(this.thisTargets[next], target);
+            this.NextInRound() is int next and >= 0 && ReferenceEquals(this.thisTargets[next], target);
 
-        private int NextIndex() => this.thisCurrentIndex < 0 ? -1 : BaselineRunPins.NextToAccept(this.Steps(), this.thisCurrentIndex);
-
+        // While a round goes, the pin it goes on to - over the pin shown, and marked in the list; nothing to name otherwise.
         private void ShowNext()
         {
-            int next = this.NextIndex();
+            int next = this.NextInRound();
 
-            // With nothing picked there is no next pin to name - the line over the list says what to do.
-            this.NextBorder.IsVisible = this.thisTargets.Any(target => target.Step.IsPicked);
+            this.NextBorder.IsVisible = this.thisRun is not null;
 
-            BaselineRunStep? shown = this.thisCurrentIndex >= 0 && this.thisCurrentIndex < this.thisTargets.Count
-                ? this.thisTargets[this.thisCurrentIndex].Step
-                : null;
-
-            BoldRuns.ShowMarked(this.NextText, next >= 0
+            BoldRuns.SetMarkedText(this.NextText, next >= 0
                 ? ComponentPaneWording.RunNext(this.thisTargets[next].Step)
-                : shown is { IsPicked: true, IsAccepted: false }
+                : this.CurrentForTests is { } shown && this.thisRun?.Left.Contains(shown) == true
                     ? ComponentPaneWording.RunShownIsLast
                     : ComponentPaneWording.RunNext(null));
 
@@ -209,31 +117,62 @@ namespace CRT
             }
         }
 
+        // How far it is: of a round going, its pins captured; else how many of the checked baselines are captured in this window.
         private void ShowProgress()
         {
+            if (this.thisRun is { } run)
+            {
+                BoldRuns.SetMarkedText(this.ProgressText, ComponentPaneWording.RunRoundProgress(run.Targets.Count, run.Targets.Count - run.Left.Count));
+                return;
+            }
+
             List<BaselineRunStep> picked = this.Steps().Where(step => step.IsPicked).ToList();
-            BoldRuns.ShowMarked(this.ProgressText, ComponentPaneWording.RunProgress(picked.Count, picked.Count(step => step.IsAccepted)));
+            BoldRuns.SetMarkedText(this.ProgressText, ComponentPaneWording.RunProgress(picked.Count, picked.Count(step => step.IsCaptured)));
         }
 
+        // ###########################################################################################
+        // What can be pressed now, in both windows: the button that captures the pins - "Capture baseline for pin [4]" or "for [12] pins"
+        // as it will capture them (owner request, 2026-12-06), greyed out with no pin checked or selected, "Stop capturing" while it goes
+        // round them; in the virtual oscilloscope "Capture as" - "Deep capture" only where it is offered, "Image capture" picked then -
+        // its capture, the pin before and after (none for a collection's one pin), and the keys of the way of capturing chosen.
+        // ###########################################################################################
         private void ShowButtons()
         {
             bool any = this.thisTargets.Count > 0;
+            bool morePins = this.thisTargets.Count > 1 || !this.IsForCollection;
+            IReadOnlyList<string> pins = this.RoundPins();
 
-            this.CaptureButton.IsEnabled = this.thisConnected && any;
-            this.DeepCapturePanel.IsVisible = this.IsDeepOffered;
-            this.RunButton.IsEnabled = any && this.IsDeepWanted;
-            this.RunButton.Content = this.thisRun is null ? VirtualScopeWording.StartRun : VirtualScopeWording.StopRun;
-            this.PreviousButton.IsEnabled = any;
-            this.AcceptButton.IsEnabled = any;
+            this.NoDeepCaptureText.Text = ComponentPaneWording.RunNoDeepCapture;
+            this.NoDeepCaptureText.IsVisible = this.thisConnected && !this.IsDeepOffered;
+            this.EnterToCaptureCheckBox.IsEnabled = this.IsLiveOffered;
+            this.RunButton.Content = this.thisRun is null ? ComponentPaneWording.CaptureBaselineFor(pins) : ComponentPaneWording.StopCapturing;
+            this.RunButton.IsEnabled = this.thisRun is not null || (this.thisConnected && pins.Count > 0);
+
+            if (this.thisRunWindow is { } window)
+            {
+                window.DeepModeButton.IsEnabled = this.IsDeepOffered;
+                window.DeepModeButton.Classes.Set("Selected", this.IsDeepWanted);
+                window.ImageModeButton.Classes.Set("Selected", !this.IsDeepWanted);
+                ToolTip.SetTip(window.DeepModeButton, this.IsDeepOffered || !this.thisConnected ? ComponentPaneWording.DeepCaptureTip : ComponentPaneWording.DeepCaptureNotOffered);
+                window.CaptureButton.IsEnabled = this.thisConnected && this.CurrentForTests is not null;
+                ToolTip.SetTip(window.CaptureButton, this.IsForCollection ? ComponentPaneWording.CaptureIntoCollectionTip : ComponentPaneWording.CaptureIntoDraftTip);
+                window.PreviousButton.IsVisible = morePins;
+                window.NextButton.IsVisible = morePins;
+                window.PreviousButton.IsEnabled = any;
+                window.NextButton.IsEnabled = any;
+                window.RunButton.IsVisible = this.thisRun is not null;
+                window.IdleText.Text = this.IsForCollection ? VirtualScopeWording.CollectionIdle : VirtualScopeWording.RunIdle;
+                window.ShowKeys(imageCapture: !this.IsDeepWanted, pins: morePins);
+            }
         }
 
         // A new baseline's signal name as typed - kept with its line.
         private void CommitName()
         {
-            if (this.thisCurrentIndex >= 0 && this.thisCurrentIndex < this.thisTargets.Count && this.NamePanel.IsVisible)
+            if (this.CurrentForTests is { } target && this.NamePanel.IsVisible)
             {
-                this.thisTargets[this.thisCurrentIndex].Step.Name = this.NameBox.Text?.Trim() ?? string.Empty;
-                this.thisTargets[this.thisCurrentIndex].ShowLabel();
+                target.Step.Name = this.NameBox.Text?.Trim() ?? string.Empty;
+                target.ShowLabel();
             }
         }
 
@@ -268,19 +207,19 @@ namespace CRT
             }
         }
 
-        // A baseline's picture by its files - "" for one with neither.
+        // A baseline's picture by its files and the view it is drawn by - "" for one with neither file.
         private static string PictureKeyOf(ComponentImageEntry baseline) =>
             ComponentImageKinds.ImageSourceOf(baseline).Trim().Length == 0
                 ? string.Empty
-                : $"{baseline.File?.Trim()}|{baseline.Recording?.Trim()}";
+                : $"{baseline.File?.Trim()}|{baseline.Recording?.Trim()}|{baseline.ThumbnailView?.Trim()}";
 
         // `baseline`'s big picture read, kept as `file`, and shown wherever it is still wanted.
         private async Task ReadImageAsync(string file, ComponentImageEntry baseline)
         {
             try
             {
-                string? path = this.thisPane?.ResolvePictureOf(baseline);
-                Bitmap? bitmap = await Task.Run(() => BaselineCaptureWindow.Decode(path), CancellationToken.None);
+                string? path = this.thisHost?.ResolvePictureOf(baseline);
+                Bitmap? bitmap = await Task.Run(() => BaselineCaptureWindow.Decode(path, baseline.ThumbnailView), CancellationToken.None);
 
                 if (!this.thisImages.ContainsKey(file))
                 {
@@ -310,11 +249,11 @@ namespace CRT
         // How wide a baseline's recording is drawn large.
         private const int RecordingDrawnWidth = 1400;
 
-        private static Bitmap? Decode(string? path)
+        private static Bitmap? Decode(string? path, string? thumbnailView)
         {
             if (OscilloscopeRecording.IsRecording(path))
             {
-                return RecordingPicture.OfFile(path!, RecordingDrawnWidth);
+                return RecordingPicture.OfFile(path!, RecordingDrawnWidth, thumbnailView);
             }
 
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || !ContributionPackaging.IsDisplayableImageFile(path))
@@ -324,8 +263,8 @@ namespace CRT
 
             try
             {
-                // A capture waiting is read so that it can still be deleted meanwhile (BaselineCaptureTarget.OpenCapture says why).
-                using FileStream stream = BaselineCaptureTarget.OpenCapture(path);
+                // Read so that the draft's file can still be replaced or deleted meanwhile - by a capture of it, say.
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
 
                 // An oscilloscope's screen is small; a photo given as a baseline is read no wider than the window can show it.
                 return stream.Length > 4_000_000 ? Bitmap.DecodeToWidth(stream, 1600, BitmapInterpolationMode.MediumQuality) : new Bitmap(stream);
@@ -337,93 +276,57 @@ namespace CRT
             }
         }
 
-        // As Decode reads a file: a large picture no wider than the window can show it (code review, 2026-11-21: a 20 MB photo given as
-        // a baseline was decoded whole, well over 100 MB, for as long as the window stayed open).
-        private static Bitmap? DecodeBytes(byte[] bytes)
-        {
-            try
-            {
-                // An old baseline with a recording is drawn from it.
-                if (RecordingTrace.Read(bytes, out _) is { } trace)
-                {
-                    return RecordingPicture.Of(trace, RecordingDrawnWidth);
-                }
-
-                using var stream = new MemoryStream(bytes);
-                return bytes.Length > 4_000_000 ? Bitmap.DecodeToWidth(stream, 1600, BitmapInterpolationMode.MediumQuality) : new Bitmap(stream);
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning($"Could not read the old baseline's picture - [{ex.Message}]");
-                return null;
-            }
-        }
-
-        // The old baseline's picture, read as the run started from it - before a capture accepted replaces it in the draft, whose own
-        // file is then listed no more. Null when it is nowhere on this machine.
-        private async Task<byte[]?> ReadOldPictureBytesAsync(ComponentImageEntry? baseline)
-        {
-            string? path = baseline is null ? null : this.thisPane?.ResolvePictureOf(baseline);
-
-            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-            {
-                return null;
-            }
-
-            try
-            {
-                return await File.ReadAllBytesAsync(path, CancellationToken.None);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Logger.Warning($"Could not read the old baseline [{path}] - [{ex.Message}]");
-                return null;
-            }
-        }
-
         // ---- every picture, large ---------------------------------------------------------------
 
-        private void OnThumbnailPressed(object? sender, PointerPressedEventArgs e)
+        // ###########################################################################################
+        // THE PIN'S PICTURE CLICKED HERE (owner request, 2026-12-05: "When I then click the thumbnail image, and it is a deep capture, then it
+        // should go to the "virtual oscilloscope" window, where I can tweak the baseline"): a deep capture taken here replayed there - in a
+        // round, which waits for it - a baseline whose recording is here replayed there; any other large.
+        // ###########################################################################################
+        internal void OpenShownPicture()
         {
-            if (sender is not Control { DataContext: BaselineCaptureTarget target } control || !e.GetCurrentPoint(control).Properties.IsLeftButtonPressed)
+            if (this.IsBusy || this.CurrentForTests is not { } target)
             {
                 return;
             }
 
-            // The picture's press alone - the line is not picked by it, nor the oscilloscope set.
-            e.Handled = true;
+            this.HidePictureHints();
+
+            if (target.Step.IsCaptured && target.Trace is not null)
+            {
+                this.thisShowLive = false;
+                this.thisBaselineOnScreen = null;
+                this.thisShowCapture = this.thisRun is not null;
+                this.OpenRunWindow();
+                this.ShowCurrent();
+                this.OnRunPinShown();
+                return;
+            }
+
+            if (this.IsReplayedInScope(target))
+            {
+                this.thisPictureReads.Add(this.ReplayBaselineOnScreenAsync(target));
+                return;
+            }
+
             this.OpenPicture(target);
         }
 
         private void OnShownPicturePressed(object? sender, PointerPressedEventArgs e)
         {
-            // On the oscilloscope's screen a press moves through a replay, or does nothing.
-            if (this.thisScreen != CaptureScreen.None && ReferenceEquals(sender, this.NewPicture))
+            if (BaselineCaptureWindow.IsLeftPress(sender, e))
             {
-                return;
-            }
-
-            if (BaselineCaptureWindow.IsLeftPress(sender, e) && this.CurrentForTests is { } target)
-            {
-                this.OpenPicture(target);
+                this.OpenShownPicture();
             }
         }
 
+        // The current and active baseline beside the virtual oscilloscope's screen: replayed on the screen where it can be, else large.
         private void OnOldPicturePressed(object? sender, PointerPressedEventArgs e)
         {
-            if (!BaselineCaptureWindow.IsLeftPress(sender, e))
+            if (BaselineCaptureWindow.IsLeftPress(sender, e) && this.CurrentForTests is { } active)
             {
-                return;
-            }
-
-            // Beside the live screen it is the baseline as it is.
-            if (this.CurrentForTests is { IsComparable: false } target)
-            {
-                this.OpenPicture(target);
-            }
-            else
-            {
-                this.OpenOldPicture();
+                this.HidePictureHints();
+                this.thisPictureReads.Add(this.ReplayBaselineOnScreenAsync(active));
             }
         }
 
@@ -439,68 +342,73 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // "Click to see it larger" beside the pointer while it is over a picture there is (owner request, 2026-11-20: "have the
-        // hover/helper text follow the mouse") - drawn in the window and taking no click, never a tooltip (PointerHintGeometry).
+        // What a click on a picture does, beside the pointer while it is over one there is (owner request, 2026-11-20: "have the
+        // hover/helper text follow the mouse") - drawn in the window it is in and taking no click, never a tooltip (PointerHintGeometry):
+        // the pin's picture here, the current and active baseline in the virtual oscilloscope.
         // ###########################################################################################
         private void OnPicturePointerMoved(object? sender, PointerEventArgs e)
         {
+            bool inScope = sender is Visual visual && this.thisRunWindow is { } run && ReferenceEquals(TopLevel.GetTopLevel(visual), run);
+            (Canvas layer, Border hint, TextBlock text) = inScope
+                ? (this.thisRunWindow!.HintLayer, this.thisRunWindow.PictureHint, this.thisRunWindow.PictureHintText)
+                : (this.HintLayer, this.PictureHint, this.PictureHintText);
+
             if (sender is not Panel picture || !picture.Children.OfType<Image>().Any(image => image.Source is not null && image.IsVisible))
             {
-                this.PictureHint.IsVisible = false;
+                hint.IsVisible = false;
                 return;
             }
 
-            this.PictureHint.IsVisible = true;
-            this.PictureHint.Measure(Size.Infinity);
+            // A recording is replayed in the virtual oscilloscope - there, on its screen.
+            text.Text = inScope
+                ? this.thisBaselineReplayable ? ComponentPaneWording.PictureHintReplay : ComponentPaneWording.PictureHint
+                : this.CurrentForTests is { } shown && this.IsReplayedInScope(shown) ? ComponentPaneWording.PictureHintVirtualScope : ComponentPaneWording.PictureHint;
+            hint.IsVisible = true;
+            hint.Measure(Size.Infinity);
 
-            Point place = PointerHintGeometry.Place(e.GetPosition(this.HintLayer), this.PictureHint.DesiredSize, this.HintLayer.Bounds.Size);
+            Point place = PointerHintGeometry.Place(e.GetPosition(layer), hint.DesiredSize, layer.Bounds.Size);
 
-            Canvas.SetLeft(this.PictureHint, place.X);
-            Canvas.SetTop(this.PictureHint, place.Y);
+            Canvas.SetLeft(hint, place.X);
+            Canvas.SetTop(hint, place.Y);
         }
 
-        private void OnPicturePointerExited(object? sender, PointerEventArgs e) => this.PictureHint.IsVisible = false;
+        private void OnPicturePointerExited(object? sender, PointerEventArgs e) => this.HidePictureHints();
+
+        private void HidePictureHints()
+        {
+            this.PictureHint.IsVisible = false;
+
+            if (this.thisRunWindow is { } window)
+            {
+                window.PictureHint.IsVisible = false;
+            }
+        }
 
         // ###########################################################################################
-        // `target`'s picture large - a capture not yet accepted, else its baseline as it now is; nothing for one with no picture. A
-        // capture waiting is ALWAYS its own picture: not read yet, it is read from where it waits - never the old baseline under the
-        // new capture's title (code review, 2026-11-21).
+        // `target`'s baseline large, as it now is; nothing for one with no picture. `baselineOnly`: the current and active baseline beside
+        // the virtual oscilloscope's screen, over that window.
         // ###########################################################################################
-        internal void OpenPicture(BaselineCaptureTarget target)
+        internal void OpenPicture(BaselineCaptureTarget target, bool baselineOnly = false)
         {
             ArgumentNullException.ThrowIfNull(target);
 
+            // Over the window it was asked from - the virtual oscilloscope's current and active baseline over that one.
+            Window over = baselineOnly && this.thisRunWindow is { } runWindow ? runWindow : this;
             ComponentPaneBaselineRow? row = target.Row;
-            string title = ComponentPaneWording.RunPictureTitle(target.Step, target.Step.IsCaptured ? ComponentPaneWording.PictureNew : null);
-
-            if (target.Waiting is { } capture && target.WaitingEntry(row, this.MachineStateBox.Text ?? string.Empty, this.CapturedBaselineRegion) is { } entry)
-            {
-                var viewer = new WorklogPhotoViewerWindow();
-                string settings = ComponentPaneWording.RunSettingsNamed(entry);
-
-                if ((capture.Trace is { } trace ? RecordingPicture.Of(trace, RecordingDrawnWidth) : target.WaitingPicture) is { } waiting)
-                {
-                    viewer.Initialize(title, settings, waiting);
-                }
-                else
-                {
-                    viewer.Initialize(title, settings, capture.Path);
-                }
-
-                this.ShowPicture(viewer);
-                return;
-            }
 
             if (row is null || BaselineCaptureWindow.PictureKeyOf(row.Committed).Length == 0)
             {
                 return;
             }
 
+            string title = ComponentPaneWording.RunPictureTitle(
+                target.Step,
+                baselineOnly ? ComponentPaneWording.PictureActive : ComponentPaneWording.PictureKind(BaselineCaptureWindow.RecordingOf(row.Committed).Length > 0));
             var shown = new WorklogPhotoViewerWindow();
-            string? path = this.thisPane?.ResolvePictureOf(row.Committed);
+            string? path = this.thisHost?.ResolvePictureOf(row.Committed);
             string named = ComponentPaneWording.RunSettingsNamed(row.Committed);
 
-            if (OscilloscopeRecording.IsRecording(path) && RecordingPicture.OfFile(path!, RecordingDrawnWidth) is { } drawn)
+            if (OscilloscopeRecording.IsRecording(path) && RecordingPicture.OfFile(path!, RecordingDrawnWidth, row.Committed.ThumbnailView) is { } drawn)
             {
                 shown.Initialize(title, named, drawn);
             }
@@ -509,31 +417,17 @@ namespace CRT
                 shown.Initialize(title, named, path);
             }
 
-            this.ShowPicture(shown);
-        }
-
-        // The old baseline of the pin shown, large.
-        internal void OpenOldPicture()
-        {
-            if (this.CurrentForTests is { OldPicture: { } old } target)
-            {
-                var viewer = new WorklogPhotoViewerWindow();
-                viewer.Initialize(
-                    ComponentPaneWording.RunPictureTitle(target.Step, ComponentPaneWording.PictureOld),
-                    target.BeforeEntry is null ? string.Empty : ComponentPaneWording.RunSettingsNamed(target.BeforeEntry),
-                    old);
-                this.ShowPicture(viewer);
-            }
+            this.ShowPicture(shown, over);
         }
 
         // ###########################################################################################
-        // A picture large, over this window - and gone at a click anywhere outside it, as Escape and its "Close" do (owner request,
-        // 2026-11-20: "when I click with mouse outside it, then it should also close the window"): shown beside this window, never
+        // A picture large, over `over` - and gone at a click anywhere outside it, as Escape and its "Close" do (owner request,
+        // 2026-11-20: "when I click with mouse outside it, then it should also close the window"): shown beside that window, never
         // as a dialog, which would refuse that click.
         // ###########################################################################################
-        private void ShowPicture(WorklogPhotoViewerWindow viewer)
+        private void ShowPicture(WorklogPhotoViewerWindow viewer, Window over)
         {
-            this.PictureHint.IsVisible = false;
+            this.HidePictureHints();
             viewer.ClosesWhenLeft = true;
 
             if (this.ShowPictureOverrideForTests is { } show)
@@ -542,7 +436,7 @@ namespace CRT
                 return;
             }
 
-            viewer.Show(this);
+            viewer.Show(over);
         }
     }
 }

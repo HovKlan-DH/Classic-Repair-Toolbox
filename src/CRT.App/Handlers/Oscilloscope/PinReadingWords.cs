@@ -14,7 +14,8 @@ namespace Handlers.Oscilloscope
     //   - anything changing "Pulsing" - but a regular clock its frequency, six digits as the published ones: "1.02272 MHz",
     //     "985.232 kHz".
     //
-    // It is filled in only where the baseline has none: a reading typed is never replaced (BaselineSettingWords.Captured).
+    // It is filled in only where the baseline has none: a reading typed is never replaced - but by a clock's frequency, measured here
+    // and now (owner request, 2026-12-03: "show the frequency in the "Expected reading""; BaselineSettingWords.Captured).
     // ###########################################################################################
     public static class PinReadingWords
     {
@@ -53,7 +54,7 @@ namespace Handlers.Oscilloscope
                 return string.Empty;
             }
 
-            bool steady = measured.Top - measured.Base < TraceMeasurements.SteadySwing;
+            bool steady = measured.IsSteady;
 
             if (steady && string.Equals(direction?.Trim(), "Ground", StringComparison.OrdinalIgnoreCase) && Math.Abs(measured.Average) < TraceMeasurements.SteadySwing)
             {
@@ -67,23 +68,19 @@ namespace Handlers.Oscilloscope
 
             return steady
                 ? measured.Average <= TraceMeasurements.LowAtMost ? Low : measured.Average >= TraceMeasurements.HighAtLeast ? High : Floating
-                : PinReadingWords.ClockOf(trace, measured) is double hertz ? PinReadingWords.Frequency(hertz) : Pulsing;
+                : PinReadingWords.FrequencyOf(trace, measured) is double hertz ? PinReadingWords.Frequency(hertz) : Pulsing;
         }
 
-        // ###########################################################################################
-        // Whether a probe held on the pin reads as one in the air - near 0 V and still (ProbeTouch): by what the pinout says the pin
-        // is, or the baseline says it reads.
-        // ###########################################################################################
-        public static bool ReadsAsTheAir(string? direction, string? expectedReading)
-        {
-            string pin = direction?.Trim() ?? string.Empty;
-            string reading = expectedReading?.Trim() ?? string.Empty;
+        // Whether a reading is a frequency: "985.257 kHz".
+        public static bool IsFrequency(string? reading) => reading?.TrimEnd().EndsWith("Hz", StringComparison.Ordinal) == true;
 
-            return Is(pin, "Ground") || Is(pin, NotConnected) ||
-                   Is(reading, Low) || Is(reading, NotConnected) || reading.StartsWith("0V", StringComparison.OrdinalIgnoreCase);
-
-            static bool Is(string said, string word) => string.Equals(said, word, StringComparison.OrdinalIgnoreCase);
-        }
+        // ###########################################################################################
+        // Whether a probe held on the pin reads as one in the air, whatever else is wrong with the board: a ground pin, or one not
+        // connected to anything - by the pinout alone, as a baseline's "Low" may not be what the pin reads today.
+        // ###########################################################################################
+        public static bool ReadsAsTheAir(string? direction) =>
+            string.Equals(direction?.Trim(), "Ground", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(direction?.Trim(), NotConnected, StringComparison.OrdinalIgnoreCase);
 
         // "4.8V (+5VDC power rail)" - its voltage alone near no rail.
         internal static string Supply(double volts)
@@ -109,8 +106,20 @@ namespace Handlers.Oscilloscope
         }
 
         // ###########################################################################################
-        // The frequency of a regular clock - null for anything that is none: its rising edges through the middle of its swing, all of
-        // the capture's, one period apart like the next.
+        // The frequency of a regular clock as the oscilloscope says it: its own counter's number, where that is of this very clock - else
+        // the recording's (ScopeCounter says why the two are not the same). Null for anything that is no clock.
+        // ###########################################################################################
+        internal static double? FrequencyOf(DeepTrace trace, TraceMeasurements measured) =>
+            PinReadingWords.ClockOf(trace, measured) is not double own ? null
+            : trace.Settings.CounterHertz is double counted && Math.Abs(counted / own - 1) < CounterWithin ? counted
+            : own;
+
+        private const double CounterWithin = 2e-4;
+
+        // ###########################################################################################
+        // The frequency of a regular clock in the recording - null for anything that is none: its rising edges through the middle of its
+        // swing, all of the capture's, one period apart like the next - by the line through every one of them, as the first and the last alone
+        // may each be a nanosecond off.
         // ###########################################################################################
         internal static double? ClockOf(DeepTrace trace, TraceMeasurements measured)
         {
@@ -122,7 +131,17 @@ namespace Handlers.Oscilloscope
             }
 
             double period = (edges[^1] - edges[0]) / (edges.Length - 1);
+            double middle = (edges.Length - 1) / 2.0;
+            double meanEdge = edges.Average();
+            double along = 0;
+            double indexes = 0;
             double squares = 0;
+
+            for (int i = 0; i < edges.Length; i++)
+            {
+                along += (i - middle) * (edges[i] - meanEdge);
+                indexes += (i - middle) * (i - middle);
+            }
 
             for (int i = 1; i < edges.Length; i++)
             {
@@ -136,7 +155,7 @@ namespace Handlers.Oscilloscope
                 squares += off * off;
             }
 
-            return Math.Sqrt(squares / (edges.Length - 1)) <= period * ClockSpread ? 1 / period : null;
+            return Math.Sqrt(squares / (edges.Length - 1)) <= period * ClockSpread ? indexes / along : null;
         }
     }
 }

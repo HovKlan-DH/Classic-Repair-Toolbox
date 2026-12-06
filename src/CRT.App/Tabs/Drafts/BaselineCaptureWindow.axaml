@@ -1,7 +1,9 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:CRT"
+        xmlns:osc="clr-namespace:Handlers.Oscilloscope"
         xmlns:theme="clr-namespace:Handlers.Theming"
+        xmlns:data="clr-namespace:Handlers.DataHandling;assembly=CRT.Data"
         x:Class="CRT.BaselineCaptureWindow"
         Title="Capture from oscilloscope pin-by-pin"
         Width="1280"
@@ -18,9 +20,10 @@
 	     capture ... and then what it the next pin I should do", then "it must stay on the pin, so I can check that it is good",
 	     "see the old baseline image", "click any image or thumbnail I see in this window", "more static for the 3 buttons", and
 	     "use the full height ... align the values ... have the hover/helper text follow the mouse"; BaselineCaptureWindow.axaml.cs):
-	     the component's case, its pins as a list - ticked to capture, each with its picture and how far it is - and the pin shown:
-	     its pictures as tall as the window allows, the old baseline framed beside the new capture, every field in a table; the
-	     buttons in a bar of their own that never moves, the keys along the foot.
+	     the component's case, its pins as a list - checked to capture, each with its picture and how far it is - and the pin shown:
+	     its ONE picture as tall as the window allows, every field in a table; the buttons in a bar of their own that never moves.
+	     How the pins are captured is chosen over them; the capturing itself, the screen and the keys are the virtual oscilloscope's
+	     (BaselineRunWindow; owner request, 2026-12-05: "this page will serve as a selector for which pins to query and the mode").
 	     ########################################################################################### -->
 	<Window.Styles>
 		<Style Selector="TextBlock.Small">
@@ -32,41 +35,33 @@
 			<Setter Property="VerticalAlignment" Value="Center" />
 			<Setter Property="Margin" Value="0,0,8,0" />
 		</Style>
-		<Style Selector="TextBlock.KeyName">
-			<Setter Property="FontSize" Value="11" />
-			<Setter Property="FontWeight" Value="Bold" />
+		<!-- "Capture as" and the run, framed so they are seen before a run (owner request, 2026-12-05). -->
+		<Style Selector="Border.ModePanel">
+			<Setter Property="Background" Value="{DynamicResource Card_Bg}" />
+			<Setter Property="BorderBrush" Value="{DynamicResource Form_Border}" />
+			<Setter Property="BorderThickness" Value="1" />
+			<Setter Property="CornerRadius" Value="6" />
+			<Setter Property="Padding" Value="12,8" />
 		</Style>
 		<!-- A pin not picked to capture stands back. -->
 		<Style Selector="Grid.TargetRow.notPicked">
 			<Setter Property="Opacity" Value="0.5" />
 		</Style>
-		<!-- An accepted pin's check: white on the green of a button that goes ahead, in both themes. -->
-		<Style Selector="Border.AcceptedMark">
+		<!-- A pin captured in this window: a check, white on the green of a button that goes ahead, in both themes. -->
+		<Style Selector="Border.CapturedMark">
 			<Setter Property="Background" Value="{DynamicResource Button_Ok_Bg}" />
 			<Setter Property="CornerRadius" Value="9" />
 			<Setter Property="Width" Value="18" />
 			<Setter Property="Height" Value="18" />
 		</Style>
-		<Style Selector="TextBlock.AcceptedCheck">
+		<Style Selector="TextBlock.CapturedCheck">
 			<Setter Property="FontFamily" Value="{DynamicResource FontAwesomeSolid}" />
 			<Setter Property="FontSize" Value="10" />
 			<Setter Property="Foreground" Value="{DynamicResource Button_Ok_Fg}" />
 			<Setter Property="HorizontalAlignment" Value="Center" />
 			<Setter Property="VerticalAlignment" Value="Center" />
 		</Style>
-		<!-- A capture still to be checked and accepted, in a notice's amber. -->
-		<Style Selector="Border.ToCheckMark">
-			<Setter Property="Background" Value="{DynamicResource Notice_Bg}" />
-			<Setter Property="BorderBrush" Value="{DynamicResource Notice_Border}" />
-			<Setter Property="BorderThickness" Value="1" />
-			<Setter Property="CornerRadius" Value="8" />
-			<Setter Property="Padding" Value="6,0" />
-		</Style>
-		<Style Selector="Border.ToCheckMark > TextBlock">
-			<Setter Property="Foreground" Value="{DynamicResource Fg}" />
-			<Setter Property="FontSize" Value="11" />
-		</Style>
-		<!-- "Next": the pin "Accept and continue to next pin" goes on to, outlined. -->
+		<!-- "Next": the pin a round of captures goes on to, outlined. -->
 		<Style Selector="Border.NextMark">
 			<Setter Property="BorderBrush" Value="{DynamicResource Fg}" />
 			<Setter Property="BorderThickness" Value="1" />
@@ -78,23 +73,16 @@
 			<Setter Property="Background" Value="Transparent" />
 			<Setter Property="Cursor" Value="Hand" />
 		</Style>
-		<!-- A picture's frame and the strip over it saying what it is: the old baseline red (owner request, 2026-11-20: "a red'ish
-		     background color"), a new capture amber while it is to be checked and green once accepted - the green of a button that
-		     goes ahead - and a baseline not captured again quiet. Each frame in a color of its own, a shade off the notice's and the
-		     button's where those are not seen at 3:1 on the window and the card (ThemeContrastTests; code review, 2026-11-22). -->
+		<!-- A picture's frame and the strip over it saying what it is: a baseline captured in this window green - the green of a button
+		     that goes ahead, its frame a shade off it where that is not seen at 3:1 on the window and the card (ThemeContrastTests; code
+		     review, 2026-11-22) - any other quiet. -->
 		<Style Selector="Border.PictureFrame">
 			<Setter Property="BorderBrush" Value="{DynamicResource Form_Border}" />
 			<Setter Property="BorderThickness" Value="2" />
 			<Setter Property="CornerRadius" Value="4" />
 			<Setter Property="Background" Value="{DynamicResource Card_Bg}" />
 		</Style>
-		<Style Selector="Border.PictureFrame.Old">
-			<Setter Property="BorderBrush" Value="{DynamicResource CaptureOld_Border}" />
-		</Style>
-		<Style Selector="Border.PictureFrame.ToCheck">
-			<Setter Property="BorderBrush" Value="{DynamicResource CaptureToCheck_Border}" />
-		</Style>
-		<Style Selector="Border.PictureFrame.Accepted">
+		<Style Selector="Border.PictureFrame.Captured">
 			<Setter Property="BorderBrush" Value="{DynamicResource CaptureAccepted_Border}" />
 		</Style>
 		<!-- Rounded as the inside of its frame (the frame's 4 less its 2): square, its corners covered the frame's curve, and the
@@ -106,30 +94,24 @@
 			<Setter Property="BorderBrush" Value="{DynamicResource Form_Border}" />
 			<Setter Property="BorderThickness" Value="0,0,0,1" />
 		</Style>
-		<Style Selector="Border.PictureHeader.Old">
-			<Setter Property="Background" Value="{DynamicResource CaptureOld_Bg}" />
-			<Setter Property="BorderBrush" Value="{DynamicResource CaptureOld_Border}" />
-		</Style>
 		<Style Selector="Border.PictureHeader > TextBlock">
 			<Setter Property="Foreground" Value="{DynamicResource Fg}" />
 			<Setter Property="FontSize" Value="14" />
 			<Setter Property="TextTrimming" Value="CharacterEllipsis" />
 		</Style>
-		<Style Selector="Border.PictureHeader.ToCheck">
-			<Setter Property="Background" Value="{DynamicResource Notice_Bg}" />
-			<Setter Property="BorderBrush" Value="{DynamicResource CaptureToCheck_Border}" />
-		</Style>
-		<Style Selector="Border.PictureHeader.Accepted">
+		<Style Selector="Border.PictureHeader.Captured">
 			<Setter Property="Background" Value="{DynamicResource Button_Ok_Bg}" />
 			<Setter Property="BorderBrush" Value="{DynamicResource Button_Ok_Bg}" />
 		</Style>
-		<Style Selector="Border.PictureHeader.Accepted > TextBlock">
+		<Style Selector="Border.PictureHeader.Captured > TextBlock">
 			<Setter Property="Foreground" Value="{DynamicResource Button_Ok_Fg}" />
 		</Style>
-		<!-- The fields of the baseline shown: names in one column, values lined up in the next. -->
-		<Style Selector="Grid#FactsGrid > TextBlock">
-			<Setter Property="Margin" Value="0,0,0,4" />
-			<Setter Property="TextWrapping" Value="Wrap" />
+		<!-- The fields of the baseline shown, to be changed (owner request, 2026-12-06): names in one column, boxes lined up in the next. -->
+		<Style Selector="Grid#EditGrid > TextBlock.FieldLabel">
+			<Setter Property="Margin" Value="0,0,0,6" />
+		</Style>
+		<Style Selector="Grid#EditGrid > :is(Control).Box">
+			<Setter Property="Margin" Value="0,0,0,6" />
 		</Style>
 		<!-- "Click to see it larger", following the pointer over a picture: drawn in the window, taking no click. -->
 		<Style Selector="Border#PictureHint">
@@ -141,33 +123,33 @@
 		</Style>
 	</Window.Styles>
 
-	<Grid x:Name="RootGrid" RowDefinitions="Auto,*,Auto">
+	<Grid x:Name="RootGrid" RowDefinitions="Auto,*">
 
-		<!-- What it is for, and whether the oscilloscope is there. -->
-		<StackPanel Grid.Row="0" Margin="16,12,16,8" Spacing="6">
-			<Grid ColumnDefinitions="*,Auto,Auto">
-				<TextBlock x:Name="ComponentText" Grid.Column="0" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
-				<!-- Offered to the administrator alone for now (IBaselineScope.DeepCapture), so it carries the padlock. -->
-				<StackPanel x:Name="DeepCapturePanel" Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="0,0,24,0" VerticalAlignment="Center" IsVisible="False">
-					<CheckBox x:Name="DeepCaptureCheckBox"
-							  Content="Deep capture"
-							  IsChecked="True"
+		<!-- What it is for, how the picked pins are captured, and whether the oscilloscope is there - which the title says too. -->
+		<StackPanel Grid.Row="0" Margin="16,12,16,8" Spacing="8">
+			<TextBlock x:Name="ComponentText" FontSize="16" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+			<TextBlock x:Name="IntroText" Classes="Small" />
+
+			<!-- HOW THE PINS ARE GONE ROUND, AND THE BUTTON THAT CAPTURES THEM (owner request, 2026-12-06: the button "Capture baseline for
+			     pin [4]" or "Capture baseline for [12] pins", greyed out with no pin selected): the capturing itself is the virtual
+			     oscilloscope's (BaselineRunWindow), which the button opens - and so is "Capture as", image or deep, since the same day (owner
+			     request: "it needs to be selectable inside the virtual oscilloscope window"; asked, "Only in the virtual oscilloscope"). -->
+			<Border x:Name="ModePanel" Classes="ModePanel">
+				<WrapPanel ItemSpacing="6" LineSpacing="8">
+					<CheckBox x:Name="EnterToCaptureCheckBox"
+							  Margin="0,0,6,0"
+							  Content="ENTER to start each capture"
 							  MinHeight="0"
 							  VerticalAlignment="Center"
-							  ToolTip.Tip="Show the oscilloscope live, and capture its memory as a recording - unchecked, its screen is captured as a picture" />
-					<TextBlock Classes="AdminLock" Text="&#xf023;" VerticalAlignment="Center" />
+							  ToolTip.Tip="Wait for Enter before each capture, so the oscilloscope can be set for the pin first, with the probe on it. Unchecked, a pin is captured as the probe is felt on it" />
+					<!-- Not green: it opens the virtual oscilloscope, where each capture is taken. -->
 					<Button x:Name="RunButton"
-							Margin="8,0,0,0"
-							Content="Start automatic run"
-							ToolTip.Tip="Go round the picked pins with the probe alone: touch the pin shown, hold it until the two rising tones, lift it - accepted, and on to the next"
+							ToolTip.Tip="Capture the checked pins - or, with none checked, the pin selected - in the virtual oscilloscope, one after the other: each capture is the pin's baseline in your draft at once (Enter)"
 							Click="OnRunClick" />
-				</StackPanel>
-				<StackPanel x:Name="ScopeConnectedPanel" Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-					<Ellipse Width="10" Height="10" Fill="{DynamicResource Button_Ok_Bg}" VerticalAlignment="Center" />
-					<TextBlock x:Name="ScopeConnectedText" VerticalAlignment="Center" />
-				</StackPanel>
-			</Grid>
-			<TextBlock x:Name="IntroText" Classes="Small" />
+				</WrapPanel>
+			</Border>
+			<!-- Where the model connected has no values for a deep capture (IBaselineScope.DeepCapture), why - feeling the probe needs them too. -->
+			<TextBlock x:Name="NoDeepCaptureText" Classes="Small" IsVisible="False" />
 			<Border x:Name="NoScopeNotice" Classes="Notice" IsVisible="False">
 				<Grid ColumnDefinitions="Auto,*">
 					<TextBlock Grid.Column="0" Classes="NoticeIcon" Text="&#xf05a;" />
@@ -186,25 +168,25 @@
 									 VerticalAlignment="Top" />
 			</ScrollViewer>
 
-			<!-- The pins to go round. -->
+			<!-- The pins to go round - the quick picks in the owner's order (owner request, 2026-12-06). -->
 			<DockPanel Grid.Column="2">
 				<WrapPanel DockPanel.Dock="Top" ItemSpacing="6" LineSpacing="6" Margin="0,0,0,6">
 					<Button x:Name="PickWithBaselineButton"
 							Content="Pins with a baseline"
-							ToolTip.Tip="Pick the pins that have a baseline - to capture them again"
+							ToolTip.Tip="Check the pins that have a baseline - to capture them again"
 							Click="OnPickWithBaselineClick" />
 					<Button x:Name="PickWithoutBaselineButton"
 							Content="Pins without a baseline"
-							ToolTip.Tip="Pick every pin that has no baseline yet"
+							ToolTip.Tip="Check every pin that has no baseline yet"
 							Click="OnPickWithoutBaselineClick" />
-					<Button x:Name="PickEveryPinButton"
-							Content="Every pin"
-							ToolTip.Tip="Pick every pin of the component"
-							Click="OnPickEveryPinClick" />
 					<Button x:Name="PickNoPinButton"
 							Content="No pins"
-							ToolTip.Tip="Pick none - then select the pins you want"
+							ToolTip.Tip="Check none - then check the pins you want, or select one to capture it alone"
 							Click="OnPickNoPinsClick" />
+					<Button x:Name="PickEveryPinButton"
+							Content="All pins"
+							ToolTip.Tip="Check every pin of the component"
+							Click="OnPickEveryPinClick" />
 				</WrapPanel>
 				<TextBlock x:Name="ProgressText" DockPanel.Dock="Top" Margin="0,0,0,6" TextWrapping="Wrap" />
 
@@ -222,26 +204,18 @@
 										Width="84"
 										Height="56"
 										Background="{DynamicResource Card_Bg}">
-									<!-- Clicked, its picture large - the line is not picked by it. -->
-									<Panel Classes="Picture Thumbnail"
-										   IsHitTestVisible="{Binding HasPicture}"
-										   PointerPressed="OnThumbnailPressed"
-										   PointerMoved="OnPicturePointerMoved"
-										   PointerExited="OnPicturePointerExited">
-										<Image Source="{Binding Row.Thumbnail}" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" IsVisible="{Binding !HasWaitingPicture}" />
-										<!-- A capture not yet accepted, in the baseline's place. -->
-										<Image Source="{Binding WaitingPicture}" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" IsVisible="{Binding HasWaitingPicture}" />
+									<!-- Clicked as its line is: its pin shown, nothing checked and nothing opened (owner request, 2026-12-05: "it
+									     should show that entry (but not select it), and not open the image in a new window"). -->
+									<Panel Classes="Thumbnail">
+										<Image Source="{Binding Row.Thumbnail}" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
 									</Panel>
 								</Border>
 								<StackPanel Grid.Column="4" VerticalAlignment="Center" Spacing="1">
 									<StackPanel Orientation="Horizontal" Spacing="6">
-										<Border Classes="AcceptedMark" IsVisible="{Binding IsAccepted}">
-											<TextBlock Classes="AcceptedCheck" Text="&#xf00c;" />
+										<Border Classes="CapturedMark" IsVisible="{Binding IsCaptured}">
+											<TextBlock Classes="CapturedCheck" Text="&#xf00c;" />
 										</Border>
 										<TextBlock Text="{Binding Label}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-										<Border Classes="ToCheckMark" IsVisible="{Binding IsWaiting}" VerticalAlignment="Center">
-											<TextBlock Text="Not yet accepted" />
-										</Border>
 										<Border Classes="NextMark" IsVisible="{Binding IsNext}" VerticalAlignment="Center">
 											<TextBlock Text="Next" FontSize="11" />
 										</Border>
@@ -255,83 +229,26 @@
 				</ListBox>
 			</DockPanel>
 
-			<!-- The pin shown: its pictures take what height the rest leaves; its buttons a bar of their own at the foot, where they
-			     stay whatever is shown above them. -->
+			<!-- The pin shown: its ONE picture takes what height the rest leaves, its fields under it to be changed; "Close capturing" in a bar
+			     of its own at the foot, where it stays whatever is shown above it. Nothing here controls the oscilloscope - its screen, its
+			     controls and its keys are the virtual oscilloscope's (owner request, 2026-12-05). -->
 			<DockPanel Grid.Column="4">
 				<Border DockPanel.Dock="Bottom"
 						Padding="0,8,0,0"
 						BorderBrush="{DynamicResource Form_Border}"
 						BorderThickness="0,1,0,0">
-					<Grid ColumnDefinitions="*,Auto">
-						<WrapPanel x:Name="ActionBar" Grid.Column="0" Margin="0,0,6,0" ItemSpacing="6" LineSpacing="6">
-							<!-- Plain, as the pane's "Capture again": a capture changes nothing in the draft until it is accepted (code
-							     review, 2026-11-21) - green is "Accept and continue to next pin"'s. -->
-							<Button x:Name="CaptureButton"
-									Content="Capture"
-									ToolTip.Tip="Take the oscilloscope's screen and how it is set, for this pin - it stays shown, to be checked and accepted (Enter)"
-									Click="OnCaptureClick" />
-							<Button x:Name="PreviousButton"
-									Content="Previous pin"
-									ToolTip.Tip="The picked pin before it - what was accepted stays accepted (Left)"
-									Click="OnPreviousClick" />
-							<Button x:Name="AcceptButton"
-									Classes="Accept"
-									Content="Accept and continue to next pin"
-									ToolTip.Tip="Accept the capture of the pin shown, and go on to the next picked pin not accepted yet (Right)"
-									Click="OnAcceptClick" />
-						</WrapPanel>
-						<!-- Set apart at the far end: it ends the round (owner request, 2026-11-20) - asking first about a capture not
-						     yet accepted. -->
-						<Button x:Name="CloseCaptureButton"
-								Grid.Column="1"
-								Content="Close capturing"
-								ToolTip.Tip="Close this window - a capture not yet accepted is asked about first (Escape)"
-								Click="OnCloseCaptureClick" />
-					</Grid>
+					<!-- Set apart at the far end: it ends the round (owner request, 2026-11-20). -->
+					<Button x:Name="CloseCaptureButton"
+							HorizontalAlignment="Right"
+							Content="Close capturing"
+							ToolTip.Tip="Close this window - every capture is in your draft already (Escape)"
+							Click="OnCloseCaptureClick" />
 				</Border>
 
-				<!-- Closing with captures not yet accepted: they are in no draft, so it asks first. Over the bar, which stays put. -->
-				<Border x:Name="NotAcceptedPanel" DockPanel.Dock="Bottom" Classes="Notice" Margin="0,0,0,8" IsVisible="False">
-					<Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto">
-						<TextBlock Grid.Column="0" Grid.RowSpan="2" Classes="NoticeIcon" Text="&#xf05a;" />
-						<TextBlock x:Name="NotAcceptedText" Grid.Column="1" Grid.Row="0" Classes="NoticeText" />
-						<StackPanel Grid.Column="1" Grid.Row="1" Orientation="Horizontal" Spacing="6" Margin="0,8,0,0">
-							<Button x:Name="AcceptAndCloseButton"
-									Classes="Accept"
-									Content="Accept and close"
-									ToolTip.Tip="Put every capture not yet accepted into your draft, then close this window"
-									Click="OnAcceptAndCloseClick" />
-							<Button x:Name="DiscardAndCloseButton"
-									Classes="Danger"
-									Content="Discard and close"
-									ToolTip.Tip="Throw away every capture not yet accepted, then close this window - your draft keeps what was accepted"
-									Click="OnDiscardAndCloseClick" />
-							<Button x:Name="KeepCapturingButton"
-									Content="Keep capturing"
-									ToolTip.Tip="Stay in this window (Escape)"
-									Click="OnKeepCapturingClick" />
-						</StackPanel>
-					</Grid>
-				</Border>
-
-				<!-- A deep capture's steps - waiting for the trigger, filling, reading. Over the bar, which stays put. -->
-				<Border x:Name="DeepNotice" DockPanel.Dock="Bottom" Classes="Notice" Margin="0,0,0,8" IsVisible="False">
-					<Grid ColumnDefinitions="Auto,*,Auto">
-						<TextBlock Grid.Column="0" Classes="NoticeIcon" Text="&#xf05a;" />
-						<TextBlock x:Name="DeepNoticeText" Grid.Column="1" Classes="NoticeText" VerticalAlignment="Center" />
-						<Button x:Name="CancelDeepButton"
-								Grid.Column="2"
-								Margin="6,0,0,0"
-								Content="Cancel capture"
-								ToolTip.Tip="Stop this capture - the oscilloscope is put back as it was (Escape)"
-								Click="OnCancelDeepClick" />
-					</Grid>
-				</Border>
-
-				<!-- As high as the room, its pictures taking what the rest leaves - and scrolled once the window is too low for it all
-				     (FitPinColumn): the dials and a wrapped line lay over each other at the window's smallest. -->
+				<!-- As high as the room, its picture taking what the rest leaves - and scrolled once the window is too low for it all
+				     (FitPinColumn). -->
 				<ScrollViewer x:Name="PinScroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-				<Grid x:Name="PinGrid" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto,Auto,Auto">
+				<Grid x:Name="PinGrid" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto,Auto">
 					<Border x:Name="NextBorder"
 							Grid.Row="0"
 							Margin="0,0,0,8"
@@ -343,22 +260,10 @@
 						<TextBlock x:Name="NextText" FontSize="14" TextWrapping="Wrap" />
 					</Border>
 
-					<Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,4">
-						<TextBlock x:Name="CurrentText" Grid.Column="0" FontSize="22" TextWrapping="Wrap" />
-						<!-- The number being typed - the number keys go to its pin, as the popup's do. In a selection's colors, a pair
-						     ThemeContrastTests holds (Form_Selected_Fg on Form_Selected_Bg). -->
-						<Border x:Name="TypedPinBorder"
-								Grid.Column="1"
-								Padding="10,4"
-								CornerRadius="4"
-								VerticalAlignment="Center"
-								Background="{DynamicResource Form_Selected_Bg}"
-								IsVisible="False">
-							<TextBlock x:Name="TypedPinText" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource Form_Selected_Fg}" />
-						</Border>
-					</Grid>
+					<TextBlock x:Name="CurrentText" Grid.Row="1" Margin="0,0,0,4" FontSize="22" TextWrapping="Wrap" />
 					<TextBlock x:Name="CurrentDetails" Grid.Row="2" Margin="0,0,0,8" TextWrapping="Wrap" />
 
+					<!-- A pin with no baseline yet: the signal name its baseline is captured with. -->
 					<StackPanel x:Name="NamePanel" Grid.Row="3" Orientation="Horizontal" Margin="0,0,0,8">
 						<TextBlock Classes="FieldLabel" Text="Signal name" />
 						<TextBox x:Name="NameBox" PlaceholderText="PA3, /IRQ, PHI2" Width="260" />
@@ -371,8 +276,11 @@
 							   TextWrapping="Wrap"
 							   IsVisible="False" />
 
-					<!-- The pictures, as tall as the window allows: the baseline alone, or - captured again - the old one framed beside
-					     the new capture. -->
+					<!-- THE PIN'S ONE PICTURE, as tall as the window allows (owner request, 2026-12-05: "I only want to see the thumbnail or
+					     baseline"): its baseline as the draft has it, green once captured in this window - never the live screen - and the strip
+					     over it saying whether it is a "Baseline image" or a "Baseline capture" (owner request, 2026-12-06). Pointed at, a
+					     recording replays in it as its view is set (SingleHover); clicked, it opens in the virtual oscilloscope - any other picture
+					     large. -->
 					<Panel x:Name="PicturesPanel" Grid.Row="5" MinHeight="120" Margin="0,0,0,10">
 						<Border x:Name="SingleFrame" Classes="PictureFrame">
 							<DockPanel>
@@ -388,102 +296,105 @@
 									<Image x:Name="CurrentImage" Stretch="Uniform" />
 									<TextBlock x:Name="NoImageText"
 											   Classes="Small"
-											   Text="No baseline yet - press Enter to capture one."
 											   HorizontalAlignment="Center"
 											   VerticalAlignment="Center" />
+									<local:RecordingHoverReplay x:Name="SingleHover" />
 								</Panel>
 							</DockPanel>
 						</Border>
-
-						<!-- Two pictures side by side - or the oscilloscope's screen twice as wide as the baseline beside it (ShowBesides). -->
-						<Grid x:Name="ComparePanel" ColumnDefinitions="*,*,*,12,*,*,*" IsVisible="False">
-							<Border x:Name="OldFrame" Grid.Column="0" Grid.ColumnSpan="3" Classes="PictureFrame Old">
-								<DockPanel>
-									<Border x:Name="OldHeader" Classes="PictureHeader Old" DockPanel.Dock="Top">
-										<TextBlock x:Name="OldHeaderText" />
-									</Border>
-									<Panel x:Name="OldPicture"
-										   Classes="Picture"
-										   Margin="6"
-										   PointerPressed="OnOldPicturePressed"
-										   PointerMoved="OnPicturePointerMoved"
-										   PointerExited="OnPicturePointerExited">
-										<Image x:Name="OldImage" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
-										<TextBlock x:Name="NoOldImageText"
-												   Classes="Small"
-												   HorizontalAlignment="Center"
-												   VerticalAlignment="Center"
-												   IsVisible="False" />
-									</Panel>
-								</DockPanel>
-							</Border>
-							<Border x:Name="NewFrame" Grid.Column="4" Grid.ColumnSpan="3" Classes="PictureFrame">
-								<DockPanel>
-									<Border x:Name="NewHeader" Classes="PictureHeader" DockPanel.Dock="Top">
-										<TextBlock x:Name="NewHeaderText" />
-									</Border>
-									<Panel x:Name="NewPicture"
-										   Classes="Picture"
-										   Margin="6"
-										   PointerPressed="OnShownPicturePressed"
-										   PointerMoved="OnPicturePointerMoved"
-										   PointerExited="OnPicturePointerExited">
-										<Image x:Name="NowImage" Stretch="Uniform" />
-										<!-- The oscilloscope live, or a deep capture replayed. -->
-										<local:VirtualScopeView x:Name="ScreenView" IsVisible="False" />
-									</Panel>
-								</DockPanel>
-							</Border>
-						</Grid>
 					</Panel>
 
-					<!-- The screen's dials and readings: on the oscilloscope while live, on the replay while a deep capture is replayed. -->
-					<Grid x:Name="DeepPanel"
+					<!-- ###########################################################################################
+					     EVERY FIELD OF THE BASELINE SHOWN, TO BE CHANGED HERE (owner request, 2026-12-06: "I need to be able to overwrite all
+					     values manually - or at least these fields: Signal name, Expected reading, Machine state, Note, T/DIV (only if capture
+					     is "image") ... Applies to (which should be renamed to "Region")"): the pane's own baseline row, its boxes the pane's
+					     kinds, each into the draft as it is left (ComponentPane.CommitBaselineEdits). A deep capture's settings are its view's,
+					     set by "Set view as baseline" in the virtual oscilloscope - shown, not typed. The pin's fields on the left, how the
+					     oscilloscope was set on the right.
+					     ########################################################################################### -->
+					<Grid x:Name="EditGrid"
+						  x:DataType="local:ComponentPaneBaselineRow"
 						  Grid.Row="6"
-						  Margin="0,0,0,10"
-						  ColumnDefinitions="Auto,14,Auto,14,Auto,20,*"
-						  IsVisible="False">
-						<StackPanel Grid.Column="0" Spacing="2">
-							<TextBlock Classes="Small" Text="Trigger level" HorizontalAlignment="Center" />
-							<local:ScopeDial x:Name="TriggerDial" Width="52" Height="52" HorizontalAlignment="Center" />
-							<TextBlock x:Name="TriggerDialText" FontWeight="Bold" HorizontalAlignment="Center" />
-						</StackPanel>
-						<StackPanel Grid.Column="2" Spacing="2">
-							<TextBlock Classes="Small" Text="T/DIV" HorizontalAlignment="Center" />
-							<local:ScopeDial x:Name="TimeDial" Width="52" Height="52" HorizontalAlignment="Center" />
-							<TextBlock x:Name="TimeDialText" FontWeight="Bold" HorizontalAlignment="Center" />
-						</StackPanel>
-						<StackPanel Grid.Column="4" Spacing="2">
-							<TextBlock Classes="Small" Text="V/DIV" HorizontalAlignment="Center" />
-							<local:ScopeDial x:Name="VoltsDial" Width="52" Height="52" HorizontalAlignment="Center" />
-							<TextBlock x:Name="VoltsDialText" FontWeight="Bold" HorizontalAlignment="Center" />
-						</StackPanel>
-						<StackPanel Grid.Column="6" Spacing="4" VerticalAlignment="Center">
-							<TextBlock x:Name="ReadingText" FontSize="14" FontWeight="Bold" TextWrapping="Wrap" />
-							<TextBlock x:Name="ReadingNumbersText" Classes="Small" />
-							<TextBlock x:Name="ScreenLineText" Classes="Small" IsVisible="False" />
-							<WrapPanel ItemSpacing="6" LineSpacing="6">
-								<Button x:Name="AsCapturedButton" Content="As captured" IsVisible="False" Click="OnAsCapturedClick" />
-								<Button x:Name="PauseReplayButton"
-										Content="Pause"
-										MinWidth="70"
-										HorizontalContentAlignment="Center"
-										IsVisible="False"
-										Click="OnPauseReplayClick" />
-								<Button x:Name="ShowLiveButton" Content="Show live" IsVisible="False" Click="OnShowLiveClick" />
-							</WrapPanel>
+						  Margin="0,0,0,8"
+						  ColumnDefinitions="Auto,12,*,32,Auto,12,*"
+						  RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+						<TextBlock Grid.Row="0" Grid.Column="0" Classes="FieldLabel" Text="Pin" />
+						<TextBlock x:Name="EditPinText" Grid.Row="0" Grid.Column="2" Margin="0,0,0,6" FontWeight="Bold" VerticalAlignment="Center" Text="{Binding Pin}" />
+
+						<TextBlock Grid.Row="1" Grid.Column="0" Classes="FieldLabel" Text="Signal name" />
+						<TextBox x:Name="EditNameBox" Grid.Row="1" Grid.Column="2" Classes="Box" Text="{Binding Name, Mode=TwoWay}" PlaceholderText="PA3, /IRQ, PHI2" />
+
+						<TextBlock Grid.Row="2" Grid.Column="0" Classes="FieldLabel" Text="Expected reading" />
+						<AutoCompleteBox x:Name="EditReadingBox"
+										 Grid.Row="2"
+										 Grid.Column="2"
+										 Classes="Box"
+										 Text="{Binding ExpectedReading, Mode=TwoWay}"
+										 FilterMode="StartsWith"
+										 IsTextCompletionEnabled="False"
+										 HorizontalAlignment="Stretch"
+										 MinimumPrefixLength="1"
+										 PlaceholderText="Pulsing, high, 1 MHz clock" />
+
+						<TextBlock Grid.Row="3" Grid.Column="0" Classes="FieldLabel" Text="Machine state" />
+						<TextBox x:Name="EditMachineStateBox" Grid.Row="3" Grid.Column="2" Classes="Box" Text="{Binding MachineState, Mode=TwoWay}" PlaceholderText="At the READY prompt, running a game" />
+
+						<TextBlock Grid.Row="0" Grid.Column="4" Classes="FieldLabel" Text="T/DIV" />
+						<AutoCompleteBox x:Name="EditTimeDivBox"
+										 Grid.Row="0"
+										 Grid.Column="6"
+										 Classes="Box"
+										 ItemsSource="{x:Static data:ComponentVocabulary.TimeDivisions}"
+										 Text="{Binding TimeDiv, Mode=TwoWay}"
+										 FilterMode="StartsWith"
+										 IsTextCompletionEnabled="False"
+										 HorizontalAlignment="Stretch"
+										 MinimumPrefixLength="0"
+										 PlaceholderText="50us" />
+
+						<TextBlock Grid.Row="1" Grid.Column="4" Classes="FieldLabel" Text="V/DIV" />
+						<AutoCompleteBox x:Name="EditVoltsDivBox"
+										 Grid.Row="1"
+										 Grid.Column="6"
+										 Classes="Box"
+										 ItemsSource="{x:Static data:ComponentVocabulary.VoltDivisions}"
+										 Text="{Binding VoltsDiv, Mode=TwoWay}"
+										 FilterMode="StartsWith"
+										 IsTextCompletionEnabled="False"
+										 HorizontalAlignment="Stretch"
+										 MinimumPrefixLength="0"
+										 PlaceholderText="1V" />
+
+						<TextBlock Grid.Row="2" Grid.Column="4" Classes="FieldLabel" Text="Trigger level" />
+						<TextBox x:Name="EditTriggerLevelBox" Grid.Row="2" Grid.Column="6" Classes="Box" Text="{Binding TriggerLevel, Mode=TwoWay}" PlaceholderText="1.5V" />
+
+						<TextBlock x:Name="EditRegionLabel" Grid.Row="3" Grid.Column="4" Classes="FieldLabel" Text="Region" IsVisible="{Binding ShowsAppliesTo}" />
+						<ComboBox x:Name="EditRegionBox"
+								  Grid.Row="3"
+								  Grid.Column="6"
+								  Classes="Box"
+								  MinWidth="130"
+								  ItemsSource="{Binding AppliesToChoices}"
+								  SelectedItem="{Binding AppliesTo, Mode=TwoWay}"
+								  IsVisible="{Binding ShowsAppliesTo}" />
+
+						<TextBlock Grid.Row="4" Grid.Column="0" Classes="FieldLabel" Text="Note" VerticalAlignment="Top" Margin="0,6,0,6" />
+						<!-- A note with formatting, as the pane's (RichNoteTextBox, the note stored as its markup). -->
+						<local:RichNoteTextBox x:Name="EditNoteBox"
+											   Grid.Row="4"
+											   Grid.Column="2"
+											   Grid.ColumnSpan="5"
+											   Classes="Box"
+											   MinHeight="60"
+											   Markup="{Binding Note, Mode=TwoWay}" />
+
+						<StackPanel Grid.Row="5" Grid.Column="0" Grid.ColumnSpan="7" Spacing="2">
+							<TextBlock x:Name="RecordingSettingsText" Classes="Small" IsVisible="False" />
+							<TextBlock Text="{Binding Problem}" Foreground="{DynamicResource Text_Warning_Fg}" TextWrapping="Wrap" IsVisible="{Binding HasProblem}" />
 						</StackPanel>
 					</Grid>
 
-					<!-- Every field the component info window shows of the baseline: the pin's on the left, how the oscilloscope was
-					     set on the right, the names in a column of their own so the values line up (BaselineCaptureWindow.ShowFacts). -->
-					<Grid x:Name="FactsGrid"
-						  Grid.Row="7"
-						  Margin="0,0,0,8"
-						  ColumnDefinitions="Auto,12,*,32,Auto,12,*"
-						  RowDefinitions="Auto,Auto,Auto,Auto,Auto" />
-
-					<StackPanel Grid.Row="8" Orientation="Horizontal" Margin="0,0,0,8">
+					<StackPanel Grid.Row="7" Orientation="Horizontal" Margin="0,0,0,8">
 						<TextBlock Classes="FieldLabel" Text="Machine state of the new baselines" />
 						<TextBox x:Name="MachineStateBox" PlaceholderText="At the READY prompt, running a game" Width="360" />
 					</StackPanel>
@@ -492,37 +403,54 @@
 			</DockPanel>
 		</Grid>
 
-		<!-- The keys, the component info window's with an oscilloscope connected. -->
-		<Border Grid.Row="2"
-				Padding="16,8"
-				BorderBrush="{DynamicResource Form_Border}"
-				BorderThickness="0,1,0,0">
-			<ItemsControl x:Name="KeysList">
-				<ItemsControl.ItemsPanel>
-					<ItemsPanelTemplate>
-						<WrapPanel ItemSpacing="18" LineSpacing="4" />
-					</ItemsPanelTemplate>
-				</ItemsControl.ItemsPanel>
-				<ItemsControl.ItemTemplate>
-					<DataTemplate x:DataType="local:BaselineCaptureKey">
-						<StackPanel Orientation="Horizontal" Spacing="6">
-							<TextBlock Classes="KeyName" Text="{Binding Keys}" />
-							<TextBlock Text="{Binding What}" FontSize="11" />
-						</StackPanel>
-					</DataTemplate>
-				</ItemsControl.ItemTemplate>
-			</ItemsControl>
-		</Border>
+		<!-- ###########################################################################################
+		     WHAT THE VIRTUAL OSCILLOSCOPE SHOWS, HELD HERE AND NEVER SHOWN HERE (owner request, 2026-12-05: "I do not want this page to be
+		     able to control the oscilloscope"): a deep capture's steps, the picture beside the screen, the screen's strip and picture, and
+		     what is done with a replay - set by this window's code, and said by that window (BaselineRunWindow.Follow).
+		     ########################################################################################### -->
+		<Panel x:Name="ScreenModels" Grid.Row="1" IsVisible="False">
+			<!-- A deep capture's steps - waiting for the trigger, filling, reading. -->
+			<Border x:Name="DeepNotice" IsVisible="False">
+				<StackPanel>
+					<TextBlock x:Name="DeepNoticeText" />
+					<Button x:Name="CancelDeepButton" Content="Cancel capture" IsVisible="False" />
+				</StackPanel>
+			</Border>
+
+			<!-- Beside the screen, the current and active baseline; the screen's strip, and an image capture's picture. -->
+			<Border x:Name="OldFrame">
+				<StackPanel>
+					<TextBlock x:Name="OldHeaderText" />
+					<Image x:Name="OldImage" />
+					<TextBlock x:Name="NewHeaderText" />
+					<Image x:Name="NowImage" />
+				</StackPanel>
+			</Border>
+
+			<!-- Every field the component info window shows of the baseline, as the virtual oscilloscope lists them beside its screen - each
+			     changed value saying what it was (BaselineCaptureWindow.ShowFacts). -->
+			<Grid x:Name="FactsGrid" ColumnDefinitions="Auto,12,*,32,Auto,12,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" />
+
+			<!-- What is done with a replay. -->
+			<StackPanel>
+				<TextBlock x:Name="ReplayHintText" Text="{x:Static osc:VirtualScopeWording.ReplayHint}" IsVisible="False" />
+				<TextBlock x:Name="ScreenLineText" IsVisible="False" />
+				<Button x:Name="SetThumbnailButton" Content="Set view as baseline" IsVisible="False" />
+				<Button x:Name="AsCapturedButton" Content="As captured" IsVisible="False" />
+				<Button x:Name="PauseReplayButton" Content="Pause" IsVisible="False" />
+				<Button x:Name="ShowLiveButton" Content="Show live" IsVisible="False" />
+			</StackPanel>
+		</Panel>
 
 		<!-- "Click to see it larger" following the pointer over a picture - in the window, never a tooltip (a tooltip's own window
 		     under the pointer takes the next click), and taking no click itself. -->
-		<Canvas x:Name="HintLayer" Grid.RowSpan="3" IsHitTestVisible="False">
+		<Canvas x:Name="HintLayer" Grid.RowSpan="2" IsHitTestVisible="False">
 			<Border x:Name="PictureHint" IsVisible="False">
 				<TextBlock x:Name="PictureHintText" FontSize="12" />
 			</Border>
 		</Canvas>
 
 		<!-- Taking the screen and saving it into the draft are waits the contributor watches (BusyOverlay). -->
-		<local:BusyOverlay Grid.RowSpan="3" />
+		<local:BusyOverlay Grid.RowSpan="2" />
 	</Grid>
 </Window>

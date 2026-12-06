@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Handlers.DataHandling;
+using SkiaSharp;
 
 namespace Handlers.Oscilloscope
 {
@@ -34,8 +35,9 @@ namespace Handlers.Oscilloscope
                 ?? (string.IsNullOrWhiteSpace(file) ? null : resolve(file.Trim()));
         }
 
-        // The recording at `path` drawn `width` wide - null, and why logged, for one that cannot be read.
-        public static Bitmap? OfFile(string path, int width)
+        // The recording at `path` drawn `width` wide by the view its baseline's row says ("" as captured) - null, and why logged, for
+        // one that cannot be read.
+        public static Bitmap? OfFile(string path, int width, string? thumbnailView)
         {
             DeepTrace? trace = RecordingTrace.ReadFile(path, out string reason);
 
@@ -45,13 +47,32 @@ namespace Handlers.Oscilloscope
                 return null;
             }
 
-            return RecordingPicture.Of(trace, width);
+            return RecordingPicture.Of(trace, width, thumbnailView);
         }
 
-        public static Bitmap Of(DeepTrace trace, int width)
+        // How wide the picture of a deep capture in a collection is - sharp in a page's large view, and well within CollectionPng's limits.
+        public const int FileWidth = 1200;
+
+        // ###########################################################################################
+        // The recording drawn as a PNG, as a collection keeps one (CollectionPng): opaque, and nothing in it but the picture.
+        // ###########################################################################################
+        public static byte[] PngOf(DeepTrace trace, string? thumbnailView)
+        {
+            PixelSize size = RecordingStill.SizeFor(RecordingPicture.FileWidth);
+            int[] pixels = RecordingStill.Draw(trace, size, thumbnailView);
+
+            using var bitmap = new SKBitmap(new SKImageInfo(size.Width, size.Height, SKColorType.Bgra8888, SKAlphaType.Opaque));
+            Marshal.Copy(pixels, 0, bitmap.GetPixels(), pixels.Length);
+
+            using SKImage image = SKImage.FromBitmap(bitmap);
+            using SKData png = image.Encode(SKEncodedImageFormat.Png, 100);
+            return png.ToArray();
+        }
+
+        public static Bitmap Of(DeepTrace trace, int width, string? thumbnailView)
         {
             PixelSize size = RecordingStill.SizeFor(width);
-            int[] pixels = RecordingStill.Draw(trace, size);
+            int[] pixels = RecordingStill.Draw(trace, size, thumbnailView);
             var picture = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
 
             using (ILockedFramebuffer frame = picture.Lock())

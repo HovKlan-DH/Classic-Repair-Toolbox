@@ -239,14 +239,43 @@ public sealed class TabDraftsEntriesTests : IDisposable
     }
 
     // ###########################################################################################
-    // CAPTURES NOT YET ACCEPTED HOLD THE PANE ON THEIR COMPONENT - ONLY WHERE IT WOULD BE LEFT (code reviews, 2026-11-22): another
-    // component picked is refused, the capture window asking, and the pick follows the pane back; "Edit component" on the very
-    // component shown replaces nothing and goes ahead unasked (it was refused, and the edit dropped); and a refused "Open" of another
-    // - a problem's, or "Board: Regions"' - leaves the pick on the component shown, so the page clicked once the captures are dealt
-    // with is that component's (it opened the other).
+    // "Capture new baseline" on a popup (owner request, 2026-12-06) opens the component on its "Oscilloscope baseline" page, whichever
+    // page the pane was on, and "Capture from oscilloscope pin-by-pin" on it - here with no baseline shown, so nothing is captured.
     // ###########################################################################################
     [Fact]
-    public async Task Captures_waiting_hold_the_pane_on_their_component_but_never_against_editing_it()
+    public async Task Capture_new_baseline_opens_the_component_on_its_baselines_with_the_capture_window()
+    {
+        WriteDraft();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (TabDrafts tab, _) = Tab();
+            var scope = new FakeBaselineScope();
+            tab.UseScope(scope, connected: true);
+
+            await tab.ShowEntryAsync(ContributeEntry.ComponentPinout);
+            tab.PickComponentForTests("U8");
+            await Until(() => tab.IsComponentOpen, "The component never opened.");
+
+            await tab.CaptureBaselineAsync("U8", null);
+
+            ComponentPane pane = tab.ComponentPaneForTests;
+            Assert.Equal(("U8", ComponentPage.Baselines), (pane.Label, pane.Page));
+            Assert.NotNull(pane.CaptureWindowForTests);
+            Assert.Equal(0, scope.Captures);
+
+            pane.CaptureWindowForTests!.LetGo();
+        });
+    }
+
+    // ###########################################################################################
+    // A CAPTURE HOLDS THE PANE ON NOTHING (owner request, 2026-12-06: every capture is the pin's baseline in the draft at once -
+    // captures waiting to be accepted held the pane on their component until then, code reviews 2026-11-22): "Edit component" on the
+    // very component shown replaces nothing and keeps the window; another component picked opens at once, the window closing and the
+    // capture staying in the draft.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_capture_holds_the_pane_on_nothing_and_another_component_closes_the_window()
     {
         WriteDraft();
 
@@ -258,32 +287,33 @@ public sealed class TabDraftsEntriesTests : IDisposable
             tab.PickComponentForTests("U8");
             await Until(() => tab.IsComponentOpen, "The component never opened.");
 
-            BaselineCaptureWindow window = tab.ComponentPaneForTests.OpenBaselineCaptureWindow()!;
-            await window.CaptureCurrentAsync();
-            Assert.True(window.TargetsForTests[0].IsWaiting);
+            ComponentPane pane = tab.ComponentPaneForTests;
+            BaselineCaptureWindow window = pane.OpenBaselineCaptureWindow()!;
+            window.GoTo(0, setScope: true);
+            Assert.True(await window.CaptureCurrentAsync());
+            Assert.True(window.TargetsForTests[0].IsCaptured);
 
-            // "Edit component" on U8's own popup: no question, on "Basics".
-            await tab.EditComponentAsync("U8");
-            Assert.False(window.IsAskingAboutWaitingForTests);
-            Assert.Equal(("U8", ComponentPage.Basics), (tab.ComponentPaneForTests.Label, tab.ComponentPaneForTests.Page));
-
-            // Another component picked: refused, the window asking, the pick back on U8.
-            tab.PickComponentForTests("U1");
-            await Until(() => window.IsAskingAboutWaitingForTests && (list.SelectedItem as ComponentListItem)?.BoardLabel == "U8", "The pick never went back to U8.");
-            Assert.Equal("U8", tab.ComponentPaneForTests.Label);
-
-            // A refused "Open" of U1: the pick stays U8.
-            window.GetControl<Button>("KeepCapturingButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await tab.OpenComponentInRegionAsync("U1", "PAL");
-            Assert.True(window.IsAskingAboutWaitingForTests);
-            Assert.Equal("U8", (list.SelectedItem as ComponentListItem)?.BoardLabel);
-
-            // Discarded, a page clicked is U8's.
+            string pin = window.TargetsForTests[0].Step.PinText;
+            string captured = pane.BaselinesForTests.Single(row => row.Committed.Pin == pin).Committed.File;
+            Assert.StartsWith($"Scope baseline/U8_{pin}_", captured, StringComparison.Ordinal);
             await window.ImagesReadForTests;
-            window.GetControl<Button>("DiscardAndCloseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await tab.ShowEntryAsync(ContributeEntry.ComponentPinout);
-            await Until(() => tab.ComponentPaneForTests.Page == ComponentPage.Pinout, "The page never opened.");
-            Assert.Equal("U8", tab.ComponentPaneForTests.Label);
+
+            // "Edit component" on U8's own popup: the window stays, the pane on "Basics".
+            await tab.EditComponentAsync("U8");
+            Assert.Same(window, pane.CaptureWindowForTests);
+            Assert.Equal(("U8", ComponentPage.Basics), (pane.Label, pane.Page));
+
+            // Another component picked: it opens, the window closed.
+            tab.PickComponentForTests("U1");
+            await Until(() => pane.Label == "U1", "U1 never opened.");
+            Assert.Null(pane.CaptureWindowForTests);
+            Assert.False(window.IsVisible);
+            Assert.Equal("U1", (list.SelectedItem as ComponentListItem)?.BoardLabel);
+
+            // Back on U8, the capture is its baseline.
+            tab.PickComponentForTests("U8");
+            await Until(() => pane.Label == "U8", "U8 never opened again.");
+            Assert.Contains(pane.BaselinesForTests, row => row.Committed.File == captured);
         });
     }
 

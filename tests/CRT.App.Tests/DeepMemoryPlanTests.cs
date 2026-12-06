@@ -35,4 +35,28 @@ public sealed class DeepMemoryPlanTests
             [(1L, 250_000L), (250_001L, 250_000L), (500_001L, 100_000L)],
             DeepMemoryPlan.Blocks(1, 600_000, 250_000));
     }
+
+    // In an automatic run the points round the trigger come first, then what is before them and what is after - every point once.
+    [Theory]
+    [InlineData("0,2,600000,1,1e-09,-3e-04,0,4e-02,-76,127", 275_001L)]
+    [InlineData("0,2,600000,1,1e-09,0,0,4e-02,-76,127", 1L)]
+    [InlineData("0,2,600000,1,1e-09,-6e-04,0,4e-02,-76,127", 550_001L)]
+    public void The_points_round_the_trigger_are_read_first(string preamble, long first)
+    {
+        WaveformPreamble memory = WaveformPreamble.TryParse(preamble)!;
+
+        List<(long Start, long Count)> blocks = [.. DeepMemoryPlan.BlocksFromTheTrigger(memory, 1, 600_000, 250_000, 50_000)];
+
+        Assert.Equal((first, 50_000L), blocks[0]);
+        Assert.All(blocks, block => Assert.InRange(block.Count, 1, 250_000));
+        Assert.Equal(600_000, blocks.Sum(block => block.Count));
+        Assert.Equal(
+            Enumerable.Range(1, 600_000).Select(point => (long)point),
+            blocks.SelectMany(block => Enumerable.Range(0, (int)block.Count).Select(i => block.Start + i)).Order());
+    }
+
+    // A memory no longer than that is one block.
+    [Fact]
+    public void A_memory_shorter_than_the_first_points_is_one_block() =>
+        Assert.Equal([(1L, 14_000L)], DeepMemoryPlan.BlocksFromTheTrigger(WaveformPreamble.TryParse("0,2,14000,1,1e-09,-7e-06,0,4e-02,-76,127")!, 1, 14_000, 250_000, 50_000));
 }

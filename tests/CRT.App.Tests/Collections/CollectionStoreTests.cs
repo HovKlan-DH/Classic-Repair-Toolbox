@@ -69,7 +69,7 @@ public sealed class CollectionStoreTests : IDisposable
         Assert.Equal(ShaOf(png), kept.Sha256);
         Assert.Equal("U7", kept.ComponentLabel);
         Assert.Equal(png, File.ReadAllBytes(this.thisStore.CapturePath(made.LocalId, ShaOf(png))));
-        Assert.Equal(png, this.thisStore.ReadCapture(made.LocalId, ShaOf(png)));
+        Assert.Equal(png, this.thisStore.ReadFile(made.LocalId, ShaOf(png)));
         Assert.Single(once.Collection!.Captures);
 
         // The second is said to be in already - the popup offers no "Take out" for it, which would take the first out (code
@@ -106,7 +106,7 @@ public sealed class CollectionStoreTests : IDisposable
 
         Assert.Empty(changed.Captures);
         Assert.False(File.Exists(this.thisStore.CapturePath(made.LocalId, ShaOf(png))));
-        Assert.Null(this.thisStore.ReadCapture(made.LocalId, ShaOf(png)));
+        Assert.Null(this.thisStore.ReadFile(made.LocalId, ShaOf(png)));
     }
 
     [Fact]
@@ -306,5 +306,96 @@ public sealed class CollectionStoreTests : IDisposable
         Assert.Equal(CaptureAddedKind.Added, added.Kind);
         Assert.Null(Assert.Single(added.Collection!.Captures).PinoutSha256);
         Assert.Single(Directory.GetFiles(Path.GetDirectoryName(this.thisStore.CapturePath(made.LocalId, ShaOf(CRT.Data.Tests.TestPng.Rgb(16, 10))))!, "*.png"));
+    }
+
+    // A deep capture (owner request, 2026-12-03) keeps its recording beside its picture, and it goes with it.
+    [Fact]
+    public void A_deep_capture_keeps_its_recording_beside_its_picture_and_it_goes_with_it()
+    {
+        LocalCollection made = this.thisStore.Create("Commodore 64", "250407", null, "U7", Now)!;
+        byte[] png = CRT.Data.Tests.TestPng.Rgb(16, 10);
+        byte[] recording = CRT.Data.Tests.TestRecording.Of();
+
+        CaptureAdded added = this.thisStore.AddCapture(made.LocalId, png, Capture(), pinout: null, recording);
+
+        LocalCapture kept = Assert.Single(added.Collection!.Captures);
+        Assert.True(kept.IsDeep);
+        Assert.Equal((ShaOf(png), ShaOf(recording)), (kept.Sha256, kept.RecordingSha256));
+        Assert.Equal(recording, File.ReadAllBytes(this.thisStore.RecordingPath(made.LocalId, ShaOf(recording))));
+
+        // Asked for by its checksum, as a picture is - what "Share" sends.
+        Assert.Equal(recording, this.thisStore.ReadFile(made.LocalId, ShaOf(recording)));
+        Assert.Null(this.thisStore.ReadFile(made.LocalId, new string('0', 64)));
+        Assert.Null(this.thisStore.ReadFile("..", ShaOf(recording)));
+
+        this.thisStore.RemoveCapture(made.LocalId, ShaOf(png));
+        Assert.False(File.Exists(this.thisStore.RecordingPath(made.LocalId, ShaOf(recording))));
+    }
+
+    // One the server would refuse is said as it is captured, and nothing of it is kept.
+    [Fact]
+    public void A_recording_the_server_would_refuse_is_not_kept()
+    {
+        LocalCollection made = this.thisStore.Create("Commodore 64", "250407", null, "U7", Now)!;
+
+        CaptureAdded added = this.thisStore.AddCapture(made.LocalId, CRT.Data.Tests.TestPng.Rgb(16, 10), Capture(), pinout: null, recording: [1, 2, 3]);
+
+        Assert.Equal((CaptureAddedKind.Refused, Handlers.DataHandling.CollectionRecording.NotARecording), (added.Kind, added.Problem));
+        Assert.Equal([CollectionStore.FileName], Directory.GetFiles(Path.Combine(this.thisWorkspace.Root, made.LocalId)).Select(Path.GetFileName));
+    }
+
+    // "Set view as thumbnail": another picture of the very recording, in the place of the one before.
+    [Fact]
+    public void A_picture_drawn_anew_takes_the_place_of_the_one_before()
+    {
+        LocalCollection made = this.thisStore.Create("Commodore 64", "250407", null, "U7", Now)!;
+        byte[] before = CRT.Data.Tests.TestPng.Rgb(16, 10, seed: 1);
+        byte[] other = CRT.Data.Tests.TestPng.Rgb(16, 10, seed: 2);
+        byte[] anew = CRT.Data.Tests.TestPng.Rgb(16, 10, seed: 3);
+
+        this.thisStore.AddCapture(made.LocalId, before, Capture(), pinout: null, CRT.Data.Tests.TestRecording.Of());
+        this.thisStore.AddCapture(made.LocalId, other, Capture("U8", "3"));
+
+        LocalCollection after = this.thisStore.ReplacePicture(
+            made.LocalId, ShaOf(before), anew, capture => capture with { RecordingView = "a view", TimePerDivision = "1us" })!;
+
+        Assert.Equal([ShaOf(anew), ShaOf(other)], after.Captures.Select(capture => capture.Sha256));
+        Assert.Equal(("a view", "1us", true), (after.Captures[0].RecordingView, after.Captures[0].TimePerDivision, after.Captures[0].IsDeep));
+        Assert.Equal(anew, this.thisStore.ReadFile(made.LocalId, ShaOf(anew)));
+        Assert.Null(this.thisStore.ReadFile(made.LocalId, ShaOf(before)));
+
+        // It has no page, so there is nothing to remember of one.
+        Assert.Null(after.Captures[0].PictureOnPage);
+
+        // No such capture, no picture, or the picture of another capture: nothing changes.
+        Assert.Null(this.thisStore.ReplacePicture(made.LocalId, ShaOf(before), anew, capture => capture));
+        Assert.Null(this.thisStore.ReplacePicture(made.LocalId, ShaOf(anew), [1, 2, 3], capture => capture));
+        Assert.Null(this.thisStore.ReplacePicture(made.LocalId, ShaOf(anew), other, capture => capture));
+        Assert.Equal(anew, this.thisStore.ReadFile(made.LocalId, ShaOf(anew)));
+    }
+
+    // ###########################################################################################
+    // A shared page goes on showing the picture it was shared with until the next share, so that one is remembered - "Delete image" takes
+    // it off the page - and forgotten once a share shows the new one, or the picture is back as it was.
+    // ###########################################################################################
+    [Fact]
+    public void The_picture_a_shared_page_shows_is_remembered_until_the_next_share()
+    {
+        LocalCollection made = this.thisStore.Create("Commodore 64", "250407", null, "U7", Now)!;
+        byte[] shared = CRT.Data.Tests.TestPng.Rgb(16, 10, seed: 1);
+        byte[] second = CRT.Data.Tests.TestPng.Rgb(16, 10, seed: 2);
+        byte[] third = CRT.Data.Tests.TestPng.Rgb(16, 10, seed: 3);
+
+        this.thisStore.AddCapture(made.LocalId, shared, Capture(), pinout: null, CRT.Data.Tests.TestRecording.Of());
+        this.thisStore.Update(made.LocalId, current => current with { ServerId = "k7mq3x9vbn2p", OwnerKey = new string('c', 64) }, out _);
+
+        this.thisStore.ReplacePicture(made.LocalId, ShaOf(shared), second, capture => capture);
+        LocalCollection twice = this.thisStore.ReplacePicture(made.LocalId, ShaOf(second), third, capture => capture)!;
+
+        Assert.Equal(ShaOf(shared), twice.Captures[0].PictureOnPage);
+        Assert.Null(twice.WithPicturesOnPage().Captures[0].PictureOnPage);
+
+        LocalCollection back = this.thisStore.ReplacePicture(made.LocalId, ShaOf(third), shared, capture => capture)!;
+        Assert.Equal((ShaOf(shared), null), (back.Captures[0].Sha256, back.Captures[0].PictureOnPage));
     }
 }

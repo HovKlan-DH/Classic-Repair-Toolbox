@@ -208,6 +208,9 @@ namespace Handlers.DataHandling
 
         // The format "Copy link" writes a collection's link in, by name (CollectionLinkFormats; owner decision, 2026-11-28).
         [JsonPropertyName("collectionLinkFormat")] public string CollectionLinkFormat { get; set; } = "BbCode";
+
+        // Whether a capture into a collection is the oscilloscope's memory, not its screen (owner request, 2026-12-03).
+        [JsonPropertyName("collectionDeepCapture")] public bool CollectionDeepCapture { get; set; } = false;
         [JsonPropertyName("theme")] public string ThemeVariant { get; set; } = "Light";
         [JsonPropertyName("hasWindowPlacement")] public bool HasWindowPlacement { get; set; } = false;
         [JsonPropertyName("windowState")] public string WindowState { get; set; } = "Normal";
@@ -235,6 +238,19 @@ namespace Handlers.DataHandling
         [JsonPropertyName("baselineCaptureWindowHeight")] public double BaselineCaptureWindowHeight { get; set; } = 820.0;
         [JsonPropertyName("baselineCaptureWindowX")] public int BaselineCaptureWindowX { get; set; } = 0;
         [JsonPropertyName("baselineCaptureWindowY")] public int BaselineCaptureWindowY { get; set; } = 0;
+        // Its automatic run's own window (owner request, 2026-12-02).
+        [JsonPropertyName("hasBaselineRunWindowLayout")] public bool HasBaselineRunWindowLayout { get; set; } = false;
+        [JsonPropertyName("baselineRunWindowState")] public string BaselineRunWindowState { get; set; } = "Normal";
+        [JsonPropertyName("baselineRunWindowWidth")] public double BaselineRunWindowWidth { get; set; } = 1440.0;
+        [JsonPropertyName("baselineRunWindowHeight")] public double BaselineRunWindowHeight { get; set; } = 900.0;
+        [JsonPropertyName("baselineRunWindowX")] public int BaselineRunWindowX { get; set; } = 0;
+        [JsonPropertyName("baselineRunWindowY")] public int BaselineRunWindowY { get; set; } = 0;
+        [JsonPropertyName("hasCollectionReplayWindowLayout")] public bool HasCollectionReplayWindowLayout { get; set; } = false;
+        [JsonPropertyName("collectionReplayWindowState")] public string CollectionReplayWindowState { get; set; } = "Normal";
+        [JsonPropertyName("collectionReplayWindowWidth")] public double CollectionReplayWindowWidth { get; set; } = 1200.0;
+        [JsonPropertyName("collectionReplayWindowHeight")] public double CollectionReplayWindowHeight { get; set; } = 800.0;
+        [JsonPropertyName("collectionReplayWindowX")] public int CollectionReplayWindowX { get; set; } = 0;
+        [JsonPropertyName("collectionReplayWindowY")] public int CollectionReplayWindowY { get; set; } = 0;
         // A collection's window, one place for all (owner request, 2026-11-28: "do save its size and position, so it will open same
         // size and place the next time the user opens it").
         [JsonPropertyName("hasCollectionWindowLayout")] public bool HasCollectionWindowLayout { get; set; } = false;
@@ -306,6 +322,11 @@ namespace Handlers.DataHandling
         // this model"), by "<vendor>\n<series or model>" lower-cased - the date as yyyy-MM-dd. Only
         // shown in the model editor; the outcome comes by mail.
         [JsonPropertyName("oscilloscopeModelsSent")] public Dictionary<string, string> OscilloscopeModelsSent { get; set; } = new();
+
+        // "Test deep capture" passed on each oscilloscope model, by "<vendor>\n<series or model>" lower-cased - what it measured and
+        // the model's values as tested (Handlers.Oscilloscope.DeepCaptureTestPass; owner request, 2026-12-05: "mandatory to pass,
+        // before "Deep capture" can be run"). A model not here has never passed it on this computer.
+        [JsonPropertyName("deepCaptureTestsPassed")] public Dictionary<string, Handlers.Oscilloscope.DeepCaptureTestPass> DeepCaptureTestsPassed { get; set; } = new();
         [JsonPropertyName("schematicsNetConnectionsPanelExpanded")] public bool SchematicsNetConnectionsPanelExpanded { get; set; } = true;
         [JsonPropertyName("schematicsShowTracesOnComponentSelect")] public bool SchematicsShowTracesOnComponentSelect { get; set; } = true;
         [JsonPropertyName("blinkSelected")] public bool BlinkSelected { get; set; } = false;
@@ -328,6 +349,8 @@ namespace Handlers.DataHandling
         [JsonPropertyName("oscilloscopeHost")] public string OscilloscopeHost { get; set; } = "192.168.0.100";
         [JsonPropertyName("oscilloscopePort")] public int OscilloscopePort { get; set; } = 5025;
         [JsonPropertyName("oscilloscopeAutoConnect")] public bool OscilloscopeAutoConnect { get; set; } = false;
+        // "Numpad controls oscilloscope" in the component info window - gone from CRT on 2026-12-06 (owner request: only the virtual
+        // oscilloscope sets the oscilloscope), but the stored name stays and is written as found: CRT 3.x reads the same file and goes by it.
         [JsonPropertyName("componentInfoKeyboardHandling")] public string ComponentInfoKeyboardHandling { get; set; } = "Control oscilloscope";
         [JsonPropertyName("oscilloscopeImageFolder")] public string OscilloscopeImageFolder { get; set; } = string.Empty;
         [JsonPropertyName("oscilloscopeSyncEnabled")] public bool? ComponentInfoOscilloscopeSyncEnabled { get; set; }
@@ -640,17 +663,6 @@ namespace Handlers.DataHandling
             }
         }
 
-        public static string ComponentInfoKeyboardHandling
-        {
-            get => _data.ComponentInfoKeyboardHandling;
-            set
-            {
-                _data.ComponentInfoKeyboardHandling = value;
-                Logger.Info($"Setting changed: [ComponentInfoKeyboardHandling] [{value}]");
-                Save();
-            }
-        }     
-
         public static bool SchematicsLabelsPanelExpanded
         {
             get => _data.SchematicsLabelsPanelExpanded;
@@ -747,6 +759,38 @@ namespace Handlers.DataHandling
 
         private static string ScopeModelKey(string vendor, string seriesOrModel) =>
             $"{vendor.Trim()}\n{seriesOrModel.Trim()}".ToLowerInvariant();
+
+        // ###########################################################################################
+        // "Test deep capture" passed on the oscilloscope model `vendor` + `seriesOrModel` - null when it never has here (see
+        // DeepCaptureTestsPassed above). Kept, it holds whatever the model's values are now: DeepCaptureTestPass.MeasuredFor says
+        // whether it still counts.
+        // ###########################################################################################
+        public static Handlers.Oscilloscope.DeepCaptureTestPass? DeepCaptureTestPassed(string vendor, string seriesOrModel) =>
+            (_data.DeepCaptureTestsPassed ??= new()).TryGetValue(UserSettings.ScopeModelKey(vendor, seriesOrModel), out Handlers.Oscilloscope.DeepCaptureTestPass? pass)
+                ? pass
+                : null;
+
+        public static void SetDeepCaptureTestPassed(string vendor, string seriesOrModel, Handlers.Oscilloscope.DeepCaptureTestPass pass)
+        {
+            (_data.DeepCaptureTestsPassed ??= new())[UserSettings.ScopeModelKey(vendor, seriesOrModel)] = pass;
+            Logger.Info($"Setting changed: [DeepCaptureTestsPassed] [{vendor.Trim()} {seriesOrModel.Trim()}] [{pass.ScreenDivisions} divisions, {pass.ReadBytesPerSecond:0} B/s]");
+            Save();
+        }
+
+        // A model renamed takes its pass along - its values are what it was tested with, whatever it is called.
+        public static void MoveDeepCaptureTestPassed(string fromVendor, string fromSeriesOrModel, string toVendor, string toSeriesOrModel)
+        {
+            Dictionary<string, Handlers.Oscilloscope.DeepCaptureTestPass> passed = _data.DeepCaptureTestsPassed ??= new();
+            string from = UserSettings.ScopeModelKey(fromVendor, fromSeriesOrModel);
+            string to = UserSettings.ScopeModelKey(toVendor, toSeriesOrModel);
+
+            if (from == to || !passed.Remove(from, out Handlers.Oscilloscope.DeepCaptureTestPass? pass))
+                return;
+
+            passed[to] = pass;
+            Logger.Info($"Setting changed: [DeepCaptureTestsPassed] [{fromVendor.Trim()} {fromSeriesOrModel.Trim()}] moved to [{toVendor.Trim()} {toSeriesOrModel.Trim()}]");
+            Save();
+        }
 
         public static bool BlinkSelected
         {
@@ -1652,6 +1696,31 @@ namespace Handlers.DataHandling
             Save();
         }
 
+        // Its automatic run's own window, as it (BaselineRunWindow).
+        public static WindowPlace? BaselineRunWindowPlace =>
+            _data.HasBaselineRunWindowLayout
+                ? new WindowPlace(
+                    _data.BaselineRunWindowState,
+                    _data.BaselineRunWindowWidth,
+                    _data.BaselineRunWindowHeight,
+                    _data.BaselineRunWindowX,
+                    _data.BaselineRunWindowY)
+                : null;
+
+        public static void SaveBaselineRunWindowPlace(WindowPlace place)
+        {
+            ArgumentNullException.ThrowIfNull(place);
+
+            _data.HasBaselineRunWindowLayout = true;
+            _data.BaselineRunWindowState = place.State;
+            _data.BaselineRunWindowWidth = place.Width;
+            _data.BaselineRunWindowHeight = place.Height;
+            _data.BaselineRunWindowX = place.X;
+            _data.BaselineRunWindowY = place.Y;
+            Logger.Info($"Setting changed: [BaselineRunWindowLayout] [{place.State}] [{place.Width:F0}x{place.Height:F0}] [Position: {place.X},{place.Y}]");
+            Save();
+        }
+
         // ###########################################################################################
         // A collection's window - its state and its Normal size and position, null while never saved (CollectionWindow, handed in by
         // Main.CollectionWindowHost, so a test's window touches no settings).
@@ -1681,6 +1750,48 @@ namespace Handlers.DataHandling
 
             _data.CollectionLinkFormat = name;
             Logger.Info($"Setting changed: [CollectionLinkFormat] [{name}]");
+            Save();
+        }
+
+        // ###########################################################################################
+        // What "Capture as" captures into a collection - the oscilloscope's memory, or its screen - in the virtual oscilloscope
+        // "Capture into collection" opens (CollectionCaptureHost.CaptureDeep; the component info window's own "Capture as" until
+        // 2026-12-06).
+        // ###########################################################################################
+        public static bool CollectionDeepCapture => _data.CollectionDeepCapture;
+
+        public static void SetCollectionDeepCapture(bool deep)
+        {
+            if (_data.CollectionDeepCapture == deep)
+                return;
+
+            _data.CollectionDeepCapture = deep;
+            Logger.Info($"Setting changed: [CollectionDeepCapture] [{deep}]");
+            Save();
+        }
+
+        // The window a collection's deep capture is replayed in, as a collection's own.
+        public static WindowPlace? CollectionReplayWindowPlace =>
+            _data.HasCollectionReplayWindowLayout
+                ? new WindowPlace(
+                    _data.CollectionReplayWindowState,
+                    _data.CollectionReplayWindowWidth,
+                    _data.CollectionReplayWindowHeight,
+                    _data.CollectionReplayWindowX,
+                    _data.CollectionReplayWindowY)
+                : null;
+
+        public static void SaveCollectionReplayWindowPlace(WindowPlace place)
+        {
+            ArgumentNullException.ThrowIfNull(place);
+
+            _data.HasCollectionReplayWindowLayout = true;
+            _data.CollectionReplayWindowState = place.State;
+            _data.CollectionReplayWindowWidth = place.Width;
+            _data.CollectionReplayWindowHeight = place.Height;
+            _data.CollectionReplayWindowX = place.X;
+            _data.CollectionReplayWindowY = place.Y;
+            Logger.Info($"Setting changed: [CollectionReplayWindowLayout] [{place.State}] [{place.Width:F0}x{place.Height:F0}] [Position: {place.X},{place.Y}]");
             Save();
         }
 
@@ -2078,9 +2189,11 @@ namespace Handlers.DataHandling
                 Logger.Info($"        [DetachPinoutInComponentPopup] [{DetachPinoutInComponentPopup}]");
                 Logger.Info($"        [PinoutWindowPlace] [Position: {_data.PinoutWindowX},{_data.PinoutWindowY}]");
                 Logger.Info($"        [BaselineCaptureWindowLayout] [{_data.BaselineCaptureWindowState}] [{_data.BaselineCaptureWindowWidth:F0}x{_data.BaselineCaptureWindowHeight:F0}] [Position: {_data.BaselineCaptureWindowX},{_data.BaselineCaptureWindowY}]");
+                Logger.Info($"        [CollectionDeepCapture] [{_data.CollectionDeepCapture}]");
+                Logger.Info($"        [CollectionReplayWindowLayout] [{_data.CollectionReplayWindowState}] [{_data.CollectionReplayWindowWidth:F0}x{_data.CollectionReplayWindowHeight:F0}] [Position: {_data.CollectionReplayWindowX},{_data.CollectionReplayWindowY}]");
+                Logger.Info($"        [BaselineRunWindowLayout] [{_data.BaselineRunWindowState}] [{_data.BaselineRunWindowWidth:F0}x{_data.BaselineRunWindowHeight:F0}] [Position: {_data.BaselineRunWindowX},{_data.BaselineRunWindowY}]");
                 Logger.Info($"        [CollectionWindowLayout] [{_data.CollectionWindowState}] [{_data.CollectionWindowWidth:F0}x{_data.CollectionWindowHeight:F0}] [Position: {_data.CollectionWindowX},{_data.CollectionWindowY}]");
                 Logger.Info($"        [SchematicsThumbnailsWindowLayout] [{_data.SchematicsThumbnailsWindowState}] [{_data.SchematicsThumbnailsWindowWidth:F0}x{_data.SchematicsThumbnailsWindowHeight:F0}] [Position: {_data.SchematicsThumbnailsWindowX},{_data.SchematicsThumbnailsWindowY}]");
-                Logger.Info($"        [ComponentInfoKeyboardHandling] [{ComponentInfoKeyboardHandling}]");
                 Logger.Info($"        [ComponentInfoScrollAction] [{ComponentInfoScrollAction}]");
                 Logger.Info($"        [ContactEmail] [{(string.IsNullOrWhiteSpace(ContactEmail) ? "empty" : "set")}]");
                 Logger.Info($"        [InteractiveCadTraceHoverMode] [{InteractiveCadTraceHoverMode}]");

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
+using Handlers.DataHandling;
 
 namespace Handlers.Oscilloscope
 {
@@ -18,7 +19,8 @@ namespace Handlers.Oscilloscope
     // reading pauses between readings (BaselineCaptureWindow), and a frame with the points of the one before is no new
     // trace (HasSamePointsAs).
     //
-    // Rigol's commands only (DS1000Z, DS2000A and their MSO kin), and CHANNEL 1 ONLY (owner decision, 2026-11-30: "Do not use
+    // EVERY COMMAND IS THE MODEL'S (ScopeCommands; owner request, 2026-12-04: "do not use any builtin commands") - the answers read as
+    // Rigol's DS1000Z, DS2000A and their MSO kin give them - and CHANNEL 1 ONLY (owner decision, 2026-11-30: "Do not use
     // channel 2 - I do not use that ... And CRT does not for now need to support that") - nothing is asked of another
     // channel: the DS2202A, its channel 2 switched off, answered 0 V/div for its scale, and its network port hung on that
     // value sent back. Only the waveform reader is set - its points of the screen, a byte each - and PrepareAsync hands
@@ -30,12 +32,29 @@ namespace Handlers.Oscilloscope
         public const int Channels = 1;
 
         private readonly IScopeClient thisScope;
+        private readonly ScopeCommands thisCommands;
+        private readonly ScopeCounter? thisCounter;
+        private readonly int thisDivisionsDown;
         private VirtualScopeSettings? thisSettings;
 
-        // The channel the waveform reader reads now, 0 while not known - switched only when another is read.
-        private int thisSourceChannel;
+        // Whether the waveform reader reads channel 1 now - set only once.
+        private bool thisReadsChannel1;
 
-        public VirtualScopeReader(IScopeClient scope) => this.thisScope = scope;
+        // `commands` the model's, `counter` its own frequency counter, asked with the settings - null not asked - and `divisionsDown` those
+        // down its screen.
+        public VirtualScopeReader(
+            IScopeClient scope,
+            ScopeCommands commands,
+            ScopeCounter? counter = null,
+            int divisionsDown = Geometry.VirtualScopeGeometry.VerticalDivisions)
+        {
+            ArgumentNullException.ThrowIfNull(commands);
+
+            this.thisScope = scope;
+            this.thisCommands = commands;
+            this.thisCounter = counter;
+            this.thisDivisionsDown = divisionsDown;
+        }
 
         // The settings last read, null before the first reading.
         public VirtualScopeSettings? Settings => this.thisSettings;
@@ -45,21 +64,76 @@ namespace Handlers.Oscilloscope
         // reading while a capture waits for the probe (ProbeTouch).
         // ###########################################################################################
         public Task<string> ReadTriggerStatusAsync(CancellationToken cancellationToken) =>
-            this.Ask(":TRIGger:STATus?", cancellationToken);
+            this.Ask(ScopeCommand.QueryActiveTrigger, cancellationToken);
 
         // ###########################################################################################
-        // Sets the waveform reader to the screen's points, a byte each, and returns the commands that put it back.
+        // Channel 1's 0 V moved `steps` up (down, less than 0), as ZeroPosition goes (owner request, 2026-12-02). Nothing is sent where the
+        // scale it answers is none - a channel switched off says 0 V a division, and a value worked out from that hung a DS2202A's
+        // network port - nor by a model without "Set channel 1 offset". Whether it was sent.
         // ###########################################################################################
-        public async Task<IReadOnlyList<string>> PrepareAsync(CancellationToken cancellationToken)
+        public async Task<bool> MoveZeroAsync(int steps, CancellationToken cancellationToken)
         {
-            string source = await this.thisScope.QueryLineAsync(":WAVeform:SOURce?", cancellationToken);
-            string mode = await this.thisScope.QueryLineAsync(":WAVeform:MODE?", cancellationToken);
-            string format = await this.thisScope.QueryLineAsync(":WAVeform:FORMat?", cancellationToken);
+            if (!this.thisCommands.Has(ScopeCommand.SetChannelOffset))
+            {
+                return false;
+            }
 
-            await this.thisScope.SendAsync(":WAVeform:MODE NORMal", cancellationToken);
-            await this.thisScope.SendAsync(":WAVeform:FORMat BYTE", cancellationToken);
+            double scale = VirtualScopeReader.Number(await this.Ask(ScopeCommand.QueryVoltsDiv, cancellationToken), "volts per division");
+            double offset = VirtualScopeReader.Number(await this.Ask(ScopeCommand.QueryChannelOffset, cancellationToken), "channel offset");
 
-            return [":WAVeform:SOURce " + source, ":WAVeform:MODE " + mode, ":WAVeform:FORMat " + format];
+            if (scale <= 0)
+            {
+                return false;
+            }
+
+            string moved = ZeroPosition.Moved(offset, scale, steps).ToString("0.######", CultureInfo.InvariantCulture);
+
+            await this.SendAllAsync(ScopeFormatting.FillText(this.thisCommands[ScopeCommand.SetChannelOffset], moved), cancellationToken);
+            return true;
+        }
+
+        // ###########################################################################################
+        // Channel 1's 0 V set to `volts` from the middle, as far as it may go (ZeroPosition.Within) - as an automatic run starts (owner
+        // request, 2026-12-04). Nothing sent for a channel with no scale, as for a step. Whether it was sent.
+        // ###########################################################################################
+        public async Task<bool> SetZeroAsync(double volts, CancellationToken cancellationToken)
+        {
+            if (!this.thisCommands.Has(ScopeCommand.SetChannelOffset))
+            {
+                return false;
+            }
+
+            double scale = VirtualScopeReader.Number(await this.Ask(ScopeCommand.QueryVoltsDiv, cancellationToken), "volts per division");
+
+            if (ZeroPosition.Within(volts, scale) is not double within)
+            {
+                return false;
+            }
+
+            await this.SendAllAsync(
+                ScopeFormatting.FillText(this.thisCommands[ScopeCommand.SetChannelOffset], within.ToString("0.######", CultureInfo.InvariantCulture)),
+                cancellationToken);
+            return true;
+        }
+
+        // ###########################################################################################
+        // Sets the waveform reader to the screen's points, a byte each, and returns the settings that put it back.
+        // ###########################################################################################
+        public async Task<IReadOnlyList<ScopeSetting>> PrepareAsync(CancellationToken cancellationToken)
+        {
+            string source = await this.Ask(ScopeCommand.QueryWaveformSource, cancellationToken);
+            string mode = await this.Ask(ScopeCommand.QueryWaveformMode, cancellationToken);
+            string format = await this.Ask(ScopeCommand.QueryWaveformFormat, cancellationToken);
+
+            await this.SendAllAsync(this.thisCommands[ScopeCommand.WaveformFromScreen], cancellationToken);
+            await this.SendAllAsync(this.thisCommands[ScopeCommand.WaveformAsBytes], cancellationToken);
+
+            return
+            [
+                this.thisCommands.Setting(ScopeCommand.SetWaveformSource, ScopeCommand.QueryWaveformSource, source),
+                this.thisCommands.Setting(ScopeCommand.SetWaveformMode, ScopeCommand.QueryWaveformMode, mode),
+                this.thisCommands.Setting(ScopeCommand.SetWaveformFormat, ScopeCommand.QueryWaveformFormat, format),
+            ];
         }
 
         // ###########################################################################################
@@ -75,8 +149,8 @@ namespace Handlers.Oscilloscope
             var channels = new List<VirtualScopeChannel>();
             foreach (VirtualScopeChannelSettings channel in this.thisSettings.Channels)
             {
-                await this.ReadFromChannelAsync(channel.Number, cancellationToken);
-                byte[] raw = await this.thisScope.QueryBinaryBlockAsync(":WAVeform:DATA?", cancellationToken);
+                await this.ReadFromChannel1Async(cancellationToken);
+                byte[] raw = await this.thisScope.QueryBinaryBlockAsync(this.thisCommands[ScopeCommand.QueryWaveformData], cancellationToken);
                 if (!ScopePayloadParser.TryExtractBinaryPayload(raw, out byte[] codes))
                 {
                     throw new InvalidOperationException($"Channel {channel.Number}'s points could not be read");
@@ -90,59 +164,122 @@ namespace Handlers.Oscilloscope
 
         private async Task<VirtualScopeSettings> ReadSettingsAsync(CancellationToken cancellationToken)
         {
-            double secondsPerDivision = VirtualScopeReader.Number(await this.Ask(":TIMebase:SCALe?", cancellationToken), "time per division");
-            double timeOffset = VirtualScopeReader.Number(await this.Ask(":TIMebase:OFFSet?", cancellationToken), "time offset");
-            double sampleRate = VirtualScopeReader.Number(await this.Ask(":ACQuire:SRATe?", cancellationToken), "sample rate");
+            double secondsPerDivision = VirtualScopeReader.Number(await this.Ask(ScopeCommand.QueryTimeDiv, cancellationToken), "time per division");
+            double timeOffset = VirtualScopeReader.Number(await this.Ask(ScopeCommand.QueryTimeOffset, cancellationToken), "time offset");
+            double sampleRate = VirtualScopeReader.Number(await this.Ask(ScopeCommand.QuerySampleRate, cancellationToken), "sample rate");
 
-            string triggerMode = await this.Ask(":TRIGger:MODE?", cancellationToken);
+            // What it triggers on, and on which channel - CRT reads channel 1 alone. A pulse's readings the model lacks leave it its mode alone.
+            string triggerMode = await this.Ask(ScopeCommand.QueryTriggerMode, cancellationToken);
             string triggerSource = string.Empty;
             string triggerSlope = string.Empty;
             double? triggerLevel = null;
-            if (string.Equals(triggerMode, "EDGE", StringComparison.OrdinalIgnoreCase))
+            PulseTrigger? pulse = null;
+            if (ScopeTriggerTypes.IsEdgeMode(triggerMode))
             {
-                triggerSource = await this.Ask(":TRIGger:EDGe:SOURce?", cancellationToken);
-                triggerLevel = VirtualScopeReader.Number(await this.Ask(":TRIGger:EDGe:LEVel?", cancellationToken), "trigger level");
-                triggerSlope = await this.Ask(":TRIGger:EDGe:SLOPe?", cancellationToken);
+                triggerSource = await this.Ask(ScopeCommand.QueryEdgeTriggerSource, cancellationToken);
+                triggerLevel = VirtualScopeReader.Number(await this.Ask(ScopeCommand.QueryTriggerLevel, cancellationToken), "trigger level");
+                triggerSlope = await this.Ask(ScopeCommand.QueryTriggerEdge, cancellationToken);
+            }
+            else if (ScopeTriggerTypes.IsPulseMode(triggerMode) && this.thisCommands.Has(ScopeCommand.QueryPulseTrigger))
+            {
+                // A pulse wider or narrower than a width - its slope the pulse's end, where it triggers; one between two widths is none
+                // CRT sets, and is said as its mode alone.
+                string when = await this.Ask(ScopeCommand.QueryPulseTrigger, cancellationToken);
+                if (RigolPulseWhen.Read(when) is (bool high, bool longer)
+                    && (longer ? ScopeCommand.QueryPulseWidthLonger : ScopeCommand.QueryPulseWidthShorter) is var widthReading
+                    && this.thisCommands.Has(widthReading))
+                {
+                    triggerSource = this.thisCommands.Has(ScopeCommand.QueryPulseTriggerSource)
+                        ? await this.Ask(ScopeCommand.QueryPulseTriggerSource, cancellationToken)
+                        : string.Empty;
+                    triggerLevel = this.thisCommands.Has(ScopeCommand.QueryPulseTriggerLevel)
+                        ? VirtualScopeReader.Number(await this.Ask(ScopeCommand.QueryPulseTriggerLevel, cancellationToken), "trigger level")
+                        : null;
+                    double width = VirtualScopeReader.Number(await this.Ask(widthReading, cancellationToken), "pulse width");
+                    pulse = new PulseTrigger(high, longer, width);
+                    triggerSlope = high ? TriggerEdges.Falling : TriggerEdges.Rising;
+                }
             }
 
-            string triggerStatus = await this.Ask(":TRIGger:STATus?", cancellationToken);
+            string triggerStatus = await this.Ask(ScopeCommand.QueryActiveTrigger, cancellationToken);
 
             var channels = new List<VirtualScopeChannelSettings>();
-            for (int number = 1; number <= VirtualScopeReader.Channels; number++)
+            string shown = await this.Ask(ScopeCommand.QueryChannelShown, cancellationToken);
+            if (shown.ToUpperInvariant() is "1" or "ON")
             {
-                string shown = await this.Ask($":CHANnel{number}:DISPlay?", cancellationToken);
-                if (shown is not ("1" or "ON"))
-                {
-                    continue;
-                }
+                double voltsPerDivision = VirtualScopeReader.Number(await this.Ask(ScopeCommand.QueryVoltsDiv, cancellationToken), "volts per division");
+                double offset = VirtualScopeReader.Number(await this.Ask(ScopeCommand.QueryChannelOffset, cancellationToken), "channel offset");
+                string coupling = this.thisCommands.Has(ScopeCommand.QueryChannelCoupling)
+                    ? await this.Ask(ScopeCommand.QueryChannelCoupling, cancellationToken)
+                    : string.Empty;
 
-                double voltsPerDivision = VirtualScopeReader.Number(await this.Ask($":CHANnel{number}:SCALe?", cancellationToken), "volts per division");
-                double offset = VirtualScopeReader.Number(await this.Ask($":CHANnel{number}:OFFSet?", cancellationToken), "channel offset");
-                string coupling = await this.Ask($":CHANnel{number}:COUPling?", cancellationToken);
-
-                await this.ReadFromChannelAsync(number, cancellationToken);
-                string preambleAnswer = await this.Ask(":WAVeform:PREamble?", cancellationToken);
+                await this.ReadFromChannel1Async(cancellationToken);
+                string preambleAnswer = await this.Ask(ScopeCommand.QueryWaveformPreamble, cancellationToken);
                 WaveformPreamble preamble = WaveformPreamble.TryParse(preambleAnswer)
-                    ?? throw new InvalidOperationException($"Channel {number}'s scale could not be read: \"{preambleAnswer}\"");
+                    ?? throw new InvalidOperationException($"Channel 1's scale could not be read: \"{preambleAnswer}\"");
 
-                channels.Add(new VirtualScopeChannelSettings(number, voltsPerDivision, offset, coupling, preamble));
+                channels.Add(new VirtualScopeChannelSettings(1, voltsPerDivision, offset, coupling, preamble));
             }
+
+            double? counted = this.thisCounter is null ? null : await this.thisCounter.ReadAsync(this.thisScope, this.thisCommands, cancellationToken);
 
             return new VirtualScopeSettings(
-                secondsPerDivision, timeOffset, sampleRate, triggerMode, triggerSource, triggerLevel, triggerSlope, triggerStatus, channels);
+                secondsPerDivision, timeOffset, sampleRate, triggerMode, triggerSource, triggerLevel, triggerSlope, triggerStatus, channels, counted,
+                this.thisDivisionsDown, pulse);
         }
 
-        private async Task ReadFromChannelAsync(int number, CancellationToken cancellationToken)
+        // ###########################################################################################
+        // WHAT IT TRIGGERS ON, SET (owner request, 2026-12-04: "the 3 trigger types should be moved to there, and also be something that can be
+        // set by the scope. Can you help me find the SCPI command for my scope?"): an edge of channel 1 rising or falling, or a pulse of it by its
+        // width - by the model's commands (ScopeTriggerTypes). Channel 1 the source, by the model's "Edge trigger on channel 1" or "Pulse
+        // trigger on channel 1", after the type - a type names none. Its level goes along where it is known, as the edge's and the pulse's are
+        // each a level of the oscilloscope's own; nothing at all is sent for a width of nothing, nor for a type the model has no command for.
+        // ###########################################################################################
+        public async Task SetTriggerAsync(string edge, PulseTrigger? pulse, double? level, CancellationToken cancellationToken)
         {
-            if (this.thisSourceChannel != number)
+            if (pulse is { Seconds: var seconds } && (!(seconds > 0) || !double.IsFinite(seconds)))
             {
-                await this.thisScope.SendAsync($":WAVeform:SOURce CHANnel{number}", cancellationToken);
-                this.thisSourceChannel = number;
+                return;
+            }
+
+            var wanted = new ScopeTrigger(edge, pulse);
+            string type = this.thisCommands[ScopeTriggerTypes.CommandOf(wanted)];
+            if (type.Length == 0)
+            {
+                return;
+            }
+
+            await this.SendAllAsync(pulse is { } width ? ScopeFormatting.FillValue(type, width.Seconds) : type, cancellationToken);
+            await this.SendAllAsync(
+                this.thisCommands[pulse is null ? ScopeCommand.EdgeTriggerOnChannel1 : ScopeCommand.PulseTriggerOnChannel1], cancellationToken);
+
+            string setLevel = this.thisCommands[pulse is null ? ScopeCommand.SetTriggerLevel : ScopeCommand.SetPulseTriggerLevel];
+            if (level is double volts && setLevel.Length > 0)
+            {
+                await this.SendAllAsync(ScopeFormatting.FillValue(setLevel, volts), cancellationToken);
             }
         }
 
-        private async Task<string> Ask(string query, CancellationToken cancellationToken) =>
-            (await this.thisScope.QueryLineAsync(query, cancellationToken)).Trim();
+        // Each command of a value on its own (ScopeFormatting.SplitCommands) - nothing for an empty one.
+        private async Task SendAllAsync(string text, CancellationToken cancellationToken)
+        {
+            foreach (string command in ScopeFormatting.SplitCommands(text))
+            {
+                await this.thisScope.SendAsync(command, cancellationToken);
+            }
+        }
+
+        private async Task ReadFromChannel1Async(CancellationToken cancellationToken)
+        {
+            if (!this.thisReadsChannel1)
+            {
+                await this.SendAllAsync(this.thisCommands[ScopeCommand.WaveformFromChannel1], cancellationToken);
+                this.thisReadsChannel1 = true;
+            }
+        }
+
+        private async Task<string> Ask(ScopeCommand query, CancellationToken cancellationToken) =>
+            (await this.thisScope.QueryLineAsync(this.thisCommands[query], cancellationToken)).Trim();
 
         private static double Number(string answer, string what) =>
             double.TryParse(answer, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value)
@@ -162,7 +299,28 @@ namespace Handlers.Oscilloscope
         double? TriggerLevel,
         string TriggerSlope,
         string TriggerStatus,
-        IReadOnlyList<VirtualScopeChannelSettings> Channels);
+        IReadOnlyList<VirtualScopeChannelSettings> Channels,
+        double? CounterHertz = null,
+        int DivisionsDown = Geometry.VirtualScopeGeometry.VerticalDivisions,
+        PulseTrigger? Pulse = null);
+
+    // ###########################################################################################
+    // The answer to "Read pulse trigger" (Rigol's ":TRIGger:PULSe:WHEN?") read as a pulse of CRT's (PulseTrigger) - positive pulses wider
+    // ("PGReater") or narrower ("PLESs"), negative ones the same ("NGReater", "NLESs"), the words Rigol's commands set them by
+    // (RigolDsCommands). One between two widths ("PGLess", "NGLess") is none CRT sets.
+    // ###########################################################################################
+    public static class RigolPulseWhen
+    {
+        // High, and longer - null for one between two widths, or a word that is none.
+        public static (bool High, bool Longer)? Read(string answer) => answer.Trim().ToUpperInvariant() switch
+        {
+            "PGR" or "PGREATER" => (true, true),
+            "PLES" or "PLESS" => (true, false),
+            "NGR" or "NGREATER" => (false, true),
+            "NLES" or "NLESS" => (false, false),
+            _ => null,
+        };
+    }
 
     // A channel's points as the oscilloscope sent them, and in volts.
     public sealed record VirtualScopeChannel(VirtualScopeChannelSettings Settings, byte[] Codes, double[] Volts);

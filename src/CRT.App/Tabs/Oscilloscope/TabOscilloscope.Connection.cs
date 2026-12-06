@@ -131,12 +131,16 @@ namespace CRT
                 Host = inputs.Host,
                 Port = inputs.Port,
                 DebounceDelayMilliseconds = inputs.DebounceDelayMilliseconds,
-                HasActiveEstablishedSession =
-                    this.thisHasEstablishedOscilloscopeSession &&
-                    this.thisLastOscilloscopeConnectionState == true &&
-                    this.thisConnectedScopeClient != null
+                HasActiveEstablishedSession = this.HasSession
             };
         }
+
+        // ###########################################################################################
+        // WHETHER THERE IS A SESSION - the one rule, the window's title by it too. Never asking the pings: they are not answered yet
+        // just after connecting, when the title said connected and every command was refused (owner report, 2026-12-02), and
+        // a scope they miss has had its session ended (UpdateMainWindowOscilloscopeConnectionState).
+        // ###########################################################################################
+        private bool HasSession => this.thisHasEstablishedOscilloscopeSession && this.thisConnectedScopeClient != null;
 
         // The selection controls, read - on the UI thread only.
         private OscilloscopeSelectionInputs ReadOscilloscopeSelectionInputs()
@@ -436,6 +440,7 @@ namespace CRT
                     this.thisConnectedScopeClient,
                     selectionSnapshot.SelectedOscilloscope!,
                     linkedCts.Token).ConfigureAwait(false);
+                this.NoteScopeAnswered();
             }
             catch (OperationCanceledException) when (externalCancellationToken.IsCancellationRequested)
             {
@@ -603,15 +608,21 @@ namespace CRT
         // ###########################################################################################
         private async Task RunOscilloscopeConnectionMonitoringAsync(string host, CancellationToken cancellationToken)
         {
+            var presence = new ScopePresence();
+
             while (!cancellationToken.IsCancellationRequested)
             {
-                bool isConnected = await this.PingOscilloscopeAsync(host);
+                bool isPinged = await this.PingOscilloscopeAsync(host);
+                bool isConnected = presence.IsThere(
+                    isPinged,
+                    isTalking: this.thisOscilloscopeSessionSemaphore.CurrentCount == 0,
+                    this.SinceScopeAnswered());
 
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     this.UpdateMainWindowOscilloscopeConnectionState(isConnected);
 
-                    if (isConnected)
+                    if (isPinged)
                     {
                         this.QueueAutomaticOscilloscopeReconnectIfNeeded();
                     }
@@ -628,6 +639,14 @@ namespace CRT
                 }
             }
         }
+
+        // When the oscilloscope last answered a command - Environment.TickCount64, 0 for never.
+        private long thisScopeAnsweredAt;
+
+        private void NoteScopeAnswered() => Interlocked.Exchange(ref this.thisScopeAnsweredAt, Environment.TickCount64);
+
+        private TimeSpan? SinceScopeAnswered() =>
+            Interlocked.Read(ref this.thisScopeAnsweredAt) is > 0 and var at ? TimeSpan.FromMilliseconds(Environment.TickCount64 - at) : null;
 
         // ###########################################################################################
         // Performs a simple ICMP ping against the oscilloscope host.
@@ -716,6 +735,7 @@ namespace CRT
                 Interlocked.Exchange(ref this.thisAutoReconnectAttemptInProgress, 0);
                 this.StopOscilloscopeConnectionMonitoring();
                 await this.DisposeConnectedScopeClientAsync();
+                this.ForgetOscilloscope();
             }
             catch (Exception ex)
             {
@@ -797,7 +817,9 @@ namespace CRT
         // ###########################################################################################
         private async Task HandleOscilloscopeSessionFailureCoreAsync(string message)
         {
-            this.AppendOutputLine("Critical", $"Oscilloscope communication failed: {message}");
+            // The command it ended on, said with it (ScopeFailureWording).
+            string lastSent = this.thisConnectedScopeClient?.LastSent ?? string.Empty;
+            this.AppendOutputLine("Critical", $"Oscilloscope communication failed: {ScopeFailureWording.WithLastSent(message, lastSent)}");
             this.thisHasEstablishedOscilloscopeSession = false;
             this.thisLastOscilloscopeImageSyncSignature = string.Empty;
             this.thisHasLoggedAutomaticConnectPendingMessage = false;
@@ -901,9 +923,7 @@ namespace CRT
                 return;
             }
 
-            bool hasEstablishedSession =
-                this.thisHasEstablishedOscilloscopeSession &&
-                this.thisConnectedScopeClient != null;
+            bool hasEstablishedSession = this.HasSession;
 
             // Auto-connect alone is enough to report a state, so that a user who expects the scope to
             // come up on its own can see it is still pending.
@@ -951,8 +971,7 @@ namespace CRT
         // ###########################################################################################
         public bool HasActiveEstablishedOscilloscopeSessionForTitleState()
         {
-            return this.thisHasEstablishedOscilloscopeSession &&
-                   this.thisConnectedScopeClient != null;
+            return this.HasSession;
         }
 
         // ###########################################################################################

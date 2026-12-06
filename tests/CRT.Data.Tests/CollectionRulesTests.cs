@@ -275,6 +275,25 @@ namespace CRT.Data.Tests
             Assert.Contains("U7, pin 12: the pinout drawing's checksum is not one.", CollectionRules.ProblemsOf(Content(image), Now));
         }
 
+        // A deep capture (owner request, 2026-12-03): its recording by its checksum, its view one CRT can draw by.
+        [Fact]
+        public void A_deep_capture_names_its_recording_by_a_checksum_and_its_view_is_one()
+        {
+            CollectionImageEntry deep = Image(Sha) with { RecordingSha256 = new string('9', 64) };
+            string longest = new RecordingView(
+                1.2345678901234567e-7, 1.2345678901234567e-3, -1.2345678901234567e-3, -1.2345678901234567e-7, -1.2345678901234567e-1, "falling",
+                new PulseTrigger(false, true, 1.2345678901234567e-7)).ToText();
+
+            Assert.InRange(longest.Length, 1, CollectionRules.MaximumViewLength);
+            Assert.Empty(CollectionRules.ProblemsOf(Content(deep), Now));
+            Assert.Empty(CollectionRules.ProblemsOf(Content(deep with { RecordingView = longest }), Now));
+
+            Assert.Contains("U7, pin 12: the deep capture's checksum is not one.", CollectionRules.ProblemsOf(Content(Image(Sha) with { RecordingSha256 = "nope" }), Now));
+
+            foreach (string view in new[] { "<script>", "timeDiv=0; voltsDiv=1", new string('x', CollectionRules.MaximumViewLength + 1) })
+                Assert.Contains("U7, pin 12: the view of its deep capture is not one.", CollectionRules.ProblemsOf(Content(deep with { RecordingView = view }), Now));
+        }
+
         // Owner decision, 2026-11-27: "The max years a collection can be shared is 1 year, and not 5 years".
         [Fact]
         public void A_date_passed_and_one_past_a_year_are_refused()

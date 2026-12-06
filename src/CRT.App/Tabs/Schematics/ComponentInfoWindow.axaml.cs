@@ -77,8 +77,16 @@ namespace CRT
     //                                    beside or under the drawing, each column as wide as its longest text
     //   ComponentInfoWindow.Regions.cs - the region buttons in the footer, one per region of the board, and the region
     //                                    label over the picture
-    //   ComponentInfoWindow.Collections.cs - "Collect captures into": each capture also kept in the board's oscilloscope
-    //                                    collection picked, to be shared for a forum's help (2026-11-26)
+    //   ComponentInfoWindow.Collections.cs - "Collect captures into": the board's oscilloscope collection picked, which
+    //                                    "Capture into collection" captures into, to be shared for a forum's help (2026-11-26)
+    //   ComponentInfoWindow.CaptureButtons.cs - "Capture new baseline" and "Capture into collection", the two ways to capture
+    //                                    from here, each in the virtual oscilloscope (2026-12-06)
+    //
+    // *** THIS WINDOW NEVER SETS THE OSCILLOSCOPE BY A KEY AND CAPTURES NOTHING ITSELF (owner request, 2026-12-06: "I do no longer
+    // want this window to control the oscilloscope with the keyboard - only the "virtual osciloscope" should be able to control the
+    // scope. Note that the "Synchronize oscilloscope" should still work as-is"). *** "Numpad controls oscilloscope", its keys, the
+    // screen saved to the image folder and shown here with "Attach image to worklog", and "Capture as" went that day; a capture is
+    // the virtual oscilloscope's (BaselineCaptureWindow), whichever button opens it. The digits pick a pin, numpad or not.
     // ###########################################################################################
     public partial class ComponentInfoWindow : Window
     {
@@ -140,10 +148,6 @@ namespace CRT
 
         private bool _hasSeenOscilloscopeSessionTitleState;
         private bool _hasActiveOscilloscopeSessionTitleState;
-        private DateTime _lastOscilloscopeKeyboardCommandUtc = DateTime.MinValue;
-        private int _oscilloscopeKeyboardCommandInFlight;
-        private Bitmap? thisTemporaryCapturedScopeBitmap;
-
 
         // ###########################################################################################
         // When true, the window closes itself whenever it loses focus to another window.
@@ -168,6 +172,9 @@ namespace CRT
             this.EditComponentButton.IsVisible =
                 this._editComponent is not null &&
                 string.Equals(this._boardIdentity, boardShown, StringComparison.OrdinalIgnoreCase);
+
+            // "Capture new baseline" goes with it (ComponentInfoWindow.CaptureButtons.cs).
+            this.ShowCaptureButtons();
         }
 
         // The popup goes first: it stands over CRT's window, and would hide the page opened.
@@ -235,16 +242,12 @@ namespace CRT
             this.MousewheelZoomCheckBox.IsChecked =
                 string.Equals(UserSettings.ComponentInfoScrollAction, "Image zoom", StringComparison.OrdinalIgnoreCase);
 
-            this.NumpadOscilloscopeSwitch.IsChecked =
-                string.Equals(UserSettings.ComponentInfoKeyboardHandling, "Control oscilloscope", StringComparison.OrdinalIgnoreCase);
-
             this.SyncOscilloscopeCheckBox.IsChecked = UserSettings.ComponentInfoOscilloscopeSyncEnabled;
 
             this.UpdateOscilloscopeControlsAvailability();
 
             // Replace Checked/Unchecked with IsCheckedChanged
             this.MousewheelZoomCheckBox.IsCheckedChanged += this.OnMousewheelZoomSwitchChanged;
-            this.NumpadOscilloscopeSwitch.IsCheckedChanged += this.OnNumpadOscilloscopeSwitchChanged;
             this.SyncOscilloscopeCheckBox.IsCheckedChanged += this.OnSyncOscilloscopeCheckBoxChanged;
 
             this.ThumbnailList.SelectionChanged += this.OnThumbnailSelectionChanged;
@@ -301,8 +304,9 @@ namespace CRT
                 if (this.Owner is Main mainOwner && mainOwner.isHoveringComponent)
                     return;
 
-                // Its pinout's own window taking the front is no leaving the popup (ComponentInfoWindow.Pinout.cs).
-                if (this.CloseUnlessPinoutWindowTakesOver())
+                // Its pinout's own window taking the front is no leaving the popup (ComponentInfoWindow.Pinout.cs) - nor is its
+                // virtual oscilloscope, which captures for it (ComponentInfoWindow.CaptureButtons.cs).
+                if (this.CloseUnlessPinoutWindowTakesOver() || this.HasCollectionCapture)
                     return;
 
                 this.Close();
@@ -333,7 +337,9 @@ namespace CRT
             this.Closed += (_, _) =>
             {
                 this.LetGoOfPinoutWindow();
-                this.ClearTemporaryCapturedOscilloscopeImage();
+
+                // Its virtual oscilloscope goes with it - it captures for the image shown here (ComponentInfoWindow.CaptureButtons.cs).
+                this.CloseCollectionCapture();
                 this._loadCts?.Cancel();
                 this._pinBufferCts?.Cancel();
                 this._pinFlashCts?.Cancel();
@@ -392,14 +398,6 @@ namespace CRT
                 return;
             }
 
-            if (this.NumpadOscilloscopeSwitch.IsEnabled &&
-                this.NumpadOscilloscopeSwitch.IsChecked == true &&
-                this.TryHandleOscilloscopeKeyboardCommand(e.Key))
-            {
-                e.Handled = true;
-                return;
-            }
-
             if (e.Key == Key.Space || e.Key == Key.Enter)
             {
                 this.ThumbnailList.SelectedIndex = 0;
@@ -408,143 +406,18 @@ namespace CRT
                 return;
             }
 
-            // Digit keys: top-row digits always control pin selection.
-            // Numpad digits do the same only when numpad-to-oscilloscope control is disabled.
+            // Digit keys, the top row's and the numpad's alike, pick a pin - the numpad set the oscilloscope here until 2026-12-06.
             int digitValue = -1;
             if (e.Key >= Key.D0 && e.Key <= Key.D9)
                 digitValue = (int)e.Key - (int)Key.D0;
             else if (e.Key >= Key.NumPad0 && e.Key <= Key.NumPad9)
-            {
-                if (this.NumpadOscilloscopeSwitch.IsEnabled &&
-                    this.NumpadOscilloscopeSwitch.IsChecked == true)
-                    return;
-
                 digitValue = (int)e.Key - (int)Key.NumPad0;
-            }
 
             if (digitValue >= 0)
             {
                 this.HandlePinDigit((char)('0' + digitValue));
                 e.Handled = true;
             }
-        }
-
-        // ###########################################################################################
-        // Routes popup keyboard shortcuts to the oscilloscope tab when oscilloscope keyboard control
-        // is enabled for the component info window.
-        // ###########################################################################################
-        private bool TryHandleOscilloscopeKeyboardCommand(Key key)
-        {
-            switch (key)
-            {
-                case Key.Add:
-                    return this.TryQueueOscilloscopeTimeDivStep(-1);
-
-                case Key.Subtract:
-                    return this.TryQueueOscilloscopeTimeDivStep(1);
-
-                case Key.Up:
-                    return this.TryQueueOscilloscopeTriggerLevelStep(1);
-
-                case Key.Down:
-                    return this.TryQueueOscilloscopeTriggerLevelStep(-1);
-
-                case Key.NumPad1:
-                    return this.TryQueueOscilloscopeVoltsDivSet(1.0);
-
-                case Key.NumPad2:
-                    return this.TryQueueOscilloscopeVoltsDivSet(2.0);
-
-                case Key.Decimal:
-                    return this.TryQueueOscilloscopeKeyboardCommand(
-                        () => this.RunOscilloscopePaletteAsync(ScopeCommandPalette.ClearStatistics));
-
-                case Key.Enter:
-                    return this.TryQueueOscilloscopeKeyboardCommand(
-                        this.CaptureAndDisplayOscilloscopeImageAsync);
-
-                case Key.Multiply:
-                    return this.TryQueueOscilloscopeKeyboardCommand(
-                        () => this.RunOscilloscopePaletteAsync(ScopeCommandPalette.Single));
-
-                case Key.Divide:
-                    return this.TryQueueOscilloscopeKeyboardCommand(
-                        () => this.RunOscilloscopePaletteAsync(ScopeCommandPalette.Run));
-
-                default:
-                    return false;
-            }
-        }
-
-        // ###########################################################################################
-        // Applies the oscilloscope Debounce-Time interval and a single-flight guard so held keys
-        // do not flood the oscilloscope with repeated keyboard-driven commands.
-        // ###########################################################################################
-        private bool TryQueueOscilloscopeKeyboardCommand(Func<Task> commandAsync)
-        {
-            DateTime nowUtc = DateTime.UtcNow;
-            TimeSpan minimumInterval = this.GetOscilloscopeKeyboardCommandMinimumInterval();
-
-            if (nowUtc - this._lastOscilloscopeKeyboardCommandUtc < minimumInterval)
-            {
-                return true;
-            }
-
-            if (Interlocked.CompareExchange(ref this._oscilloscopeKeyboardCommandInFlight, 1, 0) != 0)
-            {
-                return true;
-            }
-
-            this._lastOscilloscopeKeyboardCommandUtc = nowUtc;
-            _ = this.ExecuteOscilloscopeKeyboardCommandAsync(commandAsync);
-            return true;
-        }
-
-        // ###########################################################################################
-        // Executes one throttled oscilloscope keyboard command and releases the single-flight gate
-        // afterward so the next accepted keypress can run.
-        // ###########################################################################################
-        private async Task ExecuteOscilloscopeKeyboardCommandAsync(Func<Task> commandAsync)
-        {
-            try
-            {
-                await commandAsync();
-            }
-            finally
-            {
-                this._lastOscilloscopeKeyboardCommandUtc = DateTime.UtcNow;
-                Interlocked.Exchange(ref this._oscilloscopeKeyboardCommandInFlight, 0);
-            }
-        }
-
-        // ###########################################################################################
-        // Queues one TIME/DIV keyboard step on the oscilloscope tab so repeated Add/Subtract
-        // keypresses are buffered there instead of being dropped by this popup window.
-        // ###########################################################################################
-        private bool TryQueueOscilloscopeTimeDivStep(int offset)
-        {
-            if (this.Owner is not Main mainOwner)
-            {
-                return true;
-            }
-
-            mainOwner.TabOscilloscopeControl.QueueTimeDivKeyboardStep(offset);
-            return true;
-        }
-
-        // ###########################################################################################
-        // Queues one fixed VOLTS/DIV keyboard selection on the oscilloscope tab so rapid numpad
-        // requests use latest-wins behavior instead of the popup window's single-flight gate.
-        // ###########################################################################################
-        private bool TryQueueOscilloscopeVoltsDivSet(double voltsPerDiv)
-        {
-            if (this.Owner is not Main mainOwner)
-            {
-                return true;
-            }
-
-            mainOwner.TabOscilloscopeControl.QueueVoltsDivKeyboardSet(voltsPerDiv);
-            return true;
         }
 
         // ###########################################################################################
@@ -873,7 +746,10 @@ namespace CRT
         {
             ArgumentNullException.ThrowIfNull(regions);
 
-            this.ClearTemporaryCapturedOscilloscopeImage();
+            // Another component shown: the virtual oscilloscope capturing for this one's image goes (ComponentInfoWindow.CaptureButtons.cs).
+            if (!string.Equals(boardLabel, this._boardLabel, StringComparison.OrdinalIgnoreCase))
+                this.CloseCollectionCapture();
+
             this._allPins = pins ?? [];
             this._allReplacements = replacements ?? [];
             this._pinNets = pinNets ?? new Dictionary<string, string>();
@@ -984,7 +860,6 @@ namespace CRT
             if (this._suppressThumbnailSelection)
                 return;
 
-            this.ClearTemporaryCapturedOscilloscopeImage();
             this.ResetImageZoom();
 
             var selected = this.ThumbnailList.SelectedItem as ComponentImageItem;
@@ -995,6 +870,7 @@ namespace CRT
             this.UpdateImageNote(selected);
             this.ShowViewedPin(selected);
             this.ScheduleSelectedOscilloscopeImageSync(selected);
+            this.ShowCaptureButtons();
         }
 
         // ###########################################################################################
@@ -1029,14 +905,6 @@ namespace CRT
         private void OpenExternalTarget(string target)
         {
             ExternalTargetLauncher.OpenOrSay(target, this._dataRoot);
-        }
-
-        // ###########################################################################################
-        // Opens the help page describing numpad oscilloscope controls.
-        // ###########################################################################################
-        private void OnNumpadOscilloscopeHelpClick(object? sender, RoutedEventArgs e)
-        {
-            this.OpenExternalTarget(AppConfig.WikiPageUrl(AppConfig.WikiPageScopeKeyboard));
         }
 
         // ###########################################################################################
@@ -1078,7 +946,7 @@ namespace CRT
                 this.InfoScopeTimeDivPrefixText,
                 this.InfoScopeTimeDivValueText,
                 "T/DIV:",
-                selected?.TimeDiv);
+                Handlers.DataHandling.MicroSign.Shown(selected?.TimeDiv));
 
             SetInfoLabelPair(
                 this.InfoScopeVoltsDivBorder,
@@ -1243,7 +1111,7 @@ namespace CRT
                                         DraftFileResolver.PathUnderDataRoot(dataRoot, entry.File);
                                     if (OscilloscopeRecording.IsRecording(fullPath))
                                     {
-                                        bitmaps[at] = RecordingPicture.OfFile(fullPath!, ComponentInfoWindow.RecordingDrawnWidth);
+                                        bitmaps[at] = RecordingPicture.OfFile(fullPath!, ComponentInfoWindow.RecordingDrawnWidth, entry.ThumbnailView);
                                     }
                                     else if (File.Exists(fullPath))
                                     {
@@ -1331,6 +1199,7 @@ namespace CRT
                 this.UpdateImageNote(selected);
                 this.ShowViewedPin(selected);
                 this.ScheduleSelectedOscilloscopeImageSync(selected);
+                this.ShowCaptureButtons();
 
                 // Dispose the previous bitmaps only after the UI has fully transitioned to the new set
                 foreach (var bmp in oldBitmaps)
@@ -1347,7 +1216,6 @@ namespace CRT
         // ###########################################################################################
         private void DisposeLoadedBitmaps()
         {
-            this.ClearTemporaryCapturedOscilloscopeImage();
             this.MainComponentImage.Source = null;
             this.ThumbnailList.ItemsSource = null;
             this.ImageNoteSection.IsVisible = false;
@@ -1621,69 +1489,13 @@ private void OnIcTestPanelCloseRequested() => this.IcTestPanel.IsVisible = false
         }
 
         // ###########################################################################################
-        // Saves the numpad oscilloscope control switch state to the persisted component info settings.
-        // ###########################################################################################
-        private void OnNumpadOscilloscopeSwitchChanged(object? sender, RoutedEventArgs e)
-        {
-            UserSettings.ComponentInfoKeyboardHandling =
-                this.NumpadOscilloscopeSwitch.IsChecked == true
-                    ? "Control oscilloscope"
-                    : "Control image pin selection";
-        }
-
-        // ###########################################################################################
-        // Returns the oscilloscope keyboard command throttle interval using the same Debounce-Time
-        // value that the oscilloscope tab already reads from the main Excel data file.
-        // ###########################################################################################
-        private TimeSpan GetOscilloscopeKeyboardCommandMinimumInterval()
-        {
-            if (this.Owner is not Main mainOwner)
-            {
-                return TimeSpan.FromMilliseconds(250);
-            }
-
-            int debounceDelayMilliseconds = mainOwner.TabOscilloscopeControl.GetComponentImageSyncDebounceDelayMilliseconds();
-            return TimeSpan.FromMilliseconds(Math.Max(0, debounceDelayMilliseconds));
-        }
-
-        // ###########################################################################################
-        // Requests direct execution of a named oscilloscope command palette on the active session
-        // using the oscilloscope tab's existing SCPI pipeline and command logging.
-        // ###########################################################################################
-        private async Task RunOscilloscopePaletteAsync(ScopeCommandPalette palette)
-        {
-            if (this.Owner is not Main mainOwner)
-            {
-                return;
-            }
-
-            await mainOwner.TabOscilloscopeControl.RunPaletteAsync(palette, CancellationToken.None);
-        }
-
-        // ###########################################################################################
-        // Queues one trigger-level keyboard step on the oscilloscope tab so repeated Up/Down
-        // keypresses are buffered there instead of being dropped by this popup window.
-        // ###########################################################################################
-        private bool TryQueueOscilloscopeTriggerLevelStep(int direction)
-        {
-            if (this.Owner is not Main mainOwner)
-            {
-                return true;
-            }
-
-            mainOwner.TabOscilloscopeControl.QueueTriggerLevelKeyboardStep(direction);
-            return true;
-        }
-
-        // ###########################################################################################
-        // Hides the popup's oscilloscope rows entirely when the user has turned off the network
-        // connected oscilloscope tab, and otherwise enables them only while an active oscilloscope
-        // session exists. The checked states are preserved so behavior resumes automatically after
+        // Hides the popup's oscilloscope row entirely when the user has turned off the network
+        // connected oscilloscope tab, and otherwise enables it only while an active oscilloscope
+        // session exists. The checked state is preserved so behavior resumes automatically after
         // reconnect - or after the oscilloscope tab is switched back on.
         //
-        // Clearing IsEnabled is what actually disables the feature: CanSendOscilloscopeCommands and
-        // the numpad key handler both gate on it, so nothing can reach the oscilloscope from a popup
-        // whose rows are hidden.
+        // Clearing IsEnabled is what actually disables the feature: CanSendOscilloscopeCommands
+        // gates on it, so nothing can reach the oscilloscope from a popup whose row is hidden.
         // ###########################################################################################
         private void UpdateOscilloscopeControlsAvailability()
         {
@@ -1698,10 +1510,8 @@ private void OnIcTestPanelCloseRequested() => this.IcTestPanel.IsVisible = false
             bool isOscilloscopeAvailable = isOscilloscopeTabEnabled && this._hasActiveOscilloscopeSessionTitleState;
 
             this.SyncOscilloscopeRow.IsVisible = isOscilloscopeTabEnabled;
-            this.NumpadOscilloscopeRow.IsVisible = isOscilloscopeTabEnabled;
-
-            this.NumpadOscilloscopeSwitch.IsEnabled = isOscilloscopeAvailable;
             this.SyncOscilloscopeCheckBox.IsEnabled = isOscilloscopeAvailable;
+            this.ShowCaptureButtons();
 
             // Drop any sync this popup still has queued, the same way OnSyncOscilloscopeCheckBoxChanged
             // does when sync is switched off - otherwise a debounced request from just before the tab
@@ -1710,430 +1520,6 @@ private void OnIcTestPanelCloseRequested() => this.IcTestPanel.IsVisible = false
             {
                 mainOwner.TabOscilloscopeControl.QueueComponentImageOscilloscopeSync(null);
             }
-        }
-
-        // ###########################################################################################
-        // Captures a live oscilloscope image for the currently selected component image, saves it
-        // through the oscilloscope tab, and temporarily shows it in the large preview area.
-        // ###########################################################################################
-        private async Task CaptureAndDisplayOscilloscopeImageAsync()
-        {
-            if (this.Owner is not Main mainOwner)
-            {
-                return;
-            }
-
-            ComponentImageItem? selectedItem = this.ThumbnailList.SelectedItem as ComponentImageItem;
-            ComponentImageEntry? selectedEntry = selectedItem?.SourceEntry;
-
-            if (selectedEntry == null)
-            {
-                return;
-            }
-
-            string displayedRegion = !string.IsNullOrWhiteSpace(selectedEntry.Region)
-                ? selectedEntry.Region.Trim()
-                : this._localRegion;
-
-            await Dispatcher.UIThread.InvokeAsync(
-                this.ShowFetchScopeImageOverlay,
-                DispatcherPriority.Background);
-
-            string? shownCapture = null;
-
-            try
-            {
-                string? savedFilePath = await mainOwner.TabOscilloscopeControl.CaptureAndSaveOscilloscopeImageAsync(
-                    selectedEntry,
-                    displayedRegion,
-                    CancellationToken.None);
-
-                if (string.IsNullOrWhiteSpace(savedFilePath) || !File.Exists(savedFilePath))
-                {
-                    return;
-                }
-
-                await Dispatcher.UIThread.InvokeAsync(
-                    () => this.ShowTemporaryCapturedOscilloscopeImage(savedFilePath),
-                    DispatcherPriority.Background);
-
-                shownCapture = savedFilePath;
-            }
-            finally
-            {
-                await Dispatcher.UIThread.InvokeAsync(
-                    this.HideFetchScopeImageOverlay,
-                    DispatcherPriority.Background);
-            }
-
-            // Into the collection picked too, if any (ComponentInfoWindow.Collections.cs) - once the cover is off, the capture
-            // shown already: reading the oscilloscope's settings back kept the popup covered for seconds at each capture (code
-            // review, 2026-11-27). Its banner goes under its own capture alone, whatever is shown by then.
-            if (shownCapture is not null)
-                await this.CollectCaptureAsync(selectedEntry, shownCapture);
-        }
-
-        // ###########################################################################################
-        // Loads a just-captured oscilloscope image from disk and temporarily replaces the large
-        // image preview until the user navigates away from the current thumbnail selection.
-        // ###########################################################################################
-        private void ShowTemporaryCapturedOscilloscopeImage(string savedFilePath)
-        {
-            this.ClearTemporaryCapturedOscilloscopeImage();
-
-            this.thisTemporaryCapturedScopeBitmap = new Bitmap(savedFilePath);
-            this.MainComponentImage.Source = this.thisTemporaryCapturedScopeBitmap;
-            this.NoImageText.IsVisible = false;
-            this.CapturedScopeImageText.Text = $"Saved image as [{Path.GetFileName(savedFilePath)}]";
-            this.CapturedScopeImageBorder.IsVisible = true;
-
-            this.thisCapturedScopeImagePath = savedFilePath;
-            this.UpdateAttachCapturedImageButton();
-        }
-
-        // ###########################################################################################
-        // The capture the "Attach image to worklog" button acts on - the PNG most recently written
-        // by CaptureAndDisplayOscilloscopeImageAsync. Cleared alongside the banner, so the button can
-        // never act on a file belonging to an earlier capture.
-        // ###########################################################################################
-        private string? thisCapturedScopeImagePath;
-
-        // ###########################################################################################
-        // Shows the attach button only when there is both a capture to attach AND a workbook to
-        // attach it to.
-        //
-        // Hidden outright when the worklog feature is switched off, matching how the Workbooks tab
-        // and the worklog bar are gated (Main.ApplyWorklogBarVisibility) - a user who has turned the
-        // feature off should see no trace of it here either. Also hidden when the board has no
-        // workbook yet: the dialog's whole premise is filing into the active one, and there is
-        // nothing useful to offer without it.
-        // ###########################################################################################
-        private void UpdateAttachCapturedImageButton()
-        {
-            bool hasCapture = !string.IsNullOrWhiteSpace(this.thisCapturedScopeImagePath);
-
-            this.AttachCapturedImageButton.IsVisible =
-                hasCapture &&
-                UserSettings.EnableWorklog &&
-                this.ResolveActiveWorkbookForCapture() != null;
-        }
-
-        // ###########################################################################################
-        // The workbook a capture would be filed into - the board's ACTIVE workbook, resolved through
-        // Main so this flow cannot disagree with the worklog bar about which one that is.
-        // ###########################################################################################
-        private WorkbookRecord? ResolveActiveWorkbookForCapture()
-        {
-            if (this.Owner is not Main mainOwner)
-            {
-                return null;
-            }
-
-            string boardKey = mainOwner.GetCurrentBoardKey();
-            return string.IsNullOrWhiteSpace(boardKey)
-                ? null
-                : Main.ResolveActiveWorkbookForBoard(boardKey);
-        }
-
-        // ###########################################################################################
-        // Files the just-captured oscilloscope image into a worklog entry.
-        //
-        // One modal does the whole job: it names the workbook, ranks the entries (component matches
-        // first - see WorklogAttachTargets) and takes the comment. The capture is already safely
-        // written to the oscilloscope image folder before any of this, so cancelling here, or a
-        // failed attach, costs the user nothing but the filing.
-        //
-        // "Create new worklog" opens the full editor on a draft with the photo already attached,
-        // rather than making the user save an entry and come back for it - probing before anything
-        // has been written down is exactly how diagnosis starts. The draft carries no marked area
-        // (ShowMarkedArea false, the supported "parked badge" state), because area-marking needs the
-        // schematic view and the user is at the bench with a probe in hand.
-        // ###########################################################################################
-        private async void OnAttachCapturedImageClick(object? sender, RoutedEventArgs e)
-        {
-            try
-            {
-                await this.AttachCapturedImageToWorklogAsync();
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning($"Failed to attach captured oscilloscope image to a worklog: {ex.Message}");
-            }
-        }
-
-        private async Task AttachCapturedImageToWorklogAsync()
-        {
-            string? capturedPath = this.thisCapturedScopeImagePath;
-            if (string.IsNullOrWhiteSpace(capturedPath) || !File.Exists(capturedPath))
-            {
-                return;
-            }
-
-            var workbook = this.ResolveActiveWorkbookForCapture();
-            if (workbook == null)
-            {
-                return;
-            }
-
-            var dialog = new WorklogAttachCaptureWindow();
-            dialog.Initialize(
-                capturedPath,
-                workbook,
-                WorklogManager.GetEntries(workbook.Id),
-                this._boardLabel);
-
-            var result = await dialog.ShowDialog<WorklogAttachCaptureWindow.AttachResult?>(this);
-            if (result == null)
-            {
-                return;
-            }
-
-            if (result.EntryId == null)
-            {
-                await this.CreateWorklogEntryForCaptureAsync(workbook.Id, capturedPath, result.Comment);
-                return;
-            }
-
-            // Nothing below this point can leave the entry invisible: it is filed into an existing
-            // worklog, which already has whatever schematic and area the user gave it.
-
-            var outcome = WorklogAttachmentWriter.AttachToEntry(
-                workbook.Id,
-                result.EntryId.Value,
-                capturedPath,
-                WorklogAttachmentStorage.PhotoFilePrefix,
-                result.Comment);
-
-            if (outcome != WorklogAttachmentWriter.AttachOutcome.Added)
-            {
-                Logger.Warning($"Could not attach captured image to worklog entry [#{result.EntryId.Value}]: {outcome}");
-                return;
-            }
-
-            this.RemoveCaptureFromOscilloscopeFolder(capturedPath);
-
-            this.CapturedScopeImageText.Text =
-                $"Moved to worklog #{result.EntryId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
-
-            this.RefreshWorklogSurfacesAfterAttach();
-        }
-
-        // ###########################################################################################
-        // The "Create new worklog" branch: opens the full editor on a draft carrying the capture.
-        //
-        // The photo is attached AFTER InitializeForNewEntry, which is the order AttachCapturedPhoto
-        // documents - the draft's attachment folder is named after the id that call reserves.
-        //
-        // The entry MUST be filed against a real schematic. Both surfaces that draw worklog entries
-        // filter by SchematicName - the Schematics tab's overlay (RefreshWorklogEntriesList) and the
-        // Workbooks board pane - so an entry saved with a blank one is invisible on both, with no
-        // way to reach it from the board at all. It shipped that way once and was reported: the
-        // worklog saved fine and then appeared nowhere. The schematic showing on the Schematics tab
-        // is the right one to use, since that is the board view the user is working against.
-        //
-        // The AREA is deliberately left unset, with ShowMarkedArea off: this entry was born at the
-        // oscilloscope with a probe in hand, not by dragging a rectangle, so there is no area to
-        // record. That is the supported "parked pill" state - the entry shows as a "#N" pill in the
-        // schematic panel's top-right corner rather than as a rectangle on the board. Ticking "Show
-        // marked area" later gives it a real, draggable square (see WorklogDefaultAreaGeometry) -
-        // which is why the schematic BITMAP is handed over rather than a null: that geometry needs
-        // the board's pixel size, and without it the tick produced the zero-sized rect the geometry
-        // exists to prevent. See ResolveSchematicBitmapForCapture.
-        // ###########################################################################################
-        private async Task CreateWorklogEntryForCaptureAsync(int workbookId, string capturedPath, string comment)
-        {
-            var editor = new WorklogEntryEditorWindow();
-
-            editor.InitializeForNewEntry(
-                workbookId,
-                this.ResolveSchematicNameForCapture(),
-                default,
-                this.ResolveSchematicBitmapForCapture());
-
-            editor.SetShowMarkedAreaForNewEntry(false);
-
-            // The outcome is acted on, not merely logged. A failed copy leaves the Photos section
-            // empty, and an editor that opens looking exactly like a successful one says the capture
-            // was filed when it was not - along with the comment the user typed into the attach
-            // dialog. The banner reports it instead, and the editor is not opened at all: there is
-            // nothing to create a worklog around.
-            if (!editor.AttachCapturedPhoto(capturedPath, comment))
-            {
-                Logger.Warning($"Could not attach captured image to a new worklog in workbook [#{workbookId.ToString(System.Globalization.CultureInfo.InvariantCulture)}] - the new worklog was not opened");
-                this.CapturedScopeImageText.Text = "Could not attach the image to a worklog";
-                return;
-            }
-
-            await editor.ShowDialog(this);
-
-            // ONLY once the draft was actually saved. A cancelled draft writes no entry and deletes
-            // its own attachment bytes again (DiscardDraftAttachments), so deleting the capture here
-            // regardless would destroy the measurement outright - the one thing this flow promises
-            // never to do. WasSaved is the editor's own record of whether anything reached disk.
-            if (editor.WasSaved)
-            {
-                this.RemoveCaptureFromOscilloscopeFolder(capturedPath);
-                this.CapturedScopeImageText.Text = "Moved to a new worklog";
-            }
-
-            this.RefreshWorklogSurfacesAfterAttach();
-        }
-
-        // ###########################################################################################
-        // Completes the MOVE of a capture into a worklog by removing it from the oscilloscope image
-        // folder it was written to - asked for directly: once an image is filed against a worklog,
-        // one copy in the worklog folder is the whole point, and leaving the original behind means
-        // every capture is stored twice.
-        //
-        // The on-screen bitmap is released FIRST. ShowTemporaryCapturedOscilloscopeImage opens the
-        // file with Avalonia's Bitmap to display it in the popup, which holds the file open on
-        // Windows, so deleting underneath it fails with a sharing violation and the original
-        // silently survives - the exact bug this method exists to avoid. Clearing the temporary
-        // image disposes that bitmap and also drops thisCapturedScopeImagePath, so the caller's
-        // own local copy of the path is the one used here; and the banner is restored by the
-        // caller immediately afterwards, with the wording for what actually happened.
-        //
-        // A failed delete is logged inside DeleteSourceFileAfterAttach and deliberately not
-        // surfaced: the image IS filed in the worklog, and a leftover duplicate is untidy rather
-        // than a loss worth interrupting someone at the bench for.
-        // ###########################################################################################
-        // ###########################################################################################
-        // TEST SEAMS for the captured-image lifecycle. The capture itself needs a scope on the
-        // network, but everything AFTER it - showing the image, and releasing it again on the attach
-        // path - is ordinary control state, and releasing it is where a fatal render-thread crash
-        // lived: the bitmap was disposed while MainComponentImage was still pointing at it.
-        //
-        // The show seam takes a path rather than a bitmap so it drives the real method, decode and
-        // all, exactly as a capture does.
-        // ###########################################################################################
-        internal void ShowTemporaryCapturedOscilloscopeImageForTests(string savedFilePath) =>
-            this.ShowTemporaryCapturedOscilloscopeImage(savedFilePath);
-
-        internal void ClearTemporaryCapturedOscilloscopeImageForTests() =>
-            this.ClearTemporaryCapturedOscilloscopeImage();
-
-        // What the popup's large image is currently showing, so a test can assert that a disposed
-        // bitmap was never left in it.
-        internal Avalonia.Media.IImage? MainComponentImageSourceForTests => this.MainComponentImage.Source;
-
-        private void RemoveCaptureFromOscilloscopeFolder(string capturedPath)
-        {
-            this.ClearTemporaryCapturedOscilloscopeImage();
-
-            WorklogAttachmentStorage.DeleteSourceFileAfterAttach(capturedPath);
-
-            // The banner was hidden along with the bitmap just now, and the caller is about to put
-            // its own "moved to worklog #N" text in it - so it goes back on screen here rather than
-            // leaving the caller to know that clearing the image also took the banner down.
-            this.CapturedScopeImageBorder.IsVisible = true;
-        }
-
-        // ###########################################################################################
-        // Which schematic a worklog created from a capture belongs to - the one currently showing on
-        // the Schematics tab, which is the board view the user is working against.
-        // ###########################################################################################
-        private string ResolveSchematicNameForCapture()
-        {
-            if (this.Owner is not Main mainOwner)
-            {
-                return string.Empty;
-            }
-
-            return mainOwner.TabSchematicsControl?.GetCurrentSchematicName() ?? string.Empty;
-        }
-
-        // ###########################################################################################
-        // The board image the editor draws the marked area against - the same full-resolution bitmap
-        // the Schematics tab hands over on its own "Add worklog" path, taken from the same field.
-        //
-        // Passing null here is not harmless: the editor's EnsureMarkedAreaExistsWhenShown returns
-        // early without one, so ticking "Show marked area" on a worklog created from a capture left
-        // a zero-sized rectangle - which draws as nothing and can never be grabbed and dragged into
-        // place. That is precisely the bug WorklogDefaultAreaGeometry exists to fix, and this entry
-        // kind - born parked, with no area at all - is the one most likely to have the box ticked
-        // later.
-        //
-        // The editor does not dispose it (see its own note that the bitmap belongs to the caller),
-        // so handing over the tab's live field is safe; a null one simply means no board is loaded.
-        // ###########################################################################################
-        private Bitmap? ResolveSchematicBitmapForCapture()
-        {
-            if (this.Owner is not Main mainOwner)
-            {
-                return null;
-            }
-
-            return mainOwner.TabSchematicsControl?.currentFullResBitmap;
-        }
-
-        // ###########################################################################################
-        // Pushes a just-attached photo out to every worklog surface, through Main.RefreshWorklogBar -
-        // the one funnel every worklog change already passes through, so the Workbooks tab, the bar
-        // and the Schematics tab's overlay cannot go stale in a case that funnel already handles.
-        //
-        // Deliberately not poking TabWorkbooks directly: that tab holds decoded schematic bitmaps
-        // whose lifetime is tied to its attach/detach cycle, and a second refresh path into it is
-        // exactly the re-entrancy its OnDetachedFromVisualTree comment warns about.
-        // ###########################################################################################
-        private void RefreshWorklogSurfacesAfterAttach()
-        {
-            if (this.Owner is Main mainOwner)
-            {
-                mainOwner.RefreshWorklogBar();
-            }
-        }
-
-        // ###########################################################################################
-        // Clears the temporary oscilloscope capture preview and restores the normal main-image
-        // behavior driven by the selected thumbnail item.
-        // ###########################################################################################
-        private void ClearTemporaryCapturedOscilloscopeImage()
-        {
-            this.HideFetchScopeImageOverlay();
-            this.CapturedScopeImageBorder.IsVisible = false;
-
-            // Cleared with the banner, so the attach button can never act on a file belonging to an
-            // earlier capture after the user has navigated to another thumbnail.
-            this.thisCapturedScopeImagePath = null;
-            this.AttachCapturedImageButton.IsVisible = false;
-
-            // And what the banner said of the collection, for the same reason (ComponentInfoWindow.Collections.cs).
-            this.ForgetCollectedCapture();
-
-            if (this.thisTemporaryCapturedScopeBitmap != null)
-            {
-                // The main image is dropped BEFORE the bitmap is disposed, whenever it is the one
-                // still on screen. Every other caller happens to reassign MainComponentImage.Source
-                // immediately afterwards, so the disposed surface is never rendered; the attach
-                // flow's RemoveCaptureFromOscilloscopeFolder does not - it re-shows the banner
-                // instead, which forces a layout pass over the still-visible Image and threw
-                // ObjectDisposedException on the RENDER thread, which is fatal in Avalonia. The
-                // same failure mode the Workbooks board pane documents in its own detach path, so
-                // the release is done HERE rather than relying on each caller to remember.
-                if (ReferenceEquals(this.MainComponentImage.Source, this.thisTemporaryCapturedScopeBitmap))
-                {
-                    this.MainComponentImage.Source = null;
-                }
-
-                this.thisTemporaryCapturedScopeBitmap.Dispose();
-                this.thisTemporaryCapturedScopeBitmap = null;
-            }
-        }
-
-        // ###########################################################################################
-        // Shows a full-image overlay so the user can see that a new oscilloscope capture is in progress.
-        // ###########################################################################################
-        private void ShowFetchScopeImageOverlay()
-        {
-            this.FetchScopeImageOverlayBorder.IsVisible = true;
-        }
-
-        // ###########################################################################################
-        // Hides the temporary full-image overlay once the oscilloscope capture has completed or failed.
-        // ###########################################################################################
-        private void HideFetchScopeImageOverlay()
-        {
-            this.FetchScopeImageOverlayBorder.IsVisible = false;
         }
 
         // ###########################################################################################

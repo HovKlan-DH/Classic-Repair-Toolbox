@@ -2,7 +2,7 @@ namespace CRT.Server.Handlers.Collections
 {
     // ###########################################################################################
     // *** SO MANY CAPTURES' BODIES ARE READ AT ONCE, AND NO MORE (code review, 2026-11-28, Security). *** A capture is read
-    // whole into memory before its checksum and picture are checked - up to 2 MB a request. Until server 17.0.0 only a signed-in
+    // whole into memory before its checksum and picture are checked - up to 4 MB a request, a recording's. Until server 17.0.0 only a signed-in
     // account got that far; since then a collection's key is all it takes, and anybody makes one, so a script holding a few
     // thousand slow uploads open at once could take the small box's memory. So the upload route reads a body only holding a
     // permit of this gate: at most `total` at once from everybody - the next waits up to `wait` for one - and at most

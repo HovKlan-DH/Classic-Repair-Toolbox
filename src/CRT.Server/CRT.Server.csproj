@@ -62,7 +62,7 @@
     fields on purpose - InformationalVersion is the one /api/health reports and the one to bump.
     -->
     <AssemblyVersion>1.0.0</AssemblyVersion>
-    <InformationalVersion>21.0.0</InformationalVersion>
+    <InformationalVersion>22.0.0</InformationalVersion>
 
   </PropertyGroup>
 
@@ -95,6 +95,9 @@
   -->
   <ItemGroup>
     <EmbeddedResource Include="RELEASE-NOTES.md" LogicalName="CRT.Server.RELEASE-NOTES.md" />
+
+    <!-- The script of a collection's page that replays a deep capture (CollectionReplay). -->
+    <EmbeddedResource Include="Handlers\Collections\CollectionReplay.js" LogicalName="CRT.Server.CollectionReplay.js" />
   </ItemGroup>
 
   <ItemGroup>

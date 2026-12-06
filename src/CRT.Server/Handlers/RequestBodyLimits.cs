@@ -63,10 +63,10 @@ namespace CRT.Server.Handlers
         // with no CRT at all.
         public const long FormBytes = 16L * 1024;
 
-        // A shared collection (2026-11-26, CollectionEndpoints): one capture's PNG at most as large as CRT.Data's CollectionPng
-        // takes - so the body limit and the picture rule are one number - and a collection's words and captures' details, a
-        // few hundred captures of a kilobyte or two at most.
-        public const long CollectionImageBytes = CollectionPng.MaximumBytes;
+        // A shared collection (2026-11-26, CollectionEndpoints): one capture's PNG, or a deep capture's recording, at most as large as
+        // CRT.Data's CollectionRecording takes - a picture is held to its own, smaller limit (CollectionPng) - and a collection's words
+        // and captures' details, a few hundred captures of a kilobyte or two at most.
+        public const long CollectionImageBytes = CollectionRecording.MaximumBytes;
 
         public const long CollectionContentBytes = 2L * 1024 * 1024;
 

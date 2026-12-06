@@ -19,7 +19,9 @@ namespace Handlers.Oscilloscope
         private delegate bool ValueParser(string text, out double value);
 
         // ###########################################################################################
-        // Maps a board Excel T/DIV value to a supported oscilloscope T/DIV value and SCPI number.
+        // Maps a board Excel T/DIV value to a supported oscilloscope T/DIV value and SCPI number - the nearest one for a baseline whose
+        // picture is a view of its recording (ThumbnailView, 2026-12-02): its T/DIV is a step of the oscilloscope it was recorded with, and
+        // another's steps may be others.
         // ###########################################################################################
         public static bool TryMapTimeDiv(
             ComponentImageEntry componentImageEntry,
@@ -38,16 +40,36 @@ namespace Handlers.Oscilloscope
                 return false;
             }
 
-            if (!TryMatchSupportedValue(
-                componentImageEntry.TimeDiv,
-                seconds,
-                oscilloscopeEntry.TimeDivList,
-                TryParseTimeValue,
-                out mappedValue))
+            return TryMatchSupportedValue(
+                       componentImageEntry.TimeDiv,
+                       seconds,
+                       oscilloscopeEntry.TimeDivList,
+                       TryParseTimeValue,
+                       out mappedValue) ||
+                   (!string.IsNullOrWhiteSpace(componentImageEntry.ThumbnailView) &&
+                    TryMatchNearestTimeDiv(componentImageEntry.TimeDiv, seconds, oscilloscopeEntry.TimeDivList, out mappedValue));
+        }
+
+        // The T/DIV of the list the fewest times longer or shorter.
+        private static bool TryMatchNearestTimeDiv(string rawValue, double seconds, string supportedValuesCsv, out ScopeMappedValue mappedValue)
+        {
+            mappedValue = new ScopeMappedValue();
+            List<(string DisplayValue, double NumericValue)> supported =
+                ParseSupportedValues(supportedValuesCsv, TryParseTimeValue).Where(value => value.NumericValue > 0).ToList();
+
+            if (supported.Count == 0 || seconds <= 0)
             {
                 return false;
             }
 
+            (string display, double nearest) = supported.MinBy(value => Math.Abs(Math.Log(value.NumericValue / seconds)));
+            mappedValue = new ScopeMappedValue
+            {
+                RawValue = rawValue.Trim(),
+                MatchedDisplayValue = display,
+                NumericValue = nearest,
+                ScpiValue = FormatScpiNumber(nearest)
+            };
             return true;
         }
 
@@ -311,16 +333,16 @@ namespace Handlers.Oscilloscope
             TryGetAdjacentValue(oscilloscopeEntry.TimeDivList, TryParseTimeValue, currentSeconds, offset, out mappedValue);
 
         // ###########################################################################################
-        // The V/DIV value before or after the current one in the oscilloscope definition's own list - the volts per
-        // division stepped as T/DIV is (the dial of "Capture from oscilloscope pin-by-pin", owner request 2026-11-30: numpad 1 and 2's
-        // fixed 1V and 2V "was a temporary solution only ... maybe now we can do it better?").
+        // The T/DIV and V/DIV values of a model's lists, none for no model - stepped through by ScopeSteps.
         // ###########################################################################################
-        public static bool TryGetAdjacentVoltsDivValue(
-            OscilloscopeEntry oscilloscopeEntry,
-            double currentVolts,
-            int offset,
-            out ScopeMappedValue mappedValue) =>
-            TryGetAdjacentValue(oscilloscopeEntry.VoltsDivList, TryParseVoltageValue, currentVolts, offset, out mappedValue);
+        public static IReadOnlyList<double> TimeDivsOf(OscilloscopeEntry? oscilloscopeEntry) =>
+            ValuesOf(oscilloscopeEntry?.TimeDivList, TryParseTimeValue);
+
+        public static IReadOnlyList<double> VoltsDivsOf(OscilloscopeEntry? oscilloscopeEntry) =>
+            ValuesOf(oscilloscopeEntry?.VoltsDivList, TryParseVoltageValue);
+
+        private static List<double> ValuesOf(string? supportedValuesCsv, ValueParser parser) =>
+            ParseSupportedValues(supportedValuesCsv ?? string.Empty, parser).Select(value => value.NumericValue).ToList();
 
         private static bool TryGetAdjacentValue(
             string supportedValuesCsv,

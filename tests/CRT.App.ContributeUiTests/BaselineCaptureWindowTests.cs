@@ -34,13 +34,16 @@ public sealed class BaselineCaptureWindowTests : IDisposable
     private DraftSession OpenDraft(byte[]? earlier = null) => this.thisDraft.Open(earlier);
 
     // ###########################################################################################
-    // Offered while the oscilloscope is connected, it opens ONE window: every pin a line, the pins with a baseline picked and
-    // framed on the case, the first shown and the oscilloscope set as it was measured, what comes next said - and a quick pick
-    // (going to the first pin it picks - owner request, 2026-11-20: "it should automatically jump to the first entry in that scope"),
-    // a checkbox, a pin clicked on the case or a line clicked picks and shows again.
+    // Offered while the oscilloscope is connected, it opens ONE window: every pin a line, NONE CHECKED (owner request, 2026-12-05: "select
+    // "No pins" as default") AND NONE SELECTED - so the capture button, naming no pin, is greyed out (owner request, 2026-12-06: "If no pin
+    // is selected then disable this capture button") - the oscilloscope connected said in the title (owner request, 2026-12-05) and
+    // NOTHING SENT TO IT ("I do not want this page to be able to control the oscilloscope"). A quick pick (going to the first pin it
+    // checks - owner request, 2026-11-20), a checkbox, a pin clicked on the case or a line clicked checks and shows again, and THE BUTTON
+    // NAMES WHAT IT CAPTURES: the checked pins, else the pin selected (owner request, 2026-12-06: "Capture baseline for pin [4]" and
+    // "Capture baseline for [12] pins"). The oscilloscope is set for the pin shown once the virtual oscilloscope is open.
     // ###########################################################################################
     [Fact]
-    public void The_window_opens_on_the_pins_with_a_baseline_and_picks_by_quick_pick_checkbox_or_the_case()
+    public void The_window_opens_with_no_pin_checked_or_selected_and_its_button_names_what_it_captures()
     {
         DraftSession session = this.OpenDraft();
         var scope = new FakeBaselineScope();
@@ -56,27 +59,61 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             Assert.False(button.IsVisible);
             pane.ShowScopeConnected(true);
 
-            BaselineCaptureWindow window = Open(pane);
+            BaselineCaptureWindow window = OpenPage(pane);
+            Button capture = In<Button>(window, "RunButton");
 
             Assert.True(window.IsVisible);
             Assert.Same(window, pane.CaptureWindowForTests);
             Assert.Same(window, pane.OpenBaselineCaptureWindow());
-            Assert.Equal(ComponentPaneWording.CaptureWindowTitle("U27"), window.Title);
-            Assert.Equal(ComponentPaneWording.RunKeys.Count, In<ItemsControl>(window, "KeysList").ItemCount);
+            Assert.Equal(ScopeFormatting.BuildOscilloscopeWindowTitle(ComponentPaneWording.CaptureWindowTitle("U27"), true, true, true), window.Title);
+            Assert.Null(window.RunWindowForTests);
+            Assert.Empty(scope.Applied);
 
+            // Nothing checked, nothing selected: where to select one said, the button greyed out.
             Assert.Equal(14, window.TargetsForTests.Count);
-            Assert.Equal(["1", "3"], Picked(window));
-            Assert.Equal(0, window.CurrentIndexForTests);
-            Assert.Equal("Pin 1 - 1A", Said(window, "CurrentText"));
-            Assert.Equal(("1", "50us"), (scope.Applied[^1].Pin, scope.Applied[^1].TimeDiv));
+            Assert.Empty(Picked(window));
+            Assert.Equal(-1, window.CurrentIndexForTests);
+            Assert.Null(window.CurrentForTests);
+            Assert.Equal(string.Empty, Said(window, "CurrentText"));
+            Assert.Equal(ComponentPaneWording.RunSelectAPin, In<TextBlock>(window, "CurrentDetails").Text);
+            Assert.Equal(ComponentPaneWording.RunNothingPicked, Said(window, "ProgressText"));
+            Assert.Equal(("Capture baseline", false), (capture.Content, capture.IsEnabled));
+            Assert.False(In<Grid>(window, "EditGrid").IsVisible);
 
             PinoutDrawing drawing = In<PinoutDrawing>(window, "CasePinout");
-            Assert.Equal([1, 3], drawing.ChosenPinsForTests.Order());
-            Assert.Equal(1, drawing.MarkedPinForTests);
-            Assert.Equal("0 of 2 picked baselines accepted", Said(window, "ProgressText"));
-            Assert.Equal("Next: pin 3 - 1Y", Said(window, "NextText"));
-            Assert.True(window.TargetsForTests[2].IsNext);
+            Assert.Empty(drawing.ChosenPinsForTests);
+            Assert.Null(drawing.MarkedPinForTests);
             Assert.Equal(("Has a baseline", "No baseline yet"), (window.TargetsForTests[0].StateText, window.TargetsForTests[1].StateText));
+
+            // The oscilloscope gone and back: said in the title, as CRT's other windows say it.
+            pane.ShowScopeConnected(false);
+            Assert.Equal(ScopeFormatting.BuildOscilloscopeWindowTitle(ComponentPaneWording.CaptureWindowTitle("U27"), true, true, false), window.Title);
+            pane.ShowScopeConnected(true);
+            Assert.Empty(scope.Applied);
+
+            // The pins with a baseline: framed on the case, pin 1 shown - nothing next said outside a round - and still nothing set.
+            Click(In<Button>(window, "PickWithBaselineButton"));
+            Assert.Equal(["1", "3"], Picked(window));
+            Assert.Equal([1, 3], drawing.ChosenPinsForTests.Order());
+            Assert.Equal(0, window.CurrentIndexForTests);
+            Assert.Equal("Pin 1 - 1A", Said(window, "CurrentText"));
+            Assert.Equal("0 of 2 checked baselines captured", Said(window, "ProgressText"));
+            Assert.False(In<Border>(window, "NextBorder").IsVisible);
+            Assert.Equal(("Capture baseline for 2 pins", true), (capture.Content, capture.IsEnabled));
+            Assert.Empty(scope.Applied);
+
+            // The virtual oscilloscope open: on pin 1, the oscilloscope set as it was measured, its title saying the connection too, the
+            // keys of an image capture along its foot.
+            window.OpenRunWindow();
+            BaselineRunWindow virtualScope = VirtualScope(window);
+            Assert.True(virtualScope.IsVisible);
+            Assert.Equal(ScopeFormatting.BuildOscilloscopeWindowTitle(VirtualScopeWording.RunWindowTitle("U27"), true, true, true), virtualScope.Title);
+            Assert.Equal(ComponentPaneWording.RunKeys(imageCapture: true).Count, virtualScope.GetControl<ItemsControl>("KeysList").ItemCount);
+            Assert.Equal(("1", "50us"), (scope.Applied[^1].Pin, scope.Applied[^1].TimeDiv));
+
+            // No round going: its own round button not there, its capture button there.
+            Assert.False(virtualScope.RunButton.IsVisible);
+            Assert.True(virtualScope.CaptureButton.IsEnabled);
 
             // The gaps: every pin with no baseline - the ground and supply pins too (owner report, 2026-11-18) - pin 2 the first shown.
             Click(In<Button>(window, "PickWithoutBaselineButton"));
@@ -86,6 +123,7 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             Assert.DoesNotContain("1", Picked(window));
             Assert.Equal(1, window.CurrentIndexForTests);
             Assert.Equal(2, drawing.MarkedPinForTests);
+            Assert.Equal("Capture baseline for 12 pins", capture.Content);
 
             // Back to the pins with a baseline: pin 1 shown, the oscilloscope set for it.
             Click(In<Button>(window, "PickWithBaselineButton"));
@@ -96,22 +134,22 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             Assert.Equal(14, Picked(window).Count);
             Assert.Equal(0, window.CurrentIndexForTests);
 
-            // None picked: nothing to go to - the pin shown stays.
+            // None checked: nothing to go to - the pin shown stays, and the button captures it alone.
             window.GoTo(5, setScope: false);
             Click(In<Button>(window, "PickNoPinButton"));
             Assert.Empty(Picked(window));
             Assert.Equal(5, window.CurrentIndexForTests);
             Assert.Empty(drawing.ChosenPinsForTests);
             Assert.Equal(ComponentPaneWording.RunNothingPicked, Said(window, "ProgressText"));
-            Assert.False(In<Border>(window, "NextBorder").IsVisible);
+            Assert.Equal(("Capture baseline for pin 6", true), (capture.Content, capture.IsEnabled));
 
-            // A checkbox in the list picks its pin.
+            // A checkbox in the list checks its pin - which the button captures, not the pin shown.
             window.TargetsForTests[6].IsPicked = true;
             Assert.Equal([7], drawing.ChosenPinsForTests);
-            Assert.Equal("0 of 1 picked baseline accepted", Said(window, "ProgressText"));
-            Assert.True(In<Border>(window, "NextBorder").IsVisible);
+            Assert.Equal("0 of 1 checked baseline captured", Said(window, "ProgressText"));
+            Assert.Equal("Capture baseline for pin 7", capture.Content);
 
-            // A pin clicked on the case is shown and picked - with no baseline, the oscilloscope is left as it is.
+            // A pin clicked on the case is shown and checked - with no baseline, the oscilloscope is left as it is.
             int applied = scope.Applied.Count;
             drawing.RaiseEvent(new PinPickedEventArgs(PinoutDrawing.PinPickedEvent, 5));
             Assert.Equal(4, window.CurrentIndexForTests);
@@ -124,6 +162,11 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             Assert.Equal(2, window.CurrentIndexForTests);
             Assert.Equal(("3", "1us"), (scope.Applied[^1].Pin, scope.Applied[^1].TimeDiv));
 
+            // The oscilloscope gone: nothing can be captured.
+            pane.ShowScopeConnected(false);
+            Assert.False(capture.IsEnabled);
+            pane.ShowScopeConnected(true);
+
             window.Close();
             Assert.Null(pane.CaptureWindowForTests);
 
@@ -132,15 +175,72 @@ public sealed class BaselineCaptureWindowTests : IDisposable
     }
 
     // ###########################################################################################
-    // CAPTURE, CHECK, ACCEPT - AND ONLY THEN THE DRAFT (owner requests, 2026-11-20: "it must stay on the pin, so I can check that it
-    // is good and its data looks good ... "Accept and continue to next pin". The "Previous pin" should not "unmark" it as accepted",
-    // then "New capture - not yet accepted", "so it is clear this must be accepted before it will be used"): a capture - the image and
-    // what the oscilloscope says it is set to - waits on its pin, in no draft; accepted, it goes into the baseline as ONE step, saved,
-    // and the next picked pin not accepted is shown, the oscilloscope set for it; going back leaves it accepted, and a capture taken
-    // again waits again.
+    // NOTHING IN "CAPTURE FROM OSCILLOSCOPE PIN-BY-PIN" SETS THE OSCILLOSCOPE, ONLY THE VIRTUAL OSCILLOSCOPE (owner request, 2026-12-05: "I
+    // do not want this page to be able to control the oscilloscope - instead the controlling should only happen in the "virtual
+    // oscilloscope" window"): a pin shown and the oscilloscope's keys send nothing; Enter is the capture button (owner request,
+    // 2026-12-06) - a round in the virtual oscilloscope on the pin selected, the oscilloscope set for it, the pin waiting for Enter there
+    // where no live screen feels the probe; closed again, the round ends and a pin shown sends nothing.
     // ###########################################################################################
     [Fact]
-    public async Task A_capture_waits_on_its_pin_and_is_in_the_draft_only_once_accepted()
+    public void Only_the_virtual_oscilloscope_sets_the_oscilloscope_and_enter_brings_it()
+    {
+        DraftSession session = this.OpenDraft();
+        var scope = new FakeBaselineScope();
+
+        UiTest.Run(() =>
+        {
+            (ComponentPane pane, Window host) = Shown(session, scope);
+            BaselineCaptureWindow window = OpenPage(pane);
+
+            void Hit(Key key, PhysicalKey physical) => window.KeyPress(key, RawInputModifiers.None, physical, keySymbol: null);
+
+            window.GoTo(2, setScope: true);
+            Hit(Key.Up, PhysicalKey.ArrowUp);
+            Hit(Key.Add, PhysicalKey.NumPadAdd);
+            Hit(Key.NumPad2, PhysicalKey.NumPad2);
+            Hit(Key.Multiply, PhysicalKey.NumPadMultiply);
+            Assert.Empty(scope.Applied);
+            Assert.Empty(scope.TriggerSteps);
+            Assert.Empty(scope.TimeDivSteps);
+            Assert.Empty(scope.VoltsDivSet);
+            Assert.Empty(scope.Commands);
+
+            Hit(Key.Enter, PhysicalKey.Enter);
+            Dispatcher.UIThread.RunJobs();
+            BaselineRunWindow virtualScope = VirtualScope(window);
+            Assert.True(virtualScope.IsVisible);
+            Assert.Equal(("3", "1us"), (scope.Applied[^1].Pin, scope.Applied[^1].TimeDiv));
+            Assert.Equal(0, scope.Captures);
+            Assert.True(virtualScope.CaptureButton.IsEnabled);
+            Assert.True(window.IsRunningForTests);
+            Assert.Equal((ComponentPaneWording.StopCapturing, true), (virtualScope.RunButton.Content, virtualScope.RunButton.IsVisible));
+            Assert.Equal(ComponentPaneWording.StopCapturing, In<Button>(window, "RunButton").Content);
+
+            // Closed: the round over, and a pin shown sends nothing any more.
+            virtualScope.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(window.RunWindowForTests);
+            Assert.False(window.IsRunningForTests);
+            Assert.Equal("Capture baseline for pin 3", In<Button>(window, "RunButton").Content);
+
+            int applied = scope.Applied.Count;
+            window.GoTo(0, setScope: true);
+            Assert.Equal(applied, scope.Applied.Count);
+
+            window.LetGo();
+            host.Close();
+        });
+    }
+
+    // ###########################################################################################
+    // A CAPTURE IS THE PIN'S BASELINE IN THE DRAFT AT ONCE (owner request, 2026-12-06: "Remove "Previous pin" and "Accept and continue to
+    // next pin", as this now will be handled in the capture part"): the image and what the oscilloscope says it is set to go into the
+    // baseline as ONE step, saved, the screen kept meanwhile gone - and the window STAYS ON THE PIN, the virtual oscilloscope showing the
+    // capture, never the live screen (owner report, the same day: "when it finished then it again did show the "Live" view (and not the
+    // captured baseline)"). Its fields say what changed; captured again, it replaces it; one "Undo" takes one capture back.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_capture_is_the_pins_baseline_in_the_draft_at_once_and_stays_on_the_screen()
     {
         DraftSession session = this.OpenDraft();
         var scope = new FakeBaselineScope { Settings = new ScopeSettingsReading(0.0001, 2, 1.0) };
@@ -149,99 +249,89 @@ public sealed class BaselineCaptureWindowTests : IDisposable
         {
             (ComponentPane pane, Window host) = Shown(session, scope);
             BaselineCaptureWindow window = Open(pane);
+            BaselineRunWindow virtualScope = VirtualScope(window);
             BaselineCaptureTarget pin1 = window.TargetsForTests[0];
 
-            string? waiting = null;
-            pane.CaptureWrittenForTests = path => waiting = path;
-
-            await window.CaptureCurrentAsync();
-
-            // Waiting: the draft as it was, the screen kept in the user's folder.
-            ComponentImageEntry before = Baselines(session)[0];
-            Assert.Equal(("Scope baseline/U27_1.png", "50us", "1V", "1.5V"), (before.File, before.TimeDiv, before.VoltsDiv, before.TriggerLevelVolts));
-            Assert.True(File.Exists(waiting));
-
-            // Still on pin 1, not yet accepted, the oscilloscope left as it is.
+            string? kept = null;
+            pane.CaptureWrittenForTests = path => kept = path;
             int applied = scope.Applied.Count;
-            Assert.Equal(0, window.CurrentIndexForTests);
-            Assert.True(pin1.IsWaiting);
-            Assert.False(pin1.IsAccepted);
-            Assert.Equal("Captured - not yet accepted", pin1.StateText);
-            Assert.Equal("100us, 2V, 1V", pin1.Settings);
-            Assert.Equal("0 of 2 picked baselines accepted", Said(window, "ProgressText"));
-            Assert.Empty(In<PinoutDrawing>(window, "CasePinout").DonePinsForTests);
-            Assert.StartsWith("Captured - not yet accepted, so not in your draft.", In<TextBlock>(window, "CurrentDetails").Text, StringComparison.Ordinal);
 
-            // Its every field as it would be accepted, the VALUE bold (owner request, 2026-11-20: "I want the value to be the
-            // important one here") - and what changed since the baseline it is to replace.
+            Assert.True(await window.CaptureCurrentAsync());
+
+            // In the draft as ONE step, saved, the screen kept meanwhile gone.
+            ComponentImageEntry captured = Baselines(session)[0];
+            Assert.StartsWith("Scope baseline/U27_1_1A", captured.File, StringComparison.Ordinal);
+            Assert.Equal(("1A", "100us", "2V", "1V", "At the READY prompt"), (captured.Name, captured.TimeDiv, captured.VoltsDiv, captured.TriggerLevelVolts, captured.MachineState));
+            Assert.Equal(DraftStepWording.ComponentBaselines("U27"), session.UndoDescription);
+            Assert.False(session.HasUnsavedChanges);
+            Assert.NotNull(kept);
+            Assert.False(File.Exists(kept));
+
+            // Still on pin 1, the oscilloscope left as it is - its line captured, green, and counted.
+            Assert.Equal(0, window.CurrentIndexForTests);
+            Assert.Equal(applied, scope.Applied.Count);
+            Assert.True(pin1.IsCaptured);
+            Assert.Equal("Captured", pin1.StateText);
+            Assert.Equal("100µs, 2V, 1V", pin1.Settings);
+            Assert.Equal("1 of 2 checked baselines captured", Said(window, "ProgressText"));
+            Assert.Equal([1], In<PinoutDrawing>(window, "CasePinout").DonePinsForTests);
             Assert.Equal(
-                ["1", "1A", "(none)", "100us  (was 50us)", "2V  (was 1V)", "1V  (was 1.5V)", "At the READY prompt", "(none)"],
+                "Captured - it is the pin's baseline in your draft. Capturing it again replaces it. Machine state: At the READY prompt",
+                In<TextBlock>(window, "CurrentDetails").Text);
+            Assert.Contains("Captured", In<Border>(window, "SingleFrame").Classes);
+            Assert.StartsWith("Baseline image", BoldRuns.TextOf(In<TextBlock>(window, "SingleHeaderText")), StringComparison.Ordinal);
+
+            // ON THE VIRTUAL OSCILLOSCOPE'S SCREEN THE CAPTURE, said as one - never the live screen.
+            Assert.True(virtualScope.PictureImage.IsVisible);
+            Assert.False(virtualScope.ScreenView.IsVisible);
+            Assert.Equal("Captured baseline   100µs, 2V, 1V", BoldRuns.TextOf(virtualScope.LiveHeaderText));
+            Assert.Contains("Captured", virtualScope.LiveHeader.Classes);
+
+            // Its every field, the VALUE bold (owner request, 2026-11-20: "I want the value to be the important one here") - and what
+            // changed since the baseline the window opened with.
+            Assert.Equal(
+                ["1", "1A", "(none)", "100µs  (was 50µs)", "2V  (was 1V)", "1V  (was 1.5V)", "At the READY prompt", "(none)"],
                 new[]
                 {
                     ComponentPaneWording.FactPin, ComponentPaneWording.FactSignalName, ComponentPaneWording.FactExpectedReading,
                     ComponentPaneWording.FactTimeDiv, ComponentPaneWording.FactVoltsDiv, ComponentPaneWording.FactTriggerLevel,
                     ComponentPaneWording.FactMachineState, ComponentPaneWording.FactNote,
                 }.Select(window.FactShownForTests));
-            Assert.Equal(["100us"], BoldRuns.BoldPiecesOf(window.FactValueBlockForTests(ComponentPaneWording.FactTimeDiv)));
+            Assert.Equal(["100µs"], BoldRuns.BoldPiecesOf(window.FactValueBlockForTests(ComponentPaneWording.FactTimeDiv)));
             Assert.Empty(BoldRuns.BoldPiecesOf(window.FactValueBlockForTests(ComponentPaneWording.FactNote)));
 
-            // No regions on this board: what it applies to is not shown.
-            Assert.Null(window.FactShownForTests(ComponentPaneWording.FactAppliesTo));
+            // No regions on this board: the region is not shown.
+            Assert.Null(window.FactShownForTests(ComponentPaneWording.FactRegion));
 
-            // "Accept and continue to next pin": into the draft as ONE step, saved, the waiting screen gone - and on to pin 3 with the
-            // oscilloscope set for it.
-            Click(In<Button>(window, "AcceptButton"));
-            await Until(() => pin1.IsAccepted, "the capture accepted");
-
-            ComponentImageEntry captured = Baselines(session)[0];
-            Assert.StartsWith("Scope baseline/U27_1_1A", captured.File, StringComparison.Ordinal);
-            Assert.Equal(("1A", "100us", "2V", "1V", "At the READY prompt"), (captured.Name, captured.TimeDiv, captured.VoltsDiv, captured.TriggerLevelVolts, captured.MachineState));
-            Assert.Equal(DraftStepWording.ComponentBaselines("U27"), session.UndoDescription);
-            Assert.False(session.HasUnsavedChanges);
-            Assert.False(File.Exists(waiting));
-
-            Assert.Equal("Accept and continue to next pin", In<Button>(window, "AcceptButton").Content);
-            Assert.False(pin1.IsWaiting);
+            // Pin 3, an answer the oscilloscope did not give leaving the baseline's as it was.
+            window.GoBy(1);
             Assert.Equal(2, window.CurrentIndexForTests);
             Assert.Equal(("3", "1us"), (scope.Applied[^1].Pin, scope.Applied[^1].TimeDiv));
-            Assert.Equal(applied + 1, scope.Applied.Count);
-            Assert.Equal([1], In<PinoutDrawing>(window, "CasePinout").DonePinsForTests);
-            Assert.Equal("1 of 2 picked baselines accepted", Said(window, "ProgressText"));
-            Assert.Equal(ComponentPaneWording.RunShownIsLast, Said(window, "NextText"));
-
-            // Going back leaves it accepted.
-            Click(In<Button>(window, "PreviousButton"));
-            Assert.Equal(0, window.CurrentIndexForTests);
-            Assert.True(pin1.IsAccepted);
-            Assert.Equal("Accepted. Enter captures it again. Machine state: At the READY prompt", In<TextBlock>(window, "CurrentDetails").Text);
-            Assert.Equal("Next: pin 3 - 1Y", Said(window, "NextText"));
-
-            // Pin 3, an answer the oscilloscope did not give leaving the baseline's as it was; accepted, nothing is next.
-            window.GoBy(1);
             scope.Settings = new ScopeSettingsReading(null, null, 0.8);
-            await window.CaptureCurrentAsync();
-            Assert.Equal("1.5V", Baselines(session)[1].TriggerLevelVolts);
-
-            await window.AcceptAndContinueAsync();
+            Assert.True(await window.CaptureCurrentAsync());
 
             ComponentImageEntry pin3 = Baselines(session)[1];
             Assert.Equal(("1us", "1V", "0.8V"), (pin3.TimeDiv, pin3.VoltsDiv, pin3.TriggerLevelVolts));
-            Assert.Equal(2, window.CurrentIndexForTests);
-            Assert.Equal("Every picked pin is accepted.", Said(window, "NextText"));
-            Assert.Equal("2 of 2 picked baselines accepted", Said(window, "ProgressText"));
-            Assert.DoesNotContain(window.TargetsForTests, target => target.IsNext);
+            Assert.Equal("2 of 2 checked baselines captured", Said(window, "ProgressText"));
 
-            // Captured again, it waits again - the accepted baseline kept in the draft until this one is accepted.
-            await window.CaptureCurrentAsync();
-            Assert.True(window.TargetsForTests[2].IsWaiting);
-            Assert.Equal("1 of 2 picked baselines accepted", Said(window, "ProgressText"));
-            Assert.Equal(pin3.File, Baselines(session)[1].File);
+            // Going back leaves pin 1 captured.
+            window.GoBy(-1);
+            Assert.Equal(0, window.CurrentIndexForTests);
+            Assert.True(pin1.IsCaptured);
 
-            // One "Undo" takes back one accepted capture - and the window stays, finding its baselines again.
+            // Captured again, it replaces the capture - another file, still one baseline.
+            window.GoBy(1);
+            scope.Settings = new ScopeSettingsReading(0.0002, null, null);
+            Assert.True(await window.CaptureCurrentAsync());
+            Assert.Equal(2, Baselines(session).Count);
+            Assert.Equal("200us", Baselines(session)[1].TimeDiv);
+
+            // One "Undo" takes back one capture - and the window stays, finding its baselines again.
             Assert.True(session.Undo());
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal("1.5V", Baselines(session)[1].TriggerLevelVolts);
+            Assert.Equal(("1us", "0.8V"), (Baselines(session)[1].TimeDiv, Baselines(session)[1].TriggerLevelVolts));
             Assert.Same(window, pane.CaptureWindowForTests);
+            Assert.True(window.TargetsForTests[2].IsCaptured);
 
             await Settled(pane, window);
             window.LetGo();
@@ -250,13 +340,12 @@ public sealed class BaselineCaptureWindowTests : IDisposable
     }
 
     // ###########################################################################################
-    // A pin with no baseline gets a new one once its capture is accepted - its signal name the pinout's, changed until it is accepted
-    // ("Then its data can be controlled by the user before it maybe will be accepted"), in the window's machine state - and one with
-    // no name is not accepted until one is typed; captured again, it is the same new baseline. With nothing captured, "Accept and
-    // continue to next pin" only goes on.
+    // A pin with no baseline gets a new one as it is captured - its signal name the pinout's, changed before it is captured, in the
+    // machine state the window says for new baselines - and then its fields are a baseline's, to be changed there. One with no name is
+    // not captured until one is typed (RunNeedsName); captured again, it is the same new baseline.
     // ###########################################################################################
     [Fact]
-    public async Task A_pin_with_no_baseline_gets_a_new_one_once_accepted_and_one_with_no_name_waits_for_it()
+    public async Task A_pin_with_no_baseline_gets_a_new_one_as_it_is_captured_and_one_with_no_name_is_not_captured()
     {
         DraftSession session = this.OpenDraft();
         var scope = new FakeBaselineScope();
@@ -277,64 +366,56 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             machineState.Text = "Running a game";
             Assert.True(window.GoToPin("2", pickIt: false));
 
-            Assert.Equal("No baseline yet - Enter captures one, to be accepted. Machine state: Running a game", In<TextBlock>(window, "CurrentDetails").Text);
+            Assert.Equal("No baseline yet - capturing it adds one. Machine state: Running a game", In<TextBlock>(window, "CurrentDetails").Text);
             Assert.True(In<TextBlock>(window, "NoImageText").IsVisible);
+            Assert.Equal(ComponentPaneWording.RunNoPicture(hasBaseline: false), In<TextBlock>(window, "NoImageText").Text);
             Assert.Equal("1B", In<TextBox>(window, "NameBox").Text);
+            Assert.False(In<Grid>(window, "EditGrid").IsVisible);
 
             // Nothing to set the oscilloscope by: it stays as it is.
             Assert.Equal(applied, scope.Applied.Count);
 
+            // The name typed before capturing is the one it is captured under.
             scope.Settings = new ScopeSettingsReading(5e-07, 0.5, 1.4);
-            await window.CaptureCurrentAsync();
-
-            // Waiting: no new baseline in the draft yet - its picture and its data shown, its name still to be typed over.
-            Assert.Equal(2, Baselines(session).Count);
-            Assert.True(In<Border>(window, "SingleFrame").IsVisible);
-            Assert.False(In<Grid>(window, "ComparePanel").IsVisible);
-            Assert.Equal("New capture - not yet accepted   500ns, 500mV, 1.4V", BoldRuns.TextOf(In<TextBlock>(window, "SingleHeaderText")));
-            Assert.Equal("500ns", window.FactShownForTests(ComponentPaneWording.FactTimeDiv));
-            Assert.Equal("1B", window.FactShownForTests(ComponentPaneWording.FactSignalName));
-            Assert.True(In<StackPanel>(window, "NamePanel").IsVisible);
-
-            // The name typed before accepting is the one it is accepted under.
             In<TextBox>(window, "NameBox").Text = "B1";
-            await window.AcceptAndContinueAsync();
+            Assert.True(await window.CaptureCurrentAsync());
 
             ComponentImageEntry added = Baselines(session)[^1];
             Assert.Equal(
                 ("2", "B1", "Scope baseline/U27_2_B1.png", "500ns", "500mV", "1.4V", "Running a game"),
                 (added.Pin, added.Name, added.File, added.TimeDiv, added.VoltsDiv, added.TriggerLevelVolts, added.MachineState));
 
-            // On to pin 5, named as the 74LS08's datasheet names it; emptied, its capture is not accepted until one is typed.
+            // A baseline now: its fields to change, the new pin's name box gone - still on pin 2.
+            Assert.Equal(1, window.CurrentIndexForTests);
+            Assert.Equal("2  B1", window.TargetsForTests[1].Label);
+            Assert.False(In<StackPanel>(window, "NamePanel").IsVisible);
+            Assert.True(In<Grid>(window, "EditGrid").IsVisible);
+            Assert.Equal("B1", In<TextBox>(window, "EditNameBox").Text);
+            Assert.Equal("500ns", window.FactShownForTests(ComponentPaneWording.FactTimeDiv));
+
+            // On to pin 5, named as the 74LS08's datasheet names it; emptied, it is not captured until one is typed.
+            window.GoBy(1);
             Assert.Equal(4, window.CurrentIndexForTests);
             TextBox name = In<TextBox>(window, "NameBox");
             Assert.False(string.IsNullOrEmpty(name.Text));
             name.Text = "";
-            await window.CaptureCurrentAsync();
-            Assert.Equal(2, scope.Captures);
-            Assert.True(window.TargetsForTests[4].IsWaiting);
-
-            await window.AcceptAndContinueAsync();
+            Assert.False(await window.CaptureCurrentAsync());
+            Assert.Equal(1, scope.Captures);
             Assert.True(In<TextBlock>(window, "ProblemText").IsVisible);
             Assert.Equal(ComponentPaneWording.RunNeedsName, In<TextBlock>(window, "ProblemText").Text);
-            Assert.Equal(4, window.CurrentIndexForTests);
-            Assert.False(window.TargetsForTests[4].IsAccepted);
+            Assert.False(window.TargetsForTests[4].IsCaptured);
             Assert.Equal(3, Baselines(session).Count);
 
             name.Text = "2A";
-            await window.AcceptAndContinueAsync();
+            Assert.True(await window.CaptureCurrentAsync());
 
             Assert.Equal(("5", "2A"), (Baselines(session)[^1].Pin, Baselines(session)[^1].Name));
             Assert.Equal("5  2A", window.TargetsForTests[4].Label);
             Assert.Equal(4, Baselines(session).Count);
 
-            // Pin 2 accepted already: no other picked pin to go on to.
-            Assert.Equal(4, window.CurrentIndexForTests);
-
-            // Gone back to, captured and accepted again, the new baseline is replaced - not added a second time.
+            // Gone back to and captured again, the new baseline is replaced - not added a second time.
             Assert.True(window.GoToPin("2", pickIt: false));
-            await window.CaptureCurrentAsync();
-            await window.AcceptAndContinueAsync();
+            Assert.True(await window.CaptureCurrentAsync());
             Assert.Equal(4, Baselines(session).Count);
 
             await Settled(pane, window);
@@ -344,13 +425,14 @@ public sealed class BaselineCaptureWindowTests : IDisposable
     }
 
     // ###########################################################################################
-    // THE OLD BASELINE FRAMED BESIDE THE NEW CAPTURE (owner requests, 2026-11-20: "I want also to see the old baseline image",
-    // "have it more clear/visible what is the old and new image", "a red'ish background color"): the old on the left, red, the capture
-    // on the right, a strip over each naming it with its settings - the capture's amber while not yet accepted, green once accepted -
-    // and, captured again, still the baseline the run started from beside it.
+    // THE PIN'S ONE PICTURE HERE, THE CAPTURE ON THE VIRTUAL OSCILLOSCOPE'S SCREEN (owner requests, 2026-12-05: "I only want to see the
+    // thumbnail or baseline", and 2026-12-06: "it needs to be clear if the image is a "Baseline image" or a "Baseline capture""; "It must
+    // be more clear when I view "Live view from oscilloscope" and "Captured baseline""): here the baseline as the draft has it, a strip
+    // naming its kind with its settings - green once captured here; on the screen, with no live screen for this oscilloscope, why there is
+    // nothing to see, then the picture captured, "Captured baseline" over it, the current and active baseline beside it.
     // ###########################################################################################
     [Fact]
-    public async Task A_pin_captured_again_shows_its_old_baseline_framed_beside_the_new_capture()
+    public async Task A_capture_is_the_pins_one_picture_here_and_the_picture_on_the_virtual_oscilloscopes_screen()
     {
         DraftSession session = this.OpenDraft(earlier: Screen(4, 3, SkiaSharp.SKColors.Black));
         var scope = new FakeBaselineScope { Screen = Screen(5, 3, SkiaSharp.SKColors.White), Settings = new ScopeSettingsReading(0.0001, null, null) };
@@ -359,73 +441,66 @@ public sealed class BaselineCaptureWindowTests : IDisposable
         {
             (ComponentPane pane, Window host) = Shown(session, scope);
             BaselineCaptureWindow window = Open(pane);
+            BaselineRunWindow virtualScope = VirtualScope(window);
 
             TextBlock Header(string name) => In<TextBlock>(window, name);
 
-            // Before a capture: the baseline alone, named so.
+            // Before a capture: the baseline, named by its kind - and on the screen why there is nothing to see, the baseline beside it.
             Assert.True(In<Border>(window, "SingleFrame").IsVisible);
-            Assert.False(In<Grid>(window, "ComparePanel").IsVisible);
-            Assert.Equal("Baseline   50us, 1V, 1.5V", BoldRuns.TextOf(Header("SingleHeaderText")));
-            Assert.Equal(["Baseline"], BoldRuns.BoldPiecesOf(Header("SingleHeaderText")));
+            Assert.Equal("Baseline image   50µs, 1V, 1.5V", BoldRuns.TextOf(Header("SingleHeaderText")));
+            Assert.Equal(["Baseline image"], BoldRuns.BoldPiecesOf(Header("SingleHeaderText")));
+            Assert.DoesNotContain("Captured", In<Border>(window, "SingleFrame").Classes);
+            Assert.True(virtualScope.NoScreenText.IsVisible);
+            Assert.False(virtualScope.ScreenView.IsVisible);
+            Assert.Equal(ComponentPaneWording.PictureNotCaptured, BoldRuns.TextOf(virtualScope.LiveHeaderText));
+            Assert.True(virtualScope.BaselineFrame.IsVisible);
+            Assert.Equal("Current and active baseline   50µs, 1V, 1.5V", BoldRuns.TextOf(virtualScope.BaselineHeaderText));
 
-            await window.CaptureCurrentAsync();
-            await Until(() => window.CurrentForTests!.OldPicture is not null, "the old baseline's picture read");
+            Assert.True(await window.CaptureCurrentAsync());
+            await window.ImagesReadForTests;
+            Dispatcher.UIThread.RunJobs();
 
-            Assert.True(In<Grid>(window, "ComparePanel").IsVisible);
-            Assert.False(In<Border>(window, "SingleFrame").IsVisible);
-            Assert.Equal("Old baseline   50us, 1V, 1.5V", BoldRuns.TextOf(Header("OldHeaderText")));
-            Assert.Equal("New capture - not yet accepted   100us, 1V, 1.5V", BoldRuns.TextOf(Header("NewHeaderText")));
-            Assert.Equal(["Old baseline"], BoldRuns.BoldPiecesOf(Header("OldHeaderText")));
+            // Here: the capture, the draft's baseline now, green.
+            Assert.True(In<Border>(window, "SingleFrame").IsVisible);
+            Assert.Equal("Baseline image   100µs, 1V, 1.5V", BoldRuns.TextOf(Header("SingleHeaderText")));
+            Assert.Contains("Captured", In<Border>(window, "SingleFrame").Classes);
+            Assert.Contains("Captured", In<Border>(window, "SingleHeader").Classes);
+            Assert.NotNull(In<Image>(window, "CurrentImage").Source);
 
-            // The old baseline's own picture on the left - its bytes kept before a capture accepted can replace it - the capture on
-            // the right. (The headless platform decodes every picture as 1 x 1: the bytes say which.)
-            byte[] old = Screen(4, 3, SkiaSharp.SKColors.Black);
-            Assert.Equal(old, window.CurrentForTests!.BeforeBytes);
-            Assert.Equal("Scope baseline/U27_1.png", Baselines(session)[0].File);
-            await Until(() => ReferenceEquals(window.CurrentForTests!.OldPicture, In<Image>(window, "OldImage").Source), "the old baseline's picture shown");
-            await Until(() => In<Image>(window, "NowImage").Source is not null, "the new capture's picture shown");
-            Assert.Same(window.CurrentForTests!.WaitingPicture, In<Image>(window, "NowImage").Source);
+            // On the screen: the picture taken, said to be the captured baseline, green too - the current and active baseline the capture.
+            Assert.True(virtualScope.PictureImage.IsVisible);
+            Assert.False(virtualScope.NoScreenText.IsVisible);
+            Assert.NotNull(virtualScope.PictureImage.Source);
+            Assert.Equal("Captured baseline   100µs, 1V, 1.5V", BoldRuns.TextOf(virtualScope.LiveHeaderText));
+            Assert.Contains("Captured", virtualScope.LiveFrame.Classes);
+            Assert.Equal("Current and active baseline   100µs, 1V, 1.5V", BoldRuns.TextOf(virtualScope.BaselineHeaderText));
+            Assert.NotEqual("Scope baseline/U27_1.png", Baselines(session)[0].File);
 
-            // The capture amber while not yet accepted, the old one red.
-            Assert.Contains("ToCheck", In<Border>(window, "NewFrame").Classes);
-            Assert.DoesNotContain("Accepted", In<Border>(window, "NewFrame").Classes);
-            Assert.DoesNotContain("ToCheck", In<Border>(window, "OldFrame").Classes);
-
-            // The old baseline red (owner request, 2026-11-20: "a red'ish background color"), from the theme - and each strip rounded
-            // as the inside of its frame, so the frame's curve shows whole at the top corners ("missing a pixel in its rounding").
-            Border oldHeader = In<Border>(window, "OldHeader");
-            Assert.Contains("Old", oldHeader.Classes);
-            Assert.Contains("Old", In<Border>(window, "OldFrame").Classes);
-            Assert.True(Application.Current!.TryGetResource("CaptureOld_Bg", oldHeader.ActualThemeVariant, out object? red));
-            Assert.Equal(((Avalonia.Media.ISolidColorBrush)red!).Color, ((Avalonia.Media.ISolidColorBrush)oldHeader.Background!).Color);
-
-            foreach ((string frame, string header) in new[] { ("OldFrame", "OldHeader"), ("NewFrame", "NewHeader") })
+            // Each strip rounded as the inside of its frame, so the frame's curve shows whole at the top corners (owner report,
+            // 2026-11-20: "missing a pixel in its rounding").
+            foreach ((Border outer, Border header) in new[]
             {
-                Border outer = In<Border>(window, frame);
+                (In<Border>(window, "SingleFrame"), In<Border>(window, "SingleHeader")),
+                (virtualScope.LiveFrame, virtualScope.LiveHeader),
+                (virtualScope.BaselineFrame, virtualScope.BaselineHeader),
+            })
+            {
                 double inner = outer.CornerRadius.TopLeft - outer.BorderThickness.Top;
-
-                Assert.Equal(new CornerRadius(inner, inner, 0, 0), In<Border>(window, header).CornerRadius);
+                Assert.Equal(new CornerRadius(inner, inner, 0, 0), header.CornerRadius);
             }
 
-            // Accepted, and gone back to: green - the old baseline still the one the run started from, though the draft has it no more.
-            await window.AcceptAndContinueAsync();
+            // Another pin and back: still green - captured in this window.
+            window.GoBy(1);
             window.GoBy(-1);
             Assert.Equal(0, window.CurrentIndexForTests);
-            Assert.Equal("New capture - accepted   100us, 1V, 1.5V", BoldRuns.TextOf(Header("NewHeaderText")));
-            Assert.Contains("Accepted", In<Border>(window, "NewFrame").Classes);
-            Assert.DoesNotContain("ToCheck", In<Border>(window, "NewFrame").Classes);
-            Assert.Null(pane.ResolveFileOfBoard("Scope baseline/U27_1.png"));
-            Assert.Same(window.CurrentForTests!.OldPicture, In<Image>(window, "OldImage").Source);
+            Assert.Contains("Captured", In<Border>(window, "SingleFrame").Classes);
 
-            // Captured again: still the baseline the run started from beside it - and not yet accepted again.
+            // Captured again: what changed said against the baseline the window opened with.
             scope.Settings = new ScopeSettingsReading(0.0002, null, null);
-            await window.CaptureCurrentAsync();
+            Assert.True(await window.CaptureCurrentAsync());
 
-            Assert.Equal("Old baseline   50us, 1V, 1.5V", BoldRuns.TextOf(Header("OldHeaderText")));
-            Assert.Equal(old, window.CurrentForTests!.BeforeBytes);
-            Assert.Equal("New capture - not yet accepted   200us, 1V, 1.5V", BoldRuns.TextOf(Header("NewHeaderText")));
-            Assert.Contains("ToCheck", In<Border>(window, "NewFrame").Classes);
-            Assert.Equal("200us  (was 50us)", window.FactShownForTests(ComponentPaneWording.FactTimeDiv));
+            Assert.Equal("Baseline image   200µs, 1V, 1.5V", BoldRuns.TextOf(Header("SingleHeaderText")));
+            Assert.Equal("200µs  (was 50µs)", window.FactShownForTests(ComponentPaneWording.FactTimeDiv));
 
             await Settled(pane, window);
             window.LetGo();
@@ -434,13 +509,13 @@ public sealed class BaselineCaptureWindowTests : IDisposable
     }
 
     // ###########################################################################################
-    // EVERY PICTURE IS CLICKED TO SEE IT LARGE (owner request, 2026-11-20: "click any image or thumbnail I see in this window and
-    // then it will do the same image view as e.g. when working in worklogs"): the pin's picture, a thumbnail in the list - whose
-    // press shows no other pin and sets no oscilloscope - and, captured again, the old baseline and the new capture; under each its
-    // settings named, the VALUES bold (owner request, the same day: "again do remember to have the values "bold"").
+    // THE PIN'S PICTURE IS CLICKED TO SEE IT LARGE (owner request, 2026-11-20: "click any image or thumbnail I see in this window and
+    // then it will do the same image view as e.g. when working in worklogs"): the pin's picture - a capture once taken - and the current
+    // and active baseline beside the virtual oscilloscope's screen; under each its settings named, the VALUES bold (owner request, the same
+    // day: "again do remember to have the values "bold""). A thumbnail in the list shows its pin instead (owner request, 2026-12-05).
     // ###########################################################################################
     [Fact]
-    public async Task Every_picture_opens_large_its_values_bold_and_a_thumbnails_press_picks_no_other_pin()
+    public async Task The_pins_picture_opens_large_its_values_bold_and_a_thumbnail_shows_its_pin_picking_nothing()
     {
         DraftSession session = this.OpenDraft(earlier: Screen(4, 3, SkiaSharp.SKColors.Black));
         var scope = new FakeBaselineScope { Screen = Screen(4, 3, SkiaSharp.SKColors.White) };
@@ -452,41 +527,48 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             BaselineCaptureWindow window = Open(pane, viewers);
             await Settled(pane, window);
 
-            // The pin shown's picture, pressed.
+            // The pin shown's picture, pressed - its kind in the title.
             Press(window, In<Panel>(window, "SinglePicture"));
             WorklogPhotoViewerWindow shown = Assert.Single(viewers);
-            Assert.Equal("Pin 1 - 1A", shown.ShownTitleForTests);
+            Assert.Equal("Pin 1 - 1A - Baseline image", shown.ShownTitleForTests);
             await Until(() => shown.ShownForTests is not null, "the picture read for the viewer");
 
-            // Pin 3's thumbnail, pressed: its picture large - and still pin 1 shown, the oscilloscope as it was.
-            int applied = scope.Applied.Count;
+            // Pin 3's thumbnail, pressed: pin 3 SHOWN - picked or not as it was, no picture opened (owner request, 2026-12-05: "it should
+            // show that entry (but not select it), and not open the image in a new window").
+            bool pickedBefore = window.TargetsForTests[2].IsPicked;
             Control line = In<ListBox>(window, "TargetsList").ContainerFromIndex(2)!;
             Panel thumbnail = line.GetVisualDescendants().OfType<Panel>().Single(panel => panel.Classes.Contains("Thumbnail"));
             Press(window, thumbnail);
 
-            Assert.Equal(2, viewers.Count);
-            Assert.Equal("Pin 3 - 1Y", viewers[1].ShownTitleForTests);
-            Assert.Equal(0, window.CurrentIndexForTests);
-            Assert.Equal(applied, scope.Applied.Count);
+            Assert.Single(viewers);
+            Assert.Equal(2, window.CurrentIndexForTests);
+            Assert.Equal(pickedBefore, window.TargetsForTests[2].IsPicked);
 
-            // Its settings each named, the values bold - and gone at a click outside it.
-            Assert.Equal("T/DIV: 1us   |   V/DIV: 1V   |   Trigger level: 1.5V", RichNote.PlainOf(viewers[1].CommentForTests));
-            Assert.Equal(["1us", "1V", "1.5V"], BoldOfNote(viewers[1].CommentForTests));
+            // Its picture pressed: large, its settings each named, the values bold - and gone at a click outside it.
+            Press(window, In<Panel>(window, "SinglePicture"));
+            Assert.Equal(2, viewers.Count);
+            Assert.Equal("Pin 3 - 1Y - Baseline image", viewers[1].ShownTitleForTests);
+            Assert.Equal("T/DIV: 1µs   |   V/DIV: 1V   |   Trigger level: 1.5V", RichNote.PlainOf(viewers[1].CommentForTests));
+            Assert.Equal(["1µs", "1V", "1.5V"], BoldOfNote(viewers[1].CommentForTests));
             Assert.All(viewers, viewer => Assert.True(viewer.ClosesWhenLeft));
 
-            // Captured again: the old baseline and the new capture, not yet accepted, each pressed.
-            await window.CaptureCurrentAsync();
-            await Until(() => window.CurrentForTests!.OldPicture is not null && window.CurrentForTests!.WaitingPicture is not null, "the pictures read");
+            // Pin 1 captured again: its picture here is the capture, the draft's baseline now - and the current and active baseline
+            // beside the virtual oscilloscope's screen, pressed there, that same baseline (a picture, no recording to replay).
+            window.GoTo(0, setScope: true);
+            scope.Settings = new ScopeSettingsReading(0.0002, null, null);
+            Assert.True(await window.CaptureCurrentAsync());
+            await window.ImagesReadForTests;
+            Dispatcher.UIThread.RunJobs();
 
-            Press(window, In<Panel>(window, "OldPicture"));
-            Assert.Equal("Pin 1 - 1A - Old baseline", viewers[^1].ShownTitleForTests);
-            Assert.Same(window.CurrentForTests!.OldPicture, viewers[^1].ShownForTests);
-            Assert.Equal("T/DIV: 50us   |   V/DIV: 1V   |   Trigger level: 1.5V", RichNote.PlainOf(viewers[^1].CommentForTests));
-            Assert.Equal(["50us", "1V", "1.5V"], BoldOfNote(viewers[^1].CommentForTests));
+            Press(window, In<Panel>(window, "SinglePicture"));
+            Assert.Equal("Pin 1 - 1A - Baseline image", viewers[^1].ShownTitleForTests);
+            Assert.Equal("T/DIV: 200µs   |   V/DIV: 1V   |   Trigger level: 1.5V", RichNote.PlainOf(viewers[^1].CommentForTests));
 
-            Press(window, In<Panel>(window, "NewPicture"));
-            Assert.Equal("Pin 1 - 1A - New capture", viewers[^1].ShownTitleForTests);
-            Assert.Same(window.CurrentForTests!.WaitingPicture, viewers[^1].ShownForTests);
+            BaselineRunWindow virtualScope = VirtualScope(window);
+            Press(virtualScope, virtualScope.BaselinePicture);
+            await Until(() => viewers[^1].ShownTitleForTests == "Pin 1 - 1A - Current and active baseline", "the current baseline seen large");
+            Assert.Equal("T/DIV: 200µs   |   V/DIV: 1V   |   Trigger level: 1.5V", RichNote.PlainOf(viewers[^1].CommentForTests));
+            Assert.Equal(["200µs", "1V", "1.5V"], BoldOfNote(viewers[^1].CommentForTests));
 
             await Settled(pane, window);
             window.LetGo();
@@ -540,7 +622,7 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             Assert.Null(picture.GetValue(ToolTip.TipProperty));
 
             // Off the picture, it goes.
-            Move(In<Button>(window, "CaptureButton"), 5, 5);
+            Move(In<Button>(window, "CloseCaptureButton"), 5, 5);
             Assert.False(hint.IsVisible);
 
             // Over a pin with no picture, none.
@@ -592,7 +674,7 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             Assert.False(viewer.IsVisible);
             Assert.Empty(window.OwnedWindows.OfType<WorklogPhotoViewerWindow>());
 
-            // Nothing waiting to be accepted: "Close capturing" closes at once.
+            // "Close capturing" closes at once - every capture is in the draft as it is taken.
             Click(In<Button>(window, "CloseCaptureButton"));
             Assert.False(window.IsVisible);
             Assert.Null(pane.CaptureWindowForTests);
@@ -602,12 +684,12 @@ public sealed class BaselineCaptureWindowTests : IDisposable
     }
 
     // ###########################################################################################
-    // CLOSING WITH A CAPTURE NOT YET ACCEPTED ASKS FIRST - it is in no draft, so a slip of the hand would lose it: "Close capturing",
-    // Escape or the window's own close shows a panel over the buttons. "Keep capturing" (or Escape) stays, "Discard and close" lets it
-    // go - its screen gone, the draft as it was - and "Accept and close" puts it into the draft first.
+    // CLOSING ASKS NOTHING (owner request, 2026-12-06 - every capture is in the draft as it is taken; until then a capture waiting to be
+    // accepted held the window with a question): "Close capturing", Escape and the window's own close go at once, the captures kept in
+    // the draft, nothing left in the user's folder.
     // ###########################################################################################
     [Fact]
-    public async Task Closing_with_a_capture_not_yet_accepted_asks_to_accept_or_discard_it()
+    public async Task Closing_after_a_capture_asks_nothing_and_the_capture_stays_in_the_draft()
     {
         DraftSession session = this.OpenDraft();
         var scope = new FakeBaselineScope { Settings = new ScopeSettingsReading(0.0002, null, null) };
@@ -617,45 +699,28 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             (ComponentPane pane, Window host) = Shown(session, scope);
             BaselineCaptureWindow window = Open(pane);
 
-            string? waiting = null;
-            pane.CaptureWrittenForTests = path => waiting = path;
-            await window.CaptureCurrentAsync();
+            string? kept = null;
+            pane.CaptureWrittenForTests = path => kept = path;
+            Assert.True(await window.CaptureCurrentAsync());
+            await Settled(pane, window);
 
             Click(In<Button>(window, "CloseCaptureButton"));
-            Assert.True(window.IsVisible);
-            Assert.True(window.IsAskingAboutWaitingForTests);
-            Assert.Equal("1 capture is not yet accepted, so it is not in your draft. Accept it before closing, or discard it?", Said(window, "NotAcceptedText"));
-
-            // Escape, or "Keep capturing": still capturing.
-            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, keySymbol: null);
-            Assert.False(window.IsAskingAboutWaitingForTests);
-            Assert.True(window.IsVisible);
-
-            window.Close();
-            Assert.True(window.IsAskingAboutWaitingForTests);
-            Click(In<Button>(window, "KeepCapturingButton"));
-            Assert.False(window.IsAskingAboutWaitingForTests);
-            Assert.True(window.IsVisible);
-
-            // "Discard and close": gone, its screen with it, the draft as it was.
-            await Settled(pane, window);
-            window.Close();
-            Click(In<Button>(window, "DiscardAndCloseButton"));
             Assert.False(window.IsVisible);
             Assert.Null(pane.CaptureWindowForTests);
-            Assert.False(File.Exists(waiting));
-            Assert.Equal("Scope baseline/U27_1.png", Baselines(session)[0].File);
-
-            // "Accept and close": into the draft first.
-            window = Open(pane);
-            await window.CaptureCurrentAsync();
-            window.Close();
-            Click(In<Button>(window, "AcceptAndCloseButton"));
-            await Until(() => !window.IsVisible, "the window closed once its capture is in");
-
+            Assert.Null(window.RunWindowForTests);
             Assert.StartsWith("Scope baseline/U27_1_1A", Baselines(session)[0].File, StringComparison.Ordinal);
             Assert.Equal("200us", Baselines(session)[0].TimeDiv);
-            Assert.False(File.Exists(waiting));
+            Assert.False(File.Exists(kept));
+
+            // Escape on the page closes too, a capture taken or not.
+            window = Open(pane);
+            Assert.True(await window.CaptureCurrentAsync());
+            await Settled(pane, window);
+            window.Activate();
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, keySymbol: null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(window.IsVisible);
+            Assert.Null(pane.CaptureWindowForTests);
 
             await pane.ThumbnailsLoadedForTests;
             host.Close();
@@ -665,7 +730,7 @@ public sealed class BaselineCaptureWindowTests : IDisposable
     // ###########################################################################################
     // THE BUTTONS NEVER MOVE (owner request, 2026-11-20: "The layout needs to be a little more static for the 3 buttons ... as it
     // can jump up and down, depending if it has image or not"): a pin with a picture, a new one with its name box and no picture,
-    // and one captured again beside its earlier baseline all show them in the same place.
+    // and one captured again all show them in the same place - the capture button over the pins, "Close capturing" at the foot.
     // ###########################################################################################
     [Fact]
     public async Task The_buttons_stand_in_the_same_place_whatever_the_pin_shown()
@@ -681,7 +746,7 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             List<Point> Places()
             {
                 window.UpdateLayout();
-                return new[] { "CaptureButton", "PreviousButton", "AcceptButton" }
+                return new[] { "RunButton", "PickWithBaselineButton", "CloseCaptureButton" }
                     .Select(name => In<Button>(window, name).TranslatePoint(new Point(0, 0), window)!.Value)
                     .ToList();
             }
@@ -693,9 +758,9 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             Assert.Equal(withPicture, Places());
 
             window.GoTo(0, setScope: true);
-            await window.CaptureCurrentAsync();
-            await Until(() => window.CurrentForTests!.OldPicture is not null, "the old baseline's picture read");
-            Assert.True(In<Grid>(window, "ComparePanel").IsVisible);
+            Assert.True(await window.CaptureCurrentAsync());
+            await window.ImagesReadForTests;
+            Dispatcher.UIThread.RunJobs();
             Assert.Equal(withPicture, Places());
 
             await Settled(pane, window);
@@ -705,14 +770,16 @@ public sealed class BaselineCaptureWindowTests : IDisposable
     }
 
     // ###########################################################################################
-    // The component info window's keys (owner request, 2026-11-20: "support the same keyboard options as available in the
-    // component info window, when having a scope connected"): Left the picked pin before, Right "Accept and continue to next pin",
-    // the number keys to a pin, Space to the first; Up and Down the trigger level, numpad + and - the time per division, 1 and 2
-    // the volts, "." "*" "/" the model's commands; Enter captures and stays, Escape closes - and in a text box the arrows and
-    // digits are the box's.
+    // THE VIRTUAL OSCILLOSCOPE'S KEYS, THE OWNER'S LIST (owner request, 2026-12-06: "Enter: Capture the pin   Arrow Up/Down Adjust trigger
+    // level   Numpad +/- Adjust T/DIV   Numpad 1/2 1V or 2V V/DIV   Arrow Left/Right: Go to previous/next pin ... remove the option to go
+    // directly to a pin number by pressing 0-9. Remove "Space" functionality. Only show "Numpad *" and "Numpad /" and "Numpad ." when this
+    // is "Image" capture"): Left and Right the checked pin before and after, Up and Down the trigger level, numpad + and - the time per
+    // division, 1 and 2 the volts, "." "*" "/" the model's commands - an image capture's - Enter captures and stays, Escape closes it; the
+    // keys listed along its foot. The number keys go nowhere. In "Capture from oscilloscope pin-by-pin" only Left, Right and Escape - Enter
+    // is its capture button - and in a text box the arrows, digits and Enter are the box's.
     // ###########################################################################################
     [Fact]
-    public async Task The_component_info_windows_keys_go_round_the_pins_set_the_oscilloscope_capture_and_close()
+    public async Task The_virtual_oscilloscopes_keys_go_round_the_pins_set_the_oscilloscope_capture_and_close()
     {
         DraftSession session = this.OpenDraft();
         var scope = new FakeBaselineScope();
@@ -721,18 +788,24 @@ public sealed class BaselineCaptureWindowTests : IDisposable
         {
             (ComponentPane pane, Window host) = Shown(session, scope);
             BaselineCaptureWindow window = Open(pane);
-            In<Button>(window, "CaptureButton").Focus();
+            BaselineRunWindow virtualScope = VirtualScope(window);
+            virtualScope.CaptureButton.Focus();
 
-            void Hit(Key key, PhysicalKey physical) => window.KeyPress(key, RawInputModifiers.None, physical, keySymbol: null);
+            void Hit(Key key, PhysicalKey physical) => virtualScope.KeyPress(key, RawInputModifiers.None, physical, keySymbol: null);
+            void HitHere(Key key, PhysicalKey physical) => window.KeyPress(key, RawInputModifiers.None, physical, keySymbol: null);
 
-            // Nothing captured, Right only goes on - round the picked pins - and Left goes back.
+            // The keys along its foot: an image capture's, the numpad's three with them.
+            Assert.Equal(ComponentPaneWording.RunKeys(imageCapture: true).Select(key => key.Keys), virtualScope.KeysShownForTests());
+
+            // Right goes on - round the checked pins - and Left goes back; nothing is captured.
             Hit(Key.Right, PhysicalKey.ArrowRight);
             await Until(() => window.CurrentIndexForTests == 2, "Right going on");
             Hit(Key.Right, PhysicalKey.ArrowRight);
             await Until(() => window.CurrentIndexForTests == 0, "Right going round");
             Hit(Key.Left, PhysicalKey.ArrowLeft);
             Assert.Equal(2, window.CurrentIndexForTests);
-            Assert.DoesNotContain(window.TargetsForTests, target => target.IsAccepted);
+            Assert.DoesNotContain(window.TargetsForTests, target => target.IsCaptured);
+            Assert.Equal(0, scope.Captures);
 
             Hit(Key.Up, PhysicalKey.ArrowUp);
             Hit(Key.Down, PhysicalKey.ArrowDown);
@@ -750,49 +823,94 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             Assert.Equal([ScopeCommandPalette.ClearStatistics, ScopeCommandPalette.Single, ScopeCommandPalette.Run], scope.Commands);
             Assert.Equal(2, window.CurrentIndexForTests);
 
-            // The number keys: the pin typed so far, shown at once - "1" then "14" - and forgotten once typing pauses.
+            // The number keys go to no pin any more.
             Hit(Key.D1, PhysicalKey.Digit1);
-            Assert.Equal(0, window.CurrentIndexForTests);
             Hit(Key.D4, PhysicalKey.Digit4);
-            Assert.Equal(13, window.CurrentIndexForTests);
-            Assert.Equal("Pin 14", In<TextBlock>(window, "TypedPinText").Text);
-            await Until(() => !In<Border>(window, "TypedPinBorder").IsVisible, "the typed pin forgotten as typing pauses");
+            Assert.Equal(2, window.CurrentIndexForTests);
 
-            Hit(Key.D9, PhysicalKey.Digit9);
-            Hit(Key.D9, PhysicalKey.Digit9);
-            Assert.Equal(8, window.CurrentIndexForTests);
-            Assert.Equal("No pin 99", In<TextBlock>(window, "TypedPinText").Text);
-            await Until(() => !In<Border>(window, "TypedPinBorder").IsVisible, "the typed pin forgotten again");
-
-            Hit(Key.Space, PhysicalKey.Space);
+            // In "Capture from oscilloscope pin-by-pin" the pins are gone round - the oscilloscope's keys and the digits do nothing there.
+            In<Button>(window, "CloseCaptureButton").Focus();
+            HitHere(Key.Right, PhysicalKey.ArrowRight);
+            await Until(() => window.CurrentIndexForTests == 0, "Right going on there too");
+            HitHere(Key.D3, PhysicalKey.Digit3);
             Assert.Equal(0, window.CurrentIndexForTests);
 
-            // In a text box the arrows, digits and the oscilloscope's keys are the box's.
-            In<TextBox>(window, "MachineStateBox").Focus();
-            Hit(Key.Right, PhysicalKey.ArrowRight);
-            Hit(Key.Up, PhysicalKey.ArrowUp);
-            Hit(Key.D3, PhysicalKey.Digit3);
-            Assert.Equal(0, window.CurrentIndexForTests);
+            foreach ((Key key, PhysicalKey physical) in new[]
+            {
+                (Key.Up, PhysicalKey.ArrowUp), (Key.Add, PhysicalKey.NumPadAdd), (Key.NumPad1, PhysicalKey.NumPad1), (Key.Decimal, PhysicalKey.NumPadDecimal),
+            })
+            {
+                HitHere(key, physical);
+            }
+
             Assert.Equal(2, scope.TriggerSteps.Count);
+            Assert.Equal(2, scope.TimeDivSteps.Count);
+            Assert.Equal(2, scope.VoltsDivSet.Count);
+            Assert.Equal(3, scope.Commands.Count);
 
-            // Enter captures, from the box too, and stays on the pin, not yet accepted; Right then accepts it and goes on.
+            // In a text box the arrows and Enter are the box's - nothing captured, no round begun.
+            In<TextBox>(window, "MachineStateBox").Focus();
+            HitHere(Key.Right, PhysicalKey.ArrowRight);
+            HitHere(Key.Enter, PhysicalKey.Enter);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, window.CurrentIndexForTests);
+            Assert.Equal(0, scope.Captures);
+            Assert.False(window.IsRunningForTests);
+
+            // In the virtual oscilloscope Enter captures - into the draft - and stays on the pin; Right then goes on.
+            virtualScope.CaptureButton.Focus();
             Hit(Key.Enter, PhysicalKey.Enter);
-            await Until(() => window.TargetsForTests[0].IsWaiting, "the Enter key's capture");
+            await Until(() => window.TargetsForTests[0].IsCaptured, "the Enter key's capture");
             Assert.Equal(1, scope.Captures);
             Assert.Equal(0, window.CurrentIndexForTests);
+            Assert.StartsWith("Scope baseline/U27_1_1A", Baselines(session)[0].File, StringComparison.Ordinal);
 
-            In<Button>(window, "CaptureButton").Focus();
             Hit(Key.Right, PhysicalKey.ArrowRight);
-            await Until(() => window.TargetsForTests[0].IsAccepted, "the Right key's accepting");
-            Assert.Equal(2, window.CurrentIndexForTests);
+            await Until(() => window.CurrentIndexForTests == 2, "Right going on after the capture");
+            Assert.Equal(1, scope.Captures);
 
             await Settled(pane, window);
 
-            // Nothing waiting: Escape closes at once.
+            // Escape closes the virtual oscilloscope - then, in this window, this one.
             Hit(Key.Escape, PhysicalKey.Escape);
+            Assert.Null(window.RunWindowForTests);
+            Assert.False(virtualScope.IsVisible);
+            Assert.True(window.IsVisible);
+
+            HitHere(Key.Escape, PhysicalKey.Escape);
             Assert.Null(pane.CaptureWindowForTests);
             Assert.False(window.IsVisible);
 
+            host.Close();
+        });
+    }
+
+    // ###########################################################################################
+    // The keys are the virtual oscilloscope's alone since 2026-12-06 (owner request: "only the "virtual osciloscope" should be able to
+    // control the scope" - the component info window's "Numpad controls oscilloscope" went, and with it the "Learn more" beside it), so
+    // the Wiki page about them is opened from beside its keys: a "Learn more" link, as every help button since CRT 4.0 reads.
+    // ###########################################################################################
+    [Fact]
+    public void The_virtual_oscilloscope_has_learn_more_beside_its_keys_and_says_where_a_capture_goes()
+    {
+        DraftSession session = this.OpenDraft();
+        var scope = new FakeBaselineScope();
+
+        UiTest.Run(() =>
+        {
+            (ComponentPane pane, Window host) = Shown(session, scope);
+            BaselineCaptureWindow window = Open(pane);
+
+            Button help = OnScope<Button>(window, "KeysHelpButton");
+            Assert.Contains("LearnMore", help.Classes);
+            Assert.True(help.IsEffectivelyVisible);
+            Assert.Equal("Learn more", Assert.IsType<TextBlock>(help.Content).Text);
+            Assert.Contains("\"Controlling oscilloscope with keyboard\"", Assert.IsType<string>(ToolTip.GetTip(help)), StringComparison.Ordinal);
+
+            // And its "Capture" says where a capture goes here - the draft (a collection's says the collection).
+            Assert.Equal(ComponentPaneWording.CaptureIntoDraftTip, ToolTip.GetTip(OnScope<Button>(window, "CaptureButton")));
+
+            pane.CloseBaselineCaptureWindow();
             host.Close();
         });
     }
@@ -815,7 +933,7 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             pane.CaptureWindowPlace = () => new WindowPlace("Normal", 1200, 760, 40, 50);
             pane.RememberCaptureWindowPlace = place => remembered = place;
 
-            BaselineCaptureWindow window = Open(pane);
+            BaselineCaptureWindow window = OpenPage(pane);
             Assert.Equal((1200d, 760d), (window.Width, window.Height));
             Assert.Equal(new PixelPoint(40, 50), window.Position);
 
@@ -828,14 +946,14 @@ public sealed class BaselineCaptureWindowTests : IDisposable
 
             // Maximized: opened maximized, and its size and place before kept for when it is restored.
             pane.CaptureWindowPlace = () => remembered! with { State = "Maximized" };
-            window = Open(pane);
+            window = OpenPage(pane);
             Assert.Equal(WindowState.Maximized, window.WindowState);
             window.Close();
             Assert.Equal(new WindowPlace("Maximized", 1250, 760, 60, 70), remembered);
 
             // A place on no screen: over CRT's window, at the size it had.
             pane.CaptureWindowPlace = () => new WindowPlace("Normal", 1200, 760, 1_000_000, 1_000_000);
-            window = Open(pane);
+            window = OpenPage(pane);
             Assert.Equal(WindowStartupLocation.CenterOwner, window.WindowStartupLocation);
             Assert.NotEqual(new PixelPoint(1_000_000, 1_000_000), window.Position);
             Assert.Equal(1200d, window.Width);
@@ -844,7 +962,7 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             // Left larger than the screen it opens on: made to fit it, its foot - the button bar - on the screen (code review,
             // 2026-11-21: left on a large monitor, it opened off the bottom of a laptop's).
             pane.CaptureWindowPlace = () => new WindowPlace("Normal", 1200, 100_000, 40, 50);
-            window = Open(pane);
+            window = OpenPage(pane);
             Avalonia.Platform.Screen screen = window.Screens.ScreenFromPoint(new PixelPoint(40, 50))!;
             double foot = window.Position.Y + ((window.Height + DialogPlacement.FrameAllowance.Height) * screen.Scaling);
             Assert.True(window.Height < 100_000);
@@ -856,12 +974,12 @@ public sealed class BaselineCaptureWindowTests : IDisposable
     }
 
     // ###########################################################################################
-    // THE LINES FOLLOW THE DRAFT (code review, 2026-11-21): an "Undo" of an accepted capture takes its line back - not accepted,
-    // not counted, not framed on the case, no baseline - and a baseline another editor adds meanwhile gets a line of its own, in its
-    // pin's place, picked as that pin was; "Capture again" on it captures into it.
+    // THE LINES FOLLOW THE DRAFT (code review, 2026-11-21): an "Undo" of a capture takes its line back - not captured, not counted,
+    // not framed on the case, no baseline - and a baseline another editor adds meanwhile gets a line of its own, in its pin's place,
+    // checked as that pin was; "Capture again" on it captures into it.
     // ###########################################################################################
     [Fact]
-    public async Task An_undo_of_an_accepted_capture_takes_its_line_back_and_a_baseline_added_meanwhile_gets_its_own()
+    public async Task An_undo_of_a_capture_takes_its_line_back_and_a_baseline_added_meanwhile_gets_its_own()
     {
         DraftSession session = this.OpenDraft();
         var scope = new FakeBaselineScope();
@@ -876,9 +994,8 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             BaselineCaptureTarget pin5 = window.TargetsForTests[4];
             Assert.Same(pin5, window.CurrentForTests);
 
-            await window.CaptureCurrentAsync();
-            await window.AcceptAndContinueAsync();
-            Assert.True(pin5.IsAccepted);
+            Assert.True(await window.CaptureCurrentAsync());
+            Assert.True(pin5.IsCaptured);
             Assert.Equal(3, Baselines(session).Count);
             Assert.Equal([5], drawing.DonePinsForTests);
 
@@ -887,25 +1004,25 @@ public sealed class BaselineCaptureWindowTests : IDisposable
 
             Assert.Equal(2, Baselines(session).Count);
             Assert.Same(pin5, window.TargetsForTests[4]);
-            Assert.False(pin5.IsAccepted);
+            Assert.False(pin5.IsCaptured);
             Assert.Null(pin5.Row);
             Assert.Equal("No baseline yet", pin5.StateText);
-            Assert.Equal("0 of 1 picked baseline accepted", Said(window, "ProgressText"));
+            Assert.Equal("0 of 1 checked baseline captured", Said(window, "ProgressText"));
             Assert.Empty(drawing.DonePinsForTests);
 
-            // A "Redo" brings it back: accepted again (code review, 2026-11-21) - and taken back once more.
+            // A "Redo" brings it back: captured again (code review, 2026-11-21) - and taken back once more.
             Assert.True(session.Redo());
             Dispatcher.UIThread.RunJobs();
-            Assert.True(pin5.IsAccepted);
+            Assert.True(pin5.IsCaptured);
             Assert.NotNull(pin5.Row);
-            Assert.Equal("1 of 1 picked baseline accepted", Said(window, "ProgressText"));
+            Assert.Equal("1 of 1 checked baseline captured", Said(window, "ProgressText"));
             Assert.Equal([5], drawing.DonePinsForTests);
 
             Assert.True(session.Undo());
             Dispatcher.UIThread.RunJobs();
-            Assert.False(pin5.IsAccepted);
+            Assert.False(pin5.IsCaptured);
 
-            // Another editor gives pin 5 a baseline: its own line, in the place of pin 5's new one, picked as that was.
+            // Another editor gives pin 5 a baseline: its own line, in the place of pin 5's new one, checked as that was.
             AddBaseline(session, new ComponentImageEntry { BoardLabel = "U27", Pin = "5", Name = "2A", File = "Scope baseline/U27_3.png", TimeDiv = "2us" });
             Dispatcher.UIThread.RunJobs();
 
@@ -915,16 +1032,13 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             Assert.Equal(("5  2A", "Has a baseline", true), (added.Label, added.StateText, added.IsPicked));
             Assert.Same(pane.BaselinesForTests[2], added.Row);
 
-            // "Capture again" on it: its line, the oscilloscope set as it was measured, the capture into it once accepted.
+            // "Capture again" on it: its line, the oscilloscope set as it was measured, the capture into it at once.
             await pane.CaptureAgainInWindowAsync(pane.BaselinesForTests[2]);
             Assert.Same(added, window.CurrentForTests);
             Assert.Equal(("5", "2us"), (scope.Applied[^1].Pin, scope.Applied[^1].TimeDiv));
-            Assert.True(added.IsWaiting);
-
-            await window.AcceptAndContinueAsync();
             Assert.Equal(3, Baselines(session).Count);
             Assert.StartsWith("Scope baseline/U27_5_2A", Baselines(session)[2].File, StringComparison.Ordinal);
-            Assert.True(added.IsAccepted);
+            Assert.True(added.IsCaptured);
 
             await Settled(pane, window);
             window.LetGo();
@@ -935,7 +1049,7 @@ public sealed class BaselineCaptureWindowTests : IDisposable
     // ###########################################################################################
     // A pin clicked on the case picks EVERY line of it - a pin measured twice has two (code review, 2026-11-21: only the first was
     // picked, and the second never visited) - and the quick picks ask whether a pin has a baseline as it is NOW: one given its first
-    // in this run is one "with", no longer one "without".
+    // in this window is one "with", no longer one "without".
     // ###########################################################################################
     [Fact]
     public async Task A_pin_clicked_on_the_case_picks_every_line_of_it_and_the_quick_picks_go_by_the_baselines_now()
@@ -954,11 +1068,10 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             In<PinoutDrawing>(window, "CasePinout").RaiseEvent(new PinPickedEventArgs(PinoutDrawing.PinPickedEvent, 3));
             Assert.Equal(["3", "3 [running]"], Picked(window));
 
-            // Pin 2 given its first baseline in this run.
+            // Pin 2 given its first baseline in this window.
             window.PickPins(pins => pins.Where(pin => pin.Pin == "2").ToList());
-            await window.CaptureCurrentAsync();
-            await window.AcceptAndContinueAsync();
-            Assert.True(window.TargetsForTests[1].IsAccepted);
+            Assert.True(await window.CaptureCurrentAsync());
+            Assert.True(window.TargetsForTests[1].IsCaptured);
 
             Click(In<Button>(window, "PickWithBaselineButton"));
             Assert.Contains("2", Picked(window));
@@ -993,16 +1106,18 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             Task capturing = window.CaptureCurrentAsync();
             await Until(() => scope.Captures == 1, "the capture asked of the oscilloscope");
 
-            // Nothing waiting yet: it closes at once.
+            // It closes at once.
             window.Close();
             Assert.False(window.IsVisible);
 
             scope.CaptureGate.SetResult(FakeBaselineScope.Png);
             await capturing;
 
+            // The screen let go of, nothing in the draft.
             string screen = Assert.Single(written);
             Assert.False(File.Exists(screen));
-            Assert.DoesNotContain(window.TargetsForTests, target => target.IsWaiting);
+            Assert.DoesNotContain(window.TargetsForTests, target => target.IsCaptured);
+            Assert.Equal("Scope baseline/U27_1.png", Baselines(session)[0].File);
 
             await window.ImagesReadForTests;
             await pane.ThumbnailsLoadedForTests;
@@ -1011,13 +1126,12 @@ public sealed class BaselineCaptureWindowTests : IDisposable
     }
 
     // ###########################################################################################
-    // QUITTING CRT WITH CAPTURES NOT YET ACCEPTED ASKS FIRST, AND IS CALLED OFF (code review, 2026-11-22: they were deleted without a
-    // word, though the window's own close asks): CRT asks this window before its own Closing, and the window holds the quitting and
-    // asks what its own close asks. The captures stay to be accepted (code review, 2026-11-21: a quitting called off had let them
-    // go). Discarded, CRT quits.
+    // QUITTING CRT ASKS NOTHING OF THE WINDOW (owner request, 2026-12-06 - every capture is in the draft as it is taken; until then
+    // captures waiting to be accepted held the quitting with a question): CRT's window closes, this one with it, the captures kept in
+    // the draft and nothing left in the user's folder.
     // ###########################################################################################
     [Fact]
-    public async Task Quitting_with_captures_not_yet_accepted_asks_first_and_keeps_them()
+    public async Task Quitting_closes_the_window_and_its_captures_stay_in_the_draft()
     {
         DraftSession session = this.OpenDraft();
         var scope = new FakeBaselineScope { Settings = new ScopeSettingsReading(0.0002, null, null) };
@@ -1027,90 +1141,33 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             (ComponentPane pane, Window host) = Shown(session, scope);
             BaselineCaptureWindow window = Open(pane);
 
-            string? waiting = null;
-            pane.CaptureWrittenForTests = path => waiting = path;
-            await window.CaptureCurrentAsync();
+            string? kept = null;
+            pane.CaptureWrittenForTests = path => kept = path;
+            Assert.True(await window.CaptureCurrentAsync());
+            await Settled(pane, window);
 
             bool crtAsked = false;
             host.Closing += (_, _) => crtAsked = true;
             host.Close();
 
-            Assert.True(host.IsVisible);
-            Assert.True(window.IsVisible);
-            Assert.True(window.IsAskingAboutWaitingForTests);
-            Assert.False(crtAsked);
-            Assert.True(File.Exists(waiting));
-
-            // Still there to be accepted.
-            await window.AcceptAndContinueAsync();
+            Assert.True(crtAsked);
+            Assert.False(host.IsVisible);
+            Assert.False(window.IsVisible);
+            Assert.Null(pane.CaptureWindowForTests);
             Assert.StartsWith("Scope baseline/U27_1_1A", Baselines(session)[0].File, StringComparison.Ordinal);
             Assert.Equal("200us", Baselines(session)[0].TimeDiv);
-
-            // Another waiting: asked again; discarded, CRT quits.
-            await window.CaptureCurrentAsync();
-            string second = waiting!;
-            await Settled(pane, window);
-            host.Close();
-
-            Assert.True(host.IsVisible);
-            Assert.True(File.Exists(second));
-
-            Click(In<Button>(window, "DiscardAndCloseButton"));
-            Assert.False(window.IsVisible);
-            Assert.False(File.Exists(second));
-
-            host.Close();
-            Assert.False(host.IsVisible);
-            Assert.True(crtAsked);
-        });
-    }
-
-    // ###########################################################################################
-    // A CAPTURE WAITING OPENS AS ITSELF, READ OR NOT (code review, 2026-11-21): one whose picture was not read yet - or could not be -
-    // opened the OLD baseline under the title "New capture"; it opens from where it waits, with the capture's own settings.
-    // ###########################################################################################
-    [Fact]
-    public async Task A_capture_not_read_opens_as_itself_never_as_the_old_baseline()
-    {
-        DraftSession session = this.OpenDraft();
-        var scope = new FakeBaselineScope { Settings = new ScopeSettingsReading(0.0001, null, null) };
-        var viewers = new List<WorklogPhotoViewerWindow>();
-
-        await UiTest.RunAsync(async () =>
-        {
-            (ComponentPane pane, Window host) = Shown(session, scope);
-            BaselineCaptureWindow window = Open(pane, viewers);
-            await Settled(pane, window);
-
-            // Its picture cannot be read: gone from where it waits as soon as it is written.
-            pane.CaptureWrittenForTests = path => File.Delete(path);
-            await window.CaptureCurrentAsync();
-
-            BaselineCaptureTarget pin1 = window.CurrentForTests!;
-            await Until(() => pin1.WaitingPictureRead!.IsCompleted, "the capture's picture tried");
-            Assert.Null(pin1.WaitingPicture);
-
-            window.OpenPicture(pin1);
-
-            WorklogPhotoViewerWindow viewer = Assert.Single(viewers);
-            Assert.Equal("Pin 1 - 1A - New capture", viewer.ShownTitleForTests);
-            Assert.Equal("T/DIV: 100us   |   V/DIV: 1V   |   Trigger level: 1.5V", RichNote.PlainOf(viewer.CommentForTests));
-            Assert.Null(viewer.ShownForTests);
-
-            await Settled(pane, window);
-            window.LetGo();
-            host.Close();
+            Assert.False(File.Exists(kept));
         });
     }
 
     // ###########################################################################################
     // NO KEY WHILE THE WINDOW WAITS (code review, 2026-11-21): a capture waits for the oscilloscope to be set for its pin, with no
     // "please wait" up yet - and Left then set it for another pin before the screen and the settings were read, so the capture was
-    // stored with that pin's settings. And Enter on a focused button presses that button - never a capture - Space on a line's
-    // checkbox checks it, and with the close question showing Enter captures nothing.
+    // stored with that pin's settings. And Enter in the virtual oscilloscope is the capture wherever the keyboard is - on a button a
+    // click left it on too, never that button's - and Space on a line's checkbox checks it.
     // ###########################################################################################
     [Fact]
-    public async Task No_key_works_while_the_window_waits_and_enter_and_space_are_a_focused_controls()
+    public async Task No_key_works_while_the_window_waits_and_Enter_is_the_capture_wherever_the_keyboard_is()
     {
         DraftSession session = this.OpenDraft();
         var scope = new FakeBaselineScope();
@@ -1119,74 +1176,51 @@ public sealed class BaselineCaptureWindowTests : IDisposable
         {
             (ComponentPane pane, Window host) = Shown(session, scope);
             BaselineCaptureWindow window = Open(pane);
-            In<Button>(window, "CaptureButton").Focus();
+            BaselineRunWindow virtualScope = VirtualScope(window);
+            virtualScope.CaptureButton.Focus();
 
             void Hit(Key key, PhysicalKey physical) => window.KeyPress(key, RawInputModifiers.None, physical, keySymbol: null);
+            void HitScope(Key key, PhysicalKey physical) => virtualScope.KeyPress(key, RawInputModifiers.None, physical, keySymbol: null);
 
             // The oscilloscope slow to be set for pin 1: the capture waits for it.
             var applying = new TaskCompletionSource();
             scope.ApplyGate = applying;
             window.GoTo(0, setScope: true);
-            Task capturing = window.CaptureCurrentAsync();
+            Task<bool> capturing = window.CaptureCurrentAsync();
 
             int applied = scope.Applied.Count;
+            HitScope(Key.Left, PhysicalKey.ArrowLeft);
+            HitScope(Key.Up, PhysicalKey.ArrowUp);
+            HitScope(Key.Enter, PhysicalKey.Enter);
             Hit(Key.Left, PhysicalKey.ArrowLeft);
-            Hit(Key.Up, PhysicalKey.ArrowUp);
-            Hit(Key.D3, PhysicalKey.Digit3);
             Assert.Equal(0, window.CurrentIndexForTests);
             Assert.Equal(applied, scope.Applied.Count);
             Assert.Empty(scope.TriggerSteps);
 
             scope.ApplyGate = null;
             applying.SetResult();
-            await capturing;
-            Assert.True(window.TargetsForTests[0].IsWaiting);
+            Assert.True(await capturing);
+            Assert.True(window.TargetsForTests[0].IsCaptured);
+            Assert.Equal(1, scope.Captures);
 
-            // Enter is the footswitch's capture wherever the keyboard is - on a button a click left it on too, never that button's.
+            // Enter is the footswitch's capture wherever the keyboard is in the virtual oscilloscope - on a button a click left it on too,
+            // never that button's.
             window.GoTo(2, setScope: false);
-            In<Button>(window, "PreviousButton").Focus();
-            Hit(Key.Enter, PhysicalKey.Enter);
-            await Until(() => scope.Captures == 2 && !window.IsBusy && window.TargetsForTests[2].IsWaiting, "Enter's capture taken");
+            virtualScope.PreviousButton.Focus();
+            HitScope(Key.Enter, PhysicalKey.Enter);
+            await Until(() => scope.Captures == 2 && !window.IsBusy && window.TargetsForTests[2].IsCaptured, "Enter's capture taken");
             Assert.Equal(2, window.CurrentIndexForTests);
 
             // Space on a line's checkbox checks it - the pin shown stays.
             Control line = In<ListBox>(window, "TargetsList").ContainerFromIndex(4)!;
             CheckBox check = line.GetVisualDescendants().OfType<CheckBox>().First();
+            window.Activate();
             check.Focus();
             Hit(Key.Space, PhysicalKey.Space);
             window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, keySymbol: null);
             Dispatcher.UIThread.RunJobs();
             Assert.True(window.TargetsForTests[4].IsPicked);
             Assert.Equal(2, window.CurrentIndexForTests);
-
-            // With the close question showing, it alone is answered - the keyboard put on "Keep capturing": Enter and Right from the
-            // machine state, Enter and Space on "Capture" and "Accept and continue to next pin" (where a click left the keyboard) do
-            // nothing, and Enter on "Keep capturing" presses it.
-            window.Close();
-            Assert.True(window.IsAskingAboutWaitingForTests);
-            Assert.True(In<Button>(window, "KeepCapturingButton").IsFocused);
-            In<TextBox>(window, "MachineStateBox").Focus();
-            Hit(Key.Enter, PhysicalKey.Enter);
-            In<ListBox>(window, "TargetsList").ContainerFromIndex(2)!.Focus();
-            Hit(Key.Right, PhysicalKey.ArrowRight);
-
-            foreach (string name in new[] { "CaptureButton", "AcceptButton" })
-            {
-                In<Button>(window, name).Focus();
-                Hit(Key.Enter, PhysicalKey.Enter);
-                Hit(Key.Space, PhysicalKey.Space);
-                window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, keySymbol: null);
-            }
-
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(2, scope.Captures);
-            Assert.False(window.TargetsForTests[2].IsAccepted);
-            Assert.True(window.IsAskingAboutWaitingForTests);
-
-            In<Button>(window, "KeepCapturingButton").Focus();
-            Hit(Key.Enter, PhysicalKey.Enter);
-            Dispatcher.UIThread.RunJobs();
-            Assert.False(window.IsAskingAboutWaitingForTests);
             Assert.Equal(2, scope.Captures);
 
             await Settled(pane, window);
@@ -1196,14 +1230,12 @@ public sealed class BaselineCaptureWindowTests : IDisposable
     }
 
     // ###########################################################################################
-    // While a capture goes into the draft the window's own close waits for it (code review, 2026-11-21: Escape and the close question
-    // could act on a capture that was going in anyway) - and then CLOSES, asked once (second code review, the same day: the close was
-    // dropped without a word, to be asked again), the oscilloscope not set for a next pin nobody will see. And a baseline the pane
-    // holds back, its signal name emptied, takes no capture: said, the capture waiting on, the draft as it was (it read "Accepted" and
-    // the screen was gone).
+    // A BASELINE THE PANE HOLDS BACK TAKES NO CAPTURE (code review, 2026-11-21: it read as accepted and the screen was gone): its signal
+    // name emptied, the capture is said not to go in and why, nothing changes in the draft and the screen is not kept - the line not
+    // captured.
     // ###########################################################################################
     [Fact]
-    public async Task Closing_waits_for_a_capture_going_in_then_closes_and_a_baseline_held_back_takes_none()
+    public async Task A_baseline_held_back_takes_no_capture_and_says_why()
     {
         DraftSession session = this.OpenDraft();
         var scope = new FakeBaselineScope();
@@ -1213,36 +1245,22 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             (ComponentPane pane, Window host) = Shown(session, scope);
             BaselineCaptureWindow window = Open(pane);
 
-            await window.CaptureCurrentAsync();
-            int applied = scope.Applied.Count;
-            Task accepting = window.AcceptAndContinueAsync();
-            window.Close();
-            Assert.True(window.IsVisible);
-            Assert.False(window.IsAskingAboutWaitingForTests);
-            await accepting;
-            Assert.True(window.TargetsForTests[0].IsAccepted);
-
-            Dispatcher.UIThread.RunJobs();
-            Assert.False(window.IsVisible);
-            Assert.Null(pane.CaptureWindowForTests);
-            Assert.Equal(applied, scope.Applied.Count);
-
             // Pin 3's signal name emptied in the pane: held back there.
-            window = Open(pane);
             pane.BaselinesForTests[1].Name = "";
             pane.CommitHeld();
 
-            string? waiting = null;
-            pane.CaptureWrittenForTests = path => waiting = path;
+            string? kept = null;
+            pane.CaptureWrittenForTests = path => kept = path;
             Assert.True(window.GoToPin("3", pickIt: false));
-            await window.CaptureCurrentAsync();
-            await window.AcceptAndContinueAsync();
+            Assert.False(await window.CaptureCurrentAsync());
 
             Assert.Equal(
                 ComponentPaneWording.BaselineHeldBack("An oscilloscope baseline needs its signal name."),
                 In<TextBlock>(window, "ProblemText").Text);
-            Assert.True(window.TargetsForTests[2].IsWaiting);
-            Assert.True(File.Exists(waiting));
+            Assert.True(In<TextBlock>(window, "ProblemText").IsVisible);
+            Assert.False(window.TargetsForTests[2].IsCaptured);
+            Assert.NotNull(kept);
+            Assert.False(File.Exists(kept));
             Assert.Equal("Scope baseline/U27_3.png", Baselines(session)[1].File);
 
             await Settled(pane, window);
@@ -1285,46 +1303,12 @@ public sealed class BaselineCaptureWindowTests : IDisposable
     }
 
     // ###########################################################################################
-    // "ACCEPT AND CLOSE" STOPPING ON A CAPTURE IT CANNOT ACCEPT SAYS WHY (code review, 2026-11-21): going to that pin hid the reason,
-    // and the button seemed to do nothing. A new pin's capture with no signal name: the window stays, on it, saying so.
+    // ON A BOARD WITH REGIONS A NEW PIN'S CAPTURE GOES INTO THE REGION SHOWN - and its "Region" says so, in its fields and among the
+    // facts the virtual oscilloscope shows ("Applies to" until 2026-12-06 - owner request: "Applies to (which should be renamed to
+    // "Region")"); one rule for both (BaselineSettingWords.Captured).
     // ###########################################################################################
     [Fact]
-    public async Task Accept_and_close_stopping_on_a_capture_says_why_on_its_pin()
-    {
-        DraftSession session = this.OpenDraft();
-
-        await UiTest.RunAsync(async () =>
-        {
-            (ComponentPane pane, Window host) = Shown(session, new FakeBaselineScope());
-            BaselineCaptureWindow window = Open(pane);
-
-            window.PickPins(pins => pins.Where(pin => pin.Pin == "5").ToList());
-            In<TextBox>(window, "NameBox").Text = "";
-            await window.CaptureCurrentAsync();
-            window.GoTo(0, setScope: false);
-
-            window.Close();
-            Assert.True(window.IsAskingAboutWaitingForTests);
-            await window.AcceptWaitingAndCloseAsync();
-
-            Assert.True(window.IsVisible);
-            Assert.Equal(4, window.CurrentIndexForTests);
-            Assert.True(In<TextBlock>(window, "ProblemText").IsVisible);
-            Assert.Equal(ComponentPaneWording.RunNeedsName, In<TextBlock>(window, "ProblemText").Text);
-            Assert.True(window.TargetsForTests[4].IsWaiting);
-
-            await Settled(pane, window);
-            window.LetGo();
-            host.Close();
-        });
-    }
-
-    // ###########################################################################################
-    // ON A BOARD WITH REGIONS A NEW PIN'S CAPTURE IS SHOWN IN THE REGION IT GOES INTO (code review, 2026-11-21: "Applies to: All
-    // regions" before accepting, PAL in the draft after) - one rule for both (BaselineSettingWords.Captured).
-    // ###########################################################################################
-    [Fact]
-    public async Task On_a_board_with_regions_a_new_pins_capture_is_shown_in_the_region_it_goes_into()
+    public async Task On_a_board_with_regions_a_new_pins_capture_goes_into_the_region_shown_and_says_it()
     {
         DraftSession session = this.OpenDraft();
 
@@ -1336,11 +1320,13 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             BaselineCaptureWindow window = Open(pane);
 
             window.PickPins(pins => pins.Where(pin => pin.Pin == "5").ToList());
-            await window.CaptureCurrentAsync();
-            Assert.Equal("PAL", window.FactShownForTests(ComponentPaneWording.FactAppliesTo));
+            Assert.True(await window.CaptureCurrentAsync());
 
-            await window.AcceptAndContinueAsync();
             Assert.Equal(("5", "PAL"), (Baselines(session)[^1].Pin, Baselines(session)[^1].Region));
+            Assert.Equal("PAL", window.FactShownForTests(ComponentPaneWording.FactRegion));
+            Assert.True(In<ComboBox>(window, "EditRegionBox").IsVisible);
+            Assert.Equal("PAL", In<ComboBox>(window, "EditRegionBox").SelectedItem);
+            Assert.Equal("Region", In<TextBlock>(window, "EditRegionLabel").Text);
 
             await Settled(pane, window);
             window.LetGo();
@@ -1351,8 +1337,8 @@ public sealed class BaselineCaptureWindowTests : IDisposable
     // ###########################################################################################
     // NOR DOES THE MOUSE MOVE TO ANOTHER PIN WHILE A CAPTURE IS UNDER WAY (code review, 2026-11-21: "Previous pin" clicked while the
     // oscilloscope was still being set for the pin captured set it for another, and the screen was stored with that pin's settings):
-    // "Previous pin", a line clicked, a quick pick and a pin clicked on the case all wait. And the case is drawn again as the pane's
-    // package changes - a pin it adds is one to click.
+    // the virtual oscilloscope's "Previous pin", a line clicked, a quick pick and a pin clicked on the case all wait. And the case is
+    // drawn again as the pane's package changes - a pin it adds is one to click.
     // ###########################################################################################
     [Fact]
     public async Task No_click_moves_to_another_pin_while_a_capture_is_under_way_and_the_case_follows_the_package()
@@ -1371,13 +1357,14 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             window.GoTo(0, setScope: true);
             Task capturing = window.CaptureCurrentAsync();
 
-            // Waiting for the oscilloscope is a wait the contributor watches - said, under the window's "please wait".
-            BusyOverlay overlay = BusyOverlay.For(window)!;
+            // Waiting for the oscilloscope is a wait the contributor watches - said, under the "please wait" of the virtual oscilloscope,
+            // where the capture is taken.
+            BusyOverlay overlay = BusyOverlay.For(VirtualScope(window))!;
             Assert.True(overlay.IsBusy);
             Assert.Equal(CrtWaitWording.SettingOscilloscope, overlay.Message);
 
             int applied = scope.Applied.Count;
-            Click(In<Button>(window, "PreviousButton"));
+            Click(VirtualScope(window).PreviousButton);
             In<ListBox>(window, "TargetsList").SelectedIndex = 2;
             Click(In<Button>(window, "PickEveryPinButton"));
             drawing.RaiseEvent(new PinPickedEventArgs(PinoutDrawing.PinPickedEvent, 7));
@@ -1390,7 +1377,7 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             scope.ApplyGate = null;
             applying.SetResult();
             await capturing;
-            Assert.True(window.TargetsForTests[0].IsWaiting);
+            Assert.True(window.TargetsForTests[0].IsCaptured);
 
             // A DIP-16 now: the case has its pins 15 and 16 to click.
             Assert.Equal(14, drawing.LayoutForTests!.Pins.Count);
@@ -1420,12 +1407,12 @@ public sealed class BaselineCaptureWindowTests : IDisposable
 
             // A laptop's 1366 x 728 working area: 728 high less the frame's 40, as wide as it was.
             pane.CaptureWindowScreenForTests = (new PixelRect(0, 0, 1366, 728), 1.0);
-            BaselineCaptureWindow window = Open(pane);
+            BaselineCaptureWindow window = OpenPage(pane);
             Assert.Equal((1280d, 688d), (window.Width, window.Height));
             window.Close();
 
             pane.CaptureWindowPlace = () => new WindowPlace("Normal", 1200, 1000, 1_000_000, 1_000_000);
-            window = Open(pane);
+            window = OpenPage(pane);
             Assert.Equal((1200d, 688d), (window.Width, window.Height));
             window.Close();
 
@@ -1467,7 +1454,7 @@ public sealed class BaselineCaptureWindowTests : IDisposable
 
             Assert.Equal(before + 2, scope.Applied.Count);
             Assert.Equal(("3", "1us"), (scope.Applied[^1].Pin, scope.Applied[^1].TimeDiv));
-            Assert.True(window.TargetsForTests[2].IsWaiting);
+            Assert.True(window.TargetsForTests[2].IsCaptured);
 
             await Settled(pane, window);
             window.LetGo();
@@ -1550,7 +1537,136 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             Assert.False(In<StackPanel>(window, "NamePanel").IsVisible);
             Assert.Null(window.FactShownForTests(ComponentPaneWording.FactPin));
             Assert.Null(In<Image>(window, "CurrentImage").Source);
-            Assert.False(In<Button>(window, "CaptureButton").IsEnabled);
+            Assert.False(OnScope<Button>(window, "CaptureButton").IsEnabled);
+            Assert.False(In<Button>(window, "RunButton").IsEnabled);
+            Assert.False(In<Grid>(window, "EditGrid").IsVisible);
+
+            window.LetGo();
+            host.Close();
+        });
+    }
+
+    // ###########################################################################################
+    // THE FIELDS OF THE BASELINE SHOWN ARE CHANGED HERE (owner request, 2026-12-06: "I need to be able to overwrite all values manually -
+    // or at least these fields: Signal name, Expected reading, Machine state, Note, T/DIV (only if capture is "image"), V/DIV (only if
+    // capture is "image"), Trigger level (only if capture is "image"), Applies to (which should be renamed to "Region")"): the pane's own
+    // baseline row, into the draft as a box is left, Enter is pressed in one or another pin is shown - ONE step for what changed. A deep
+    // capture's T/DIV, V/DIV and trigger level are its view's: shown, greyed out, and why said.
+    // ###########################################################################################
+    [Fact]
+    public void The_fields_of_the_baseline_shown_are_changed_here_and_go_into_the_draft()
+    {
+        DraftSession session = this.OpenDraft();
+
+        UiTest.Run(() =>
+        {
+            AddBaseline(session, new ComponentImageEntry { BoardLabel = "U27", Pin = "5", Name = "2A", Recording = "Scope baseline/U27_5.crtrec", TimeDiv = "2us", VoltsDiv = "1V", TriggerLevelVolts = "1.5V" });
+
+            (ComponentPane pane, Window host) = Shown(session, new FakeBaselineScope());
+            BaselineCaptureWindow window = Open(pane);
+            Button elsewhere = In<Button>(window, "CloseCaptureButton");
+
+            void Type(Control box, Action set)
+            {
+                box.Focus();
+                set();
+                elsewhere.Focus();
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            // Pin 1's baseline, its fields the pane's very row.
+            Assert.Equal(0, window.CurrentIndexForTests);
+            Grid fields = In<Grid>(window, "EditGrid");
+            Assert.True(fields.IsVisible);
+            Assert.Same(pane.BaselinesForTests[0], fields.DataContext);
+            Assert.Equal(("1", "1A", "50us"), (In<TextBlock>(window, "EditPinText").Text, In<TextBox>(window, "EditNameBox").Text, In<AutoCompleteBox>(window, "EditTimeDivBox").Text));
+            Assert.True(In<AutoCompleteBox>(window, "EditTimeDivBox").IsEnabled);
+            Assert.False(In<TextBlock>(window, "RecordingSettingsText").IsVisible);
+
+            // A box left: into the draft, one step.
+            TextBox name = In<TextBox>(window, "EditNameBox");
+            Type(name, () => name.Text = "1A out");
+            Assert.Equal("1A out", Baselines(session)[0].Name);
+            Assert.Equal(DraftStepWording.ComponentBaselines("U27"), session.UndoDescription);
+            Assert.Equal("1  1A out", window.TargetsForTests[0].Label);
+
+            AutoCompleteBox reading = In<AutoCompleteBox>(window, "EditReadingBox");
+            Type(reading, () => reading.Text = "Pulsing");
+            TextBox machine = In<TextBox>(window, "EditMachineStateBox");
+            Type(machine, () => machine.Text = "Running a game");
+            AutoCompleteBox timeDiv = In<AutoCompleteBox>(window, "EditTimeDivBox");
+            Type(timeDiv, () => timeDiv.Text = "100us");
+            AutoCompleteBox voltsDiv = In<AutoCompleteBox>(window, "EditVoltsDivBox");
+            Type(voltsDiv, () => voltsDiv.Text = "2V");
+            TextBox trigger = In<TextBox>(window, "EditTriggerLevelBox");
+            Type(trigger, () => trigger.Text = "0.8V");
+
+            ComponentImageEntry changed = Baselines(session)[0];
+            Assert.Equal(
+                ("Pulsing", "Running a game", "100us", "2V", "0.8V"),
+                (changed.ExpectedOscilloscopeReading, changed.MachineState, changed.TimeDiv, changed.VoltsDiv, changed.TriggerLevelVolts));
+            Assert.Equal("100µs", window.FactShownForTests(ComponentPaneWording.FactTimeDiv));
+
+            // Enter in a box of one line puts it in too - the box keeping the keyboard.
+            name.Focus();
+            name.Text = "1A again";
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, keySymbol: null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("1A again", Baselines(session)[0].Name);
+            Assert.False(window.IsRunningForTests);
+
+            // Another pin shown puts in what was typed last.
+            name.Text = "1A last";
+            window.GoTo(2, setScope: false);
+            Assert.Equal("1A last", Baselines(session)[0].Name);
+            Assert.Same(pane.BaselinesForTests[1], fields.DataContext);
+
+            // A deep capture's settings: its view's - shown, greyed out, and why said.
+            Assert.True(window.GoToPin("5", pickIt: false));
+            Assert.Equal("2us", In<AutoCompleteBox>(window, "EditTimeDivBox").Text);
+            Assert.False(In<AutoCompleteBox>(window, "EditTimeDivBox").IsEnabled);
+            Assert.False(In<AutoCompleteBox>(window, "EditVoltsDivBox").IsEnabled);
+            Assert.False(In<TextBox>(window, "EditTriggerLevelBox").IsEnabled);
+            Assert.True(In<TextBox>(window, "EditNameBox").IsEnabled);
+            Assert.True(In<TextBlock>(window, "RecordingSettingsText").IsVisible);
+            Assert.Equal(ComponentPaneWording.RecordingSettingsFromView, In<TextBlock>(window, "RecordingSettingsText").Text);
+            Assert.StartsWith("Baseline capture", BoldRuns.TextOf(In<TextBlock>(window, "SingleHeaderText")), StringComparison.Ordinal);
+
+            // No region on this board: no "Region" box.
+            Assert.False(In<ComboBox>(window, "EditRegionBox").IsVisible);
+
+            window.LetGo();
+            host.Close();
+        });
+    }
+
+    // ###########################################################################################
+    // A baseline's "Region" picked here moves it to that region (owner request, 2026-12-06): one step, the pane letting go of it as on
+    // its own page - and the window, whose lines are of the region it opened in, no longer has a line of it.
+    // ###########################################################################################
+    [Fact]
+    public void A_region_picked_for_the_baseline_shown_moves_it_to_that_region()
+    {
+        DraftSession session = this.OpenDraft();
+
+        UiTest.Run(() =>
+        {
+            session.Apply("Regions", content => content with { Board = content.Board.WithRegions(["PAL", "NTSC"]) });
+
+            (ComponentPane pane, Window host) = Shown(session, new FakeBaselineScope());
+            BaselineCaptureWindow window = Open(pane);
+
+            ComboBox region = In<ComboBox>(window, "EditRegionBox");
+            Assert.True(region.IsVisible);
+            Assert.Equal(pane.BaselinesForTests[0].AppliesTo, region.SelectedItem);
+
+            region.SelectedItem = "NTSC";
+            Dispatcher.UIThread.RunJobs();
+
+            ComponentImageEntry moved = session.Content.Board.ComponentImages.Single(image => image.BoardLabel == "U27" && image.File == "Scope baseline/U27_1.png");
+            Assert.Equal("NTSC", moved.Region);
+            Assert.DoesNotContain(window.TargetsForTests, target => target.Row?.Committed.File == "Scope baseline/U27_1.png");
+            Assert.Same(window, pane.CaptureWindowForTests);
 
             window.LetGo();
             host.Close();

@@ -100,14 +100,14 @@ public sealed class TabOscilloscopeCollectionsTests : IDisposable
 
             try
             {
-                Assert.True(tab.OutputTextBox.IsVisible);
+                Assert.True(tab.CommunicationLogPanel.IsVisible);
                 Assert.False(tab.CollectionsPanel.IsVisible);
                 Assert.Contains("Selected", tab.CommunicationLogTabButton.Classes);
 
                 Click(tab.CollectionsTabButton);
 
                 Assert.True(tab.CollectionsPanel.IsVisible);
-                Assert.False(tab.OutputTextBox.IsVisible);
+                Assert.False(tab.CommunicationLogPanel.IsVisible);
                 Assert.Contains("Selected", tab.CollectionsTabButton.Classes);
                 Assert.DoesNotContain("Selected", tab.CommunicationLogTabButton.Classes);
 
@@ -116,7 +116,7 @@ public sealed class TabOscilloscopeCollectionsTests : IDisposable
                 Assert.True(tab.CollectionsIntroText.IsVisible);
                 Click(tab.CommunicationLogTabButton);
 
-                Assert.True(tab.OutputTextBox.IsVisible);
+                Assert.True(tab.CommunicationLogPanel.IsVisible);
                 Assert.False(tab.CollectionsPanel.IsVisible);
             }
             finally

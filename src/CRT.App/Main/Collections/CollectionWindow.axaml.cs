@@ -35,7 +35,9 @@ namespace CRT
         Func<WindowPlace?>? Place = null,
         Action<WindowPlace>? RememberPlace = null,
         Func<CollectionLinkFormat>? LinkFormat = null,
-        Action<CollectionLinkFormat>? RememberLinkFormat = null);
+        Action<CollectionLinkFormat>? RememberLinkFormat = null,
+        Func<WindowPlace?>? ReplayPlace = null,
+        Action<WindowPlace>? RememberReplayPlace = null);
 
     // ###########################################################################################
     // ONE CAPTURE AS THE WINDOW LISTS IT - a view of the collection's capture; its headline, pin and note are what the window
@@ -67,6 +69,11 @@ namespace CRT
                 this.Changed(nameof(this.Thumbnail));
             }
         }
+
+        // A deep capture (owner request, 2026-12-03): a click on it replays it.
+        public bool IsDeep { get; init; }
+
+        public string OpenTip => this.IsDeep ? "Click to replay it" : "Click to see it larger";
 
         // "Component: <b>U21</b> | <b>VIC-II</b> | <b>8566</b>" (CollectionSharing.ComponentLineOf), marked for BoldRuns.
         public string ComponentLine { get; init; } = string.Empty;
@@ -119,7 +126,8 @@ namespace CRT
     // AN OSCILLOSCOPE COLLECTION'S WINDOW (2026-11-26; "Manage collection" in the component info window). Here it is named and
     // described, each capture given its own headline, its pin and a note (owner requests, 2026-11-29: "For each image, then do
     // have an editable headline", "make that pin number editable") - a thumbnail clicked opens the capture large in the
-    // worklogs' zooming viewer - or taken out, and it is SHARED:
+    // worklogs' zooming viewer, a deep capture replayed (CollectionWindow.Replay.cs; owner request, 2026-12-03) - or taken out, and it
+    // is SHARED:
     //
     //   - "Share" sends it as it is now (CollectionClient) - the first time a page is made, its address kept; later - the button
     //     then reading "Update share" (owner request, 2026-11-28) - the page follows the change, and a page whose sharing was
@@ -163,6 +171,8 @@ namespace CRT
 
         private bool thisBusy;
 
+        private bool thisClosed;
+
         // The list's rows - ONE collection, changed in place (Show), so a capture added or taken out elsewhere leaves every other
         // row, and the box being typed in, as it is.
         private readonly System.Collections.ObjectModel.ObservableCollection<CollectionCaptureRow> thisRows = [];
@@ -177,6 +187,7 @@ namespace CRT
             this.thisPlace = new KeptWindowPlace(this);
 
             this.BuildCopyLinkMenu();
+            this.Closed += (_, _) => this.thisClosed = true;
 
             // No taller than the screen it opens on - its buttons stay in reach on a laptop's 768 (code review, 2026-11-27); the
             // captures scroll. Never re-centred as it is resized: it is a window people size themselves.
@@ -251,7 +262,7 @@ namespace CRT
                 IReadOnlyList<LocalCapture> captures = CollectionSharing.InPageOrder(collection.Captures);
 
                 this.CapturesHeading.Text = captures.Count == 0
-                    ? "No captures yet - pick this collection under \"Collect captures into\" in a component's info window, and capture."
+                    ? "No captures yet - pick this collection under \"Collect captures into\" in a component's info window, and press \"Capture into collection\"."
                     : $"{captures.Count} capture{(captures.Count == 1 ? string.Empty : "s")}";
 
                 // *** THE ROWS ARE CHANGED IN PLACE (code review, 2026-11-27). *** A capture added or taken out in a component
@@ -270,6 +281,7 @@ namespace CRT
                     this.CapturesList.ItemsSource = this.thisRows;
 
                 this.FollowInRows(captures);
+                this.FollowInReplay(collection);
 
                 this.LoadThumbnails(collection.LocalId);
             }
@@ -286,6 +298,7 @@ namespace CRT
             var row = new CollectionCaptureRow
             {
                 Sha256 = capture.Sha256,
+                IsDeep = capture.IsDeep,
                 ComponentLine = CollectionSharing.ComponentLineOf(capture),
                 Headline = capture.Headline,
                 Pin = capture.Pin,
@@ -338,7 +351,7 @@ namespace CRT
                     try
                     {
                         // Opened so it can be deleted while read - a capture taken out as its thumbnail decodes (code review,
-                        // 2026-11-27; BaselineCaptureTarget.OpenCapture says why).
+                        // 2026-11-27; WorklogPhotoViewerWindow's Decode says why).
                         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
                         return Bitmap.DecodeToWidth(stream, 400);
                     }
@@ -585,19 +598,23 @@ namespace CRT
         // values bold. Shown beside this window and gone at a click outside it, as the capture window's pictures are
         // (BaselineCaptureWindow.ShowPicture).
         // ###########################################################################################
-        private void OnThumbnailTapped(object? sender, TappedEventArgs e)
+        private async void OnThumbnailTapped(object? sender, TappedEventArgs e)
         {
             if (sender is Control { DataContext: CollectionCaptureRow row })
-                this.OpenCapture(row.Sha256);
+                await HandlerGuard.RunAsync(() => this.OpenCaptureAsync(row.Sha256), this.Say);
+        }
+
+        // A deep capture is replayed; a picture - and a deep capture whose recording is gone - is shown large.
+        internal async Task OpenCaptureAsync(string sha256)
+        {
+            if (!await this.ReplayAsync(sha256))
+                this.OpenCapture(sha256);
         }
 
         internal void OpenCapture(string sha256)
         {
-            if (this.thisHost is not { } host || !DataTreeLayout.IsSha256(sha256) ||
-                this.Collection?.Captures.FirstOrDefault(capture => capture.Sha256 == sha256) is not { } capture)
-            {
+            if (this.thisHost is not { } host || !DataTreeLayout.IsSha256(sha256) || this.CaptureOf(sha256) is not { } capture)
                 return;
-            }
 
             var viewer = new WorklogPhotoViewerWindow();
             viewer.Initialize(CollectionWindow.WhereOf(capture), CollectionSharing.WorklogCommentOf(capture), host.Store.CapturePath(this.thisLocalId, sha256));
@@ -671,12 +688,15 @@ namespace CRT
                 return;
             }
 
+            // The picture its page shows - another one than here, once "Set view as thumbnail" made another and it was not shared since.
+            string onPage = this.CaptureOf(sha256)?.PictureOnPage ?? sha256;
+
             this.SetBusy(true);
 
             try
             {
                 WaitResult<CollectionClient.Result> waited =
-                    await BusyOverlay.RunAsync(this, "Deleting the image from its shared page", _ => host.Client.RemoveImageAsync(serverId, sha256, key));
+                    await BusyOverlay.RunAsync(this, "Deleting the image from its shared page", _ => host.Client.RemoveImageAsync(serverId, onPage, key));
 
                 if (waited.IsTimedOut)
                     this.Say(CollectionWindow.NoAnswerYet);
@@ -775,7 +795,7 @@ namespace CRT
                 WaitResult<CollectionClient.Result> waited = await BusyOverlay.RunAsync(this, "Sharing the collection", context =>
                     host.Client.ShareAsync(
                         collection,
-                        sha256 => host.Store.ReadCapture(collection.LocalId, sha256),
+                        sha256 => host.Store.ReadFile(collection.LocalId, sha256),
                         sentAt,
                         new Progress<string>(step =>
                         {
@@ -836,7 +856,7 @@ namespace CRT
                 this.thisLocalId,
                 current => CollectionRules.IsOwnerKey(current.OwnerKey)
                     ? current
-                    : current with
+                    : current.WithPicturesOnPage() with
                     {
                         OwnerKey = CollectionRules.NewOwnerKey(),
 
@@ -871,7 +891,7 @@ namespace CRT
                 case CollectionClient.Outcome.Shared when result.Answer is { } answer:
                     LocalCollection? shared = host.Store.Update(
                         this.thisLocalId,
-                        current => current with
+                        current => current.WithPicturesOnPage() with
                         {
                             ServerId = answer.Id,
                             PageUrl = answer.Url,
@@ -926,7 +946,7 @@ namespace CRT
             if (this.thisHost is not { } host ||
                 host.Store.Update(
                     this.thisLocalId,
-                    current => current with
+                    current => current.WithPicturesOnPage() with
                     {
                         // The key goes with it: it owns no page any more, and kept, "a key and no page" read as a share never
                         // answered (DeleteQuestionOf; code review, 2026-11-28). "Share" makes a new one.

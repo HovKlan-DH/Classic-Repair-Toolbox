@@ -3,8 +3,8 @@ using Handlers.DataHandling;
 namespace CRT.Server.Handlers.Collections
 {
     // ###########################################################################################
-    // THE CAPTURES' BYTES ON DISK, under the CollectionsRoot setting: "<ab>/<sha256>.png", once each however many collections
-    // show them. Named by checksum only - a name is never built from anything else a caller sent, so nothing can lead out of
+    // THE CAPTURES' BYTES ON DISK, under the CollectionsRoot setting: "<ab>/<sha256>.png", a deep capture's recording
+    // "<ab>/<sha256>.crtrec", once each however many collections show them. Named by checksum and kind only - a name is never built from anything else a caller sent, so nothing can lead out of
     // the folder (IsSha256 is asked before any path is made).
     //
     // A file is written beside its place and MOVED in (FileReplacer's rule for served files): a reader never sees half of one,
@@ -20,19 +20,20 @@ namespace CRT.Server.Handlers.Collections
             this.thisRoot = Path.GetFullPath(root);
         }
 
-        public string PathOf(string sha256)
+        public string PathOf(string sha256, bool recording = false)
         {
             if (!DataTreeLayout.IsSha256(sha256))
                 throw new ArgumentException($"[{sha256}] is not a lower-case SHA-256.", nameof(sha256));
 
-            return Path.Combine(this.thisRoot, sha256[..2], sha256 + ".png");
+            return Path.Combine(this.thisRoot, sha256[..2], sha256 + (recording ? OscilloscopeRecording.Extension : ".png"));
         }
 
-        public bool Has(string sha256) => DataTreeLayout.IsSha256(sha256) && File.Exists(this.PathOf(sha256));
+        // Whether the picture - or the recording - of that checksum is here.
+        public bool Has(string sha256, bool recording = false) => DataTreeLayout.IsSha256(sha256) && File.Exists(this.PathOf(sha256, recording));
 
-        public void Write(string sha256, ReadOnlySpan<byte> bytes)
+        public void Write(string sha256, ReadOnlySpan<byte> bytes, bool recording = false)
         {
-            string path = this.PathOf(sha256);
+            string path = this.PathOf(sha256, recording);
 
             if (File.Exists(path))
                 return;
@@ -61,15 +62,15 @@ namespace CRT.Server.Handlers.Collections
             }
         }
 
-        // The picture's bytes for a page, or null when they are not there.
-        public Stream? OpenRead(string sha256)
+        // The picture's - or the recording's - bytes for a page, or null when they are not there.
+        public Stream? OpenRead(string sha256, bool recording = false)
         {
-            if (!this.Has(sha256))
+            if (!this.Has(sha256, recording))
                 return null;
 
             try
             {
-                return new FileStream(this.PathOf(sha256), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                return new FileStream(this.PathOf(sha256, recording), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
             {
@@ -77,12 +78,15 @@ namespace CRT.Server.Handlers.Collections
             }
         }
 
+        // Whichever it is: the bytes of one checksum are a picture's or a recording's, never both.
         public bool Delete(string sha256)
         {
-            if (!this.Has(sha256))
+            bool recording = this.Has(sha256, recording: true);
+
+            if (!recording && !this.Has(sha256))
                 return false;
 
-            File.Delete(this.PathOf(sha256));
+            File.Delete(this.PathOf(sha256, recording));
             return true;
         }
     }

@@ -15,32 +15,38 @@ namespace CRT
     // everything else it sends (thisOscilloscopeSessionSemaphore) - never on a connection of their own, as a second one knocked
     // a DS2202A off the network.
     //
-    //   - Offered only to the administrator for now (DeepCaptureTest.cs says why), and only for a model whose "Deep capture"
-    //     values CRT can read.
+    //   - Offered for a model whose "Deep capture" values CRT can read.
     //   - A reading of the live screen writes nothing to the communication log - there are some eleven a second - and greys no
     //     button out; its first on a session sets the waveform reader (VirtualScopeReader.PrepareAsync), and EndLiveAsync puts
     //     that back.
-    //   - A deep capture beeps as it triggers (hold the probe steady) and as the memory is full (the probe may be lifted) - the
-    //     owner's two sounds, 2026-11-30.
+    //   - A CAPTURE OF AN AUTOMATIC RUN (DeepCaptureInRun) is given as soon as it is read, the oscilloscope going back to its live
+    //     screen meanwhile, in the same turn - what is asked of it next waits for that. Its depth goes back as the run ends.
     //   - A STEADY PIN THAT NEVER TRIGGERS - the oscilloscope running on its own, "AUTO", for NoTriggerFor, and its screen
     //     swinging less than SteadySwing from top to bottom: seven seconds of its memory hold nothing its screen does not, so
     //     its screen is kept (owner decision, 2026-12-01). One that pulses below the trigger level is captured as ever - and so
     //     is one waiting for its trigger ("WAIT") or stopped, as that shows an old screen.
-    //   - A reading the scope leaves unanswered ends the session, as any command does, and holds automatic connecting back: a
-    //     scope whose port has hung is not asked again and again.
+    //   - A reading the scope leaves unanswered ends the session, as any command does - and automatic connecting brings it back,
+    //     as after any command (owner report, 2026-12-04: the first reading after minutes with nothing sent went unanswered, and
+    //     holding automatic connecting back left the oscilloscope "not connected" until "Connect to oscilloscope" was pressed,
+    //     which connected at once). Only "Try it" holds it, as connecting would send the command it tried again and again.
     // ###########################################################################################
     public partial class TabOscilloscope
     {
         private static readonly TimeSpan LiveAnswerWithin = TimeSpan.FromSeconds(5);
-        private static readonly TimeSpan NoTriggerFor = TimeSpan.FromSeconds(1);
+        private static readonly TimeSpan NoTriggerFor = TimeSpan.FromSeconds(0.6);
         private static readonly TimeSpan NoTriggerLookEvery = TimeSpan.FromMilliseconds(50);
-
-        private bool thisIsAdministrator;
 
         // The live screen's reader, the connection it is of, and what puts the waveform reader back.
         private VirtualScopeReader? thisLiveReader;
         private IScopeClient? thisLiveClient;
-        private IReadOnlyList<string> thisLivePutBack = [];
+        private IReadOnlyList<ScopeSetting> thisLivePutBack = [];
+
+        // The oscilloscope's frequency counter - asked no more once it did not answer, until another oscilloscope is picked.
+        private ScopeCounter thisCounter = new();
+
+        // The automatic run's, and the connection it is of.
+        private DeepMemoryRun thisDeepRun = new();
+        private IScopeClient? thisDeepRunClient;
 
         // Stands in for the sounds - a test hears nothing.
         internal Action<CaptureBeep>? BeepOverrideForTests { get; set; }
@@ -49,14 +55,21 @@ namespace CRT
 
         OscilloscopeEntry? IBaselineScope.Model => this.CreateOscilloscopeSelectionSnapshot().SelectedOscilloscope;
 
+        // ###########################################################################################
+        // A DEEP CAPTURE IS OFFERED ONLY ONCE "TEST DEEP CAPTURE" HAS PASSED ON THE MODEL AS IT IS NOW (owner request, 2026-12-05: "that
+        // should be mandatory to pass, before "Deep capture" can be run"): what it measured - the divisions across and the read speed -
+        // with the model's values (DeepCaptureTestPass).
+        // ###########################################################################################
         private DeepMemoryProfile? DeepCaptureOffered() =>
-            this.thisIsAdministrator && this.CreateOscilloscopeSelectionSnapshot().SelectedOscilloscope is { } model
-                ? ScopeModelFields.DeepMemoryOf(model, out _)
+            this.CreateOscilloscopeSelectionSnapshot().SelectedOscilloscope is { } model && TabOscilloscope.MeasuredOn(model) is { } measured
+                ? ScopeModelFields.DeepMemoryOf(model, measured, out _)
                 : null;
 
-        void IBaselineScope.Beep(CaptureBeep beep) => this.Beep(beep);
+        // What "Test deep capture" measured on `model` on this computer - null unless it passed on the model as it is now.
+        internal static DeepCaptureMeasured? MeasuredOn(OscilloscopeEntry model) =>
+            model.Row is { } row ? UserSettings.DeepCaptureTestPassed(model.Brand, model.SeriesOrModel)?.MeasuredFor(row) : null;
 
-        private void Beep(CaptureBeep beep)
+        void IBaselineScope.Beep(CaptureBeep beep)
         {
             if (this.BeepOverrideForTests is { } hear)
             {
@@ -80,6 +93,104 @@ namespace CRT
                 _ => { },
                 cancellationToken);
 
+        // ###########################################################################################
+        // Steps of the 0 V position, in turn with all else and gathered while one is under way: a marker dragged asks for many. On the
+        // UI thread, as is every step between two awaits - so none is added after the last was taken and before the task is done.
+        // ###########################################################################################
+        void IBaselineScope.StepZero(int steps)
+        {
+            this.thisZeroSteps += steps;
+
+            if (this.thisZeroMoving.IsCompleted)
+            {
+                this.thisZeroMoving = this.MoveZeroAsync();
+            }
+        }
+
+        void IBaselineScope.SetZero(double volts)
+        {
+            this.thisZeroWanted = volts;
+            this.thisZeroSteps = 0;
+
+            if (this.thisZeroMoving.IsCompleted)
+            {
+                this.thisZeroMoving = this.MoveZeroAsync();
+            }
+        }
+
+        private int thisZeroSteps;
+        private double? thisZeroWanted;
+        private Task thisZeroMoving = Task.CompletedTask;
+
+        internal Task ZeroMovingForTests => this.thisZeroMoving;
+
+        private async Task MoveZeroAsync()
+        {
+            while (this.thisZeroWanted is not null || this.thisZeroSteps != 0)
+            {
+                // A position set first, the steps after it from there.
+                double? wanted = this.thisZeroWanted;
+                int steps = wanted is null ? this.thisZeroSteps : 0;
+                this.thisZeroWanted = null;
+                this.thisZeroSteps -= steps;
+
+                await this.UseSessionAsync(
+                    async client =>
+                    {
+                        using var within = new CancellationTokenSource(LiveAnswerWithin);
+                        var reader = new VirtualScopeReader(client, this.Commands());
+
+                        if (wanted is double volts)
+                        {
+                            await reader.SetZeroAsync(volts, within.Token);
+                        }
+                        else
+                        {
+                            await reader.MoveZeroAsync(steps, within.Token);
+                        }
+
+                        return string.Empty;
+                    },
+                    _ => { },
+                    CancellationToken.None);
+            }
+        }
+
+        // ###########################################################################################
+        // What it triggers on, set in turn with all else - the latest asked for, as a step of the level may come many times a second (owner
+        // request, 2026-12-04; VirtualScopeReader.SetTriggerAsync).
+        // ###########################################################################################
+        void IBaselineScope.SetTrigger(string edge, PulseTrigger? pulse, double? level)
+        {
+            this.thisTriggerWanted = (edge, pulse, level);
+
+            if (this.thisTriggerSetting.IsCompleted)
+            {
+                this.thisTriggerSetting = this.SetTriggerAsync();
+            }
+        }
+
+        private (string Edge, PulseTrigger? Pulse, double? Level)? thisTriggerWanted;
+        private Task thisTriggerSetting = Task.CompletedTask;
+
+        private async Task SetTriggerAsync()
+        {
+            while (this.thisTriggerWanted is { } wanted)
+            {
+                this.thisTriggerWanted = null;
+
+                await this.UseSessionAsync(
+                    async client =>
+                    {
+                        using var within = new CancellationTokenSource(LiveAnswerWithin);
+                        await new VirtualScopeReader(client, this.Commands()).SetTriggerAsync(wanted.Edge, wanted.Pulse, wanted.Level, within.Token);
+                        return string.Empty;
+                    },
+                    _ => { },
+                    CancellationToken.None);
+            }
+        }
+
         async Task IBaselineScope.EndLiveAsync()
         {
             await this.UseSessionAsync(
@@ -89,9 +200,12 @@ namespace CRT
                     {
                         using var within = new CancellationTokenSource(LiveAnswerWithin);
 
-                        foreach (string command in this.thisLivePutBack)
+                        foreach (ScopeSetting setting in this.thisLivePutBack)
                         {
-                            await client.SendAsync(command, within.Token);
+                            foreach (string command in ScopeFormatting.SplitCommands(setting.Command))
+                            {
+                                await client.SendAsync(command, within.Token);
+                            }
                         }
                     }
 
@@ -103,7 +217,8 @@ namespace CRT
                 CancellationToken.None);
         }
 
-        async Task<DeepCaptureResult> IBaselineScope.CaptureDeepAsync(Action<DeepCaptureProgress> progress, CancellationToken cancellationToken)
+        async Task<DeepCaptureResult> IBaselineScope.CaptureDeepAsync(
+            Action<DeepCaptureProgress> progress, DeepCaptureInRun? inRun, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(progress);
 
@@ -112,20 +227,47 @@ namespace CRT
                 return new DeepCaptureResult(null, VirtualScopeWording.DeepNotOffered);
             }
 
+            ScopeCommands commands = ScopeCommands.Of(model);
+
+            // Set on the pool, read once the work that sets it is over.
             string? problem = null;
+            bool hasSlipped = false;
+            var read = new TaskCompletionSource<DeepTrace>(TaskCreationOptions.RunContinuationsAsynchronously);
 
             await Dispatcher.UIThread.InvokeAsync(() => this.SetOscilloscopeButtonsEnabled(false), DispatcherPriority.Background);
 
-            try
+            Task<DeepTrace?> capturing = CaptureAsync();
+
+            if (await Task.WhenAny((Task)read.Task, capturing) == read.Task)
             {
-                DeepTrace? trace = await this.UseSessionAsync(
+                return new DeepCaptureResult(await read.Task, null);
+            }
+
+            DeepTrace? trace = await capturing;
+
+            // Session gone, with no more said of it.
+            return new DeepCaptureResult(
+                trace,
+                trace is null && !hasSlipped && !cancellationToken.IsCancellationRequested ? problem ?? VirtualScopeWording.DeepNoSession : null,
+                hasSlipped);
+
+            async Task<DeepTrace?> CaptureAsync()
+            {
+                try
+                {
+                    return await this.UseSessionAsync(
                     async client =>
                     {
                         VirtualScopeReader reader = await this.LiveReaderAsync(client);
                         VirtualScopeSettings settings;
 
-                        using (var within = new CancellationTokenSource(LiveAnswerWithin))
+                        if (inRun?.Settings is { } known)
                         {
+                            settings = known;
+                        }
+                        else
+                        {
+                            using var within = new CancellationTokenSource(LiveAnswerWithin);
                             settings = (await reader.ReadFrameAsync(readSettings: true, within.Token)).Settings;
                         }
 
@@ -140,32 +282,120 @@ namespace CRT
                         if (await TabOscilloscope.NeverTriggersAsync(reader, cancellationToken) &&
                             await TabOscilloscope.SteadyScreenAsync(reader, profile) is { } screen)
                         {
+                            if (inRun?.IsGood(screen) == false)
+                            {
+                                hasSlipped = true;
+                                return null;
+                            }
+
                             progress(new DeepCaptureProgress(DeepCaptureStage.Steady));
-                            this.Beep(CaptureBeep.Started);
                             this.AppendOutputLine("Info", "Nothing triggers on this pin, and it is steady - its screen is kept");
-                            this.Beep(CaptureBeep.Done);
                             return screen;
                         }
 
                         this.AppendOutputLine("Debug", "---");
                         this.AppendOutputLine("Debug", $"Deep capture of {VirtualScopeWording.DepthText(profile.PinDepth)}:");
 
-                        DeepTrace captured = await new DeepMemoryReader(client, profile, model.ForceTrigger).CaptureAsync(
-                            profile.PinDepth, null, settings, channel, step => this.OnDeepProgress(step, progress), cancellationToken);
+                        var deep = new DeepMemoryReader(client, profile, commands, counter: this.thisCounter, said: this.SayPutBack);
+                        DeepTrace? captured;
 
-                        this.AppendOutputLine("Info", $"Deep capture read: {VirtualScopeWording.DeepReplayLine(captured)}");
+                        if (inRun is null)
+                        {
+                            captured = await deep.CaptureAsync(profile.PinDepth, null, settings, channel, progress, cancellationToken);
+                        }
+                        else
+                        {
+                            // A session opened anew in the middle of it: what it found at first stays what is put back.
+                            this.thisDeepRun.IsOnNewSession |= this.thisDeepRunClient is not null && !ReferenceEquals(this.thisDeepRunClient, client);
+                            this.thisDeepRunClient = client;
+
+                            captured = await deep.CaptureInRunAsync(
+                                this.thisDeepRun, profile.PinDepth, settings, channel, inRun.IsGood, trace => read.TrySetResult(trace), progress, cancellationToken);
+                            hasSlipped = captured is null;
+                        }
+
+                        this.AppendOutputLine("Info", captured is null
+                            ? "The probe slipped off the pin"
+                            : $"Deep capture read: {VirtualScopeWording.DeepReplayLine(captured)}");
                         return captured;
                     },
                     reason => problem = reason,
                     cancellationToken);
+                }
+                finally
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() => this.SetOscilloscopeButtonsEnabled(true), DispatcherPriority.Background);
+                }
+            }
+        }
 
-                // Session gone, with no more said of it.
-                return new DeepCaptureResult(trace, trace is null && !cancellationToken.IsCancellationRequested ? problem ?? VirtualScopeWording.DeepNoSession : null);
-            }
-            finally
+        // ###########################################################################################
+        // Going round the pins over: the oscilloscope put back as the first capture found it (DeepMemoryReader.EndRunAsync) - the task kept,
+        // so that CRT going waits for it (PutBackDeepRunAsync).
+        // ###########################################################################################
+        Task IBaselineScope.EndDeepRunAsync()
+        {
+            this.thisDeepRunEnding = this.EndDeepRunAsync();
+            return this.thisDeepRunEnding;
+        }
+
+        private async Task EndDeepRunAsync()
+        {
+            await this.UseSessionAsync(
+                async client =>
+                {
+                    if (this.thisDeepRunClient is not null && this.DeepCaptureOffered() is { } profile)
+                    {
+                        await new DeepMemoryReader(client, profile, this.Commands(), said: this.SayPutBack).EndRunAsync(this.thisDeepRun);
+                    }
+
+                    this.ForgetDeepRun();
+                    return string.Empty;
+                },
+                _ => { },
+                CancellationToken.None);
+        }
+
+        // The put-back of the last round of deep captures, under way or done.
+        private Task thisDeepRunEnding = Task.CompletedTask;
+
+        // How long CRT going waits for it - some three times the DS2202A's longest measured.
+        private static readonly TimeSpan PutBackOnLeavingWithin = TimeSpan.FromSeconds(15);
+
+        // Whether a round of deep captures holds the oscilloscope otherwise than it was found, or is putting it back.
+        internal bool HoldsDeepRun => this.thisDeepRun.Found is not null || !this.thisDeepRunEnding.IsCompleted;
+
+        // ###########################################################################################
+        // *** BEFORE CRT GOES - QUITTING, OR AN UPDATE'S RESTART - A ROUND OF DEEP CAPTURES PUTS THE OSCILLOSCOPE BACK (2026-12-06). ***
+        // Its put-back was started as the capture window closed and nothing waited for it: CRT's process ended first, and the owner's
+        // DS2202A was left at a memory depth of 1.4M, its screen ghosting. Its round ended if it still holds one, then waited for - at
+        // most PutBackOnLeavingWithin, so an oscilloscope gone keeps nobody waiting for long.
+        // ###########################################################################################
+        internal async Task PutBackDeepRunAsync()
+        {
+            if (this.thisDeepRun.Found is not null && this.thisDeepRunEnding.IsCompleted)
             {
-                await Dispatcher.UIThread.InvokeAsync(() => this.SetOscilloscopeButtonsEnabled(true), DispatcherPriority.Background);
+                this.thisDeepRunEnding = this.EndDeepRunAsync();
             }
+
+            await Task.WhenAny(this.thisDeepRunEnding, Task.Delay(PutBackOnLeavingWithin));
+        }
+
+        // What a deep capture found the oscilloscope as, and whether it went back so - in the output, as every exchange is.
+        private void SayPutBack(string line) => this.AppendOutputLine("Info", line);
+
+        // Put back, or another oscilloscope picked: what the run found is not that one's.
+        private void ForgetDeepRun()
+        {
+            this.thisDeepRunClient = null;
+            this.thisDeepRun = new DeepMemoryRun();
+        }
+
+        // Another oscilloscope picked.
+        private void ForgetOscilloscope()
+        {
+            this.ForgetDeepRun();
+            this.thisCounter = new ScopeCounter();
         }
 
         // Whether the oscilloscope runs on its own the whole of NoTriggerFor - nothing crossing its trigger level.
@@ -201,15 +431,8 @@ namespace CRT
                 : null;
         }
 
-        private void OnDeepProgress(DeepCaptureProgress step, Action<DeepCaptureProgress> progress)
-        {
-            if (step.Stage is DeepCaptureStage.Triggered or DeepCaptureStage.Full)
-            {
-                this.Beep(step.Stage == DeepCaptureStage.Triggered ? CaptureBeep.Started : CaptureBeep.Done);
-            }
-
-            progress(step);
-        }
+        // The commands of the model shown (owner request, 2026-12-04: "do not use any builtin commands") - none with no model.
+        private ScopeCommands Commands() => ScopeCommands.Of(this.GetSelectedOscilloscope() ?? new OscilloscopeEntry());
 
         // The live screen's reader on `client` - made, and the waveform reader set, as the session is new.
         private async Task<VirtualScopeReader> LiveReaderAsync(IScopeClient client)
@@ -219,7 +442,8 @@ namespace CRT
                 return made;
             }
 
-            var reader = new VirtualScopeReader(client);
+            var reader = new VirtualScopeReader(
+                client, this.Commands(), this.thisCounter, this.DeepCaptureOffered()?.DivisionsDown ?? Handlers.Geometry.VirtualScopeGeometry.VerticalDivisions);
             using var within = new CancellationTokenSource(LiveAnswerWithin);
 
             this.thisLivePutBack = await reader.PrepareAsync(within.Token);
@@ -250,9 +474,14 @@ namespace CRT
                 await this.thisOscilloscopeSessionSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
                 entered = true;
 
-                return selection.HasActiveEstablishedSession && this.thisConnectedScopeClient is { } client
-                    ? await work(client).ConfigureAwait(false)
-                    : null;
+                if (!selection.HasActiveEstablishedSession || this.thisConnectedScopeClient is not { } client)
+                {
+                    return null;
+                }
+
+                T? done = await work(client).ConfigureAwait(false);
+                this.NoteScopeAnswered();
+                return done;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -263,7 +492,6 @@ namespace CRT
                 string reason = ex is OperationCanceledException ? VirtualScopeWording.NoAnswerInTime : ex.Message;
 
                 await this.HandleOscilloscopeSessionFailureCoreAsync(reason);
-                this.HoldAutomaticConnectIf(hold: true);
                 failed(reason);
                 return null;
             }

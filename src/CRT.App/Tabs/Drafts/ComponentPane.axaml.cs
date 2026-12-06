@@ -64,7 +64,8 @@ namespace CRT
     //                             pictures and files: adding, changing, moving, thumbnails
     //   ComponentPane.BaselineRun.cs - the baselines with the oscilloscope: "Capture from oscilloscope pin-by-pin"
     //                             opening its window (BaselineCaptureWindow), every capture into the draft,
-    //                             "Capture again" on a baseline, and captures not yet accepted holding the pane
+    //                             "Capture again" on a baseline, and the window's fields into the draft
+    //   ComponentPane.CaptureHost.cs - the pane as that window's host (IBaselineCaptureHost): its members handed on
     //   ComponentPane.Whole.cs  - the new-component form, Delete component and "Bring back", the
     //                             buttons that ask the host to show the component on the board or
     //                             preview its popup
@@ -521,7 +522,7 @@ namespace CRT
 
             if (row is null)
             {
-                // Gone - deleted, or an Undo took it: "Capture from oscilloscope pin-by-pin" closes with it, or an accepted capture
+                // Gone - deleted, or an Undo took it: "Capture from oscilloscope pin-by-pin" closes with it, or its next capture
                 // wrote baselines for a component the board no longer has (code review, 2026-11-21).
                 this.CloseBaselineCaptureWindow();
                 this.TitleText.Text = ComponentPaneWording.Title(this.thisLabel);

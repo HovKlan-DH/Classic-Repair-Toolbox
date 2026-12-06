@@ -132,6 +132,6 @@ namespace Handlers.Collections
 
         public const string NoneYet =
             "No collections on this computer yet. A collection is made in a component's information window: with your " +
-            "oscilloscope connected, pick \"New collection\" under \"Collect captures into\", and capture.";
+            "oscilloscope connected, pick \"New collection\" under \"Collect captures into\", and press \"Capture into collection\".";
     }
 }

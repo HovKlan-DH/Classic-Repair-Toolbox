@@ -1,6 +1,7 @@
 using Handlers.DataHandling;
 using Handlers.Oscilloscope;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -38,15 +39,15 @@ namespace CRT
         internal void MarkSessionEstablishedForTests() => this.thisHasEstablishedOscilloscopeSession = true;
 
         // ###########################################################################################
-        // As if "Connect to oscilloscope" had gone through with `client` - a fake answering as a scope would - the scope
-        // reachable, automatic connect as `autoConnect` says, so "Try it" runs its whole way, session handling included.
+        // As if "Connect to oscilloscope" had gone through with `client` - a fake answering as a scope would - its first ping
+        // not answered yet, automatic connect as `autoConnect` says, so "Try it" runs its whole way, session handling included.
         // ###########################################################################################
         internal void UseConnectedClientForTests(IScopeClient client, bool autoConnect = false)
         {
             this.thisConnectedScopeClient = client;
             this.thisHasEstablishedOscilloscopeSession = true;
             this.thisHasSeenEstablishedOscilloscopeSession = true;
-            this.thisLastOscilloscopeConnectionState = true;
+            this.thisLastOscilloscopeConnectionState = null;
             this.thisShouldAutoReconnectEstablishedOscilloscopeSession = autoConnect;
         }
 
@@ -63,9 +64,33 @@ namespace CRT
             CancellationToken cancellationToken = default) =>
             this.ExecutePaletteAsync(scopeClient, oscilloscope, palette, cancellationToken);
 
+        // "Run full test suite" over what the model triggers on - the trigger mode and every palette of what it triggers on, in the suite's
+        // order, as the suite runs them (RunSuitePalettesAsync), its boxes framed as it goes.
+        internal async Task RunSuiteOnWhatItTriggersOnForTestsAsync(IScopeClient scopeClient, OscilloscopeEntry oscilloscope)
+        {
+            this.StartTestMarks(oscilloscope.Brand, oscilloscope.SeriesOrModel);
+            this.thisMarkingSuite = true;
+
+            try
+            {
+                await this.RunSuitePalettesAsync(
+                    scopeClient,
+                    oscilloscope,
+                    ScopeCommandPaletteDefinitions.GetFullCommandPaletteExecutionOrder().Where(palette =>
+                        palette == ScopeCommandPalette.QueryTriggerMode ||
+                        ScopeTriggerTypes.All.Contains(ScopeCommandPaletteDefinitions.GetCommands(palette)[0])),
+                    CancellationToken.None);
+            }
+            finally
+            {
+                this.thisMarkingSuite = false;
+            }
+        }
+
         // The same, as a step of "Run full test suite" - its commands' boxes framed as it goes (NoteSuiteCommand).
         internal async Task ExecutePaletteAsSuiteForTestsAsync(IScopeClient scopeClient, OscilloscopeEntry oscilloscope, ScopeCommandPalette palette)
         {
+            this.StartTestMarks(oscilloscope.Brand, oscilloscope.SeriesOrModel);
             this.thisMarkingSuite = true;
 
             try

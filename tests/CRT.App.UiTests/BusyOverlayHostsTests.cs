@@ -71,6 +71,10 @@ public sealed class BusyOverlayHostsTests : IDisposable
             // (2026-11-20), in a window of its own over CRT's.
             Assert.NotNull(BusyOverlay.For(new BaselineCaptureWindow()));
 
+            // Its virtual oscilloscope takes every capture since 2026-12-05 - setting the oscilloscope, its screen read and a capture put
+            // into the draft wait there, where the contributor is looking.
+            Assert.NotNull(BusyOverlay.For(new BaselineRunWindow()));
+
             // An oscilloscope collection's window tells the server of a comment and takes the page down (code review,
             // 2026-11-27: "Answer" clicked twice posted the answer twice).
             Assert.NotNull(BusyOverlay.For(new CollectionWindow()));

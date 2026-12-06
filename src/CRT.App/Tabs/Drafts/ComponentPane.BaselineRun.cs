@@ -22,13 +22,16 @@ namespace CRT
     //     front when it is open already - and the pane closes it as another component or region is shown, or as it lets go; it
     //     tells it when the oscilloscope comes or goes (ShowCaptureOffer) and when the baselines are read again (FollowRows).
     //   - EVERY CAPTURE IS THE PANE'S, IN TWO HALVES: TakeCaptureAsync - the screen and what the oscilloscope says it is set to, the
-    //     screen kept in the user's OWN app data folder (AppConfig.ScopeCaptureWaitFolder, never the shared temporary one) while the
-    //     window shows it, not yet accepted - and PutCaptureAsync, once it is ACCEPTED: into the baseline - or a new one - as ONE step
-    //     of the draft, saved, the waiting screen gone (owner request, 2026-11-20: "this must be accepted before it will be used").
+    //     screen kept in the user's OWN app data folder (AppConfig.ScopeCaptureWaitFolder, never the shared temporary one) for the
+    //     moment until it is in the draft - and PutCaptureAsync, at once: into the baseline - or a new one - as ONE step of the draft,
+    //     saved, the screen kept meanwhile gone (owner request, 2026-12-06: "Remove "Previous pin" and "Accept and continue to next
+    //     pin", as this now will be handled in the capture part" - from 2026-11-20 until then a capture waited "not yet accepted").
     //     Under the "please wait" of the window that asked (`anchor`). The settings read back are what the baseline stores
     //     (BaselineSettingWords), a value not answered leaving its own as it was.
-    //   - "CAPTURE AGAIN" on a baseline opens the window on its pin and captures there, to be checked and accepted (owner request,
-    //     the same day: "better than just do an instant-capture, without having good possibility to review").
+    //   - THE WINDOW'S FIELDS ARE THE PANE'S BASELINE ROWS (owner request, 2026-12-06: "I need to be able to overwrite all values
+    //     manually"): bound to the very row the pane holds, and into the draft as a box there is left (CommitBaselineEdits).
+    //   - "CAPTURE AGAIN" on a baseline opens the window on its pin and captures there (owner request, 2026-11-20: "better than just do
+    //     an instant-capture, without having good possibility to review") - in the draft at once, its fields to be changed there.
     // ###########################################################################################
     public partial class ComponentPane
     {
@@ -40,6 +43,17 @@ namespace CRT
         internal Func<WindowPlace?>? CaptureWindowPlace { get; set; }
 
         internal Action<WindowPlace>? RememberCaptureWindowPlace { get; set; }
+
+        // As its automatic run's own window.
+        internal Func<WindowPlace?>? RunWindowPlace { get; set; }
+
+        internal Action<WindowPlace>? RememberRunWindowPlace { get; set; }
+
+        // "ENTER to start capture" as it was left - from one component's window to the next, while CRT runs.
+        internal bool EnterToCapture { get; set; }
+
+        // "Deep capture" or "Image capture", as last chosen in the window - deep while the oscilloscope offers it, until chosen otherwise.
+        internal bool CaptureDeep { get; set; } = true;
 
         // For a test: the screen of CRT's window the capture window opens over - its working area and scaling - in place of the
         // headless platform's one large screen.
@@ -65,7 +79,7 @@ namespace CRT
 
         internal bool BoardHasRegions => this.thisBoardHasRegions;
 
-        // The region a new baseline goes in - what the window shows a capture of a pin with none as, before it is accepted.
+        // The region a new baseline goes in - what the window shows a pin with none as, before it is captured.
         internal string RegionForCapturedBaseline => this.RegionForNewBaseline();
 
         internal IReadOnlyList<ComponentPaneBaselineRow> BaselineRows => this.thisBaselines;
@@ -165,28 +179,8 @@ namespace CRT
             return window;
         }
 
-        // ###########################################################################################
-        // *** CAPTURES NOT YET ACCEPTED HOLD THE PANE ON THEIR COMPONENT (code review, 2026-11-22). *** The window is one of its own, so
-        // CRT's stays clickable - and another component, a part of the board, "Table" or a region picked closed it, every screen
-        // captured deleted unasked: each pin to be probed again. While any waits the host is refused (KeepsItselfOpen) and the window,
-        // brought to the front, asks what its own close asks - accept them and close, discard them and close, or keep capturing;
-        // answered, the pick is made again. Another board shown, or the draft discarded, still let them go: neither can be called off.
-        // ###########################################################################################
-        // `region`: asked for another region to be shown - one the window's captures were taken in is no reason to hold.
-        internal bool KeepsWaitingCaptures(string? region = null)
-        {
-            if (this.thisCaptureWindow is not { HoldsCaptures: true } window ||
-                (region is not null && string.Equals(region.Trim(), window.RunRegion, StringComparison.OrdinalIgnoreCase)))
-            {
-                return false;
-            }
-
-            window.AskAboutWaitingCaptures();
-            return true;
-        }
-
-        // The window closed by the pane - another board shown, the draft let go of, the component gone: a capture there not yet
-        // accepted goes with it, asked about by nobody (it is in no draft, and the component it was of is no longer shown).
+        // The window closed by the pane - another board, component or region shown, the draft let go of, the component gone. Nothing
+        // is lost: every capture is in the draft as it is taken.
         internal void CloseBaselineCaptureWindow()
         {
             if (this.thisCaptureWindow is { } window)
@@ -218,24 +212,30 @@ namespace CRT
 
             if (!string.Equals(window.RunRegion, this.thisRegion, StringComparison.OrdinalIgnoreCase))
             {
-                // ###########################################################################################
-                // Captures not yet accepted are never let go of unasked (code review, 2026-11-22): a region picked is held while any
-                // waits (KeepsRegionShown), so the region changed under them by an edit - "Board: Regions", or an "Undo" of it. The
-                // window follows the region the pane shows now, where they would go in, and asks what to do with them.
-                // ###########################################################################################
-                if (window.HoldsCaptures)
-                {
-                    window.FollowRegion(this.thisRegion);
-                    window.FollowRows();
-                    window.AskAboutWaitingCaptures();
-                    return;
-                }
-
                 this.CloseBaselineCaptureWindow();
                 return;
             }
 
             window.FollowRows();
+        }
+
+        // ###########################################################################################
+        // A field of a baseline changed in "Capture from oscilloscope pin-by-pin"'s window and its box left (owner request, 2026-12-06: "I
+        // need to be able to overwrite all values manually - or at least these fields: Signal name, Expected reading, Machine state, Note,
+        // T/DIV ... V/DIV ... Trigger level ... Region"): the baselines into the draft as the pane commits them - one step, a baseline that
+        // would not be one held back with why - and one given another region let go of here, as on the pane's own page.
+        // ###########################################################################################
+        internal void CommitBaselineEdits()
+        {
+            if (this.thisSession is null || this.thisShowing || this.IsSeveral || this.thisIsNew)
+            {
+                return;
+            }
+
+            this.CommitBaselines();
+
+            // One moved to another region goes from the page - and its line from the window.
+            this.LetGoOfRowsOfOtherRegions();
         }
 
         // The component renamed, or a name of it changed, in the pane: the window's title and heading say it (code review, 2026-11-22).
@@ -261,9 +261,9 @@ namespace CRT
 
         // ###########################################################################################
         // "CAPTURE AGAIN" on a baseline (owner request, 2026-11-20: "this button should open the "Capture from oscilloscope pin-by-pin"
-        // window and go to that pin and capture the image from scope and then show it in this view instead. Then its data can be
-        // controlled by the user before it maybe will be accepted"): the window on that baseline's pin, the oscilloscope set as it was
-        // measured, and a capture taken there - not yet accepted, so not in the draft until "Accept and continue to next pin".
+        // window and go to that pin and capture the image from scope and then show it in this view instead"): the window on that
+        // baseline's pin, the oscilloscope set as it was measured, and a capture taken there - the baseline in the draft at once (owner
+        // request, 2026-12-06), one step "Undo" takes back, its fields to be changed in the window.
         // ###########################################################################################
         internal async Task CaptureAgainInWindowAsync(ComponentPaneBaselineRow row)
         {
@@ -296,102 +296,65 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // The oscilloscope's screen - kept in the user's OWN app data folder until it is accepted into the draft or let go of
-        // (AppConfig.ScopeCaptureWaitFolder, never the shared temporary one, where another account could swap it) - and what it is set
-        // to, read right after it, under `anchor`'s "please wait". Null, with `sayProblem` told why, when nothing came.
+        // "CAPTURE NEW BASELINE" on the component info window (owner request, 2026-12-06; TabDrafts.CaptureBaselineAsync): the baseline
+        // the popup showed is found among the component's - by its pin and its image, else its recording (ComponentImageKinds) - and
+        // captured again there; with none shown the window opens to pick the pins in. One the draft does not have in the region shown -
+        // changed since, or of another region - is said, never a capture of another pin.
         // ###########################################################################################
-        internal async Task<ScopeCapture?> TakeCaptureAsync(StyledElement anchor, Action<string?> sayProblem)
+        internal async Task CaptureBaselineOfAsync(ComponentImageEntry? baseline)
         {
-            ArgumentNullException.ThrowIfNull(anchor);
-            ArgumentNullException.ThrowIfNull(sayProblem);
-
-            if (this.Scope is not { } scope)
+            if (baseline is null)
             {
-                return null;
+                this.OpenBaselineCaptureWindow();
+                return;
             }
 
-            (byte[]? png, ScopeSettingsReading settings) = await BusyOverlay.RunLocalAsync(anchor, CrtWaitWording.CapturingOscilloscope, async () =>
-            {
-                byte[]? screen = await scope.CaptureAsync(CancellationToken.None);
-                ScopeSettingsReading read = screen is { Length: > 0 }
-                    ? await scope.ReadSettingsAsync(CancellationToken.None)
-                    : new ScopeSettingsReading(null, null, null);
+            ComponentPaneBaselineRow? row = this.thisBaselines.FirstOrDefault(candidate =>
+                string.Equals(candidate.Committed.Pin.Trim(), baseline.Pin.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(
+                    ComponentImageKinds.ImageSourceOf(candidate.Committed).Trim(),
+                    ComponentImageKinds.ImageSourceOf(baseline).Trim(),
+                    StringComparison.OrdinalIgnoreCase));
 
-                return (screen, read);
-            });
-
-            if (png is not { Length: > 0 })
+            if (row is not null)
             {
-                sayProblem(ComponentPaneWording.CaptureFailed);
-                return null;
+                await this.CaptureAgainInWindowAsync(row);
+                return;
             }
 
-            string path = Path.Combine(AppConfig.ScopeCaptureWaitFolder, $"{Guid.NewGuid():N}.png");
-
-            try
+            if (this.OpenBaselineCaptureWindow() is not null)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                await File.WriteAllBytesAsync(path, png);
+                this.ShowMessage(ComponentPaneWording.RunBaselineNotFound);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Logger.Warning($"Could not keep the scope capture at [{path}] - [{ex.Message}]");
-                sayProblem(ComponentPaneWording.CaptureFailed);
-                return null;
-            }
-
-            this.CaptureWrittenForTests?.Invoke(path);
-            return new ScopeCapture(path, settings);
         }
 
         // ###########################################################################################
-        // A deep capture kept as TakeCaptureAsync keeps a screen - in the user's OWN app data folder, until it is accepted or let go
-        // of - as a recording, with what the pin of that `direction` reads as. Null, with `sayProblem` told why, when it could not be
-        // written.
+        // The oscilloscope's screen and what it is set to, under `anchor`'s "please wait" - kept in the user's own folder until it is
+        // in the draft or let go of (ScopeCaptureFiles). Null, with `sayProblem` told why, when nothing came.
         // ###########################################################################################
-        internal async Task<ScopeCapture?> KeepDeepCaptureAsync(DeepTrace trace, string? direction, Action<string?> sayProblem)
-        {
-            ArgumentNullException.ThrowIfNull(trace);
-            ArgumentNullException.ThrowIfNull(sayProblem);
+        internal Task<BaselineScopeCapture?> TakeCaptureAsync(StyledElement anchor, Action<string?> sayProblem) =>
+            this.Scope is { } scope
+                ? ScopeCaptureFiles.TakeAsync(scope, anchor, sayProblem, this.CaptureWrittenForTests)
+                : Task.FromResult<BaselineScopeCapture?>(null);
 
-            string path = Path.Combine(AppConfig.ScopeCaptureWaitFolder, $"{Guid.NewGuid():N}{OscilloscopeRecording.Extension}");
-            string reading;
-
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                (byte[] file, reading) = await Task.Run(() => (RecordingTrace.Write(trace), PinReadingWords.Of(trace, direction)));
-                await File.WriteAllBytesAsync(path, file);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                Logger.Warning($"Could not keep the deep capture at [{path}] - [{ex.Message}]");
-                sayProblem(ComponentPaneWording.CaptureFailed);
-                return null;
-            }
-
-            this.CaptureWrittenForTests?.Invoke(path);
-            return new ScopeCapture(
-                path,
-                new ScopeSettingsReading(trace.Settings.SecondsPerDivision, trace.Channel.VoltsPerDivision, trace.Settings.TriggerLevel),
-                trace,
-                reading);
-        }
+        // A deep capture kept as TakeCaptureAsync keeps a screen, as a recording with what the pin of that `direction` reads as.
+        internal Task<BaselineScopeCapture?> KeepDeepCaptureAsync(DeepTrace trace, string? direction, Action<string?> sayProblem) =>
+            ScopeCaptureFiles.KeepDeepAsync(trace, direction, sayProblem, this.CaptureWrittenForTests);
 
         // ###########################################################################################
-        // A capture ACCEPTED into `row` - its image and the settings read with it, the rest as it was - or, with no row, a new baseline
-        // of `pin` named `signal`, in the region a new baseline goes in. ONE step, the draft saved (AddToDraftAsync), under the "please
-        // wait" of `anchor`'s window; the screen waiting in the user's folder goes once it is in the draft, and stays when it could not
-        // be, to be accepted again. The baseline's file name, or null with `sayProblem` told why.
+        // A capture into `row` - its image and the settings read with it, the rest as it was - or, with no row, a new baseline of `pin`
+        // named `signal`, in the region a new baseline goes in. ONE step, the draft saved (AddToDraftAsync), under the "please wait" of
+        // `anchor`'s window; the screen kept in the user's folder goes once it is in the draft - and when it could not be, the caller lets
+        // it go. The baseline's file name, or null with `sayProblem` told why.
         //
         // *** ONLY WHILE ITS COMPONENT AND ITS BASELINE ARE STILL THE PANE'S (code review, 2026-11-21). *** The window's "please wait"
         // covers the window alone, so CRT's own stays clickable while the capture is copied in: another component shown, or the
         // baselines read again (an "Undo"), and the change - run after the copy - filed it under the component shown by then, or wrote
-        // it into a row the pane no longer had. The copy is taken back then, and the capture waits on.
+        // it into a row the pane no longer had. The copy is taken back then, and nothing goes in.
         // ###########################################################################################
         internal async Task<string?> PutCaptureAsync(
             StyledElement anchor,
-            ScopeCapture capture,
+            BaselineScopeCapture capture,
             ComponentPaneBaselineRow? row,
             string pin,
             string signal,
@@ -406,7 +369,7 @@ namespace CRT
             ScopeSettingsReading settings = capture.Settings;
 
             // A baseline the pane holds back - its pin or signal name emptied - takes nothing into the draft, the capture included: said
-            // before anything is copied (code review, 2026-11-21: it read "Accepted", the screen was deleted, and the draft kept the old).
+            // before anything is copied (code review, 2026-11-21: it read "Accepted", and the draft kept the old).
             if (row is not null && row.ToEntry() is var held && ComponentPaneWording.BaselineProblem(held.Pin, held.Name, name) is { } problem)
             {
                 sayProblem(ComponentPaneWording.BaselineHeldBack(problem));
@@ -426,9 +389,10 @@ namespace CRT
                 ComponentPaneEdits.RowShown(session.Content.Board, label, region) is not null &&
                 (row is null || this.thisBaselines.Contains(row));
 
-            // What the window showed before it was accepted, by the same rule.
+            // The baseline as it is to be, by the rule a capture's settings and reading are read by.
             ComponentImageEntry captured = BaselineSettingWords.Captured(
-                row?.ToEntry(), settings, name, pin, signal, machineState, this.RegionForNewBaseline(), capture.Trace is null ? null : name, capture.Reading);
+                row?.ToEntry(), settings, name, pin, signal, machineState, this.RegionForNewBaseline(), capture.Trace is null ? null : name, capture.Reading,
+                capture.ThumbnailView);
 
             bool added = await this.AddToDraftAsync([(capture.Path, name)], _ =>
             {
@@ -436,6 +400,7 @@ namespace CRT
                 {
                     row.File = captured.File;
                     row.Recording = captured.Recording;
+                    row.ThumbnailView = captured.ThumbnailView;
                     row.Thumbnail = null;
                     row.TimeDiv = captured.TimeDiv;
                     row.VoltsDiv = captured.VoltsDiv;
@@ -459,25 +424,42 @@ namespace CRT
             }
 
             this.ShowEmptyLines();
-            ComponentPane.DeleteCapture(capture.Path);
+            ScopeCaptureFiles.Delete(capture.Path);
             return name;
         }
 
-        // A capture waiting in the user's own folder, gone once it is in the draft or let go of.
-        internal static void DeleteCapture(string path)
+        // ###########################################################################################
+        // "Set view as baseline" on a baseline in the draft (owner request, 2026-12-02): its picture drawn by `view` - "" as captured - and
+        // its T/DIV, V/DIV and trigger level that view's, as they are read beside the picture (owner decision, the same day: "should
+        // follow the image displayed initially, as it is what the user will see"). One step of the draft; nothing for a row the pane no
+        // longer has. Its thumbnail drawn at once from `trace`, the recording replayed, where it is handed over (owner request, 2026-12-04:
+        // "I want it to reflect instantly in the thumbnails") - read from the draft after that all the same.
+        // ###########################################################################################
+        internal void SetThumbnailView(ComponentPaneBaselineRow row, string view, ScopeSettingsReading settings, DeepTrace? trace = null)
         {
-            try
-            {
-                File.Delete(path);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Logger.Warning($"Could not remove the scope capture [{path}] - [{ex.Message}]");
-            }
-        }
+            ArgumentNullException.ThrowIfNull(row);
+            ArgumentNullException.ThrowIfNull(settings);
 
-        // The screen captured - or the deep capture, as a recording, with what the pin reads as - where it waits, and what the
-        // oscilloscope was set to.
-        internal sealed record ScopeCapture(string Path, ScopeSettingsReading Settings, DeepTrace? Trace = null, string? Reading = null);
+            if (this.thisSession is not { } session || !this.thisBaselines.Contains(row))
+            {
+                return;
+            }
+
+            row.ThumbnailView = view;
+
+            if (trace is not null && RecordingPicture.Of(trace, ComponentPane.ThumbnailWidth, view) is { } drawn)
+            {
+                row.Thumbnail = drawn;
+            }
+
+            row.TimeDiv = BaselineSettingWords.TimeDiv(settings.TimeDivSeconds) ?? row.TimeDiv;
+            row.VoltsDiv = BaselineSettingWords.VoltsDiv(settings.VoltsDivVolts) ?? row.VoltsDiv;
+            row.TriggerLevel = BaselineSettingWords.TriggerLevel(settings.TriggerLevelVolts) ?? row.TriggerLevel;
+            this.CommitBaselines();
+
+            // Drawn anew, the one before standing until then.
+            this.TrackPreviewLoad(this.LoadThumbnailAsync(
+                row, DataManager.DataRoot, DraftFolderLayout.GetBoardFolder(session.DraftsRoot, session.ExcelDataFile), session.ExcelDataFile));
+        }
     }
 }

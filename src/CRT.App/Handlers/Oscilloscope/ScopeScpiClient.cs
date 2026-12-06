@@ -17,6 +17,9 @@ namespace Handlers.Oscilloscope
         private const int BinaryBlockTerminatorTimeoutMilliseconds = 1000;
         private const int BinaryBlockTerminatorPollMilliseconds = 5;
 
+        // The last command written - what a failure names (IScopeClient.LastSent).
+        public string LastSent { get; private set; } = string.Empty;
+
         // ###########################################################################################
         // Connects to the target scope over TCP and prepares the SCPI network stream.
         //
@@ -48,6 +51,7 @@ namespace Handlers.Oscilloscope
                 : commandText + "\n";
 
             byte[] payload = Encoding.ASCII.GetBytes(normalizedCommand);
+            this.LastSent = normalizedCommand.TrimEnd('\n', '\r');
             await this.thisStream.WriteAsync(payload.AsMemory(0, payload.Length), cancellationToken);
             await this.thisStream.FlushAsync(cancellationToken);
         }

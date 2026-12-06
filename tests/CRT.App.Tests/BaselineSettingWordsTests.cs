@@ -117,6 +117,12 @@ public sealed class BaselineSettingWordsTests
             ("PAL", "5", "2A", "new.png", "100us", "", "0.8V", "Running"),
             (added.Region, added.Pin, added.Name, added.File, added.TimeDiv, added.VoltsDiv, added.TriggerLevelVolts, added.MachineState));
 
+        // The view chosen for its picture before it was accepted - of that capture alone: captured again it is of another.
+        Handlers.DataHandling.ComponentImageEntry viewed =
+            BaselineSettingWords.Captured(had, settings, "", "9", "X", "", "", "new.crtrec", null, "timeDiv=1E-06; voltsDiv=1");
+        Assert.Equal(("new.crtrec", "timeDiv=1E-06; voltsDiv=1"), (viewed.Recording, viewed.ThumbnailView));
+        Assert.Empty(BaselineSettingWords.Captured(viewed, settings, "", "9", "X", "", "", "newer.crtrec").ThumbnailView);
+
         // A deep capture: its recording, and no image - a screen captured over a recording: its image, and no recording.
         Handlers.DataHandling.ComponentImageEntry deep = BaselineSettingWords.Captured(had, settings, "new.png", "9", "X", "Running", "PAL", "new.crtrec");
         Assert.Equal(("", "new.crtrec", "100us", "**Ringing**"), (deep.File, deep.Recording, deep.TimeDiv, deep.Note));
@@ -124,14 +130,18 @@ public sealed class BaselineSettingWordsTests
         Assert.Equal(("screen.png", ""), (screen.File, screen.Recording));
     }
 
-    // What the pin reads as, where the baseline says nothing: a reading typed is never replaced (owner decision, 2026-12-01).
+    // What the pin reads as, where the baseline says nothing: a reading typed is never replaced (owner decision, 2026-12-01) - but by a
+    // clock's frequency, measured here and now (owner request, 2026-12-03: "show the frequency in the "Expected reading"").
     [Theory]
     [InlineData("", "High", "High")]
     [InlineData("  ", "1.02272 MHz", "1.02272 MHz")]
     [InlineData("Pulsing, 4 us high", "High", "Pulsing, 4 us high")]
+    [InlineData("Pulsing", "985.257 kHz", "985.257 kHz")]
+    [InlineData("985.261 kHz", "985.257 kHz", "985.257 kHz")]
+    [InlineData("985.261 kHz", "Pulsing", "985.261 kHz")]
     [InlineData("", "", "")]
     [InlineData("Low", null, "Low")]
-    public void A_captures_reading_fills_in_an_empty_expected_reading_alone(string typed, string? read, string reading)
+    public void A_captures_reading_fills_in_an_empty_expected_reading_and_a_clocks_is_its_frequency(string typed, string? read, string reading)
     {
         var had = new Handlers.DataHandling.ComponentImageEntry { Pin = "3", File = "old.png", ExpectedOscilloscopeReading = typed };
         var settings = new ScopeSettingsReading(0.0001, null, 0.8);

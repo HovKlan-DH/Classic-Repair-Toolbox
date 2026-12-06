@@ -67,6 +67,7 @@ src/CRT.Data/BoardDocument|src/CRT.Data/DataTreeLayout|src/CRT.Data/DataTreeJson
 src/CRT.Data/MasterListing|src/CRT.Data/MainFileListing|src/CRT.Data/MainDocument=Explanation-of-data-files
 src/CRT.App/Handlers/MiniPro/=MiniPro-programmer
 src/CRT.App/Handlers/Oscilloscope/|src/CRT.App/Tabs/Oscilloscope/=Synchronize-oscilloscope Controlling-oscilloscope-with-keyboard
+src/CRT.App/Handlers/Oscilloscope/ScopeModelFields|src/CRT.App/Handlers/Oscilloscope/ScopeCommand|src/CRT.App/Handlers/Oscilloscope/ScopeTriggerTypes|src/CRT.App/Handlers/Oscilloscope/DeepValueTrial|src/CRT.App/Handlers/Oscilloscope/ScopeModelAiRequest|src/CRT.App/Handlers/Oscilloscope/DeepCaptureTest|src/CRT.App/Tabs/Oscilloscope/TabOscilloscope\.Model|src/CRT.App/Tabs/Oscilloscope/TabOscilloscope\.TestResults|src/CRT.App/Tabs/Oscilloscope/TabOscilloscope\.DeepCaptureTest=Oscilloscope-model
 src/CRT.Data/OscilloscopeModel|src/CRT.Data/OwnOscilloscope|src/CRT.Server/Handlers/Submissions/OscilloscopeModel|src/CRT.Server/Handlers/Submissions/AdminEndpoints\.Oscilloscope=Synchronize-oscilloscope Maintainer-tab Information-collected
 src/CRT.App/Handlers/Oscilloscope/ScopeConnectionHint|\.github/workflows/build-and-release\.yml|\.github/workflows/macos-=Compiling-yourself-from-source
 src/CRT.Data/KiCadRawProjectLoader|src/CRT.Data/KiCadProjectData|src/CRT.Data/KiCadSheetReferences|src/CRT.App/Handlers/Data/KiCadImportSummary|src/CRT.App/Tabs/Drafts/KiCadDataPanel|src/CRT.App/Handlers/Geometry/TraceColours=KiCad-folder

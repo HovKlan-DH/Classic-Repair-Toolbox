@@ -31,6 +31,22 @@ public sealed class RecordingDownloadsTests
         Assert.Equal("https://example.org/app-data-v4/Data/" + stored, entry.Url);
     }
 
+    // ###########################################################################################
+    // A draft's own recordings are published nowhere: asked of the server at every check, each one's 404 was listed as a problem
+    // (2026-12-02). What the draft's own store holds is asked of nobody; what only the published data has, is.
+    // ###########################################################################################
+    [Fact]
+    public void What_a_draft_holds_itself_is_not_fetched()
+    {
+        using var workspace = new TempWorkspace();
+        BoardDocument.StoredFileRow own = File("Scope baseline/U8_1.crtrec", Sha);
+        BoardDocument.StoredFileRow published = File("Scope baseline/U9_1.crtrec", OtherSha);
+        BoardDocument.StoredFileRow odd = File("a.crtrec", "../../evil");
+        workspace.WriteFile(DataTreeLayout.StoredFilePath(Sha, own.Name), "captured here");
+
+        Assert.Equal([published, odd], RecordingDownloads.NotHeldIn(workspace.Root, [own, published, odd]));
+    }
+
     // A board file can say anything (Security): no checksum, no download - and with no address to go by, none at all.
     [Fact]
     public void What_is_no_checksum_is_not_fetched_nor_anything_without_an_address()

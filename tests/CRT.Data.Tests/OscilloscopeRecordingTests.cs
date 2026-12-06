@@ -22,6 +22,8 @@ public sealed class OscilloscopeRecordingTests
         Coupling = "DC",
         TriggerLevel = 1.5,
         TriggerSlope = "POS",
+        ScreenDivisionsDown = 10,
+        CounterHertz = 985257.3,
     };
 
     // A pin as the oscilloscope sends it: a square wave and a little noise. Its own generator, so every run is the same.
@@ -134,6 +136,10 @@ public sealed class OscilloscopeRecordingTests
     [InlineData("{\"points\":10,\"memoryPoints\":10,\"secondsPerPoint\":1,\"voltsPerCode\":1,\"secondsPerDivision\":1,\"voltsPerDivision\":1,\"screenDivisions\":3000}")]
     [InlineData("{\"points\":10,\"memoryPoints\":10,\"secondsPerPoint\":1,\"voltsPerCode\":1,\"secondsPerDivision\":1,\"voltsPerDivision\":1,\"screenDivisions\":14,\"coupling\":\"<script>\"}")]
     [InlineData("{\"points\":10,\"memoryPoints\":10,\"secondsPerPoint\":1,\"voltsPerCode\":1,\"secondsPerDivision\":1,\"voltsPerDivision\":1,\"screenDivisions\":14,\"triggerSlope\":null}")]
+    [InlineData("{\"points\":10,\"memoryPoints\":10,\"secondsPerPoint\":1,\"voltsPerCode\":1,\"secondsPerDivision\":1,\"voltsPerDivision\":1,\"screenDivisions\":14,\"screenDivisionsDown\":3000}")]
+    [InlineData("{\"points\":10,\"memoryPoints\":10,\"secondsPerPoint\":1,\"voltsPerCode\":1,\"secondsPerDivision\":1,\"voltsPerDivision\":1,\"screenDivisions\":14,\"counterHertz\":-1}")]
+    [InlineData("{\"points\":10,\"memoryPoints\":10,\"secondsPerPoint\":1,\"voltsPerCode\":1,\"secondsPerDivision\":1,\"voltsPerDivision\":1,\"screenDivisions\":14,\"triggerPulse\":\"wide\"}")]
+    [InlineData("{\"points\":10,\"memoryPoints\":10,\"secondsPerPoint\":1,\"voltsPerCode\":1,\"secondsPerDivision\":1,\"voltsPerDivision\":1,\"screenDivisions\":14,\"triggerPulse\":\"high>1e-6\"}")]
     [InlineData("not json")]
     [InlineData("null")]
     [InlineData("[]")]
@@ -145,6 +151,37 @@ public sealed class OscilloscopeRecordingTests
         Assert.False(OscilloscopeRecording.TryReadHeader(file, out _, out string reason));
         Assert.NotEmpty(reason);
         Assert.False(OscilloscopeRecording.TryRead(file, out _, out _, out _));
+    }
+
+    // What the first recordings do not say (2026-12-03): 8 divisions down the screen, and no counter's number.
+    [Fact]
+    public void A_recording_from_before_says_nothing_of_the_counter_and_the_divisions_down()
+    {
+        byte[] file = OscilloscopeRecording.Write(Header(1_000) with { ScreenDivisionsDown = 0, CounterHertz = null }, Codes(1_000));
+        string json = Encoding.UTF8.GetString(file, 11, file[9] | (file[10] << 8));
+
+        Assert.DoesNotContain("screenDivisionsDown", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("counterHertz", json, StringComparison.Ordinal);
+        Assert.True(OscilloscopeRecording.TryReadHeader(file, out OscilloscopeRecordingHeader header, out string reason), reason);
+        Assert.Equal((0, null), (header.ScreenDivisionsDown, header.CounterHertz));
+    }
+
+    // ###########################################################################################
+    // A capture triggered on a pulse says which (owner request, 2026-12-04: the trigger type "set by the scope"), so its replay starts on
+    // that - written only for one, so every recording from before keeps its bytes.
+    // ###########################################################################################
+    [Fact]
+    public void A_pulse_triggered_on_comes_back_and_an_edge_writes_none()
+    {
+        string pulse = new PulseTrigger(false, true, 2.5e-7).ToText();
+        byte[] file = OscilloscopeRecording.Write(Header(1_000) with { TriggerPulse = pulse }, Codes(1_000));
+
+        Assert.True(OscilloscopeRecording.TryRead(file, out OscilloscopeRecordingHeader header, out _, out string reason), reason);
+        Assert.Equal(pulse, header.TriggerPulse);
+        Assert.Equal(new PulseTrigger(false, true, 2.5e-7), PulseTrigger.TryRead(header.TriggerPulse));
+
+        byte[] edge = OscilloscopeRecording.Write(Header(1_000), Codes(1_000));
+        Assert.DoesNotContain("triggerPulse", Encoding.UTF8.GetString(edge, 11, edge[9] | (edge[10] << 8)), StringComparison.Ordinal);
     }
 
     // A field a later CRT adds is passed over; a later kind of file is said so.

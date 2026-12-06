@@ -234,74 +234,6 @@
 						</Border>
 					</StackPanel>
 
-					<!-- Bottom-right temporary capture overlay -->
-					<Border x:Name="CapturedScopeImageBorder"
-							VerticalAlignment="Bottom"
-							HorizontalAlignment="Right"
-							Margin="0,0,6,6"
-							Background="{DynamicResource ComponentPopup_OscilloscopeExpected_Bg}"
-							BorderBrush="{DynamicResource ComponentPopup_OscilloscopeExpected_Border}"
-							BorderThickness="1"
-							CornerRadius="2"
-							Padding="10,4"
-							IsVisible="False">
-						<StackPanel Spacing="6">
-							<TextBlock x:Name="CapturedScopeImageText"
-									   Text="User image"
-									   FontSize="22"
-									   FontWeight="SemiBold"
-									   TextWrapping="Wrap"
-									   MaxWidth="260"
-									   Foreground="{DynamicResource ComponentPopup_OscilloscopeExpected_Fg}" />
-
-							<!-- Offered on the banner that already appears after every capture, rather
-							     than as a mode entered beforehand: the user is at the bench sweeping
-							     pin after pin, and a prompt per capture would be intolerable while an
-							     ignorable button costs nothing. Hidden entirely when the worklog
-							     feature is switched off - see UpdateAttachCapturedImageButton. -->
-							<Button x:Name="AttachCapturedImageButton"
-									Classes="Accept"
-									Content="Attach image to worklog"
-									HorizontalAlignment="Center"
-									FontSize="12"
-									Padding="8,3"
-									IsVisible="False"
-									Click="OnAttachCapturedImageClick" />
-
-							<!-- Into the collection picked under "Collect captures into" (ComponentInfoWindow.Collections.cs). -->
-							<TextBlock x:Name="CollectedText"
-									   FontSize="12"
-									   TextWrapping="Wrap"
-									   MaxWidth="260"
-									   HorizontalAlignment="Center"
-									   Foreground="{DynamicResource ComponentPopup_OscilloscopeExpected_Fg}"
-									   IsVisible="False" />
-							<Button x:Name="TakeOutOfCollectionButton"
-									Classes="Danger"
-									Content="Take out of the collection"
-									HorizontalAlignment="Center"
-									FontSize="12"
-									Padding="8,3"
-									IsVisible="False"
-									Click="OnTakeOutOfCollectionClick" />
-						</StackPanel>
-					</Border>
-
-					<!-- Full-image fetch overlay shown while a new oscilloscope image is being captured -->
-					<Border x:Name="FetchScopeImageOverlayBorder"
-							Background="#CC000000"
-							IsVisible="False"
-							IsHitTestVisible="False">
-						<TextBlock x:Name="FetchScopeImageOverlayText"
-								   Text="Querying image - please wait..."
-								   HorizontalAlignment="Center"
-								   VerticalAlignment="Center"
-								   TextAlignment="Center"
-								   FontSize="28"
-								   FontWeight="Bold"
-								   Foreground="IndianRed" />
-					</Border>
-
 					<!-- Bottom-left image counter overlay -->
 					<Border x:Name="ImageCounterBorder"
 							VerticalAlignment="Bottom"
@@ -450,13 +382,23 @@
 
 				<!-- The component on the "Contribute" tab (owner request, 2026-11-05 - on a menu a right-click on it
 				     opened until then, and a right-click is its highlight again). Not on the Contribute tab's own
-				     preview of the popup, nor once another board is shown (Main.ComponentPopup.cs). -->
-				<Button x:Name="EditComponentButton"
-						Grid.Column="1"
-						Margin="8,0,0,0"
-						VerticalAlignment="Top"
-						IsVisible="False"
-						Click="OnEditComponentClick" />
+				     preview of the popup, nor once another board is shown (Main.ComponentPopup.cs). Beside it, while the
+				     "Oscilloscope" tab is turned on, "Capture new baseline" (owner request, 2026-12-06;
+				     ComponentInfoWindow.CaptureButtons.cs). -->
+				<StackPanel Grid.Column="1"
+							Margin="8,0,0,0"
+							Orientation="Horizontal"
+							Spacing="6"
+							VerticalAlignment="Top">
+					<Button x:Name="CaptureBaselineButton"
+							Content="Capture new baseline"
+							IsVisible="False"
+							ToolTip.ShowOnDisabled="True"
+							Click="OnCaptureBaselineClick" />
+					<Button x:Name="EditComponentButton"
+							IsVisible="False"
+							Click="OnEditComponentClick" />
+				</StackPanel>
 			</Grid>
 
 			<!-- Category | Part-number (hidden when empty). Kept outside the scrollable/
@@ -886,7 +828,10 @@
 					Padding="0,6,0,0"
 					Margin="0,6,0,0"
 					IsVisible="False">
-				<Grid ColumnDefinitions="Auto,6,*,6,Auto">
+				<!-- ONE line (owner request, 2026-12-06: "Have the "Capture into collection" in same line as the "Manage collection",
+				     having then only one line for this") - "Capture into collection" opening the virtual oscilloscope on the image shown
+				     (ComponentInfoWindow.CaptureButtons.cs). Under it only what went wrong making a new collection. -->
+				<Grid ColumnDefinitions="Auto,6,*,6,Auto,6,Auto" RowDefinitions="Auto,Auto">
 					<TextBlock Text="Collect captures into"
 							   FontSize="11"
 							   VerticalAlignment="Center" />
@@ -903,10 +848,25 @@
 							FontSize="11"
 							Padding="8,3"
 							Click="OnShowCollectionClick" />
+					<Button x:Name="CaptureIntoCollectionButton"
+							Grid.Column="6"
+							Content="Capture into collection"
+							FontSize="11"
+							Padding="8,3"
+							ToolTip.ShowOnDisabled="True"
+							Click="OnCaptureIntoCollectionClick" />
+					<TextBlock x:Name="CollectionProblemText"
+							   Grid.Row="1"
+							   Grid.ColumnSpan="7"
+							   Margin="0,4,0,0"
+							   FontSize="11"
+							   TextWrapping="Wrap"
+							   Foreground="{DynamicResource Fg}"
+							   IsVisible="False" />
 				</Grid>
 			</Border>
 
-			<!-- Footer controls: local region, mousewheel behavior, keyboard handling, close -->
+			<!-- Footer controls: local region, oscilloscope synchronizing, mousewheel behavior -->
 			<Border x:Name="RegionControlsBorder"
 					Grid.Row="4"
 					BorderBrush="{DynamicResource Splitter}"
@@ -981,31 +941,8 @@
 						</Button>
 					</Grid>
 
-					<Grid x:Name="NumpadOscilloscopeRow"
-						  Grid.Column="2"
-						  Grid.Row="2"
-						  Height="28"
-						  ColumnDefinitions="Auto,4,Auto"
-						  VerticalAlignment="Center">
-						<CheckBox Grid.Column="0"
-								  x:Name="NumpadOscilloscopeSwitch"
-								  Content="Numpad controls oscilloscope"
-								  FontSize="11"
-								  VerticalAlignment="Center" />
-						<Button x:Name="NumpadOscilloscopeHelpButton"
-								Grid.Column="2"
-								Classes="LearnMore"
-								VerticalAlignment="Center"
-								ToolTip.Tip="Opens the &quot;Controlling oscilloscope with keyboard&quot; page of CRT's Wiki in your web browser"
-								Click="OnNumpadOscilloscopeHelpClick">
-								<TextBlock Text="Learn more"
-								           FontSize="11"
-								           TextDecorations="Underline" />
-						</Button>
-					</Grid>
-
 					<Grid Grid.Column="2"
-						  Grid.Row="4"
+						  Grid.Row="2"
 						  Height="28"
 						  ColumnDefinitions="Auto,4,Auto"
 						  VerticalAlignment="Center">

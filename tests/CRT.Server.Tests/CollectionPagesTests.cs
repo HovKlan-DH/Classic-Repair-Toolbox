@@ -215,7 +215,7 @@ namespace CRT.Server.Tests
                 "<div class=\"footer\"><table class=\"m-facts\"><tbody>" +
                 "<tr><th>Component</th><td><b>U21</b> | <b>VIC-II</b> | <b>8566</b></td></tr>" +
                 "<tr><th>Pin</th><td><b>2</b> | <b>A14</b></td></tr>" +
-                "<tr><th>T/DIV</th><td><b>100us</b></td></tr>" +
+                "<tr><th>T/DIV</th><td><b>100&#181;s</b></td></tr>" +
                 "<tr><th>V/DIV</th><td><b>2V</b></td></tr>" +
                 "<tr><th>Trigger level</th><td><b>1V</b></td></tr>" +
                 "</tbody></table>" +
@@ -358,7 +358,7 @@ namespace CRT.Server.Tests
             string html = Page(Collection(Capture(ShaA, "U7", "12") with { Entry = Capture(ShaA, "U7", "12").Entry with { TriggerLevel = null, ExpectedReading = "<High>" } }));
 
             Assert.Contains(
-                "<tr><th>Pin</th><td><b>12</b> | <b>/RAS</b></td></tr><tr><th>T/DIV</th><td><b>100us</b></td></tr><tr><th>V/DIV</th><td><b>2V</b></td></tr>" +
+                "<tr><th>Pin</th><td><b>12</b> | <b>/RAS</b></td></tr><tr><th>T/DIV</th><td><b>100&#181;s</b></td></tr><tr><th>V/DIV</th><td><b>2V</b></td></tr>" +
                 "</tbody></table>",
                 html,
                 StringComparison.Ordinal);
@@ -873,17 +873,18 @@ namespace CRT.Server.Tests
             Assert.DoesNotContain("Not shared:", Page(Collection(Capture(ShaA, "U7", "12")), view: AsAdministrator), StringComparison.Ordinal);
         }
 
-        // The policy allows the page's one style and its one script by their hashes - either changed without its hash would be
-        // blocked, so each is one with its hash.
+        // The policy allows the page's one style and its two scripts by their hashes - one changed without its hash would be
+        // blocked, so each is one with its hash. The second, a deep capture's replay, fetches a recording - from this site alone.
         [Fact]
-        public void The_policy_allows_the_page_s_own_style_and_script_and_nothing_else()
+        public void The_policy_allows_the_page_s_own_style_and_scripts_and_nothing_else()
         {
             string policy = CollectionPages.ContentSecurityPolicy();
             string style = "sha256-" + Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(CollectionPages.Css)));
             string script = "sha256-" + Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(CollectionPages.Script)));
 
             Assert.Contains($"style-src '{style}'", policy, StringComparison.Ordinal);
-            Assert.Contains($"script-src '{script}';", policy, StringComparison.Ordinal);
+            Assert.Contains($"script-src '{script}' '{CollectionReplay.ScriptHash}';", policy, StringComparison.Ordinal);
+            Assert.Contains("connect-src 'self';", policy, StringComparison.Ordinal);
 
             // Pictures from this site alone - the captures and their pinout drawings; nothing of the published data since the
             // baseline went (2026-11-27).
@@ -925,6 +926,80 @@ namespace CRT.Server.Tests
 
             Assert.Equal(1, html.Split("<script>").Length - 1);
             Assert.Contains($"<script>{CollectionPages.Script}</script>", html, StringComparison.Ordinal);
+        }
+
+        // ---- A deep capture (owner request, 2026-12-03) ----------------------------------------------------------------------
+
+        private static readonly string RecordingSha = new('9', 64);
+
+        private const string View = "timeDiv=5E-07; voltsDiv=1; trigger=0.75; edge=falling; triggerAt=2.6E-05; zero=0.4";
+
+        private static CollectionImageRecord DeepCapture(string sha, string label, string pin, string? view = null) =>
+            Capture(sha, label, pin) is var capture ? capture with { Entry = capture.Entry with { RecordingSha256 = RecordingSha, RecordingView = view } } : capture;
+
+        [Fact]
+        public void A_deep_capture_says_so_on_its_thumbnail_and_is_replayed_seen_large()
+        {
+            string html = Page(Collection(Capture(ShaA, "U7", "12"), DeepCapture(ShaB, "U7", "13", View)));
+
+            Assert.Equal(1, html.Split("<span class=\"deep\">Deep capture</span>").Length - 1);
+            Assert.Equal(1, html.Split("<div class=\"replay\" role=\"status\"").Length - 1);
+            Assert.Contains($"data-recording=\"{Site}/collections/k7mq3x9vbn2p/{RecordingSha}.crtrec\" data-view=\"{View}\"><span>{CollectionPages.ReadingRecording}</span></div>", html, StringComparison.Ordinal);
+
+            // Nothing to press to replay it (owner request, 2026-12-06): it is replayed as it is opened.
+            Assert.DoesNotContain("class=\"replay\" type", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("<button type=\"button\" class=\"replay\"", html, StringComparison.Ordinal);
+
+            // Its second script as its hash allows it, after the first.
+            Assert.EndsWith($"<script>{CollectionPages.Script}</script><script>{CollectionReplay.Script}</script></body></html>", html, StringComparison.Ordinal);
+
+            // As captured, it begins with no view.
+            Assert.Contains("data-view=\"\"", Page(Collection(DeepCapture(ShaA, "U7", "12"))), StringComparison.Ordinal);
+        }
+
+        // A page with no recording carries nothing of the replay.
+        [Fact]
+        public void A_page_of_image_captures_has_no_replay()
+        {
+            string html = Page(Collection(Capture(ShaA, "U7", "12")));
+
+            Assert.DoesNotContain("data-recording", html, StringComparison.Ordinal);
+            Assert.DoesNotContain(CollectionReplay.Script, html, StringComparison.Ordinal);
+            Assert.DoesNotContain("Deep capture", html, StringComparison.Ordinal);
+        }
+
+        // "Reading the recording" is seen only once the script is there to read it - the picture alone without it - and stays off the
+        // areas that go back and on.
+        [Fact]
+        public void Reading_the_recording_is_said_once_its_script_is()
+        {
+            Assert.Contains(".replay{display:none;", CollectionPages.Css, StringComparison.Ordinal);
+            Assert.Contains(".replays .replay{display:block}", CollectionPages.Css, StringComparison.Ordinal);
+            Assert.Contains("document.documentElement.classList.add(\"replays\");", CollectionReplay.Script, StringComparison.Ordinal);
+        }
+
+        // ###########################################################################################
+        // A DEEP CAPTURE OPENED LARGE IS REPLAYED AT ONCE (owner request, 2026-12-06: "it should show the same interactive virtual
+        // oscilloscope"; asked, "Yes, straight away"): the script replays the capture opened whenever the address opens one - and the one
+        // the page was opened on - with no click asked for; and as the replay covers the areas that go back and on, its bar has them as
+        // buttons. No test runs a browser, so what is held is that the script is wired so.
+        // ###########################################################################################
+        [Fact]
+        public void The_script_replays_the_capture_opened_with_no_click()
+        {
+            string script = CollectionReplay.Script;
+
+            Assert.Contains("window.addEventListener(\"hashchange\", replayShown);", script, StringComparison.Ordinal);
+            Assert.EndsWith("document.documentElement.classList.add(\"replays\");\n  replayShown();\n})();\n", script, StringComparison.Ordinal);
+            Assert.DoesNotContain("document.addEventListener(\"click\"", script, StringComparison.Ordinal);
+            Assert.DoesNotContain("Stop replay", script, StringComparison.Ordinal);
+
+            foreach (string way in new[] { "[\".zone-left\", \"Previous image\"]", "[\".zone-right\", \"Next image\"]" })
+                Assert.Contains(way, script, StringComparison.Ordinal);
+
+            // The words those buttons say are the viewer's own for its areas.
+            Assert.Equal("Previous image", CollectionPages.PreviousImage);
+            Assert.Equal("Next image", CollectionPages.NextImage);
         }
 
         // ---- No comments (owner decision, 2026-11-28: "do remove comment possibilities etc.") -------------------------------

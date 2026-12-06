@@ -31,6 +31,29 @@ namespace Handlers.Oscilloscope
             return (Math.Clamp(start, 1, points - count + 1), count);
         }
 
+        // ###########################################################################################
+        // The part read in blocks with the `first` points round the trigger before all others - what tells whether the capture is
+        // worth reading on (ProbeSlip) - then what is before them, and what is after.
+        // ###########################################################################################
+        public static IEnumerable<(long Start, long Count)> BlocksFromTheTrigger(WaveformPreamble memory, long start, long count, long blockPoints, long first)
+        {
+            (long middle, long most) = Range(memory, Math.Min(first, blockPoints));
+            long from = Math.Clamp(middle, start, start + count - Math.Min(most, count));
+            long length = Math.Min(most, count);
+
+            yield return (from, length);
+
+            foreach ((long Start, long Count) block in Blocks(start, from - start, blockPoints))
+            {
+                yield return block;
+            }
+
+            foreach ((long Start, long Count) block in Blocks(from + length, start + count - from - length, blockPoints))
+            {
+                yield return block;
+            }
+        }
+
         // The part read in blocks, each its own :WAVeform:STARt and :WAVeform:STOP - so the read can say how far it is.
         public static IEnumerable<(long Start, long Count)> Blocks(long start, long count, long blockPoints)
         {

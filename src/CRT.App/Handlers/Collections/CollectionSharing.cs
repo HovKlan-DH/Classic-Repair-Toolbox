@@ -26,7 +26,7 @@ namespace Handlers.Collections
 
         // ###########################################################################################
         // A capture's settings as the collection window lists them, THE VALUES BOLD (owner request, 2026-11-29: "do bold the values
-        // for "T/DIV" + "V/DIV" + "Trigger level"") - "T/DIV <b>50us</b> | V/DIV <b>2V</b> | Trigger level <b>1V</b> | Expected
+        // for "T/DIV" + "V/DIV" + "Trigger level"") - "T/DIV <b>50µs</b> | V/DIV <b>2V</b> | Trigger level <b>1V</b> | Expected
         // reading: <b>Pulsing</b>", marked for BoldRuns; one not read back says so, plain. (It began "This capture:" until then,
         // from when the board's baseline stood beside it.)
         // ###########################################################################################
@@ -34,7 +34,7 @@ namespace Handlers.Collections
         {
             ArgumentNullException.ThrowIfNull(capture);
 
-            static string Value(string? value) => value is null ? "not read" : $"<b>{value}</b>";
+            static string Value(string? value) => value is null ? "not read" : $"<b>{MicroSign.Shown(value)}</b>";
 
             return $"T/DIV {Value(capture.TimePerDivision)} | V/DIV {Value(capture.VoltsPerDivision)} | Trigger level {Value(capture.TriggerLevel)}" +
                    (capture.ExpectedReading is { } reading ? $" | Expected reading: <b>{reading}</b>" : string.Empty);
@@ -202,7 +202,9 @@ namespace Handlers.Collections
                 capture.Caption,
                 capture.CapturedUtc,
                 capture.PinoutSha256,
-                capture.Headline);
+                capture.Headline,
+                capture.IsDeep ? capture.RecordingSha256 : null,
+                capture.IsDeep ? capture.RecordingView : null);
 
         // ###########################################################################################
         // What was shared, as a checksum of the request - the same collection is the same checksum, so a change since it was
@@ -310,11 +312,11 @@ namespace Handlers.Collections
             return RichNote.Serialize(new RichNoteText(text.ToString(), styles));
         }
 
-        // "This capture: T/DIV **50us** | V/DIV **2V** | Trigger level **1V**" - a setting not read said so, plain.
+        // "This capture: T/DIV **50µs** | V/DIV **2V** | Trigger level **1V**" - a setting not read said so, plain.
         private static (string Text, bool Bold)[] SettingsRuns(string whose, string? timePerDivision, string? voltsPerDivision, string? triggerLevel) =>
         [
-            ($"{whose}: T/DIV ", false), (timePerDivision ?? "not read", timePerDivision is not null),
-            (" | V/DIV ", false), (voltsPerDivision ?? "not read", voltsPerDivision is not null),
+            ($"{whose}: T/DIV ", false), (timePerDivision is null ? "not read" : MicroSign.Shown(timePerDivision), timePerDivision is not null),
+            (" | V/DIV ", false), (voltsPerDivision is null ? "not read" : MicroSign.Shown(voltsPerDivision), voltsPerDivision is not null),
             (" | Trigger level ", false), (triggerLevel ?? "not read", triggerLevel is not null)
         ];
     }

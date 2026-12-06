@@ -108,16 +108,7 @@ namespace CRT
             this.TabFeedback.UseMaintainerAccount(account);
             this.TabDrafts.UseMaintainerAccount(account);
             this.TabOscilloscopeControl.UseMaintainerAccount(account);
-            this.ShareAdministrator();
         }
-
-        // ###########################################################################################
-        // What only the administrator is shown outside the Maintainer tab - the deep capture on the "Oscilloscope" tab (owner
-        // request, 2026-12-02: "only support it for my login") - at every sign-in change and whenever the server's answer on
-        // the account changes (TabMaintainer.AdministratorChanged).
-        // ###########################################################################################
-        private void ShareAdministrator() =>
-            this.TabOscilloscopeControl.UseAdministrator(this.TabMaintainer.IsAdministratorSignedIn);
 
         // ###########################################################################################
         // THE TAB'S BADGE (owner request, 2026-09-30: "when a maintainer is logged in, and he/she

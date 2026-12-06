@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Handlers.DataHandling;
 using Handlers.Oscilloscope;
 
 namespace ClassicRepairToolbox.Tests;
@@ -17,6 +18,24 @@ internal sealed class SimulatedRigol : IScopeClient
     // The owner's oscilloscope as measured on 2026-11-30 and 2026-12-01.
     public static readonly DeepMemoryProfile Ds2202A =
         new(WaveformFamilies.RigolDs, [14_000, 140_000, 1_400_000, 14_000_000, 56_000_000], 14, 2e9, 250_000, 200_000);
+
+    // A model with every command Rigol's (RigolDsCommands) - as a model read as Rigol DS is filled at launch.
+    public static MainDocument.OscilloscopeRow Model => RigolDsCommands.Filled(new MainDocument.OscilloscopeRow());
+
+    public static ScopeCommands Commands { get; } = ScopeCommands.Of(Model);
+
+    // The same without "Force trigger" - a capture that waits for its trigger however long it takes.
+    public static ScopeCommands NoForce { get; } = SimulatedRigol.CommandsWithout(ScopeCommand.ForceTrigger);
+
+    // Rigol's commands but `left` - each a model's value left empty.
+    public static ScopeCommands CommandsWithout(params ScopeCommand[] left) =>
+        ScopeCommands.Of(OscilloscopeModelRules.With(SimulatedRigol.Model, copy =>
+        {
+            foreach (ScopeCommand command in left)
+            {
+                ScopeModelFields.Of(command).Set(copy, string.Empty);
+            }
+        }));
 
     public Dictionary<string, string> State { get; } = new()
     {
@@ -37,6 +56,8 @@ internal sealed class SimulatedRigol : IScopeClient
         [":CHANnel1:SCALe?"] = "1.000000e+00",
         [":CHANnel1:OFFSet?"] = "-3.000000e+00",
         [":CHANnel1:COUPling?"] = "DC",
+        [":MEASure:COUNter:SOURce?"] = "CHAN1",
+        [":MEASure:COUNter:VALue?"] = "9.852573e+05",
     };
 
     public bool Running { get; set; } = true;
@@ -64,6 +85,10 @@ internal sealed class SimulatedRigol : IScopeClient
 
     // A read range left past the screen's points (a build of 2026-12-01 left it so): the screen's read sends none.
     public bool SendsNoScreenPoints { get; set; }
+
+    // The time between two of its screen's 1,400 points, as its preamble says it: 5e-08 at 5us/div is 14 divisions across - a
+    // DS1000Z's 12 are 4.2857e-08 (what "Test deep capture" measures - DeepCaptureTest.DivisionsAcross).
+    public string ScreenTimeStep { get; set; } = "5e-08";
 
     public List<string> Sent { get; } = new();
 
@@ -158,7 +183,7 @@ internal sealed class SimulatedRigol : IScopeClient
             long depth = this.Depth;
             return Task.FromResult(this.IsRaw
                 ? $"0,2,{depth},1,5e-10,{(-depth / 2 * 5e-10).ToString("R", CultureInfo.InvariantCulture)},0,4e-02,-76,127"
-                : "0,0,1400,1,5e-08,-3.5e-05,0,4e-02,-76,127");
+                : $"0,0,1400,1,{this.ScreenTimeStep},-3.5e-05,0,4e-02,-76,127");
         }
 
         return Task.FromResult(this.State[commandText]);

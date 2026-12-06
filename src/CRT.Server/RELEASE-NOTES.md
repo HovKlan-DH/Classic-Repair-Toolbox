@@ -15,6 +15,34 @@ next push. The sections from 10.4.1 down to 1.0.0 were written from VERSION.md's
 - Plain ASCII punctuation.
 -->
 
+# 22.0.0, 2026-December-5
+-------------------------
+- An oscilloscope model sent in no longer holds its screen's divisions across or its read speed - CRT's "Test deep capture" measures both - and one that does is refused
+- A deep capture opened large on a collection's page is replayed at once, with no "Replay" to press - its picture is shown while its recording is read, and in its place where that cannot be
+- A collection's replay has "Previous image" and "Next image" in its bar; Esc closes the capture
+
+# 21.1.0, 2026-December-3
+-------------------------
+- An oscilloscope baseline may say which view of its recording its picture is drawn of - taken in with a submission, shown to the maintainers and published with the baseline
+- A capture in an oscilloscope collection may be a deep capture: its picture, and a recording of every point the oscilloscope measured
+- A collection's page says "Deep capture" on such a capture and can replay it - zoomed, moved and triggered on a rising edge, a falling edge or a pulse's width, with its measurements
+- A deep capture is checked to its last byte before it is kept, and holds at most 4 million points
+- Deleting a collection for good also keeps the recordings of its deep captures from being shared again
+- Times on a collection's page are written with the micro sign
+- A collection's replay shows its grid as dark solid lines, and the trigger level and the trigger's moment as faint dashed lines, and calls its control "0V position"
+- A collection's replay has its controls in the order T/DIV, V/DIV, Trigger level, Trigger type, 0V position - what it triggers on is picked among them, a pulse's width under the screen
+- A collection's replay moves its 0V position half a volt a step
+- A double-click on a collection's replay puts the trigger back in the middle, everything else as it is
+- A deep capture triggered on a pulse says which pulse, and one that says it wrongly is refused
+- An oscilloscope model sent in may hold every command a deep capture sends - the memory, the waveform reader, which channel the trigger looks at and the frequency counter - and is shown and published with them
+- A collection's replay zooms where the pointer is, the trigger moving off the screen with the rest and a marker at the edge pointing to it
+- A collection's replay says the duty cycle of the whole recording beside its other measurements, its frequency now the last of them
+- Dragging a collection's replay moves the trace together with its trigger and its times, as on a stopped oscilloscope
+- Shift and a drag on a collection's replay select a part of its time: the rest is darkened, the part's length is shown, and the measurements are of that part alone
+- An oscilloscope model sent in may say how many divisions its screen has from top to bottom
+- An oscilloscope model sent in may say what it triggers on - its commands for a rising or a falling edge and for the four kinds of pulse, and the readings of each - and is published with them
+- A collection's replay says the trigger type in words beside its symbols
+
 # 21.0.0, 2026-December-2
 -------------------------
 - An oscilloscope baseline may carry a recording, a file of its own kind (".crtrec") with every point the oscilloscope measured - taken in with a submission, checked by its contents and published like the board's other files

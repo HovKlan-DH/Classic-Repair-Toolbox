@@ -57,11 +57,15 @@ namespace CRT
                 board.HardwareName,
                 board.BoardName,
                 regions.Count > 0 ? this._localRegion : null,
-                this.ReadScopeSettingsForCollectionAsync,
                 this.OpenCollectionWindow,
                 this.CollectionChangedInPopup,
                 localId => this.thisCollectionWindows.TryGetValue(localId, out CollectionWindow? open) && open.IsVisible && open.IsBusy,
-                () => this.TabOscilloscopeControl.ConnectedOscilloscopeName);
+                () => this.TabOscilloscopeControl.ConnectedOscilloscopeName,
+                () => this.TabOscilloscopeControl,
+
+                // The virtual oscilloscope's place - one for every capturing, "Capture from oscilloscope pin-by-pin"'s too.
+                () => UserSettings.BaselineRunWindowPlace,
+                UserSettings.SaveBaselineRunWindowPlace);
         }
 
         // A capture added or taken out in a popup, or another collection picked there: every popup's drop-down, and the
@@ -79,9 +83,6 @@ namespace CRT
 
         private CollectionClient CollectionClientInUse() =>
             this.CollectionClientOverrideForTests ?? (this.thisCollectionClient ??= new CollectionClient(AppConfig.ContributionServerRootUrl));
-
-        private async Task<ScopeSettingsReading?> ReadScopeSettingsForCollectionAsync() =>
-            await ((IBaselineScope)this.TabOscilloscopeControl).ReadSettingsAsync(CancellationToken.None);
 
         // ###########################################################################################
         // A collection's window, over CRT's - the one open for it brought forward.
@@ -148,15 +149,16 @@ namespace CRT
                 RememberPlace: UserSettings.SaveCollectionWindowPlace,
                 LinkFormat: () => UserSettings.CollectionLinkFormat,
                 RememberLinkFormat: UserSettings.SetCollectionLinkFormat,
+                ReplayPlace: () => UserSettings.CollectionReplayWindowPlace,
+                RememberReplayPlace: UserSettings.SaveCollectionReplayWindowPlace,
                 WorklogIsOn: () => UserSettings.EnableWorklog,
                 AttachToWorklog: this.AttachCollectionToWorklogAsync);
 
         // ###########################################################################################
         // "ATTACH TO WORKLOG" ON A COLLECTION'S WINDOW (owner request, 2026-11-27; asked, "A copy of its captures" -
-        // CollectionWorklogAttach): into a worklog of the workbook worked in on the COLLECTION'S board, picked in the oscilloscope
-        // capture's own dialog - or, while that board is the one shown, a new worklog filed against its schematic image shown,
-        // as the capture's "Create new worklog" files one (ComponentInfoWindow.CreateWorklogEntryForCaptureAsync). What came of
-        // it in words for the window, or null when nothing was done.
+        // CollectionWorklogAttach): into a worklog of the workbook worked in on the COLLECTION'S board, picked in
+        // WorklogAttachCaptureWindow - or, while that board is the one shown, a new worklog filed against its schematic image
+        // shown, the area not marked. What came of it in words for the window, or null when nothing was done.
         // ###########################################################################################
         private async Task<string?> AttachCollectionToWorklogAsync(LocalCollection collection, Window owner)
         {
@@ -217,8 +219,7 @@ namespace CRT
 
             CollectionWorklogAttach.Outcome added = CollectionWorklogAttach.ToEditor(collection, CapturePath, editor.AttachCapturedPhoto, editor.AttachLink);
 
-            // Nothing could be copied in: no editor that looks as if it all went well - it is not opened at all (the capture's own
-            // rule, ComponentInfoWindow.CreateWorklogEntryForCaptureAsync).
+            // Nothing could be copied in: no editor that looks as if it all went well - it is not opened at all.
             if (added.Added == 0)
                 return CollectionWorklogAttach.Said(added, "a new worklog");
 

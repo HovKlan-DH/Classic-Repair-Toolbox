@@ -302,12 +302,14 @@ namespace Handlers.Tours
                         ["TabOscilloscope/HostTextBox", "TabOscilloscope/PortTextBox", "TabOscilloscope/AutoConnectOscilloscopeCheckBox", "TabOscilloscope/ConnectToOscilloscopeButton"],
                         "Connect over the network",
                         "Type your oscilloscope's network address, then press <b>Connect to oscilloscope</b> - or check <b>Auto-connect oscilloscope</b>, and CRT connects by itself."),
+                    // Owner request, 2026-12-06: only the virtual oscilloscope captures and sets the oscilloscope from the keyboard - the
+                    // component information window's screen saved to the image folder went (this step framed that folder until then).
                     new TourStep(
-                        Crt4,
-                        ["TabOscilloscope/OscilloscopeImageFolderTextBox", "TabOscilloscope/SelectOscilloscopeImageFolderButton"],
+                        Crt41,
+                        ["TabOscilloscope/SettingsScroller"],
                         "Use it while you repair",
                         "Once connected, picking an oscilloscope baseline in a component's information window sets your oscilloscope up as that baseline was taken, so you can compare what you measure with it.\n\n" +
-                        "Pictures you capture from your oscilloscope's screen are saved in the folder chosen here."),
+                        "Captures - into a collection of your own, or as a new baseline for the board - are taken in the virtual oscilloscope that window opens, where your oscilloscope is set from the keyboard too."),
 
                     // Owner request, 2026-11-27: the log's place became two tabs, "Collections" the new one.
                     new TourStep(
@@ -317,6 +319,15 @@ namespace Handlers.Tours
                         "Captures you collect in a component's information window, to show them on a forum and ask for help, are kept in collections.\n\n" +
                         "<b>Collections</b> lists them all - open one to share it or delete it, with or without your oscilloscope connected. " +
                         "<b>Communication log</b> shows what CRT and your oscilloscope say to each other."),
+
+                    // Owner request, 2026-12-03: deep captures are everybody's.
+                    new TourStep(
+                        Crt41,
+                        ["TabOscilloscope/ScopeNotListedButton", "TabOscilloscope/TestDeepCaptureButton"],
+                        "Deep capture",
+                        "A deep capture reads the whole memory of your oscilloscope, not only its screen - so it can be replayed and zoomed in on later, with the trigger and the scales changed.\n\n" +
+                        "CRT has to know a few things of your oscilloscope for it: <b>My scope is not listed</b> has a place for each, saying where to find it, and <b>Test deep capture</b> tries them out. " +
+                        "Then it is there in a collection of captures, and in <b>Capture from oscilloscope pin-by-pin</b> on the <b>Contribute</b> tab."),
                 ]),
 
             new TourOfTab(

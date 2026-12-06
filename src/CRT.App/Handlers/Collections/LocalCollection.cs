@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Handlers.DataHandling;
@@ -74,6 +75,12 @@ namespace Handlers.Collections
         // It has a page on the server that this computer owns - shown, or offline with its sharing stopped.
         [JsonIgnore] public bool IsShared => this.ServerId is not null && CollectionRules.IsOwnerKey(this.OwnerKey);
 
+        // Every capture's picture is the one its page shows - just shared - or it has no page any more.
+        public LocalCollection WithPicturesOnPage() => this with
+        {
+            Captures = [.. this.Captures.Select(capture => capture.PictureOnPage is null ? capture : capture with { PictureOnPage = null })]
+        };
+
         // Its page is up for anybody with the link.
         [JsonIgnore] public bool IsOnline => this.IsShared && this.SharingStoppedUtc is null;
 
@@ -144,6 +151,21 @@ namespace Handlers.Collections
 
         [JsonPropertyName("capturedUtc")] public DateTimeOffset CapturedUtc { get; init; }
 
+        // ###########################################################################################
+        // A DEEP CAPTURE (owner request, 2026-12-03: "give the user a possibility to do an image capture or a "deep capture""): its
+        // recording by checksum, beside the captures ("<sha256>.crtrec"), and the view its picture is drawn by (RecordingView; null as
+        // captured) - the PNG stays what the capture is known by. Null for a picture of the oscilloscope's screen.
+        // ###########################################################################################
+        [JsonPropertyName("recordingSha256")] public string? RecordingSha256 { get; init; }
+
+        [JsonPropertyName("recordingView")] public string? RecordingView { get; init; }
+
+        // The picture its shared page still shows, once "Set view as thumbnail" made another of it - until the next share. "Delete image"
+        // takes that one off the page.
+        [JsonPropertyName("pictureOnPage")] public string? PictureOnPage { get; init; }
+
         [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; init; }
+
+        [JsonIgnore] public bool IsDeep => DataTreeLayout.IsSha256(this.RecordingSha256);
     }
 }

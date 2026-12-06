@@ -56,7 +56,7 @@ unit is required, and its capitals do not matter:
 A `T/DIV` or `V/DIV` value is only sent when it matches one of the values your scope supports - the
 time and volts per division steps of your scope's model (for a model of your own, under **Edit my
 model** on the "Oscilloscope" tab). A value that is
-not in the list is skipped, and the output on the "Oscilloscope" tab says
+not in the list is skipped, and **Communication log** on the "Oscilloscope" tab says
 `Could not map image T/DIV value [...] to a supported oscilloscope value` (or the same for
 VOLTS/DIV). The trigger level is sent as written.
 
@@ -64,11 +64,14 @@ VOLTS/DIV). The trigger level is sent as written.
 
 * Selecting the same image again does not resend anything. The commands are only sent when the
   values, the image or the oscilloscope actually change.
-* Everything that is sent - and everything that could not be mapped - is written to the output on
-  the "Oscilloscope" tab, so that is the place to look when a baseline does not seem to synchronize.
-* Synchronizing works well together with
-  [controlling the oscilloscope from the keyboard](Controlling-oscilloscope-with-keyboard): let the
-  image set the starting point, then fine-tune the time base or trigger level from the numpad.
+* Everything that is sent - and everything that could not be mapped - is written to **Communication
+  log** on the "Oscilloscope" tab, so that is the place to look when a baseline does not seem to
+  synchronize. **Clear log** empties it, so that only what comes next is there.
+* Synchronizing works well together with the virtual oscilloscope: let the image set the starting
+  point, then press **Capture into collection** in the component information window and fine-tune the
+  time base or trigger level from the keyboard there - see
+  [Controlling oscilloscope with keyboard](Controlling-oscilloscope-with-keyboard). The component
+  information window itself takes no keys for your scope.
 
 ## My scope is not listed
 
@@ -76,19 +79,51 @@ The **SCPI commands** a scope takes vary a lot - even between models of one vend
 the models people have added. To add yours:
 
 1. On the "Oscilloscope" tab, choose the model most like yours (often one of the same vendor) and
-   press **My scope is not listed**.
+   press **My scope is not listed**. It opens as a tab of its own on the right, beside **Test
+   results**, **Communication log** and **Collections**.
 2. Give your model its vendor and name, and press **Create model**. It is a copy of the one you
-   started from, kept in a file of your own that the data check never puts back.
-3. Connect to your scope, then go through the commands with your scope's programming manual open.
+   started from, kept in a file of your own that the data check never puts back. **Edit my model**
+   opens it again later, in the same place.
+3. **Let an AI assistant help**, the panel over the editor: press **Copy a request for my AI** and paste
+   it into ChatGPT, Claude, Gemini or another - it points the AI at
+   [Oscilloscope model](Oscilloscope-model), whose last section tells it how to find your scope's
+   commands, and lists every value your model has now. See
+   [Let an AI assistant help](Oscilloscope-model#let-an-ai-assistant-help).
+4. Connect to your scope, then go through the commands with your scope's programming manual open.
+   **Learn more** beside each value opens its part of [Oscilloscope model](Oscilloscope-model), which
+   says what it is, what CRT uses it for and Rigol's command as an example.
    **Try it** beside each command sends it and shows the scope's answer under it; a box is saved as
    you leave it. While CRT waits for the answer the line under the box counts down the seconds left.
    The command's box is framed green when the scope took it and red when it did not. A scope that
    does not answer at all loses its connection - and if that was the **Identify** command, which
    connecting sends, automatic connecting pauses until you correct it and press
    **Connect to oscilloscope**, so the scope is not sent it again every few seconds.
-4. **Run full test suite** tries every command in turn, framing each box green or red the same way.
-5. **Submit this model for everybody**, the panel at the bottom, sends it to the administrator with
+5. **Run full test suite** tries every command in turn. **Test results** shows each step as it ends -
+   what was sent, what the scope answered, passed or failed - and frames the box of every command
+   that failed red in **Edit my model**. **Copy results** copies the steps, to paste into your AI
+   assistant or the "Feedback" tab.
+6. **Submit this model for everybody**, the panel at the bottom, sends it to the administrator with
    its **Submit** button, who publishes it for everybody. You are mailed either way.
 
 Your scope needs a network (LAN) port that takes SCPI commands - not every scope has one. A port
 that only works with the scope maker's own PC software, or a scope with only USB, cannot be used.
+
+## Deep capture
+
+A **deep capture** reads the scope's whole memory - a million points or more - instead of its screen. It
+can be replayed, zoomed in on and triggered differently afterwards, with no scope connected. It is
+offered in the virtual oscilloscope, under **Capture as** - for a new baseline, from **Capture from
+oscilloscope pin-by-pin** on the "Contribute" tab, and for a collection of captures, from **Capture into
+collection** in the component information window.
+
+CRT has to know a few things of your scope for it - its memory depths, how many points it sends at a
+time, how fast it samples - and every command a deep capture sends, from reading the memory to setting
+each setting back as it found it. They are the **Deep capture** part of your model, the second, under
+the commands most scopes need; [Oscilloscope model](Oscilloscope-model) explains each.
+
+Choosing "Rigol DS" under **How CRT reads its points** writes Rigol's commands into every empty box,
+so a Rigol DS or MSO scope needs only its values. When everything is filled in, put the probe on a pin
+that changes and press **Test deep capture** on the "Oscilloscope" tab. It tries it all, and measures
+how many divisions your screen spans and how fast your scope sends its points - nothing you have to
+type. A deep capture is offered only once it has passed on the model as it is; change a value, and it
+asks to be tested again.

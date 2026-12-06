@@ -13,7 +13,7 @@ namespace Handlers.Oscilloscope
     // sequencing that used to be welded to it can now be driven against a fake that returns canned
     // responses, with no scope on the network.
     //
-    // Only the three methods the Oscilloscope tab actually calls are here. ConnectAsync and
+    // Only the three methods the Oscilloscope tab actually calls are here, and the last command sent. ConnectAsync and
     // DisposeAsync stay off the interface on purpose: they are connection lifecycle, owned by the
     // tab's connect path, and nothing in the sequencing logic calls them.
     // ###########################################################################################
@@ -31,5 +31,11 @@ namespace Handlers.Oscilloscope
         /// still being present.
         /// </summary>
         Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// The last command written to the oscilloscope, empty when not known - said with a failure, so the output names
+        /// the command a scope left unanswered (ScopeFailureWording). A fake need not know it.
+        /// </summary>
+        string LastSent => string.Empty;
     }
 }

@@ -611,7 +611,7 @@ namespace Handlers.DataHandling
                             continue;
 
                         if (DraftFiles.ListedIn(boardFile) is { } listed)
-                            named.AddRange(listed.Values);
+                            named.AddRange(RecordingDownloads.NotHeldIn(Path.GetDirectoryName(boardFile)!, listed.Values));
                         else
                             unread = $"the draft's board file [{boardFile}] could not be read to tell which it names";
                     }
@@ -1187,6 +1187,16 @@ namespace Handlers.DataHandling
 
                 (IReadOnlyList<MainDocument.OscilloscopeRow> reconciled, changed) =
                     OscilloscopeModelRules.Reconciled(OwnScopeModels, published, out IReadOnlyList<(string Vendor, string From, string To)> renamed);
+
+                // A model read as Rigol DS that has none of the commands CRT 4.1 added gets Rigol's written into it, once - no command is
+                // CRT's own any more, every one is the model's (owner decision, 2026-12-04; RigolDsCommands).
+                List<MainDocument.OscilloscopeRow> filled = reconciled.Select(Handlers.Oscilloscope.RigolDsCommands.FilledOnce).ToList();
+                if (!filled.Zip(reconciled).All(pair => ReferenceEquals(pair.First, pair.Second)))
+                {
+                    reconciled = filled;
+                    changed = true;
+                }
+
                 DataManager.ListScopeModelsCore(reconciled);
 
                 foreach ((string vendor, string from, string to) in renamed)

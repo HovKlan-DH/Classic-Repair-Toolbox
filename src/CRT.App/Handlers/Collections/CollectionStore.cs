@@ -10,7 +10,8 @@ namespace Handlers.Collections
 {
     // ###########################################################################################
     // THE OSCILLOSCOPE COLLECTIONS ON THIS COMPUTER (2026-11-26) - one folder each under the root (AppConfig.CollectionsFolder
-    // for CRT, a folder of its own for a test), named by its local id: "collection.json" and its captures as "<sha256>.png".
+    // for CRT, a folder of its own for a test), named by its local id: "collection.json" and its captures as "<sha256>.png" - a
+    // deep capture's recording beside its picture as "<sha256>.crtrec" (2026-12-03).
     //
     // A capture is kept once a collection - the same picture added twice is one. Every path is made from a local id of the
     // right shape and a checksum, never from anything else, so nothing leads out of the root.
@@ -196,7 +197,10 @@ namespace Handlers.Collections
         // `pinout`: the component info window's drawing of the pinout, the capture's pin marked (owner request, 2026-11-27) - kept
         // beside the captures by its checksum, as the page shows it; one the server would refuse (CollectionPng) is left out, the
         // capture kept all the same.
-        public CaptureAdded AddCapture(string localId, byte[] png, LocalCapture capture, byte[]? pinout = null)
+        //
+        // `recording`: a deep capture's, checked by the rule the server takes one by (CollectionRecording) - one it would refuse, or
+        // that cannot be written, is no deep capture, so nothing of it is kept.
+        public CaptureAdded AddCapture(string localId, byte[] png, LocalCapture capture, byte[]? pinout = null, byte[]? recording = null)
         {
             ArgumentNullException.ThrowIfNull(png);
             ArgumentNullException.ThrowIfNull(capture);
@@ -205,17 +209,28 @@ namespace Handlers.Collections
             // for every list and save (code review, 2026-11-27).
             string sha256 = Convert.ToHexStringLower(SHA256.HashData(png));
             CollectionPng.Result checkedPng = CollectionPng.Check(png);
+            string? problem = checkedPng.IsCapture
+                ? recording is null ? null : CollectionRecording.ProblemOf(recording)
+                : checkedPng.Problem ?? CollectionPng.NotAPicture;
 
             (byte[] Bytes, string Sha256)? drawing =
                 pinout is { Length: > 0 } && CollectionPng.Check(pinout).IsCapture ? (pinout, Convert.ToHexStringLower(SHA256.HashData(pinout))) : null;
+            (byte[] Bytes, string Sha256)? deep = recording is null ? null : (recording, Convert.ToHexStringLower(SHA256.HashData(recording)));
 
             lock (this.thisLock)
             {
-                return this.AddCaptureLocked(localId, png, sha256, checkedPng, capture, drawing);
+                return this.AddCaptureLocked(localId, png, sha256, problem, capture, drawing, deep);
             }
         }
 
-        private CaptureAdded AddCaptureLocked(string localId, byte[] png, string sha256, CollectionPng.Result checkedPng, LocalCapture capture, (byte[] Bytes, string Sha256)? drawing)
+        private CaptureAdded AddCaptureLocked(
+            string localId,
+            byte[] png,
+            string sha256,
+            string? problem,
+            LocalCapture capture,
+            (byte[] Bytes, string Sha256)? drawing,
+            (byte[] Bytes, string Sha256)? recording)
         {
             if (this.Find(localId) is not { } collection)
                 return new CaptureAdded(CaptureAddedKind.NotKept, null);
@@ -223,59 +238,117 @@ namespace Handlers.Collections
             if (collection.Captures.Any(kept => kept.Sha256 == sha256))
                 return new CaptureAdded(CaptureAddedKind.AlreadyIn, collection);
 
-            if (!checkedPng.IsCapture)
-                return new CaptureAdded(CaptureAddedKind.Refused, collection, checkedPng.Problem ?? CollectionPng.NotAPicture);
+            if (problem is not null)
+                return new CaptureAdded(CaptureAddedKind.Refused, collection, problem);
 
-            string path = this.CapturePath(localId, sha256);
-            bool written = false;
+            var written = new List<string>();
 
-            try
+            bool Keep(string path, byte[] bytes, string what)
             {
-                if (!File.Exists(path))
+                try
                 {
-                    File.WriteAllBytes(path, png);
-                    written = true;
+                    if (!File.Exists(path))
+                    {
+                        written.Add(path);
+                        File.WriteAllBytes(path, bytes);
+                    }
+
+                    return true;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Logger.Warning($"Could not keep {what} in oscilloscope collection [{collection.Title ?? localId}]: {ex.Message}");
+
+                    // Half of it, say - which would pass for it the next time the same is added.
+                    if (written.Remove(path))
+                        CollectionStore.DeleteQuietly(path);
+
+                    return false;
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Logger.Warning($"Could not keep a capture in oscilloscope collection [{collection.Title ?? localId}]: {ex.Message}");
-                return new CaptureAdded(CaptureAddedKind.NotKept, collection);
-            }
 
-            // The pinout drawing beside it - one that cannot be written leaves the capture without it, nothing more.
-            string? pinoutPath = drawing is { } pinout ? this.CapturePath(localId, pinout.Sha256) : null;
-            bool pinoutWritten = false;
-
-            try
+            if (Keep(this.CapturePath(localId, sha256), png, "a capture") &&
+                (recording is not { } deep || Keep(this.RecordingPath(localId, deep.Sha256), deep.Bytes, "a deep capture")))
             {
-                if (pinoutPath is not null && !File.Exists(pinoutPath))
+                // The pinout drawing beside it - one that cannot be written leaves the capture without it, nothing more.
+                bool hasDrawing = drawing is { } pinout && Keep(this.CapturePath(localId, pinout.Sha256), pinout.Bytes, "a capture's pinout drawing");
+
+                LocalCapture kept = capture with
                 {
-                    File.WriteAllBytes(pinoutPath, drawing!.Value.Bytes);
-                    pinoutWritten = true;
-                }
+                    Sha256 = sha256,
+                    PinoutSha256 = hasDrawing ? drawing!.Value.Sha256 : null,
+                    RecordingSha256 = recording?.Sha256
+                };
+                LocalCollection changed = collection with { Captures = [.. collection.Captures, kept] };
+
+                if (this.Save(changed))
+                    return new CaptureAdded(CaptureAddedKind.Added, changed);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Logger.Warning($"Could not keep a capture's pinout drawing in oscilloscope collection [{collection.Title ?? localId}]: {ex.Message}");
-                pinoutPath = null;
-            }
 
-            LocalCapture kept = capture with { Sha256 = sha256, PinoutSha256 = pinoutPath is null ? null : drawing!.Value.Sha256 };
-            LocalCollection changed = collection with { Captures = [.. collection.Captures, kept] };
-
-            if (this.Save(changed))
-                return new CaptureAdded(CaptureAddedKind.Added, changed);
-
-            // Not listed: the pictures just written go too, never left in the folder named by no capture (code review,
+            // Not listed: the files just written go too, never left in the folder named by no capture (code review,
             // 2026-11-27).
-            if (written)
+            foreach (string path in written)
                 CollectionStore.DeleteQuietly(path);
 
-            if (pinoutWritten)
-                CollectionStore.DeleteQuietly(pinoutPath!);
-
             return new CaptureAdded(CaptureAddedKind.NotKept, collection);
+        }
+
+        // ###########################################################################################
+        // "SET VIEW AS THUMBNAIL": a deep capture's picture drawn anew - kept under its own checksum in the place of the one before, which
+        // goes - and the capture as `change` makes it (CollectionCaptures.WithView). On a collection shared, the picture its page shows
+        // is remembered until the next share. The collection as it then is, or null when there is no such capture or it could not be kept.
+        // ###########################################################################################
+        public LocalCollection? ReplacePicture(string localId, string sha256, byte[] png, Func<LocalCapture, LocalCapture> change)
+        {
+            ArgumentNullException.ThrowIfNull(png);
+            ArgumentNullException.ThrowIfNull(change);
+
+            if (!CollectionPng.Check(png).IsCapture)
+                return null;
+
+            string drawn = Convert.ToHexStringLower(SHA256.HashData(png));
+
+            lock (this.thisLock)
+            {
+                if (this.Find(localId) is not { } collection || !DataTreeLayout.IsSha256(sha256) ||
+                    collection.Captures.FirstOrDefault(kept => kept.Sha256 == sha256) is not { } capture ||
+                    (drawn != sha256 && collection.Captures.Any(kept => kept.Sha256 == drawn)))
+                {
+                    return null;
+                }
+
+                string path = this.CapturePath(localId, drawn);
+                bool written = !File.Exists(path);
+
+                try
+                {
+                    if (written)
+                        File.WriteAllBytes(path, png);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Logger.Warning($"Could not keep a capture's picture in oscilloscope collection [{collection.Title ?? localId}]: {ex.Message}");
+                    CollectionStore.DeleteQuietly(path);
+                    return null;
+                }
+
+                string? onPage = collection.IsShared ? capture.PictureOnPage ?? sha256 : null;
+                LocalCapture changed = change(capture) with { Sha256 = drawn, PictureOnPage = onPage == drawn ? null : onPage };
+                LocalCollection after = collection with { Captures = [.. collection.Captures.Select(kept => ReferenceEquals(kept, capture) ? changed : kept)] };
+
+                if (!this.Save(after))
+                {
+                    if (written)
+                        CollectionStore.DeleteQuietly(path);
+
+                    return null;
+                }
+
+                if (!after.Captures.Any(kept => kept.Sha256 == sha256 || kept.PinoutSha256 == sha256))
+                    CollectionStore.DeleteQuietly(this.CapturePath(localId, sha256));
+
+                return after;
+            }
         }
 
         private static void DeleteQuietly(string path)
@@ -286,7 +359,7 @@ namespace Handlers.Collections
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Logger.Warning($"Could not delete a capture that was not kept [{path}]: {ex.Message}");
+                Logger.Warning($"Could not delete an oscilloscope collection's file that nothing names [{path}]: {ex.Message}");
             }
         }
 
@@ -309,12 +382,12 @@ namespace Handlers.Collections
             if (!this.Save(changed))
                 return null;
 
-            // Its pinout drawing too - unless another capture of the same pin shows the very same drawing.
-            string?[] files =
-            [
-                sha256,
-                collection.Captures.FirstOrDefault(kept => kept.Sha256 == sha256)?.PinoutSha256
-            ];
+            // Its pinout drawing too - unless another capture of the same pin shows the very same drawing - and its recording.
+            LocalCapture? removed = collection.Captures.FirstOrDefault(kept => kept.Sha256 == sha256);
+            string?[] files = [sha256, removed?.PinoutSha256];
+
+            if (removed is { IsDeep: true, RecordingSha256: { } recording } && !changed.Captures.Any(kept => kept.RecordingSha256 == recording))
+                CollectionStore.DeleteQuietly(this.RecordingPath(localId, recording));
 
             foreach (string file in files.OfType<string>().Where(DataTreeLayout.IsSha256).Distinct(StringComparer.Ordinal))
             {
@@ -364,25 +437,39 @@ namespace Handlers.Collections
             }
         }
 
-        public string CapturePath(string localId, string sha256)
+        public string CapturePath(string localId, string sha256) => this.PathOf(localId, sha256, ".png");
+
+        // Where a deep capture's recording lies.
+        public string RecordingPath(string localId, string recordingSha256) => this.PathOf(localId, recordingSha256, OscilloscopeRecording.Extension);
+
+        private string PathOf(string localId, string sha256, string extension)
         {
             if (!CollectionStore.IsLocalId(localId) || !DataTreeLayout.IsSha256(sha256))
                 throw new ArgumentException("No local collection id or capture checksum.");
 
-            return Path.Combine(this.FolderOf(localId), sha256 + ".png");
+            return Path.Combine(this.FolderOf(localId), sha256 + extension);
         }
 
-        // A capture's bytes, or null when they are not there.
-        public byte[]? ReadCapture(string localId, string sha256)
+        // The bytes of a file of the collection by its checksum - a picture's, else a deep capture's recording's - or null when they are
+        // not there.
+        public byte[]? ReadFile(string localId, string sha256)
         {
-            try
+            foreach (string extension in new[] { ".png", OscilloscopeRecording.Extension })
             {
-                return File.ReadAllBytes(this.CapturePath(localId, sha256));
+                try
+                {
+                    string path = this.PathOf(localId, sha256, extension);
+
+                    if (File.Exists(path))
+                        return File.ReadAllBytes(path);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                    return null;
+                }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                return null;
-            }
+
+            return null;
         }
 
         private string FolderOf(string localId) => Path.Combine(this.thisRoot, localId);

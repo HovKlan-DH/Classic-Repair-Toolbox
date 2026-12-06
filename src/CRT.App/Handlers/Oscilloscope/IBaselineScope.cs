@@ -35,7 +35,7 @@ namespace Handlers.Oscilloscope
 
         // ###########################################################################################
         // DEEP CAPTURE (the deep capture plan, phase 3, 2026-12-02) - the memory a pin's capture reads on the oscilloscope connected,
-        // null where none is offered: to the administrator alone for now, and only for a model whose values CRT can read.
+        // null where none is offered: only a model whose values CRT can read has one.
         // ###########################################################################################
         DeepMemoryProfile? DeepCapture { get; }
 
@@ -46,6 +46,16 @@ namespace Handlers.Oscilloscope
         // null with no session.
         Task<LiveReading?> ReadLiveAsync(bool readSettings, bool readStatus, CancellationToken cancellationToken);
 
+        // Where 0 V stands on its screen, so many steps up or down (ZeroPosition) - with a deep capture offered.
+        void StepZero(int steps);
+
+        // Where 0 V stands, set to `volts` from the middle - steps asked for before it no more, those after it from there.
+        void SetZero(double volts);
+
+        // What it triggers on, set (owner request, 2026-12-04): an edge, or a pulse by its width, at `level` where that is known - with a deep
+        // capture offered; the latest asked for wins over one not sent yet.
+        void SetTrigger(string edge, PulseTrigger? pulse, double? level);
+
         // No more live readings for now: the oscilloscope's waveform reader put back as it was found.
         Task EndLiveAsync();
 
@@ -53,8 +63,14 @@ namespace Handlers.Oscilloscope
         // One deep capture as the oscilloscope is set - or, of a pin that never triggers, the screen's points alone (owner decision,
         // 2026-12-01) - `progress` told of its steps, on any thread. Called off, it ends at the next
         // exchange with the oscilloscope put back, and gives neither a capture nor a problem.
+        //
+        // `inRun`, in an automatic run: given as soon as it is read, the oscilloscope on its way back to its live screen meanwhile - and
+        // put back as it was found only by EndDeepRunAsync.
         // ###########################################################################################
-        Task<DeepCaptureResult> CaptureDeepAsync(Action<DeepCaptureProgress> progress, CancellationToken cancellationToken);
+        Task<DeepCaptureResult> CaptureDeepAsync(Action<DeepCaptureProgress> progress, DeepCaptureInRun? inRun, CancellationToken cancellationToken);
+
+        // The automatic run over: the oscilloscope as it was found before the run's first capture.
+        Task EndDeepRunAsync();
 
         // A sound for whoever has their eyes on the board.
         void Beep(CaptureBeep beep);
@@ -63,6 +79,10 @@ namespace Handlers.Oscilloscope
     // The live screen, and the trigger's status ("" when it was not asked).
     public sealed record LiveReading(VirtualScopeFrame Frame, string TriggerStatus);
 
-    // A deep capture taken, or why none was - neither for one called off.
-    public sealed record DeepCaptureResult(DeepTrace? Trace, string? Problem);
+    // A deep capture taken, or why none was - neither for one called off, nor for one the probe slipped off as it was taken.
+    public sealed record DeepCaptureResult(DeepTrace? Trace, string? Problem, bool HasSlipped = false);
+
+    // A capture of an automatic run: the settings the oscilloscope was read to have a moment ago (null: read first), and whether the part
+    // of it round its trigger is of the pin - false, and the probe has slipped.
+    public sealed record DeepCaptureInRun(VirtualScopeSettings? Settings, Func<DeepTrace, bool> IsGood);
 }

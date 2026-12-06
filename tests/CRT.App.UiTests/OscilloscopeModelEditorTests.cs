@@ -988,6 +988,189 @@ public sealed class OscilloscopeModelEditorTests : IDisposable
         });
     }
 
+    // ###########################################################################################
+    // "RIGOL DS" CHOSEN, RIGOL'S COMMANDS ARE WRITTEN INTO EVERY EMPTY COMMAND BOX (owner decision, 2026-12-04: no command of CRT's own -
+    // every one the model's, where it is seen and changed; RigolDsCommands) - one typed is kept, and the model saved with them.
+    // ###########################################################################################
+    [Fact]
+    public async Task Choosing_Rigol_DS_fills_Rigols_commands_into_the_empty_boxes()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            TabOscilloscope tab = await TabWithOwnModelAsync();
+            Assert.Equal(string.Empty, tab.FieldForTests("queryMemoryDepth").Box.Text);
+
+            tab.FamilyChoiceForTests.SelectedItem = WaveformFamilies.RigolDs;
+            await tab.LastModelSaveForTests;
+
+            MainDocument.OscilloscopeRow mine = Assert.Single(this.ModelsInTheFile());
+            Assert.Equal(":ACQuire:MDEPth?", mine.QueryMemoryDepth);
+            Assert.Equal(":ACQuire:MDEPth?", tab.FieldForTests("queryMemoryDepth").Box.Text);
+            Assert.Equal(":DISP:DATA?", mine.DumpImage);
+            Assert.All(RigolDsCommands.Commands.Keys, command => Assert.NotEqual(string.Empty, ScopeModelFields.Of(command).Get(mine).Trim()));
+        });
+    }
+
+    // ###########################################################################################
+    // "LEARN MORE" BESIDE EVERY VALUE AND HEADING (owner request, 2026-12-04: "I would like a "Learn more" per field on this tab, navigating
+    // to Wiki"): each opens its own section of the "Oscilloscope-model" page, by the heading's anchor.
+    // ###########################################################################################
+    [Fact]
+    public async Task Every_value_has_a_Learn_more_opening_its_section_of_the_Wiki()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            TabOscilloscope tab = await TabWithOwnModelAsync();
+            var opened = new List<string>();
+            tab.OpensWikiSection = opened.Add;
+
+            var expected = new List<string>();
+            string? group = null;
+            ScopeModelFieldKind? kind = null;
+            foreach (ScopeModelField field in ScopeModelFields.All)
+            {
+                if (ScopeModelFields.GroupOf(field.Kind) != group)
+                {
+                    group = ScopeModelFields.GroupOf(field.Kind);
+                    expected.Add(WikiAnchors.Of(group));
+                }
+
+                if (field.Kind != kind)
+                {
+                    kind = field.Kind;
+                    expected.Add(WikiAnchors.Of(ScopeModelFields.HeadingOf(field.Kind)));
+                }
+
+                expected.Add(field.WikiAnchor);
+            }
+
+            Assert.Equal(expected, tab.LearnMoreAnchorsForTests);
+
+            tab.ClickLearnMoreForTests("read-memory-depth");
+
+            Assert.Equal(
+                ["https://github.com/" + AppConfig.GitHubOwner + "/" + AppConfig.GitHubRepo + "/wiki/Oscilloscope-model#read-memory-depth"],
+                opened);
+        });
+    }
+
+    // ###########################################################################################
+    // TWO FRAMED PARTS (owner request, 2026-12-05: "the "normal" scope commands are at top, because this may be what most people want to
+    // focus on, and then only a few hardcore wants to tackle the commands for the deep scan"): the scope's values in the first, "Run full
+    // test suite" at its foot; a deep capture's in the second - its trigger commands included - "Test deep capture" at its foot.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_scope_s_values_and_a_deep_capture_s_stand_in_two_parts_the_scope_s_first()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            TabOscilloscope tab = await TabWithOwnModelAsync();
+
+            foreach (ScopeModelField field in ScopeModelFields.All.Where(field => field.Key != ScopeModelFields.FamilyKey))
+            {
+                StackPanel expected = ScopeModelFields.GroupOf(field.Kind) == ScopeModelFields.DeepCaptureGroup
+                    ? tab.ModelDeepFieldsPanel
+                    : tab.ModelScopeFieldsPanel;
+                Assert.True(
+                    Avalonia.LogicalTree.LogicalExtensions.GetLogicalAncestors(tab.FieldForTests(field.Key).Box).Contains(expected),
+                    $"{field.Label} is not in its part");
+            }
+
+            Assert.Contains(tab.ModelDeepFieldsPanel, Avalonia.LogicalTree.LogicalExtensions.GetLogicalAncestors(tab.FamilyChoiceForTests));
+            Assert.Contains(tab.ModelDeepFieldsPanel, Avalonia.LogicalTree.LogicalExtensions.GetLogicalAncestors(tab.FieldForTests("forceTrigger").Box));
+            Assert.Contains(tab.ModelDeepFieldsPanel, Avalonia.LogicalTree.LogicalExtensions.GetLogicalAncestors(tab.ModelTestDeepCaptureButtonForTests));
+            Assert.Same(tab.ModelDeepFieldsPanel.Children[^1], tab.ModelTestDeepCaptureButtonForTests);
+            Assert.DoesNotContain(tab.ModelDeepFieldsPanel, Avalonia.LogicalTree.LogicalExtensions.GetLogicalAncestors(tab.ModelRunFullTestSuiteButton));
+
+            // The scope's part first, each part framed.
+            Border[] parts = tab.ModelFieldsPanel.Children.OfType<Border>().ToArray();
+            Assert.Equal(2, parts.Length);
+            Assert.Contains(parts[0], Avalonia.LogicalTree.LogicalExtensions.GetLogicalAncestors(tab.ModelScopeFieldsPanel));
+            Assert.Contains(parts[1], Avalonia.LogicalTree.LogicalExtensions.GetLogicalAncestors(tab.ModelDeepFieldsPanel));
+            Assert.All(parts, part => Assert.Contains("ModelGroup", part.Classes));
+        });
+    }
+
+    // "Run full test suite": every trigger type the model has, set - a pulse at the width the scope has for its side - after all it triggers on
+    // is read, and the trigger PUT BACK AS FOUND at the end; every box framed.
+    [Fact]
+    public async Task The_suite_sets_every_trigger_type_and_puts_the_trigger_back_as_found()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            TabOscilloscope tab = await TabWithOwnModelAsync();
+            var scope = new AnsweringScopeClient(new()
+            {
+                [":TRIGger:MODE?"] = "PULS",
+                [":TRIGger:PULSe:WHEN?"] = "NLES",
+                [":TRIGger:PULSe:LWIDth?"] = "1.000000e-06",
+                [":TRIGger:PULSe:UWIDth?"] = "5.000000e-07",
+                [":TRIGger:PULSe:LEVel?"] = "1.250000e+00",
+                ["*OPC?"] = "1",
+            });
+
+            await tab.RunSuiteOnWhatItTriggersOnForTestsAsync(scope, RigolDs());
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Contains(":TRIGger:EDGe:SLOPe POSitive", scope.Sent);
+            Assert.Contains(":TRIGger:EDGe:SLOPe NEGative", scope.Sent);
+            Assert.Contains(":TRIGger:PULSe:LWIDth 1e-06", scope.Sent);
+            Assert.Contains(":TRIGger:PULSe:LEVel 1.25", scope.Sent);
+            Assert.True(scope.Sent.IndexOf(":TRIGger:PULSe:LEVel?") < scope.Sent.IndexOf(":TRIGger:MODE EDGE"));
+
+            int putBack = scope.Sent.LastIndexOf(":TRIGger:MODE PULSe");
+            Assert.Equal([":TRIGger:MODE PULSe", ":TRIGger:PULSe:WHEN NLESs", ":TRIGger:PULSe:UWIDth 5e-07", "*OPC?", ":SYST:ERR?"], scope.Sent[putBack..]);
+            Assert.All(ScopeTriggerTypes.All, command => Assert.True(tab.TrialMarkForTests(command), $"{command} is not framed green"));
+        });
+    }
+
+    // A trigger CRT could not put back: no type is set, and the log says why.
+    [Fact]
+    public async Task The_suite_sets_no_trigger_type_where_it_could_not_put_the_trigger_back()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            TabOscilloscope tab = await TabWithOwnModelAsync();
+            tab.StartRecordingOutputLinesForTests();
+            var scope = new AnsweringScopeClient(new() { [":TRIGger:MODE?"] = "SLOP", ["*OPC?"] = "1", [":TRIGger:PULSe:LEVel?"] = "1" });
+
+            await tab.RunSuiteOnWhatItTriggersOnForTestsAsync(scope, RigolDs());
+
+            Assert.DoesNotContain(scope.Sent, sent => sent.StartsWith(":TRIGger:MODE ", StringComparison.Ordinal));
+            Assert.Contains(tab.RecordedOutputLinesForTests, line => line.Contains("cannot set again", StringComparison.Ordinal) && line.EndsWith("passed over", StringComparison.Ordinal));
+        });
+    }
+
+    // A model read as Rigol DS, Rigol's commands written into it as CRT writes them (RigolDsCommands) - none is CRT's own.
+    private static OscilloscopeEntry RigolDs() => OscilloscopeEntry.From(RigolDsCommands.Filled(new MainDocument.OscilloscopeRow
+    {
+        Brand = "Rigol",
+        SeriesOrModel = "DS1054Z",
+        Port = "5555",
+        WaveformReading = WaveformFamilies.RigolDs,
+        DrainErrorQueue = ":SYST:ERR?",
+    }));
+
+    // A scope that answers from a table - "no error" for the rest - noting what it was sent.
+    private sealed class AnsweringScopeClient(Dictionary<string, string> answers) : IScopeClient
+    {
+        public List<string> Sent { get; } = new();
+
+        public Task SendAsync(string commandText, CancellationToken cancellationToken)
+        {
+            this.Sent.Add(commandText);
+            return Task.CompletedTask;
+        }
+
+        public Task<string> QueryLineAsync(string commandText, CancellationToken cancellationToken)
+        {
+            this.Sent.Add(commandText);
+            return Task.FromResult(answers.TryGetValue(commandText, out string? answer) ? answer : "0,\"No error\"");
+        }
+
+        public Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken) => Task.FromResult(Array.Empty<byte>());
+    }
+
     // A scope that takes a command and never answers it.
     private sealed class SilentScopeClient : IScopeClient
     {

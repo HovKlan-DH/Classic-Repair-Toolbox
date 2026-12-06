@@ -165,27 +165,15 @@
 							Click="OnRunFullTestSuiteClick" />
 
 					<!-- Whether CRT can take a deep capture of a pin on the scope connected, with the model's values
-					     (TabOscilloscope.DeepCaptureTest.cs) - its steps on the "Deep capture test" screen. The administrator's
-					     alone for now, as everything of a deep capture is (ShowDeepCapture). -->
+					     (TabOscilloscope.DeepCaptureTest.cs) - its steps on the "Test results" screen. As far from "Run full test suite" as
+					     that is from "Connect to oscilloscope" (owner report, 2026-12-05: "not vertically aligned the same"). -->
 					<Button x:Name="TestDeepCaptureButton"
 							HorizontalAlignment="Stretch"
 							HorizontalContentAlignment="Center"
 							FontSize="12"
 							Padding="4"
-							Margin="0,6,0,0"
-							IsVisible="False"
-							Click="OnTestDeepCaptureClick">
-						<!-- Greyed out with the button: its words are a TextBlock's, which keep the window's text color. -->
-						<Button.Styles>
-							<Style Selector="Button:disabled > StackPanel">
-								<Setter Property="Opacity" Value="0.4" />
-							</Style>
-						</Button.Styles>
-						<StackPanel Orientation="Horizontal" Spacing="6">
-							<TextBlock Text="Test deep capture" VerticalAlignment="Center" />
-							<TextBlock Classes="AdminLock" Text="&#xf023;" />
-						</StackPanel>
-					</Button>
+							Content="Test deep capture"
+							Click="OnTestDeepCaptureClick" />
 
 				</StackPanel>
 
@@ -199,12 +187,55 @@
 
 		<Border Grid.Column="2"
 				Padding="0">
-			<!-- The model editor above the output while it is open, the splitter between them; the
-			     row heights are set by ShowModelEditor - never new RowDefinitions. -->
+			<!-- ONE STRIP OVER THE WHOLE RIGHT SIDE, EACH SCREEN TAKING ALL ITS HEIGHT (owner request, 2026-12-05: "When doing an "Edit my
+			     model" I want this as its own seperate tab, and not as the current weird "appended above tab""; asked, "In the strip") -
+			     "Edit my model" while the editor is open (its label what it shows), "Test results", "Communication log" and "Collections"
+			     (TabOscilloscope.Collections.cs's ShowOutputTab). The model editor stood above the log, a splitter between them, until then. -->
 			<Grid x:Name="OutputColumnGrid"
-				  RowDefinitions="0,0,*">
+				  RowDefinitions="Auto,*">
 
+				<!-- TWO TABS WHERE THE LOG STOOD ALONE (owner request, 2026-11-27: "where we now have the "debug window" ... can we
+				     then have two tabs - one for "Debug" (or name this better if you can) and one for "Collections""), four since. Drawn
+				     as the "Maintainer" tab's screens are (ScreenTab). -->
 				<Border Grid.Row="0"
+						Classes="ScreenTabStrip"
+						Padding="8,4,8,0">
+					<WrapPanel Orientation="Horizontal"
+							   ItemSpacing="4">
+						<Button x:Name="ModelEditorTabButton"
+								Classes="ScreenTab"
+								IsVisible="False"
+								Click="OnOutputTabClick">
+							<TextBlock x:Name="ModelEditorTabLabel"
+									   Classes="ScreenTabLabel"
+									   Text="Edit my model"
+									   VerticalAlignment="Center" />
+						</Button>
+						<Button x:Name="TestResultsTabButton"
+								Classes="ScreenTab"
+								Click="OnOutputTabClick">
+							<TextBlock Classes="ScreenTabLabel"
+									   Text="Test results"
+									   VerticalAlignment="Center" />
+						</Button>
+						<Button x:Name="CommunicationLogTabButton"
+								Classes="ScreenTab Selected"
+								Click="OnOutputTabClick">
+							<TextBlock Classes="ScreenTabLabel"
+									   Text="Communication log"
+									   VerticalAlignment="Center" />
+						</Button>
+						<Button x:Name="CollectionsTabButton"
+								Classes="ScreenTab"
+								Click="OnOutputTabClick">
+							<TextBlock Classes="ScreenTabLabel"
+									   Text="Collections"
+									   VerticalAlignment="Center" />
+						</Button>
+					</WrapPanel>
+				</Border>
+
+				<Border Grid.Row="1"
 						x:Name="ModelEditorBorder"
 						IsVisible="False"
 						Padding="16,12,16,8">
@@ -217,6 +248,18 @@
 							<Setter Property="FontSize" Value="11" />
 							<Setter Property="Opacity" Value="0.75" />
 							<Setter Property="TextWrapping" Value="Wrap" />
+						</Style>
+						<!-- A part of the model's values (ScopeModelFields.GroupOf), framed as "Submit this model for everybody" is,
+						     and a heading inside it. -->
+						<Style Selector="Border.ModelGroup">
+							<Setter Property="Padding" Value="12" />
+							<Setter Property="BorderThickness" Value="1" />
+							<Setter Property="CornerRadius" Value="4" />
+							<Setter Property="BorderBrush" Value="{DynamicResource Panel_Border}" />
+						</Style>
+						<Style Selector="TextBlock.ModelSectionHeading">
+							<Setter Property="FontSize" Value="13" />
+							<Setter Property="FontWeight" Value="SemiBold" />
 						</Style>
 						<Style Selector="TextBlock.FieldLabel">
 							<Setter Property="FontSize" Value="11" />
@@ -259,6 +302,15 @@
 							<Setter Property="BorderBrush" Value="{DynamicResource Text_Fail_Fg}" />
 							<Setter Property="BorderThickness" Value="2" />
 						</Style>
+						<!-- A value chosen from a list ("How CRT reads its points") framed the same, by what a test found of it. -->
+						<Style Selector="ComboBox.TrialPassed">
+							<Setter Property="BorderBrush" Value="{DynamicResource Text_Success_Fg}" />
+							<Setter Property="BorderThickness" Value="2" />
+						</Style>
+						<Style Selector="ComboBox.TrialFailed">
+							<Setter Property="BorderBrush" Value="{DynamicResource Text_Fail_Fg}" />
+							<Setter Property="BorderThickness" Value="2" />
+						</Style>
 					</Border.Styles>
 
 					<Grid RowDefinitions="Auto,*">
@@ -290,6 +342,42 @@
 									  VerticalScrollBarVisibility="Auto">
 							<StackPanel Margin="0,0,12,0"
 										Spacing="4">
+
+								<!-- AN AI ASSISTANT'S HELP, FIRST (owner request, 2026-12-05: "inform the reader, that they can point their AI
+								     towards this page, and then it can help fill in the data for their specific oscilloscope ... Make this clear
+								     also in the UI, that the user can instruct their AI to visit X page"): the Wiki page's address to give it, and
+								     "Copy a request for my AI" - the page, the scope's name and every value as it is now
+								     (ScopeModelAiRequest). Over the new-model form and a model of the user's own alike. -->
+								<Border x:Name="AiHelpPanel"
+										Classes="ModelGroup"
+										Margin="0,0,0,10">
+									<StackPanel Spacing="4">
+										<StackPanel x:Name="AiHelpTitleLine"
+													Orientation="Horizontal"
+													Spacing="8">
+											<TextBlock Classes="ModelSectionHeading"
+													   Text="Let an AI assistant help" />
+										</StackPanel>
+										<TextBlock x:Name="AiHelpText"
+												   Classes="ModelIntro" />
+										<SelectableTextBlock x:Name="AiHelpPageText"
+															 FontSize="12"
+															 FontFamily="Consolas"
+															 TextWrapping="Wrap" />
+										<StackPanel Orientation="Horizontal"
+													Margin="0,4,0,0"
+													Spacing="6">
+											<Button x:Name="CopyAiRequestButton"
+													Content="Copy a request for my AI"
+													FontSize="12"
+													Padding="8,4"
+													Click="OnCopyAiRequestClick" />
+											<TextBlock x:Name="AiRequestCopiedText"
+													   FontSize="12"
+													   VerticalAlignment="Center" />
+										</StackPanel>
+									</StackPanel>
+								</Border>
 
 								<!-- A new model: the one it starts from and its name. -->
 								<StackPanel x:Name="NewModelPanel"
@@ -349,18 +437,36 @@
 											   Classes="FieldProblem"
 											   IsVisible="False" />
 
+									<!-- Its values in TWO PARTS, each in a frame of its own (owner request, 2026-12-05: "the "normal" scope
+									     commands are at top, because this may be what most people want to focus on, and then only a few
+									     hardcore wants to tackle the commands for the deep scan"): the scope's, "Run full test suite" at its
+									     foot, then a deep capture's, "Test deep capture" at its foot (ScopeModelFields.GroupOf; the rows
+									     are made by BuildModelFieldRows). -->
 									<StackPanel x:Name="ModelFieldsPanel"
-												Spacing="2" />
+												Margin="0,10,0,0"
+												Spacing="10">
+										<Border Classes="ModelGroup">
+											<StackPanel Spacing="2">
+												<StackPanel x:Name="ModelScopeFieldsPanel"
+															Spacing="2" />
+												<Button x:Name="ModelRunFullTestSuiteButton"
+														Content="Run full test suite"
+														IsEnabled="False"
+														Margin="0,12,0,0"
+														FontSize="12"
+														Padding="8,4"
+														Click="OnRunFullTestSuiteClick" />
+											</StackPanel>
+										</Border>
+										<Border Classes="ModelGroup">
+											<StackPanel x:Name="ModelDeepFieldsPanel"
+														Spacing="2" />
+										</Border>
+									</StackPanel>
 
 									<StackPanel Orientation="Horizontal"
 												Margin="0,12,0,0"
 												Spacing="6">
-										<Button x:Name="ModelRunFullTestSuiteButton"
-												Content="Run full test suite"
-												IsEnabled="False"
-												FontSize="12"
-												Padding="8,4"
-												Click="OnRunFullTestSuiteClick" />
 										<Button x:Name="DeleteModelButton"
 												Classes="Danger"
 												Content="Delete model"
@@ -465,72 +571,28 @@
 					</Grid>
 				</Border>
 
-				<GridSplitter Grid.Row="1"
-							  x:Name="ModelEditorSplitter"
-							  IsVisible="False"
-							  ResizeDirection="Rows"
-							  HorizontalAlignment="Stretch" />
-
-				<!-- TWO TABS WHERE THE LOG STOOD ALONE (owner request, 2026-11-27: "where we now have the "debug window" ... can we
-				     then have two tabs - one for "Debug" (or name this better if you can) and one for "Collections"";
-				     TabOscilloscope.Collections.cs): "Communication log", what CRT and the oscilloscope said to each other, and
-				     "Collections", every oscilloscope collection on this computer - opened, shared and deleted with no oscilloscope
-				     connected. Drawn as the "Maintainer" tab's screens are (ScreenTab). -->
-				<Grid Grid.Row="2"
-					  RowDefinitions="Auto,*">
-					<Border Grid.Row="0"
-							Classes="ScreenTabStrip"
-							Padding="8,4,8,0">
-						<WrapPanel Orientation="Horizontal"
-								   ItemSpacing="4">
-							<Button x:Name="CommunicationLogTabButton"
-									Classes="ScreenTab Selected"
-									Click="OnOutputTabClick">
-								<TextBlock Classes="ScreenTabLabel"
-										   Text="Communication log"
-										   VerticalAlignment="Center" />
-							</Button>
-							<Button x:Name="CollectionsTabButton"
-									Classes="ScreenTab"
-									Click="OnOutputTabClick">
-								<TextBlock Classes="ScreenTabLabel"
-										   Text="Collections"
-										   VerticalAlignment="Center" />
-							</Button>
-							<Button x:Name="DeepCaptureTestTabButton"
-									Classes="ScreenTab"
-									IsVisible="False"
-									Click="OnOutputTabClick">
-								<StackPanel Orientation="Horizontal" Spacing="6">
-									<TextBlock Classes="ScreenTabLabel"
-											   Text="Deep capture test"
-											   VerticalAlignment="Center" />
-									<TextBlock Classes="AdminLock" Text="&#xf023;" />
-								</StackPanel>
-							</Button>
-						</WrapPanel>
-					</Border>
-
-					<!-- "Deep capture test": "Test deep capture"'s steps as they end, a mark and what each found (DeepCaptureTest),
-					     the results to copy for the "Feedback" tab, and the read speed measured to keep in a model of the user's own. -->
+				<!-- "Test results" ("Deep capture test" until 2026-12-05): the steps of the test run last - "Run full test suite" or "Test
+				     deep capture" - as they end, a mark and what each found (owner request, 2026-12-05: "when I run the "Run full test suite",
+				     then I want the same UI look as when running the "Test deep capture""; TabOscilloscope.TestResults.cs), the results to copy
+				     for the "Feedback" tab, and the way to the values to look at. -->
 					<Grid Grid.Row="1"
-						  x:Name="DeepTestPanel"
+						  x:Name="TestResultsPanel"
 						  IsVisible="False"
 						  RowDefinitions="Auto,*,Auto"
 						  Margin="16,12,4,8">
 						<Grid.Styles>
 							<!-- A 2px top: Font Awesome's marks stand a little above the font's declared height. -->
-							<Style Selector="TextBlock.DeepTestMark">
+							<Style Selector="TextBlock.TestMark">
 								<Setter Property="FontFamily" Value="{DynamicResource FontAwesomeSolid}" />
 								<Setter Property="FontSize" Value="14" />
 								<Setter Property="Padding" Value="0,2,0,0" />
 								<Setter Property="Opacity" Value="0.6" />
 							</Style>
-							<Style Selector="TextBlock.DeepTestMark.Passed">
+							<Style Selector="TextBlock.TestMark.Passed">
 								<Setter Property="Foreground" Value="{DynamicResource Text_Success_Fg}" />
 								<Setter Property="Opacity" Value="1" />
 							</Style>
-							<Style Selector="TextBlock.DeepTestMark.Failed">
+							<Style Selector="TextBlock.TestMark.Failed">
 								<Setter Property="Foreground" Value="{DynamicResource Text_Fail_Fg}" />
 								<Setter Property="Opacity" Value="1" />
 							</Style>
@@ -539,14 +601,14 @@
 						<StackPanel Grid.Row="0"
 									Spacing="4"
 									Margin="0,0,12,10">
-							<TextBlock x:Name="DeepTestHeadingText"
+							<TextBlock x:Name="TestResultsHeadingText"
 									   FontWeight="SemiBold"
 									   TextWrapping="Wrap" />
-							<TextBlock x:Name="DeepTestIntroText"
+							<TextBlock x:Name="TestResultsIntroText"
 									   FontSize="12"
 									   TextWrapping="Wrap" />
 							<!-- What to do when the model's values are missing or wrong - its next step, right under what it says. -->
-							<WrapPanel x:Name="DeepTestActionsPanel"
+							<WrapPanel x:Name="TestResultsActionsPanel"
 									   Orientation="Horizontal"
 									   ItemSpacing="6"
 									   LineSpacing="6"
@@ -569,14 +631,14 @@
 						<ScrollViewer Grid.Row="1"
 									  HorizontalScrollBarVisibility="Disabled"
 									  VerticalScrollBarVisibility="Auto">
-							<ItemsControl x:Name="DeepTestStepsList"
+							<ItemsControl x:Name="TestResultsStepsList"
 										  Margin="0,0,12,0">
 								<ItemsControl.ItemTemplate>
-									<DataTemplate x:DataType="local:DeepTestStepRow">
+									<DataTemplate x:DataType="local:TestStepRow">
 										<Grid ColumnDefinitions="24,*"
 											  Margin="0,0,0,10">
 											<TextBlock Grid.Column="0"
-													   Classes="DeepTestMark"
+													   Classes="TestMark"
 													   Classes.Passed="{Binding IsPassed}"
 													   Classes.Failed="{Binding IsFailed}"
 													   Text="{Binding Mark}" />
@@ -601,19 +663,13 @@
 								   ItemSpacing="6"
 								   LineSpacing="6"
 								   Margin="0,8,12,0">
-							<Button x:Name="CopyDeepTestResultsButton"
+							<Button x:Name="CopyTestResultsButton"
 									Content="Copy results"
 									IsVisible="False"
 									FontSize="12"
 									Padding="8,4"
-									Click="OnCopyDeepTestResultsClick" />
-							<Button x:Name="UseMeasuredReadSpeedButton"
-									Classes="Accept"
-									IsVisible="False"
-									FontSize="12"
-									Padding="8,4"
-									Click="OnUseMeasuredReadSpeedClick" />
-							<TextBlock x:Name="DeepTestCopiedText"
+									Click="OnCopyTestResultsClick" />
+							<TextBlock x:Name="TestResultsCopiedText"
 									   FontSize="12"
 									   VerticalAlignment="Center" />
 						</WrapPanel>
@@ -711,6 +767,20 @@
 						</ScrollViewer>
 					</Grid>
 
+				<!-- "Communication log": "Clear log" over it, so a test run next is all that is in it (owner request, 2026-12-05: "I want it
+				     possible to clear the log, so I can see all context for a specific test I will run"). -->
+				<Grid Grid.Row="1"
+					  x:Name="CommunicationLogPanel"
+					  RowDefinitions="Auto,*">
+					<Button Grid.Row="0"
+							x:Name="ClearLogButton"
+							Content="Clear log"
+							HorizontalAlignment="Right"
+							Margin="0,8,16,0"
+							FontSize="12"
+							Padding="8,4"
+							Click="OnClearLogClick" />
+
 				<!-- "Communication log" - A TERMINAL'S LOOK IN THE TAB'S OWN (owner request, 2026-11-29: "I like the view of the
 				     "terminal like" view then it does not match the look of the tabs and that underline for the tab, so please see if
 				     you can find a "light" version of the "terminal experience""): a terminal's monospace and green words, on the
@@ -718,7 +788,7 @@
 				     and flush under the strip until then. The same under the pointer and with the keyboard in it. -->
 				<TextBox Grid.Row="1"
 					 x:Name="OutputTextBox"
-					 Margin="16,12,16,12"
+					 Margin="16,8,16,12"
 					 Padding="10,8"
 					 IsReadOnly="True"
 					 AcceptsReturn="True"

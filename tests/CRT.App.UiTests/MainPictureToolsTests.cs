@@ -409,6 +409,21 @@ public sealed class MainPictureToolsTests : IDisposable
         });
     }
 
+    // "Capture new baseline" on the popup (owner request, 2026-12-06) goes the same way: the Contribute tab, where the component's
+    // baselines are captured (ComponentPaneBaselineRunTests has the capture itself).
+    [Fact]
+    public async Task Capture_new_baseline_opens_the_Contribute_tab()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            var window = new CRT.Main();
+
+            await window.CaptureBaselineAsync("U8", null);
+
+            Assert.Same(window.ContributeTabItem, window.MainTabControl.SelectedItem);
+        });
+    }
+
     // ###########################################################################################
     // "EDIT COMPONENT" ON THE POPUP (owner request, 2026-11-05: "maybe there could be a button in the component
     // info popup for 'Edit component' or alike"): the popup goes - it stands over CRT's window - and the

@@ -183,7 +183,7 @@ namespace CRT.Server.Handlers.Collections
         }
 
         // ###########################################################################################
-        // PUT /api/collections/images/<sha256> - one picture, the key's.
+        // PUT /api/collections/images/<sha256> - one picture, or a deep capture's recording, the key's.
         // ###########################################################################################
         public static async Task<CollectionOutcome> UploadImageAsync(
             string? ownerKey,
@@ -205,10 +205,14 @@ namespace CRT.Server.Handlers.Collections
             if (!string.Equals(Convert.ToHexStringLower(SHA256.HashData(bytes)), sha256, StringComparison.Ordinal))
                 return CollectionOutcome.Refused(CollectionVerdict.BadRequest, CollectionFlows.ChecksumMismatch);
 
-            CollectionPng.Result picture = CollectionPng.Check(bytes);
+            bool recording = OscilloscopeRecording.BeginsAsOne(bytes);
+            CollectionPng.Result? picture = recording ? null : CollectionPng.Check(bytes);
+            string? problem = recording
+                ? await CollectionFlows.ProblemOfRecordingAsync(bytes, cancellationToken)
+                : picture!.IsCapture ? null : picture.Problem ?? CollectionPng.NotAPicture;
 
-            if (!picture.IsCapture)
-                return CollectionOutcome.Refused(CollectionVerdict.BadRequest, picture.Problem ?? CollectionPng.NotAPicture);
+            if (problem is not null)
+                return CollectionOutcome.Refused(CollectionVerdict.BadRequest, problem);
 
             string from = connection ?? CollectionFlows.UnknownConnection;
 
@@ -244,7 +248,7 @@ namespace CRT.Server.Handlers.Collections
 
                 // Bytes already kept - this key's or another's - take no more room, and count nothing against everybody's day. Within
                 // its fair share of the day a connection is never held back by it (MaximumNewCollectionsPerDayFromEverybody).
-                if (!files.Has(sha256!))
+                if (!files.Has(sha256!, recording))
                 {
                     if (connectionsBytes + bytes.Length > CollectionFlows.FairShareBytesPerDay &&
                         await store.NewlyStoredBytesSinceAsync(dayBefore, cancellationToken) + bytes.Length > CollectionFlows.MaximumUploadBytesPerDayFromEverybody)
@@ -255,7 +259,7 @@ namespace CRT.Server.Handlers.Collections
                     if (!await storage.HasRoomForAsync(bytes.Length, store, cancellationToken))
                         return CollectionOutcome.Refused(CollectionVerdict.NoRoom, CollectionFlows.NoRoom);
 
-                    files.Write(sha256!, bytes);
+                    files.Write(sha256!, bytes, recording);
                 }
 
                 // A picture sent again has its upload's time moved to now, so the day the sweep leaves an unused upload counts
@@ -264,7 +268,7 @@ namespace CRT.Server.Handlers.Collections
                 // on disk, and a request given up between them and the row left a file nothing names - never swept, counted by
                 // nothing against CollectionsMaxStoredBytes.
                 await store.AddUploadAsync(
-                    new CollectionUploadRecord(owner, sha256!, bytes.Length, picture.Width, picture.Height, now, from),
+                    new CollectionUploadRecord(owner, sha256!, bytes.Length, picture?.Width ?? 0, picture?.Height ?? 0, now, from),
                     CancellationToken.None);
             }
             finally
@@ -272,7 +276,25 @@ namespace CRT.Server.Handlers.Collections
                 CollectionFlows.PicturesLock.Release();
             }
 
-            return CollectionOutcome.Uploaded(new CollectionImageUploadAnswer(sha256!, picture.Width, picture.Height));
+            return CollectionOutcome.Uploaded(new CollectionImageUploadAnswer(sha256!, picture?.Width ?? 0, picture?.Height ?? 0));
+        }
+
+        // A recording is decoded whole to be checked - two at once, so that a crowd of them takes neither the box's memory nor its
+        // processors.
+        private static readonly SemaphoreSlim RecordingChecks = new(2, 2);
+
+        private static async Task<string?> ProblemOfRecordingAsync(byte[] bytes, CancellationToken cancellationToken)
+        {
+            await CollectionFlows.RecordingChecks.WaitAsync(cancellationToken);
+
+            try
+            {
+                return CollectionRecording.ProblemOf(bytes);
+            }
+            finally
+            {
+                CollectionFlows.RecordingChecks.Release();
+            }
         }
 
         // ###########################################################################################
@@ -505,8 +527,8 @@ namespace CRT.Server.Handlers.Collections
         // ###########################################################################################
         // *** WHAT THE ADMINISTRATOR DELETED FOR GOOD IS NEVER SHOWN AGAIN (migration 0035). *** A collection holding one of those
         // captures is refused - under any key, so a new page of them is refused as the old one's update is - naming them by
-        // their place ("U7, pin 12"), the first BlockedCapturesNamed of them. Asked before anything else of the collection, so
-        // nothing is uploaded for it. A capture's pinout drawing is never asked about: it is CRT's own drawing of a chip, the same
+        // their place ("U7, pin 12"), the first BlockedCapturesNamed of them. A deep capture is known by its recording too: its
+        // picture is drawn anew by the view chosen for it. Asked before anything else of the collection, so nothing is uploaded for it. A capture's pinout drawing is never asked about: it is CRT's own drawing of a chip, the same
         // for everybody capturing that chip. Null when none is blocked.
         // ###########################################################################################
         public const int BlockedCapturesNamed = 5;
@@ -516,14 +538,17 @@ namespace CRT.Server.Handlers.Collections
             ICollectionStore store,
             CancellationToken cancellationToken)
         {
-            List<string> captures = content.Images.Select(image => image.Sha256).Distinct(StringComparer.Ordinal).ToList();
+            List<string> captures = content.Images
+                .SelectMany(image => image.RecordingSha256 is { } recording ? new[] { image.Sha256, recording } : [image.Sha256])
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
             IReadOnlyCollection<string> blocked = await store.FindBlockedCapturesAsync(captures, cancellationToken);
 
             if (blocked.Count == 0)
                 return null;
 
             List<string> named = content.Images
-                .Where(image => blocked.Contains(image.Sha256))
+                .Where(image => blocked.Contains(image.Sha256) || (image.RecordingSha256 is { } recording && blocked.Contains(recording)))
                 .Select(CollectionRules.WhereOf)
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
@@ -730,11 +755,7 @@ namespace CRT.Server.Handlers.Collections
             ShownCollection? shown = await CollectionFlows.ShownToAsync(
                 await store.FindWithImageAsync(id!, sha256!, cancellationToken), viewer, now, cancellationToken, evenIfDeleted: false);
 
-            // A capture, or a capture's pinout drawing (server 16.0.0).
-            return shown is { IsWithheld: false } &&
-                   shown.Collection.Images.Any(image => image.Entry.Sha256 == sha256 || image.Entry.PinoutSha256 == sha256)
-                ? shown
-                : null;
+            return shown is { IsWithheld: false } && shown.Collection.Images.Any(image => image.Entry.Shows(sha256!)) ? shown : null;
         }
 
         private static async Task<ShownCollection?> ShownToAsync(
@@ -819,7 +840,7 @@ namespace CRT.Server.Handlers.Collections
         }
 
         // The captures as kept - each with its picture's size from its upload - or the refusal naming the pictures the server
-        // does not hold for this key (uploaded by it, the bytes still here): the captures, and their pinout drawings.
+        // does not hold for this key (uploaded by it, the bytes still here): the captures, their pinout drawings and their recordings.
         private static async Task<(IReadOnlyList<CollectionImageRecord>? Images, CollectionOutcome? Missing)> ImagesOfAsync(
             string owner,
             CollectionContentRequest content,
@@ -827,15 +848,20 @@ namespace CRT.Server.Handlers.Collections
             CollectionFiles files,
             CancellationToken cancellationToken)
         {
-            string[] wanted = content.Images
-                .SelectMany(image => image.PinoutSha256 is { } pinout ? new[] { image.Sha256, pinout } : [image.Sha256])
-                .Distinct(StringComparer.Ordinal)
+            (string Sha256, bool IsRecording)[] wanted = content.Images
+                .SelectMany(image => new (string? Sha256, bool IsRecording)[] { (image.Sha256, false), (image.PinoutSha256, false), (image.RecordingSha256, true) })
+                .Where(file => !string.IsNullOrWhiteSpace(file.Sha256))
+                .Select(file => (file.Sha256!, file.IsRecording))
+                .Distinct()
                 .ToArray();
 
             IReadOnlyDictionary<string, CollectionUploadRecord> uploads =
-                await store.FindUploadsAsync(owner, wanted, cancellationToken);
+                await store.FindUploadsAsync(owner, wanted.Select(file => file.Sha256).Distinct(StringComparer.Ordinal).ToArray(), cancellationToken);
 
-            List<string> missing = wanted.Where(sha => !uploads.ContainsKey(sha) || !files.Has(sha)).ToList();
+            List<string> missing = wanted
+                .Where(file => !uploads.ContainsKey(file.Sha256) || !files.Has(file.Sha256, file.IsRecording))
+                .Select(file => file.Sha256)
+                .ToList();
 
             if (missing.Count > 0)
             {
@@ -920,7 +946,9 @@ namespace CRT.Server.Handlers.Collections
                 TriggerLevel = CollectionFlows.Blank(image.TriggerLevel),
                 Caption = CollectionFlows.Blank(image.Caption),
                 PinoutSha256 = CollectionFlows.Blank(image.PinoutSha256),
-                Headline = CollectionFlows.Blank(image.Headline)
+                Headline = CollectionFlows.Blank(image.Headline),
+                RecordingSha256 = CollectionFlows.Blank(image.RecordingSha256),
+                RecordingView = string.IsNullOrWhiteSpace(image.RecordingSha256) ? null : CollectionFlows.Blank(image.RecordingView)
             };
 
         private static string? Blank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();

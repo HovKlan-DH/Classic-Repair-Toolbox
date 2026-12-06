@@ -8,7 +8,8 @@ namespace CRT.Server.Handlers.Collections
     // THE COLLECTION ROUTES CRT SHARES THROUGH (2026-11-26) - a RIM over CollectionFlows: each reads the request into plain
     // values, calls one flow, and maps its verdict onto a status code. CollectionContract says how CRT uses them.
     //
-    //   PUT    /api/collections/images/{sha256}  a capture's PNG bytes as the body      200 CollectionImageUploadAnswer
+    //   PUT    /api/collections/images/{sha256}  a capture's PNG bytes as the body -    200 CollectionImageUploadAnswer
+    //                                            or a deep capture's recording (21.1.0)
     //   POST   /api/collections                   CollectionContentRequest               201 CollectionAnswer
     //   PUT    /api/collections/{id}              CollectionContentRequest               200 CollectionAnswer
     //   DELETE /api/collections/{id}                                                     204
@@ -62,9 +63,9 @@ namespace CRT.Server.Handlers.Collections
             collections.MapDelete("/{id}/images/{sha256}", CollectionEndpoints.RemoveImageAsync);
         }
 
-        // Bodies read at once - captures and collections' words alike: 32 from everybody (64 MB at most), 2 from one connection
+        // Bodies read at once - captures and collections' words alike: 16 from everybody (64 MB at most), 2 from one connection
         // (CollectionUploadGate).
-        private static readonly CollectionUploadGate UploadGate = new(total: 32, perConnection: 2, wait: TimeSpan.FromSeconds(30));
+        private static readonly CollectionUploadGate UploadGate = new(total: 16, perConnection: 2, wait: TimeSpan.FromSeconds(30));
 
         // A request's body as CollectionFlows.ReceiveImageAsync/ReceiveContentAsync read it: at CollectionUploadGate's rate (Kestrel
         // asked for it - a body slower is ended with a 408) and under its deadline; null for "too slow".
