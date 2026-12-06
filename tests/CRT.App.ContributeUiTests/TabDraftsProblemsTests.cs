@@ -1078,12 +1078,8 @@ public sealed class TabDraftsProblemsTests : IDisposable
 
             box.IsChecked = true;
             tab.PickComponentForTests("U400");
-
-            for (int attempt = 0; attempt < 200 && !tab.IsComponentOpen; attempt++)
-            {
-                Dispatcher.UIThread.RunJobs();
-                await Task.Delay(10);
-            }
+            await tab.PickOpeningForTests;
+            Assert.True(tab.IsComponentOpen);
 
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(["U400"], Listed(tab));
@@ -1155,12 +1151,8 @@ public sealed class TabDraftsProblemsTests : IDisposable
 
             box.IsChecked = true;
             tab.PickComponentForTests("U8");
-
-            for (int attempt = 0; attempt < 200 && !tab.IsComponentOpen; attempt++)
-            {
-                Dispatcher.UIThread.RunJobs();
-                await Task.Delay(10);
-            }
+            await tab.PickOpeningForTests;
+            Assert.True(tab.IsComponentOpen);
 
             await SaveAndReadAsync(tab, content => WithLinks(content, Good("U8"), Bad("U9")));
 
@@ -1172,17 +1164,11 @@ public sealed class TabDraftsProblemsTests : IDisposable
 
             // *** UNTIL THE OPEN HAS ENDED, NOT ONLY THE PANE SHOWING U9 (CI on Linux, 2026-11-28). *** The pane shows the pick
             // partway through the open; the list narrowed meanwhile, and the open's last step (ShowNavSelection) puts the
-            // selection back on the row picked - read in between, on a slow runner, the selection was null.
-            static bool Settled(TabDrafts tab, ListBox list) =>
-                tab.ComponentPaneForTests.Label == "U9" && (list.SelectedItem as ComponentListItem)?.BoardLabel == "U9";
+            // selection back on the row picked - read in between, on a slow runner, the selection was null. Waited for by
+            // three seconds of looking until 2026-12-06, which a slow runner ran past (CI): the open itself is waited for.
+            await tab.PickOpeningForTests;
+            Dispatcher.UIThread.RunJobs();
 
-            for (int attempt = 0; attempt < 300 && !Settled(tab, list); attempt++)
-            {
-                Dispatcher.UIThread.RunJobs();
-                await Task.Delay(10);
-            }
-
-            Assert.True(Settled(tab, list), "U9 picked was not open in the pane and selected in the list within three seconds");
             Assert.Equal("U9", tab.ComponentPaneForTests.Label);
             Assert.Equal(["U9"], Listed(tab));
             Assert.Equal("U9", (list.SelectedItem as ComponentListItem)?.BoardLabel);

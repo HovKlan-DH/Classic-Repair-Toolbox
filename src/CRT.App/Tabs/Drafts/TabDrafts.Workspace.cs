@@ -1114,7 +1114,7 @@ namespace CRT
             this.thisOpeningGeneration = generation;
             this.thisPicksOpening++;
 
-            this.RunGuarded(async () =>
+            this.thisPickOpening = this.RunGuardedAsync(async () =>
             {
                 try
                 {
@@ -1156,6 +1156,12 @@ namespace CRT
 
         // For a test: what an open from the list waits for first, so a newer pick can be made while it is under way.
         internal Task? HoldOpeningForTests { get; set; }
+
+        // The open the latest pick from the list started, to its end (ShowNavSelection) - a test waits for it rather than for
+        // a moment that looks opened (CI, 2026-12-06: three seconds of polling ran out on a slow runner).
+        private Task thisPickOpening = Task.CompletedTask;
+
+        internal Task PickOpeningForTests => this.thisPickOpening;
 
         private Task OpenPickedInTheViewPickedAsync(string label, Func<bool> stillWanted)
         {
@@ -1375,7 +1381,10 @@ namespace CRT
         // A click's work, started and watched: nothing may leave a click handler that awaits (App lets
         // such an exception end CRT - AsyncVoidHandlersGuardTests), so it is logged instead.
         // ###########################################################################################
-        private async void RunGuarded(Func<Task> work, string what)
+        private void RunGuarded(Func<Task> work, string what) => _ = this.RunGuardedAsync(work, what);
+
+        // The same, its task handed back - it never fails, what failed is logged.
+        private async Task RunGuardedAsync(Func<Task> work, string what)
         {
             try
             {
