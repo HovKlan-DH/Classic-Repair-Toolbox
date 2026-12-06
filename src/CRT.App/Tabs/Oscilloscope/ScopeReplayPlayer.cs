@@ -58,9 +58,19 @@ namespace CRT
             this.thisModel = model;
 
             // Below input and drawing: a frame that takes longer than the next is due slows the replay down, never the window.
-            this.thisTimer = new DispatcherTimer(DeepReplay.FrameEvery, DispatcherPriority.Background, (_, _) => this.ShowNextFrame());
+            this.thisTimer = new DispatcherTimer(DeepReplay.FrameEvery, DispatcherPriority.Background, (_, _) =>
+            {
+                if (!this.StepsOnlyForTests)
+                {
+                    this.ShowNextFrame();
+                }
+            });
             this.thisTimer.Stop();
         }
+
+        // For a test: a frame shown only as the test asks for it (ShowNextFrameForTests). On a slow runner the timer played on between two
+        // lines of a test to a trace near the recording's end, where no drag could move the screen as far (CI, 2026-12-06).
+        internal bool StepsOnlyForTests { get; set; }
 
         // Whether nothing is seen of it now - its window minimized.
         public Func<bool>? IsOutOfSight { get; init; }

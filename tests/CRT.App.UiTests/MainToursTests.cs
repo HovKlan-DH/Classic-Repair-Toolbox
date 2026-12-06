@@ -435,7 +435,11 @@ public sealed class MainToursTests : IDisposable
 
         await this.WithMainAsync(main =>
         {
+            // Held back - the window minimized - so the tour is still waiting however slow the runner: not held, the window's own
+            // timer offered it while the tab settled, and nothing was waiting any more (CI, 2026-12-06).
+            main.WindowState = WindowState.Minimized;
             OnTab(main, "FeedbackTabItem");
+            Assert.True(main.TourMustWait());
             Assert.True(main.IsTourTimerRunningForTests);
 
             closed = main;

@@ -15,6 +15,11 @@
 # Build first (dotnet build Classic-Repair-Toolbox.slnx -c Release) and build nothing while it runs: the
 # executables are run where they were built. A round on two cores takes some six minutes. A test it names
 # is fixed to wait for what it means (CLAUDE.md, "Headless UI tests"), never given a longer pause.
+#
+# A TEST THAT HANGS IS NAMED, AND THE ROUND ENDS (2026-12-06: CI stood still for 20 minutes in the
+# Contribute UI tests, and its log named nothing - VSTest prints a test only once it has finished): each
+# runner reports a test still running after a minute ("Long Running Test", in its log), and a process
+# still running after -MinutesPerRound is ended, every test it reported as long running listed.
 # ###########################################################################################
 
 param(
@@ -22,6 +27,9 @@ param(
 
     # Which logical processors the five share: 0x3 is two (harsher than CI), 0xF four.
     [long]$Mask = 0x3,
+
+    # A round still running after this long has a test that hangs.
+    [int]$MinutesPerRound = 20,
 
     [string]$Out = (Join-Path $env:TEMP 'CRT-flake-hunt')
 )
@@ -49,7 +57,7 @@ for ($round = 1; $round -le $Rounds; $round++) {
 
     foreach ($project in $projects) {
         $exe = Join-Path $root "tests\$project\bin\Release\net10.0\$project.exe"
-        $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -NoNewWindow -PassThru `
+        $process = Start-Process -FilePath $exe -ArgumentList '-longRunning', '60' -WorkingDirectory (Split-Path $exe) -NoNewWindow -PassThru `
             -RedirectStandardOutput (Join-Path $Out "round-$round-$project.log") `
             -RedirectStandardError (Join-Path $Out "round-$round-$project.err")
 
@@ -58,14 +66,31 @@ for ($round = 1; $round -le $Rounds; $round++) {
         $running += $process
     }
 
-    $running | Wait-Process
+    $running | Wait-Process -Timeout ($MinutesPerRound * 60) -ErrorAction SilentlyContinue
+    $hung = @()
+
+    for ($index = 0; $index -lt $projects.Count; $index++) {
+        if (-not $running[$index].HasExited) {
+            $hung += $projects[$index]
+            Stop-Process -Id $running[$index].Id -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    $running | Wait-Process -ErrorAction SilentlyContinue
 
     foreach ($project in $projects) {
         $lines = Get-Content (Join-Path $Out "round-$round-$project.log")
         $summary = ($lines | Select-String -Pattern 'Total:' | Select-Object -Last 1).Line
 
-        # A process that died says no summary at all (CLAUDE.md, "A test PROCESS that dies").
-        if (-not $summary) {
+        if ($hung -contains $project) {
+            $failures += "round $round, $project - still running after $MinutesPerRound minutes: a test hangs; reported as long running:"
+
+            foreach ($long in $lines | Select-String -Pattern 'Long Running' -SimpleMatch) {
+                $failures += "    " + $long.Line.Trim()
+            }
+        }
+        elseif (-not $summary) {
+            # A process that died says no summary at all (CLAUDE.md, "A test PROCESS that dies").
             $failures += "round $round, $project - no summary: the test process died"
         }
 

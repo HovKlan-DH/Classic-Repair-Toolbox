@@ -102,8 +102,10 @@ jobs:
       - name: Build (Release)
         run: dotnet build ${{ env.SOLUTION }} -c Release --no-restore
 
+      # A test that hangs ends the run, named - as in build-and-unittest.yml, which says why.
       - name: Unit Test
-        run: dotnet test ${{ env.SOLUTION }} -c Release --no-build --logger "console;verbosity=normal"
+        timeout-minutes: 30
+        run: dotnet test ${{ env.SOLUTION }} -c Release --no-build --logger "console;verbosity=normal" --blame-hang-timeout 5m --blame-hang-dump-type mini
 
   ###############################################################
   # CODEQL SECURITY SCAN

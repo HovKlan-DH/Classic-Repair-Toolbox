@@ -426,7 +426,12 @@ Avalonia's headless platform - no display, so they run on CI. `TestAppBuilder.cs
   it be fixed for good"): [tests/flake-hunt.ps1](../tests/flake-hunt.ps1) runs the five built test executables at once, as CI
   does, pinned to two cores, round after round (some six minutes a round; build first, build nothing while it runs). Its first
   two rounds found what CI had not yet: the column showing "Board status" while "UI" or "Table" opened, a test failing one time in
-  two. **Run it after writing or changing a UI test that waits for anything, and whenever CI fails a test this machine passes** -
+  two. **A test that HANGS is named on both sides** (2026-12-06: CI stood still for 20 minutes in the Contribute UI tests and its
+  log named nothing - VSTest prints a test once it has finished): the hunt runs each runner with `-longRunning 60` and ends a round
+  after `-MinutesPerRound` (20), listing what was reported as long running; CI's `dotnet test` has `--blame-hang-timeout 5m
+  --blame-hang-dump-type mini`, which ends the test processes and prints "The test running when the crash occurred:" with its name
+  (`none` ended the test host alone, and xunit's own process kept `dotnet test` waiting), and the step a `timeout-minutes`. **Run it after writing or changing a UI test that waits
+  for anything, and whenever CI fails a test this machine passes** -
   and fix what it names to wait for what it means, checking the state at every step if the state must hold throughout
   (`MainContributeListsTests.UI_and_Table_keep_the_entry_shown`), never with a longer pause. Never prove "off this thread" by comparing thread ids
   (a pool thread free at its await runs the work itself - 7,258 of 20,000 when measured), and wait for a background read

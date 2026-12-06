@@ -135,6 +135,9 @@ namespace CRT
 
         internal void NextReplayFrameForTests() => this.thisReplay?.ShowNextFrameForTests();
 
+        // For a test: the replay shows its next frame only by NextReplayFrameForTests, never by its timer.
+        internal void ReplayStepsOnlyForTests() => this.thisReplay!.StepsOnlyForTests = true;
+
         // The readings due again, at the next frame.
         internal void SayReadingsAgainForTests()
         {

@@ -734,6 +734,10 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
             (ComponentPane pane, Window host) = Shown(session, scope);
             BaselineCaptureWindow window = Open(pane);
             VirtualScopeView screen = OnScope<VirtualScopeView>(window, "ScreenView");
+
+            // Its frames shown as the test asks: played on by its timer, on a slow runner the replay was at a trace near the recording's
+            // end by the time the drag took hold, and the screen could not go 3.2 divisions past it (CI, 2026-12-06).
+            window.ReplayStepsOnlyForTests();
             await window.CaptureCurrentAsync();
             Tick();
             double[] triggers = new DeepReplay(window.CurrentForTests!.Trace!).CrossingsAt(1.5, TriggerEdges.Rising);
@@ -741,14 +745,12 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
             double before = window.ReplayMomentForTests;
 
             // 3.2 divisions to the left at 2 us: the middle of the screen 6.4 us after the trigger, which stands 3.2 divisions left of it - the
-            // trace around the same trigger. It plays on under the pointer until the drag takes hold, so on a busy runner (the full suite,
-            // 2026-12-04) the trace held can be a later one than the trace before the pointer came - never an earlier one.
+            // trace around the same trigger.
             VirtualScope(window).MouseMove(At(VirtualScope(window), screen, 0));
             VirtualScope(window).MouseDown(At(VirtualScope(window), screen, 0), MouseButton.Left);
             VirtualScope(window).MouseMove(At(VirtualScope(window), screen, -3.2));
             double held = window.ReplayMomentForTests;
-            Assert.Contains(held, triggers);
-            Assert.True(held >= before, $"went back to {held} from {before}");
+            Assert.Equal(before, held);
             Assert.Equal(6.4e-6, window.ReplayViewForTests!.TimeOffset, 12);
             Assert.Equal(-3.2, screen.TriggerDivisionsForTests!.Value, 9);
             Assert.Equal("6.4µs", screen.AxesNow().Times[7].Text);
@@ -758,9 +760,8 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
             Assert.Equal(6.4e-6, window.ReplayViewForTests!.TimeOffset, 12);
             Assert.Equal(held, window.ReplayChosenForTests);
 
-            // Let go of, it plays on from there: the trace it was dragged on - or, its next frame already come, a later one.
-            Assert.Contains(window.ReplayMomentForTests, triggers);
-            Assert.True(window.ReplayMomentForTests >= held, $"went back to {window.ReplayMomentForTests} from {held}");
+            // Let go of, it plays on from there: the trace it was dragged on, then the next.
+            Assert.Equal(held, window.ReplayMomentForTests);
             Assert.Equal("Pause", OnScope<Button>(window, "PauseReplayButton").Content);
             Plays(window, true);
 

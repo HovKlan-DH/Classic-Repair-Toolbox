@@ -62,11 +62,23 @@ jobs:
       - name: Build (Release)
         run: dotnet build ${{ env.SOLUTION }} -c Release --no-restore
 
+      #
+      # A TEST THAT HANGS ENDS THE RUN, NAMED (2026-12-06: the Contribute UI tests stood still for
+      # 20 minutes until the run was cancelled by hand, and the log named nothing - a test is
+      # printed only once it has finished). "--blame-hang-timeout" ends a test host whose test has
+      # run 5 minutes - the longest takes seconds - and prints "The test running when the crash
+      # occurred:" and its name. The dump type must be "mini": with "none" it ended the test host
+      # alone, and xunit's own process running the tests kept "dotnet test" waiting (tried
+      # 2026-12-06). The dumps stay on the runner. "timeout-minutes" is the step's own limit
+      # beside it (GitHub's default is six hours).
+      #
       - name: Test
+        timeout-minutes: 30
         run: >
           dotnet test ${{ env.SOLUTION }} -c Release --no-build
           --logger "console;verbosity=normal"
           --collect:"XPlat Code Coverage"
+          --blame-hang-timeout 5m --blame-hang-dump-type mini
           --results-directory ${{ github.workspace }}/TestResults
 
       #
