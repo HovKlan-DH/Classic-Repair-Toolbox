@@ -76,6 +76,12 @@ nunit-*.xml
 .claude/.nuget-check-reminded
 .claude/.tours-reminded
 
+# Claude Code's personal settings (permissions it was given, which can name commands with secrets in them)
+# and its temporary worktrees. Ignored on this PC by the global git ignore and .git/info/exclude already,
+# kept out here too so no other clone can commit them.
+.claude/settings.local.json
+.claude/worktrees/
+
 # Server configuration that can hold credentials.
 #
 # The deployed service reads appsettings.Production.json from its own directory on the server
