@@ -373,7 +373,7 @@ namespace CRT
         {
             this.thisPickedComponent = string.Empty;
             this.thisPickedSeveral = [];
-            this.thisPickGeneration++;
+            this.OvertakePicksOpening();
 
             if (this.IsComponentOpen && this.ComponentPane.BoardPart is null && !this.ComponentPane.IsNewComponentForm)
             {

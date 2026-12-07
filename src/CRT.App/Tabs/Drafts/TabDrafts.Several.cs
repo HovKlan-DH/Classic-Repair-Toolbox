@@ -3,6 +3,7 @@ using Handlers.DataHandling;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace CRT
 {
@@ -79,6 +80,9 @@ namespace CRT
         // ###########################################################################################
         private void OpenPickedComponents(List<string> labels)
         {
+            // Answers nothing unless it starts an open below.
+            this.thisPickAnswer = Task.CompletedTask;
+
             if (this.IsUpdateRequiredShown)
             {
                 this.ShowNavSelection();
@@ -92,12 +96,14 @@ namespace CRT
 
             if (!this.thisTableMode && this.IsPaneOnPicked())
             {
+                // The latest pick opens nothing, and an open still under way is overtaken.
+                this.thisPickOpening = Task.CompletedTask;
                 return;
             }
 
             this.thisPicksOpening++;
 
-            this.RunGuarded(async () =>
+            this.KeepPickOpening(generation, this.RunGuardedAsync(async () =>
             {
                 try
                 {
@@ -125,7 +131,7 @@ namespace CRT
                 }
 
                 this.ShowNavSelection();
-            }, "Open components");
+            }, "Open components"));
         }
 
         // ###########################################################################################
@@ -195,6 +201,7 @@ namespace CRT
 
             this.thisPickedComponent = wanted[0];
             this.thisPickedSeveral = wanted.Count > 1 ? wanted : [];
+            this.OvertakePicksOpening();
             this.ShowNavSelection();
         }
 
@@ -213,7 +220,7 @@ namespace CRT
         {
             this.thisPickedComponent = labels[0];
             this.thisPickedSeveral = labels;
-            this.thisPickGeneration++;
+            this.OvertakePicksOpening();
 
             if (this.IsComponentOpen && this.ComponentPane.BoardPart is null && !this.ComponentPane.IsNewComponentForm)
             {

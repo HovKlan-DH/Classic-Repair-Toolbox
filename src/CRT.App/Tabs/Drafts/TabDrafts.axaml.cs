@@ -448,12 +448,35 @@ namespace CRT
             if (discarded && unfinished is { Count: > 0 })
             {
                 SubmissionReceiptStore.MarkDraftDiscarded(unfinished.Select(receipt => receipt.SubmissionId), DateTimeOffset.UtcNow);
-                _ = DraftDiscardReporter.ReportPendingAsync(this.DraftDiscardSendOverrideForTests ?? new SubmissionClient().ReportDraftDiscardedAsync);
+                this.thisDiscardReport = TabDrafts.ReportDiscardsAsync(this.DraftDiscardSendOverrideForTests ?? new SubmissionClient().ReportDraftDiscardedAsync);
             }
 
             this.RefreshDrafts();
             this.thisMainWindow?.ApplyContributeTabState();
             this.thisMainWindow?.RefreshHardwareAndBoardSelectionsAfterDraftChange();
+        }
+
+        // The report the last discard sent in the background, kept so a test waits for it to end rather than for a moment
+        // that looks sent (code review, 2026-12-07) - null while no discard has sent one.
+        private Task? thisDiscardReport;
+
+        internal Task? DiscardReportForTests => this.thisDiscardReport;
+
+        // ###########################################################################################
+        // The discarded drafts reported in the background, what fails of it logged as it fails (code review, 2026-12-07:
+        // the task is kept, so a failure in it would be seen only once nothing held it). What is not reported is sent again
+        // at the next launch, so nobody has anything to do about it: a warning.
+        // ###########################################################################################
+        private static async Task ReportDiscardsAsync(Func<long, string, System.Threading.CancellationToken, Task<int?>> send)
+        {
+            try
+            {
+                await DraftDiscardReporter.ReportPendingAsync(send);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning($"Could not report the discarded drafts - tried again at the next launch - [{ex}]");
+            }
         }
 
         // ###########################################################################################

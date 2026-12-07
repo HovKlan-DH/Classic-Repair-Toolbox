@@ -1125,6 +1125,88 @@ public sealed class TabDraftsWorkspaceTests : IDisposable
     }
 
     // ###########################################################################################
+    // *** A LOOK OVERTAKEN BY ANOTHER ON THE SAME BOARD LETS GO OF NOTHING THE OTHER STILL OPENS ON (code review,
+    // 2026-12-07). *** Two opens on a board with no draft - "Board: Credits", then "Board: Links" asked for while the
+    // first draft was being made - and the first, overtaken, opened nothing and let go of the draft it had just made
+    // while the second was still on its way to it: that one then found no draft and opened nothing either.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_look_overtaken_on_the_same_board_lets_go_of_nothing_the_other_still_opens_on()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            HardwareBoardEntry entry = Entry("250407", BoardA);
+            TabDrafts tab = Tab(entry);
+            var firstMade = new TaskCompletionSource();
+            var secondAnswered = new TaskCompletionSource();
+            int asked = 0;
+            tab.EnsureDraftOverrideForTests = async _ =>
+            {
+                // The first makes the draft; the second, as Main's does, finds it made meanwhile.
+                if (++asked == 1)
+                {
+                    await firstMade.Task;
+                    WriteDraft(BoardA, new BoardData());
+                    return true;
+                }
+
+                await secondAnswered.Task;
+                return DraftBoardSource.HasDraft(DraftManager.DraftsRoot, BoardA);
+            };
+            tab.ShowBoard(entry, new BoardData(), "PAL", null);
+
+            Task credits = tab.OpenBoardPartAsync(PaneBoardPart.Credits);
+            Task links = tab.OpenBoardPartAsync(PaneBoardPart.Links);
+
+            firstMade.SetResult();
+            await UiTest.EndedAsync(credits, "The overtaken open of the credits");
+            Assert.True(DraftBoardSource.HasDraft(DraftManager.DraftsRoot, BoardA), "The overtaken open let go of the draft the other was opening on.");
+
+            secondAnswered.SetResult();
+            await UiTest.EndedAsync(links, "The open of the links");
+
+            Assert.Equal(PaneBoardPart.Links, tab.ComponentPaneForTests.BoardPart);
+
+            // Closed with nothing in it, the draft made only to look goes, as ever.
+            tab.CloseComponent();
+            Assert.False(DraftBoardSource.HasDraft(DraftManager.DraftsRoot, BoardA));
+        });
+    }
+
+    // ###########################################################################################
+    // A COMPONENT STILL OPENING AS ANOTHER BOARD IS SHOWN OPENS NOTHING (code review, 2026-12-07): asked for on a board
+    // with no draft yet, another board picked while the draft was made, and it opened in the pane under the new board's
+    // header - its edits going into the draft of the board left.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_component_still_opening_as_another_board_is_shown_opens_nothing()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            HardwareBoardEntry entryA = Entry("250407", BoardA);
+            HardwareBoardEntry entryB = Entry("250425", BoardB);
+            TabDrafts tab = Tab(entryA, entryB);
+            var made = new TaskCompletionSource();
+            tab.EnsureDraftOverrideForTests = async _ =>
+            {
+                await made.Task;
+                WriteDraft(BoardA, new BoardData());
+                return true;
+            };
+            tab.ShowBoard(entryA, new BoardData(), "PAL", null);
+
+            Task open = tab.EditComponentAsync("U8");
+            tab.ShowBoard(entryB, new BoardData(), "PAL", null);
+
+            made.SetResult();
+            await UiTest.EndedAsync(open, "The open of U8 on the board left");
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(tab.IsComponentOpen, "U8 of the board left opened under the board shown.");
+        });
+    }
+
+    // ###########################################################################################
     // *** NOT SHOWN AS A DRAFT UNTIL ITS FIRST CHANGE (owner request, 2026-11-01: "It should not show it as
     // draft until I have done my first edit, whatever that might be"). *** A draft made to open something
     // has no row, so no "Discard draft" and no red tab - yet what was opened stays open on it. Its first
@@ -2592,7 +2674,7 @@ public sealed class TabDraftsWorkspaceTests : IDisposable
             window.Show();
             Dispatcher.UIThread.RunJobs();
 
-            tab.PickComponentForTests("U8");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => tab.IsComponentOpen);
 
             Assert.True(tab.IsComponentOpen);
@@ -2639,7 +2721,7 @@ public sealed class TabDraftsWorkspaceTests : IDisposable
             Assert.True(labels.Count >= 4, string.Join(", ", labels));
 
             // A click opens at once.
-            tab.PickComponentForTests(labels[0]);
+            await UiTest.EndedAsync(tab.PickComponentForTests(labels[0]), "The open of the component picked");
             await Until(() => tab.IsComponentOpen);
             Assert.Equal(labels[0], tab.ComponentPaneForTests.Label);
 
@@ -2660,7 +2742,10 @@ public sealed class TabDraftsWorkspaceTests : IDisposable
             Assert.Equal(labels[2], (list.SelectedItem as ComponentListItem)?.BoardLabel);
 
             // Enter opens the one the keys stopped on - never the one passed on the way.
+            // Each open waited for to its end (code review, 2026-12-07: polled for until the pane showed it, the open's last
+            // step could still run into the next test).
             window.KeyPress(Avalonia.Input.Key.Enter, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.Enter, keySymbol: null);
+            await UiTest.EndedAsync(tab.PickOpeningForTests, "The open Enter started");
             await Until(() => tab.ComponentPaneForTests.Label == labels[2]);
 
             Assert.Equal(labels[2], tab.ComponentPaneForTests.Label);
@@ -2671,6 +2756,7 @@ public sealed class TabDraftsWorkspaceTests : IDisposable
             window.KeyPress(Avalonia.Input.Key.Down, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.ArrowDown, keySymbol: null);
             Assert.True(tab.IsComponentKeyPickWaitingForTests);
             tab.OpenKeyPickedComponent();
+            await UiTest.EndedAsync(tab.PickOpeningForTests, "The open the keys' pause started");
             await Until(() => tab.ComponentPaneForTests.Label == labels[3]);
             Assert.Equal(labels[3], tab.ComponentPaneForTests.Label);
 
@@ -2700,7 +2786,7 @@ public sealed class TabDraftsWorkspaceTests : IDisposable
             window.Show();
             Dispatcher.UIThread.RunJobs();
 
-            tab.PickComponentForTests("U1");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U1"), "The open of U1 picked");
             await Until(() => tab.IsComponentOpen);
 
             ComponentListItem before = Assert.IsType<ComponentListItem>(list.SelectedItem);

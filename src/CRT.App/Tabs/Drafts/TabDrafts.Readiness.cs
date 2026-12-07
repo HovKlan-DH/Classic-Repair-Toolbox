@@ -537,7 +537,7 @@ namespace CRT
             {
                 var open = new Button { Content = ContributeProblems.OpenLabel(item.ComponentLabel), VerticalAlignment = VerticalAlignment.Center };
 
-                open.Click += (_, _) => this.RunGuarded(() => this.OpenComponentOfProblemAsync(item), "Open the component of a problem");
+                open.Click += (_, _) => this.OpenComponentOfProblem(item);
                 Grid.SetColumn(open, 2);
                 row.Children.Add(open);
             }

@@ -107,6 +107,36 @@ public static class UiTest
         await dispatched;
     }
 
+    // ###########################################################################################
+    // Work a body waits for - an open a tab started under its own guard, say - waited for at most EndsWithin. One that never
+    // ends fails the test, saying `what`, rather than holding the run until CI's hang timeout ends the whole process with a
+    // dump (code review, 2026-12-07: the waits that replaced polling had no limit, and lost their messages).
+    // ###########################################################################################
+    public static readonly TimeSpan EndsWithin = TimeSpan.FromSeconds(30);
+
+    public static async Task EndedAsync(Task work, string what)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+
+        CancellationToken cancelled = TestContext.Current.CancellationToken;
+
+        // Told apart by which ended first, never by an exception: a TimeoutException the work itself throws is the work's
+        // failure, and goes on as it is (code review, 2026-12-07). The limit's timer goes with the wait.
+        using (var limit = CancellationTokenSource.CreateLinkedTokenSource(cancelled))
+        {
+            Task ended = await Task.WhenAny(work, Task.Delay(UiTest.EndsWithin, limit.Token));
+            limit.Cancel();
+
+            if (ended != work)
+            {
+                cancelled.ThrowIfCancellationRequested();
+                Assert.Fail($"{what} did not end within {UiTest.EndsWithin.TotalSeconds:0} seconds");
+            }
+        }
+
+        await work;
+    }
+
     private static ThemeVariant? Theme => Application.Current?.RequestedThemeVariant;
 
     // The theme as it was before the body; a change fails the test, unless the body already failed

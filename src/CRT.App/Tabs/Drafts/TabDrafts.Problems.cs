@@ -545,7 +545,32 @@ namespace CRT
                 item,
                 ContributeProblems.LevelWord(item.Problem.Level),
                 canOpen: item.ComponentLabel.Length > 0 && (!this.IsPaneOnComponent(item.ComponentLabel) || !this.ShowsRegionOf(item)),
-                new ActionCommand(() => this.RunGuarded(() => this.OpenComponentOfProblemAsync(item), "Open the component of a problem")));
+                new ActionCommand(() => this.OpenComponentOfProblem(item)));
+
+        // ###########################################################################################
+        // "Open [U7]" pressed on a problem - in a page's panel or a "Board status" panel: its component opened as a click's
+        // work (RunGuarded), the open kept to its end for a test to wait for (ProblemOpeningForTests) rather than for a
+        // moment that looks opened (code review, 2026-12-07: the polling the pick's tests gave up on CI was still used here).
+        //
+        // Kept only while it is the latest press, as a pick's open is (KeepPickOpening): one pressed inside another's
+        // synchronous part - none is today - keeps its own, and the older one does not take its place after it.
+        // ###########################################################################################
+        private void OpenComponentOfProblem(EntryProblem item)
+        {
+            int press = ++this.thisProblemOpenPresses;
+            Task open = this.RunGuardedAsync(() => this.OpenComponentOfProblemAsync(item), "Open the component of a problem");
+
+            if (press == this.thisProblemOpenPresses)
+            {
+                this.thisProblemOpening = open;
+            }
+        }
+
+        private int thisProblemOpenPresses;
+
+        private Task thisProblemOpening = Task.CompletedTask;
+
+        internal Task ProblemOpeningForTests => this.thisProblemOpening;
 
         private bool ShowsRegionOf(EntryProblem item)
         {
@@ -583,6 +608,7 @@ namespace CRT
 
             this.thisPickedComponent = label;
             this.thisPickedSeveral = [];
+            this.OvertakePicksOpening();
 
             return this.ShowEntryAsync(entry);
         }

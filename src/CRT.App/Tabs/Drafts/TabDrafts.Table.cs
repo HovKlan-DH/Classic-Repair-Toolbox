@@ -149,7 +149,8 @@ namespace CRT
             bool IsIt(HardwareBoardEntry? open) =>
                 open is not null && string.Equals(open.ExcelDataFile, excelDataFile?.Trim(), StringComparison.OrdinalIgnoreCase);
 
-            return IsIt(this.thisTableEntry) || IsIt(this.thisComponentEntry) || IsIt(this.thisKiCadEntry) || IsIt(this.thisOpeningOn);
+            return IsIt(this.thisTableEntry) || IsIt(this.thisComponentEntry) || IsIt(this.thisKiCadEntry) ||
+                   this.thisOpeningOn.Exists(opening => IsIt(opening));
         }
 
         // ###########################################################################################

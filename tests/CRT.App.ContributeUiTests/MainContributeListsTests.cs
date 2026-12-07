@@ -102,9 +102,9 @@ public sealed class MainContributeListsTests : IDisposable
     // time with Ctrl or Shift; what is picked here is what they select once the tab is left. "Mark all" stays off here.
     // ###########################################################################################
     [Fact]
-    public void Entering_the_tab_keeps_the_selection_and_a_pick_there_is_the_selection_back_on_the_other_tabs()
+    public async Task Entering_the_tab_keeps_the_selection_and_a_pick_there_is_the_selection_back_on_the_other_tabs()
     {
-        UiTest.Run(() =>
+        await UiTest.RunAsync(async () =>
         {
             CRT.Main window = WindowOnBoard();
             BoxShown(window).Text = string.Empty;
@@ -122,7 +122,7 @@ public sealed class MainContributeListsTests : IDisposable
             Assert.False(window.GetControl<Button>("MarkAllComponentsButton").IsEnabled);
             Assert.Equal(["U1", "U2", "C1"], Listed(window));
 
-            window.TabDrafts.PickComponentsForTests("U2", "C1");
+            Task opened = window.TabDrafts.PickComponentsForTests("U2", "C1");
             Dispatcher.UIThread.RunJobs();
 
             ShowSchematics(window);
@@ -136,6 +136,9 @@ public sealed class MainContributeListsTests : IDisposable
             ShowContribute(window);
 
             Assert.Equal(["U2", "C1"], Selected(window));
+
+            // The pick's open ended before the test does - never running on into whichever test comes next.
+            await UiTest.EndedAsync(opened, "The open of U2 and C1 picked");
         });
     }
 
@@ -447,9 +450,9 @@ public sealed class MainContributeListsTests : IDisposable
     // lists, so there is nothing to bring back. Lent, one pair held both, and every switch swapped it.
     // ###########################################################################################
     [Fact]
-    public void The_tab_shows_lists_of_its_own_and_nothing_done_on_them_reaches_the_other_tabs_lists()
+    public async Task The_tab_shows_lists_of_its_own_and_nothing_done_on_them_reaches_the_other_tabs_lists()
     {
-        UiTest.Run(() =>
+        await UiTest.RunAsync(async () =>
         {
             CRT.Main window = WindowOnBoard();
             object? rows = window.ComponentFilterListBox.ItemsSource;
@@ -470,7 +473,7 @@ public sealed class MainContributeListsTests : IDisposable
             Dispatcher.UIThread.RunJobs();
             window.FlushComponentSearchForTests();
 
-            window.TabDrafts.PickComponentForTests("C1");
+            Task opened = window.TabDrafts.PickComponentForTests("C1");
             Dispatcher.UIThread.RunJobs();
 
             Assert.Same(rows, window.ComponentFilterListBox.ItemsSource);
@@ -483,6 +486,9 @@ public sealed class MainContributeListsTests : IDisposable
             Assert.True(window.ComponentFilterListBox.IsVisible);
             Assert.False(window.ContributeComponentListBox.IsVisible);
             Assert.False(window.ContributeSearchTextBox.IsVisible);
+
+            // The pick's open ended before the test does - never running on into whichever test comes next.
+            await UiTest.EndedAsync(opened, "The open of C1 picked");
         });
     }
 
@@ -659,14 +665,12 @@ public sealed class MainContributeListsTests : IDisposable
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(3, Selected(window).Count);
 
+            // Entering the tab takes the pick over (TakePickFromOtherTabs) and opens it: that open, to its end.
             ShowContribute(window);
+            await UiTest.EndedAsync(window.TabDrafts.PickOpeningForTests, "The open of the three taken over");
+            Dispatcher.UIThread.RunJobs();
 
-            for (int attempt = 0; attempt < 200 && !window.TabDrafts.ComponentPaneForTests.IsSeveral; attempt++)
-            {
-                Dispatcher.UIThread.RunJobs();
-                await Task.Delay(10);
-            }
-
+            Assert.True(window.TabDrafts.ComponentPaneForTests.IsSeveral);
             Assert.True(window.TabDrafts.IsComponentOpen);
             Assert.Equal(3, window.TabDrafts.ComponentPaneForTests.Labels.Count);
         });
@@ -829,13 +833,10 @@ public sealed class MainContributeListsTests : IDisposable
             await window.TabDrafts.ShowEntryAsync(ContributeEntry.ComponentBaselines);
 
             window.TabDrafts.EntryProblemRowsForTests.Single(item => item.Message.Contains("pin 99", StringComparison.Ordinal)).OpenCommand.Execute(null);
+            await UiTest.EndedAsync(window.TabDrafts.ProblemOpeningForTests, "\"Open [U7]\"");
+            Dispatcher.UIThread.RunJobs();
 
-            for (int attempt = 0; attempt < 200 && !window.TabDrafts.IsComponentOpen; attempt++)
-            {
-                Dispatcher.UIThread.RunJobs();
-                await Task.Delay(10);
-            }
-
+            Assert.True(window.TabDrafts.IsComponentOpen);
             Assert.Equal("99", Assert.Single(window.TabDrafts.ComponentPaneForTests.BaselinesForTests).Pin);
             Assert.Equal(BoardRegions.Ntsc, window.LocalRegion);
             Assert.Contains("active", window.GetControl<Button>("NtscRegionButton").Classes);
@@ -865,13 +866,10 @@ public sealed class MainContributeListsTests : IDisposable
             ShowContribute(window);
 
             await window.TabDrafts.ShowEntryAsync(ContributeEntry.Regions);
+            // Followed within the change itself: the pane's change reads the lists again, and Main lets go of the region as
+            // they are shown (OnContributeListsShown) - nothing to wait for (polled for two seconds until 2026-12-07).
             window.TabDrafts.ComponentPaneForTests.DeleteRegion("PAL");
-
-            for (int attempt = 0; attempt < 200 && window.LocalRegion == BoardRegions.Pal; attempt++)
-            {
-                Dispatcher.UIThread.RunJobs();
-                await Task.Delay(10);
-            }
+            Dispatcher.UIThread.RunJobs();
 
             Assert.Equal(BoardRegions.Ntsc, window.LocalRegion);
             Assert.False(window.GetControl<Button>("PalRegionButton").IsVisible);
@@ -1151,9 +1149,9 @@ public sealed class MainContributeListsTests : IDisposable
     // other tabs a word applied selects all it finds. So the box the word is given to starts no timer.
     // ###########################################################################################
     [Fact]
-    public void Leaving_the_tab_with_a_word_in_the_filter_starts_no_filter_on_the_other_tabs()
+    public async Task Leaving_the_tab_with_a_word_in_the_filter_starts_no_filter_on_the_other_tabs()
     {
-        UiTest.Run(() =>
+        await UiTest.RunAsync(async () =>
         {
             CRT.Main window = WindowOnBoard();
 
@@ -1165,7 +1163,7 @@ public sealed class MainContributeListsTests : IDisposable
             BoxShown(window).Text = "filter";
             Dispatcher.UIThread.RunJobs();
             window.FlushComponentSearchForTests();
-            window.TabDrafts.PickComponentsForTests("C1");
+            Task opened = window.TabDrafts.PickComponentsForTests("C1");
             Dispatcher.UIThread.RunJobs();
 
             ShowSchematics(window);
@@ -1179,6 +1177,9 @@ public sealed class MainContributeListsTests : IDisposable
 
             Assert.False(window.IsComponentSearchPendingForTests);
             Assert.Equal(["C1"], Listed(window));
+
+            // The pick's open ended before the test does - never running on into whichever test comes next.
+            await UiTest.EndedAsync(opened, "The open of C1 picked");
         });
     }
 
@@ -1384,15 +1385,15 @@ public sealed class MainContributeListsTests : IDisposable
 
     // The component picked stays too, whichever tab was shown meanwhile.
     [Fact]
-    public void The_component_picked_on_the_tab_is_still_picked_after_another_tab()
+    public async Task The_component_picked_on_the_tab_is_still_picked_after_another_tab()
     {
-        UiTest.Run(() =>
+        await UiTest.RunAsync(async () =>
         {
             CRT.Main window = WindowOnBoard();
 
             ShowContribute(window);
 
-            window.TabDrafts.PickComponentForTests("U2");
+            Task opened = window.TabDrafts.PickComponentForTests("U2");
             Dispatcher.UIThread.RunJobs();
 
             ShowSchematics(window);
@@ -1400,6 +1401,9 @@ public sealed class MainContributeListsTests : IDisposable
 
             Assert.Equal(["U2"], Selected(window));
             Assert.Equal("U2", window.TabDrafts.PickedComponentForTests);
+
+            // The pick's open ended before the test does - never running on into whichever test comes next.
+            await UiTest.EndedAsync(opened, "The open of U2 picked");
         });
     }
 

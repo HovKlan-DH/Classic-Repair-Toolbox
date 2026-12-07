@@ -346,21 +346,13 @@ public sealed class TabDraftsHeaderTests : IDisposable
                 IsDraftOnly = draftOnly,
             };
 
-            ReviewChangesWindow? shown = null;
             (TabDrafts tab, _) = this.BuildTab(entry);
-            tab.ReviewWindowFactoryForTests = () => shown = new ReviewChangesWindow();
 
             var window = new Window { Content = tab, Width = 1300, Height = 600 };
             window.Show();
             Dispatcher.UIThread.RunJobs();
 
-            Task review = tab.ReviewChangesAsync(entry);
-
-            for (int attempt = 0; attempt < 200 && shown is not { IsVisible: true }; attempt++)
-            {
-                Dispatcher.UIThread.RunJobs();
-                await Task.Delay(10);
-            }
+            (Task review, ReviewChangesWindow? shown) = await ReviewOpenedAsync(tab, entry);
 
             Assert.NotNull(shown);
             Assert.True(shown.IsVisible, "The window never opened.");
@@ -412,22 +404,14 @@ public sealed class TabDraftsHeaderTests : IDisposable
                 IsDraftOnly = true,
             };
 
-            ReviewChangesWindow? shown = null;
             (TabDrafts tab, _) = this.BuildTab(entry);
-            tab.ReviewWindowFactoryForTests = () => shown = new ReviewChangesWindow();
             tab.ReceiptsOverrideForTests = [new SubmissionReceipt { SubmissionId = 7, BoardId = TabDraftsHeaderTests.BoardA, LastKnownState = state }];
 
             var window = new Window { Content = tab, Width = 1300, Height = 600 };
             window.Show();
             Dispatcher.UIThread.RunJobs();
 
-            Task review = tab.ReviewChangesAsync(entry);
-
-            for (int attempt = 0; attempt < 200 && shown is not { IsVisible: true }; attempt++)
-            {
-                Dispatcher.UIThread.RunJobs();
-                await Task.Delay(10);
-            }
+            (Task review, ReviewChangesWindow? shown) = await ReviewOpenedAsync(tab, entry);
 
             Assert.NotNull(shown);
             Assert.Equal(says, shown.GetControl<TextBlock>("IntroText").Text);
@@ -436,6 +420,40 @@ public sealed class TabDraftsHeaderTests : IDisposable
             await review;
             window.Close();
         });
+    }
+
+    // ###########################################################################################
+    // "Review changes" as the tab opens it, waited for until its window has opened - never polled for, which a slow runner
+    // can run past (code review, 2026-12-07). The review ending first - it threw, or opened nothing - ends the wait too,
+    // and the asserts after it say so.
+    // ###########################################################################################
+    private static async Task<(Task Review, ReviewChangesWindow? Shown)> ReviewOpenedAsync(TabDrafts tab, HardwareBoardEntry entry)
+    {
+        ReviewChangesWindow? shown = null;
+
+        // Its continuations queued, never run inside the window's Opened handler - while ShowDialog is still under way, which
+        // the test closing the window there would cut short.
+        var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        tab.ReviewWindowFactoryForTests = () =>
+        {
+            shown = new ReviewChangesWindow();
+            shown.Opened += (_, _) => opened.TrySetResult();
+            return shown;
+        };
+
+        Task review = tab.ReviewChangesAsync(entry);
+        await UiTest.EndedAsync(Task.WhenAny(opened.Task, review), "Opening \"Review changes\"");
+
+        // Ended without opening a window: what it threw is the failure to see, not a window found missing after it.
+        if (!opened.Task.IsCompleted)
+        {
+            await review;
+        }
+
+        Dispatcher.UIThread.RunJobs();
+
+        return (review, shown);
     }
 
     // ###########################################################################################

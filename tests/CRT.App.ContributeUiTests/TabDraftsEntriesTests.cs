@@ -202,7 +202,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
             // Nothing picked, nothing counted.
             Assert.Equal(string.Empty, Count(tab, "PinoutCountText"));
 
-            tab.PickComponentForTests("U8");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => tab.IsComponentOpen, "The component never opened.");
 
             Assert.False(tab.IsNoComponentPageShownForTests);
@@ -226,7 +226,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
             (TabDrafts tab, _) = Tab();
 
             await tab.ShowEntryAsync(ContributeEntry.ComponentPinout);
-            tab.PickComponentForTests("U8");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => tab.IsComponentOpen, "The component never opened.");
             Assert.Equal(ComponentPage.Pinout, tab.ComponentPaneForTests.Page);
 
@@ -254,7 +254,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
             tab.UseScope(scope, connected: true);
 
             await tab.ShowEntryAsync(ContributeEntry.ComponentPinout);
-            tab.PickComponentForTests("U8");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => tab.IsComponentOpen, "The component never opened.");
 
             await tab.CaptureBaselineAsync("U8", null);
@@ -284,7 +284,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
             (TabDrafts tab, ListBox list) = Tab();
             tab.UseScope(new FakeBaselineScope(), connected: true);
 
-            tab.PickComponentForTests("U8");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => tab.IsComponentOpen, "The component never opened.");
 
             ComponentPane pane = tab.ComponentPaneForTests;
@@ -304,14 +304,14 @@ public sealed class TabDraftsEntriesTests : IDisposable
             Assert.Equal(("U8", ComponentPage.Basics), (pane.Label, pane.Page));
 
             // Another component picked: it opens, the window closed.
-            tab.PickComponentForTests("U1");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U1"), "The open of U1 picked");
             await Until(() => pane.Label == "U1", "U1 never opened.");
             Assert.Null(pane.CaptureWindowForTests);
             Assert.False(window.IsVisible);
             Assert.Equal("U1", (list.SelectedItem as ComponentListItem)?.BoardLabel);
 
             // Back on U8, the capture is its baseline.
-            tab.PickComponentForTests("U8");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => pane.Label == "U8", "U8 never opened again.");
             Assert.Contains(pane.BaselinesForTests, row => row.Committed.File == captured);
         });
@@ -345,7 +345,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
         {
             (TabDrafts tab, _) = Tab();
 
-            tab.PickComponentForTests("U8");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => tab.IsComponentOpen, "The component never opened.");
 
             Assert.Equal("BasicsNavButton", tab.SelectedNavEntryForTests);
@@ -361,7 +361,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
             Assert.Equal("BaselinesNavButton", tab.SelectedNavEntryForTests);
 
             // "2" for the one that differs per region.
-            tab.PickComponentForTests("U1");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U1"), "The open of U1 picked");
             await Until(() => tab.ComponentPaneForTests.Label == "U1", "The other component never opened.");
 
             Assert.Equal("2", Count(tab, "BasicsCountText"));
@@ -382,7 +382,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
         {
             (TabDrafts tab, ListBox list) = Tab();
 
-            tab.PickComponentForTests("U8");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => tab.IsComponentOpen, "The component never opened.");
 
             await tab.ShowEntryAsync(ContributeEntry.Links);
@@ -391,7 +391,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
             Assert.Equal("U8", (list.SelectedItem as ComponentListItem)?.BoardLabel);
             Assert.Equal("1", Count(tab, "PinoutCountText"));
 
-            tab.PickComponentForTests("U8");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => tab.ComponentPaneForTests.BoardPart is null, "The component never opened again.");
 
             Assert.Equal("BasicsNavButton", tab.SelectedNavEntryForTests);
@@ -408,7 +408,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
         {
             (TabDrafts tab, ListBox list) = Tab();
 
-            tab.PickComponentForTests("U8");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => tab.IsComponentOpen, "The component never opened.");
 
             tab.ShowBoard(Entry("250425", BoardB), Board(), "PAL", null);
@@ -430,7 +430,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
         {
             (TabDrafts tab, ListBox list) = Tab();
 
-            tab.PickComponentForTests("U8");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => tab.IsComponentOpen, "The component never opened.");
             await tab.ShowEntryAsync(ContributeEntry.ComponentPinout);
 
@@ -453,7 +453,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
         {
             (TabDrafts tab, _) = Tab();
 
-            tab.PickComponentForTests("C1");
+            await UiTest.EndedAsync(tab.PickComponentForTests("C1"), "The open of C1 picked");
             await Until(() => tab.IsComponentOpen, "The component never opened.");
 
             tab.ComponentPaneForTests.GetControl<TextBox>("BoardLabelBox").Text = "C2";
@@ -478,7 +478,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
         {
             (TabDrafts tab, ListBox list) = Tab();
 
-            tab.PickComponentForTests("C1");
+            await UiTest.EndedAsync(tab.PickComponentForTests("C1"), "The open of C1 picked");
             await Until(() => tab.IsComponentOpen, "The component never opened.");
 
             tab.ComponentPaneForTests.GetControl<TextBox>("BoardLabelBox").Text = "C2";
@@ -619,7 +619,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
 
             if (ContributeEntries.PageOf(entry) is not null)
             {
-                tab.PickComponentForTests("U8");
+                await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
                 await Until(() => tab.IsComponentOpen, "The component never opened.");
             }
 
@@ -717,22 +717,20 @@ public sealed class TabDraftsEntriesTests : IDisposable
             await tab.ShowViewAsync(table: true);
             Assert.False(tab.IsTableOpen);
 
-            tab.PickComponentForTests("U8");
-            tab.PickComponentForTests("U8");
+            // The selection changed and the tap, each asking - both opens waited for to their ends, so a second load of the
+            // table could not come after the count is read (a pause of 100 ms until 2026-12-07).
+            Task selected = tab.PickComponentForTests("U8");
+            Task tapped = tab.PickComponentForTests("U8");
 
-            await Until(() => tab.IsTableOpen, "The table never opened.");
+            await UiTest.EndedAsync(Task.WhenAll(selected, tapped), "The opens of U8's selection and tap");
+            Dispatcher.UIThread.RunJobs();
 
-            for (int settle = 0; settle < 10; settle++)
-            {
-                Dispatcher.UIThread.RunJobs();
-                await Task.Delay(10);
-            }
-
+            Assert.True(tab.IsTableOpen, "The table never opened.");
             Assert.Equal(1, tab.TableLoadsForTests);
             Assert.Equal(BoardWorkbookSchema.SheetComponents, Editor(tab).CurrentSheet!.Name);
 
             // A click later, on the same one, only goes to it: nothing is read again.
-            tab.PickComponentForTests("U8");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => Editor(tab).CurrentRow is not null, "The cursor never came to the component.");
 
             Assert.Equal(1, tab.TableLoadsForTests);
@@ -949,7 +947,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
             await tab.ShowEntryAsync(ContributeEntry.ComponentBasics);
             Dispatcher.UIThread.RunJobs();
 
-            tab.PickComponentForTests("C1");
+            await UiTest.EndedAsync(tab.PickComponentForTests("C1"), "The open of C1 picked");
             await Until(() => Editor(tab).CurrentRow?.Cells[0].Text == "C1", "The cursor never reached the component's row.");
 
             Assert.False(tab.IsComponentOpen);
@@ -1126,7 +1124,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
             list.ContainerFromIndex(0)!.Focus();
             Assert.True(list.IsKeyboardFocusWithin);
 
-            tab.PickComponentForTests("U8");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => tab.IsTableOpen, "The table never opened.");
 
             // The focus is handed over at Background priority, once the table is laid out.
@@ -1223,7 +1221,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
             (TabDrafts tab, ListBox list) = TabPickingSeveral();
 
             await tab.ShowEntryAsync(ContributeEntry.ComponentBasics);
-            tab.PickComponentsForTests("U8", "C1");
+            await UiTest.EndedAsync(tab.PickComponentsForTests("U8", "C1"), "The open of U8 and C1 picked");
 
             await Until(() => tab.ComponentPaneForTests.IsSeveral, "The two never opened together.");
 
@@ -1233,7 +1231,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
             Assert.Equal("BasicsNavButton", tab.SelectedNavEntryForTests);
 
             // One picked again: the pane is that one's.
-            tab.PickComponentForTests("C1");
+            await UiTest.EndedAsync(tab.PickComponentForTests("C1"), "The open of C1 picked");
             await Until(() => !tab.ComponentPaneForTests.IsSeveral, "The pane stayed on the two.");
 
             Assert.Equal(["C1"], tab.PickedComponentsForTests);
@@ -1258,19 +1256,17 @@ public sealed class TabDraftsEntriesTests : IDisposable
             // The first open held until the second pick has opened - so it ends last, as it can under load.
             var hold = new TaskCompletionSource();
             tab.HoldOpeningForTests = hold.Task;
-            tab.PickComponentForTests("U8");
+            Task first = tab.PickComponentForTests("U8");
             tab.HoldOpeningForTests = null;
 
-            tab.PickComponentsForTests("U8", "C1");
+            await UiTest.EndedAsync(tab.PickComponentsForTests("U8", "C1"), "The open of U8 and C1 picked");
             await Until(() => tab.ComponentPaneForTests.IsSeveral, "The two never opened together.");
 
+            // The first open let go, and waited for to its end - what it does as it ends is what must not take the pick back
+            // (a pause of 300 ms until 2026-12-07).
             hold.SetResult();
-
-            for (int settle = 0; settle < 30; settle++)
-            {
-                Dispatcher.UIThread.RunJobs();
-                await Task.Delay(10);
-            }
+            await UiTest.EndedAsync(first, "The held open of U8");
+            Dispatcher.UIThread.RunJobs();
 
             Assert.Equal(["U8", "C1"], tab.PickedComponentsForTests);
             Assert.True(tab.ComponentPaneForTests.IsSeveral);
@@ -1296,26 +1292,162 @@ public sealed class TabDraftsEntriesTests : IDisposable
 
             var hold = new TaskCompletionSource();
             tab.HoldOpeningForTests = hold.Task;
-            tab.PickComponentForTests("U8");
+            Task first = tab.PickComponentForTests("U8");
             tab.HoldOpeningForTests = null;
 
-            tab.PickComponentsForTests("U8", "C1");
+            await UiTest.EndedAsync(tab.PickComponentsForTests("U8", "C1"), "The open of U8 and C1 picked");
             await Until(() => tab.ComponentPaneForTests.IsSeveral, "The two never opened together.");
 
-            tab.PickComponentsForTests("U8");
+            Task alone = tab.PickComponentsForTests("U8");
             hold.SetResult();
 
-            await Until(() => tab.IsComponentOpen && !tab.ComponentPaneForTests.IsSeveral, "U8 alone never opened.");
+            // Both opens to their ends - the held first one's end included, which must not take the pick back (a pause of
+            // 300 ms until 2026-12-07).
+            await UiTest.EndedAsync(Task.WhenAll(first, alone), "The opens of U8, held and picked again");
+            Dispatcher.UIThread.RunJobs();
 
-            for (int settle = 0; settle < 30; settle++)
-            {
-                Dispatcher.UIThread.RunJobs();
-                await Task.Delay(10);
-            }
-
+            Assert.True(tab.IsComponentOpen && !tab.ComponentPaneForTests.IsSeveral, "U8 alone never opened.");
             Assert.Equal(["U8"], tab.PickedComponentsForTests);
             Assert.Equal(["U8"], tab.ComponentPaneForTests.Labels);
             Assert.Single(list.SelectedItems!);
+        });
+    }
+
+    // ###########################################################################################
+    // A COMPONENT OPENED BY ANYTHING BUT THE LIST OVERTAKES A PICK FROM THE LIST STILL OPENING (code review, 2026-12-07):
+    // "Edit component" - or a problem's "Open [U7]" - pressed while U8, clicked in the list, was still being read opened
+    // its component, and U8's open, ending last, put the pane and the pick back on U8.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_component_opened_otherwise_overtakes_a_pick_from_the_list_still_opening()
+    {
+        WriteDraft();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (TabDrafts tab, _) = TabPickingSeveral();
+
+            await tab.ShowEntryAsync(ContributeEntry.ComponentBasics);
+
+            var hold = new TaskCompletionSource();
+            tab.HoldOpeningForTests = hold.Task;
+            Task first = tab.PickComponentForTests("U8");
+            tab.HoldOpeningForTests = null;
+
+            await tab.EditComponentAsync("C1");
+            Assert.Equal("C1", tab.ComponentPaneForTests.Label);
+
+            hold.SetResult();
+            await UiTest.EndedAsync(first, "The held open of U8");
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal("C1", tab.ComponentPaneForTests.Label);
+            Assert.Equal(["C1"], tab.PickedComponentsForTests);
+        });
+    }
+
+    // ###########################################################################################
+    // "ADD COMPONENT" OVERTAKES A PICK FROM THE LIST STILL OPENING (code review, 2026-12-07): U8's open, ending last,
+    // replaced the new component's form - and whatever had been typed in it - with U8.
+    // ###########################################################################################
+    [Fact]
+    public async Task Add_component_overtakes_a_pick_from_the_list_still_opening()
+    {
+        WriteDraft();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (TabDrafts tab, _) = TabPickingSeveral();
+
+            await tab.ShowEntryAsync(ContributeEntry.ComponentBasics);
+
+            var hold = new TaskCompletionSource();
+            tab.HoldOpeningForTests = hold.Task;
+            Task first = tab.PickComponentForTests("U8");
+            tab.HoldOpeningForTests = null;
+
+            await tab.AddComponentAsync();
+            Assert.True(tab.ComponentPaneForTests.IsNewComponentForm);
+
+            hold.SetResult();
+            await UiTest.EndedAsync(first, "The held open of U8");
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(tab.ComponentPaneForTests.IsNewComponentForm, "U8's open, ending last, replaced the new component's form.");
+        });
+    }
+
+    // ###########################################################################################
+    // A PICK LET GO OF WHILE ITS OPEN READS THE DRAFT OPENS NOTHING (code review, 2026-12-07): "Clear" pressed while U8's
+    // draft was still being read, and U8's open, once read, still marked the pane open on the draft - nothing picked.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_pick_let_go_of_while_its_open_reads_the_draft_opens_nothing()
+    {
+        WriteDraft();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (TabDrafts tab, ListBox list) = Tab();
+
+            await tab.ShowEntryAsync(ContributeEntry.ComponentBasics);
+
+            // U8's open held inside its read of the draft, on the pool - past every check made before the read.
+            var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var release = new ManualResetEventSlim();
+            tab.DraftReadForTests = () =>
+            {
+                reading.TrySetResult();
+                release.Wait(UiTest.EndsWithin);
+            };
+
+            // Let go of whatever happens, so the read never waits on the event once it is disposed.
+            try
+            {
+                Task first = tab.PickComponentForTests("U8");
+                await UiTest.EndedAsync(reading.Task, "U8's read of the draft");
+                tab.DraftReadForTests = null;
+
+                tab.LetGoOfPickedComponent();
+
+                release.Set();
+                await UiTest.EndedAsync(first, "The open of U8, read");
+                Dispatcher.UIThread.RunJobs();
+            }
+            finally
+            {
+                release.Set();
+            }
+
+            Assert.False(tab.IsComponentOpen, "U8's open, read after the pick was let go of, opened the pane.");
+            Assert.Equal(string.Empty, tab.PickedComponentForTests);
+            Assert.Null(list.SelectedItem);
+        });
+    }
+
+    // ###########################################################################################
+    // "EDIT COMPONENT" THAT OPENS NOTHING LEAVES THE PICK AS IT WAS (code review, 2026-12-07): with no draft made, the
+    // list's selection moved to that component all the same, and the several picked were let go of.
+    // ###########################################################################################
+    [Fact]
+    public async Task Edit_component_that_opens_nothing_leaves_the_pick_as_it_was()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            (TabDrafts tab, ListBox list) = TabPickingSeveral();
+
+            // No draft, and none can be made.
+            tab.EnsureDraftOverrideForTests = _ => Task.FromResult(false);
+
+            await UiTest.EndedAsync(tab.PickComponentsForTests("U8", "C1"), "The open of U8 and C1 picked");
+            Assert.False(tab.IsComponentOpen);
+
+            await tab.EditComponentAsync("U1");
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(tab.IsComponentOpen);
+            Assert.Equal(["U8", "C1"], tab.PickedComponentsForTests);
+            Assert.Equal(2, list.SelectedItems!.Count);
         });
     }
 
@@ -1334,7 +1466,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
             (TabDrafts tab, ListBox list) = TabPickingSeveral();
 
             await tab.ShowEntryAsync(ContributeEntry.ComponentBasics);
-            tab.PickComponentForTests("U8");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => tab.IsComponentOpen, "The component never opened.");
 
             List<string> every = tab.ComponentItems.Select(item => item.BoardLabel).ToList();
@@ -1376,7 +1508,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
             Assert.False(tab.IsComponentOpen);
 
             // One clicked in the list is the pick, opened as ever.
-            tab.PickComponentsForTests("C1");
+            await UiTest.EndedAsync(tab.PickComponentsForTests("C1"), "The open of C1 picked");
             await Until(() => tab.IsComponentOpen, "C1 never opened.");
             Assert.Equal(["C1"], tab.ComponentPaneForTests.Labels);
 
@@ -1406,7 +1538,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
 
             Assert.Equal(4, Shown().Count);
 
-            tab.PickComponentsForTests("U8", "C1");
+            await UiTest.EndedAsync(tab.PickComponentsForTests("U8", "C1"), "The open of U8 and C1 picked");
             await Until(() => editor.ComponentsShownForTests.Count == 2, "The table never narrowed.");
 
             Assert.Equal(["U8", "C1"], Shown());
@@ -1479,14 +1611,14 @@ public sealed class TabDraftsEntriesTests : IDisposable
             Assert.Equal(BoardWorkbookSchema.SheetComponents, editor.CurrentSheet!.Name);
             Assert.True(tab.GetControl<Button>("ComponentLinksNavButton").IsEnabled);
 
-            tab.PickComponentsForTests("U8");
+            await UiTest.EndedAsync(tab.PickComponentsForTests("U8"), "The open of U8 picked");
             await Until(() => editor.ComponentsShownForTests.Count == 1, "The table never narrowed.");
             Dispatcher.UIThread.RunJobs();
 
             Assert.False(tab.GetControl<Button>("ComponentLinksNavButton").IsEnabled);
 
             // C1 picked: on again.
-            tab.PickComponentsForTests("C1");
+            await UiTest.EndedAsync(tab.PickComponentsForTests("C1"), "The open of C1 picked");
             await Until(() => editor.ComponentsShownForTests.Contains("C1"), "The table never narrowed to C1.");
             Dispatcher.UIThread.RunJobs();
 
@@ -1520,7 +1652,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
         {
             (TabDrafts tab, _) = Tab();
 
-            tab.PickComponentForTests("U8");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => tab.IsComponentOpen, "The component never opened.");
 
             Assert.True(await tab.StopForErrorsAsync(Entry(), board));
@@ -1550,7 +1682,7 @@ public sealed class TabDraftsEntriesTests : IDisposable
             (TabDrafts tab, _) = Tab();
 
             await tab.ShowViewAsync(table: true);
-            tab.PickComponentForTests("U8");
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => Editor(tab).ComponentsShownForTests.Contains("U8"), "The table never narrowed to U8.");
 
             Assert.True(await tab.StopForErrorsAsync(Entry(), board));

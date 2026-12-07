@@ -1032,12 +1032,10 @@ public sealed class TabDraftsTests : IDisposable
 
             Assert.True(await tab.StopForErrorsAsync(EntryA(tab), board));
 
-            // The component opens off the UI thread: waited for, so nothing of it runs into the next test.
-            for (int attempt = 0; attempt < 300 && !tab.IsComponentOpen; attempt++)
-            {
-                Dispatcher.UIThread.RunJobs();
-                await Task.Delay(10);
-            }
+            // The component's open is part of the check's own work (ShowErrorsBeforeSubmitAsync awaits it), so it has ended
+            // here - nothing of it runs into the next test. Polled for three seconds until 2026-12-07 (code review: what a
+            // slow runner can run past).
+            Dispatcher.UIThread.RunJobs();
 
             Assert.True(tab.IsComponentOpen);
             Assert.False(tab.IsTableOpen);
@@ -2024,8 +2022,9 @@ public sealed class TabDraftsTests : IDisposable
                 IReadOnlyList<SubmissionReceipt> unfinished = DraftDiscardContract.WhichToReport(SubmissionReceiptStore.All, "Commodore/C128/310378");
                 tab.DiscardConfirmed(entry, unfinished);
 
-                for (int attempt = 0; attempt < 200 && sent.Count == 0; attempt++)
-                    await Task.Delay(5);
+                // The report sent in the background, to its end - the receipt marked reported after the send answered too.
+                Assert.NotNull(tab.DiscardReportForTests);
+                await UiTest.EndedAsync(tab.DiscardReportForTests, "The discard's report");
 
                 Assert.Equal([(9L, "tok9")], sent);
 
@@ -2049,9 +2048,9 @@ public sealed class TabDraftsTests : IDisposable
     // that never happened. Only a discard that finished is reported.
     // ###########################################################################################
     [Fact]
-    public async Task A_discard_that_did_not_finish_is_not_reported()
+    public void A_discard_that_did_not_finish_is_not_reported()
     {
-        await UiTest.RunAsync(async () =>
+        UiTest.Run(() =>
         {
             using var receipts = new TempWorkspace();
             SubmissionReceiptStore.LoadFrom(System.IO.Path.Combine(receipts.Root, "submissions.json"));
@@ -2081,8 +2080,8 @@ public sealed class TabDraftsTests : IDisposable
 
                 tab.DiscardConfirmed(entry, DraftDiscardContract.WhichToReport(SubmissionReceiptStore.All, "Commodore/C128/310378"));
 
-                await Task.Delay(100);
-
+                // No report was started at all - not merely none sent within a pause.
+                Assert.Null(tab.DiscardReportForTests);
                 Assert.Empty(sent);
                 Assert.Null(SubmissionReceiptStore.All.Single(receipt => receipt.SubmissionId == 9).DraftDiscardedUtc);
             }

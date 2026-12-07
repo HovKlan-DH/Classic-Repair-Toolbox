@@ -73,12 +73,15 @@ namespace CRT
             bool anotherBoard = entry is null || this.thisCurrentEntry is null || !TabDrafts.SameBoard(entry, this.thisCurrentEntry);
 
             // "Board name" is a view of the board shown - another one's page is no use - and the component
-            // picked was one of its.
+            // picked was one of its. So is whatever is still opening (OvertakePicksOpening - code review, 2026-12-07:
+            // U8 clicked on a board with no draft yet, another board picked while the draft was made, and U8 opened
+            // under the new board's header, its edits going into the board left).
             if (anotherBoard)
             {
                 this.thisBoardNamePicked = false;
                 this.thisNoComponentPage = null;
                 this.thisPickedComponent = string.Empty;
+                this.OvertakePicksOpening();
             }
 
             this.thisCurrentEntry = entry;
@@ -324,27 +327,36 @@ namespace CRT
         // which first closes what was open on the right (2026-10-30). That close is a hand-over, not
         // the draft left alone: a draft made only to look was let go of on the way, and what was being
         // opened found no draft. While a board is being opened on, its draft is not let go of; the
-        // marker stays, so it is when the newly opened thing closes with nothing in it.
+        // marker stays, so it is when the newly opened thing closes with nothing in it. An action on
+        // the board's draft (OnCurrentDraftAsync) is an opening on it from its start to its end.
+        //
+        // *** ONE ENTRY PER OPENING, NEVER ONE BOARD FOR ALL (code review, 2026-12-07). *** Two at once
+        // on a board with no draft - a pick from the list, then "Edit component" while the first draft
+        // was being made - and the first, overtaken and opening nothing, let go of the draft it had just
+        // made while the other was still on its way to it, which then found no draft. One board kept for
+        // all, the first to end put back what it had found - nothing - under the other still opening.
         // ###########################################################################################
-        private HardwareBoardEntry? thisOpeningOn;
+        private readonly List<HardwareBoardEntry> thisOpeningOn = [];
 
         private OpeningScope OpeningOn(HardwareBoardEntry entry)
         {
-            var scope = new OpeningScope(this, this.thisOpeningOn);
-            this.thisOpeningOn = entry;
-            return scope;
+            this.thisOpeningOn.Add(entry);
+            return new OpeningScope(this, entry);
         }
 
-        private sealed class OpeningScope(TabDrafts tab, HardwareBoardEntry? before) : IDisposable
+        private bool IsOpeningOn(HardwareBoardEntry entry) =>
+            this.thisOpeningOn.Exists(opening => TabDrafts.SameBoard(opening, entry));
+
+        private sealed class OpeningScope(TabDrafts tab, HardwareBoardEntry entry) : IDisposable
         {
-            public void Dispose() => tab.thisOpeningOn = before;
+            public void Dispose() => tab.thisOpeningOn.Remove(entry);
         }
 
         private void LetGoOfDraftMadeOnlyToLook(HardwareBoardEntry entry)
         {
             if (this.thisDraftMadeToLook is not { } look || !TabDrafts.SameBoard(look, entry) ||
                 this.IsTableOpenFor(entry) || this.IsComponentOpenFor(entry) || this.IsKiCadOpenFor(entry) ||
-                (this.thisOpeningOn is { } opening && TabDrafts.SameBoard(opening, entry)))
+                this.IsOpeningOn(entry))
             {
                 return;
             }
@@ -1078,6 +1090,9 @@ namespace CRT
 
         private void OpenPickedComponent(ComponentListItem item)
         {
+            // Answers nothing unless it starts or joins an open below.
+            this.thisPickAnswer = Task.CompletedTask;
+
             if (item.BoardLabel.Length == 0)
             {
                 return;
@@ -1103,8 +1118,18 @@ namespace CRT
                                     this.thisOpeningGeneration == this.thisPickGeneration;
             bool shownAlready = !this.thisTableMode && this.IsPaneOnComponent(label) && this.thisPicksOpening == 0;
 
-            if (sameOpenUnderWay || shownAlready)
+            if (sameOpenUnderWay)
             {
+                // Joined: that open is this pick's (its number is the latest, so it is the one kept).
+                this.thisPickAnswer = this.thisPickOpening;
+                return;
+            }
+
+            if (shownAlready)
+            {
+                // Nothing to open - but this pick is the latest: an open asked for before it ("Edit component" on another
+                // component's popup, say), still reading, gives way (code review, 2026-12-07).
+                this.OvertakePicksOpening();
                 return;
             }
 
@@ -1114,7 +1139,7 @@ namespace CRT
             this.thisOpeningGeneration = generation;
             this.thisPicksOpening++;
 
-            this.thisPickOpening = this.RunGuardedAsync(async () =>
+            this.KeepPickOpening(generation, this.RunGuardedAsync(async () =>
             {
                 try
                 {
@@ -1137,7 +1162,7 @@ namespace CRT
                 }
 
                 this.ShowNavSelection();
-            }, "Open component");
+            }, "Open component"));
         }
 
         // The pick the open of thisOpeningComponent was started for.
@@ -1154,14 +1179,50 @@ namespace CRT
 
         private int thisPicksOpening;
 
+        // ###########################################################################################
+        // A component picked by anything but the list - a problem's "Open [U7]", a page picked in the left column, "Edit
+        // component", "Capture new baseline", "Board: Regions"' buttons - a board part or "Add component" opened, or the pick
+        // let go of, is the latest pick too: whatever is still opening for an earlier one gives way to it, as to a newer pick
+        // from the list (code review, 2026-12-07: U8 clicked, then "Open [U7]" pressed while U8's draft was still being read -
+        // and U8's open, ending last, put the pane back on U8). Nothing is opening for it from the list. Handed back: whether
+        // it is still the latest, which its own open asks as it goes - it gives way to any pick made after it in its turn.
+        // ###########################################################################################
+        private Func<bool> OvertakePicksOpening()
+        {
+            int generation = ++this.thisPickGeneration;
+            this.thisPickOpening = Task.CompletedTask;
+
+            return () => generation == this.thisPickGeneration;
+        }
+
         // For a test: what an open from the list waits for first, so a newer pick can be made while it is under way.
         internal Task? HoldOpeningForTests { get; set; }
 
-        // The open the latest pick from the list started, to its end (ShowNavSelection) - a test waits for it rather than for
-        // a moment that looks opened (CI, 2026-12-06: three seconds of polling ran out on a slow runner).
+        // ###########################################################################################
+        // The open the latest pick started, to its end (ShowNavSelection) - one of a component or of several, from the list
+        // or taken over from the other tabs (TakePickFromOtherTabs) - so a test waits for the open rather than for a moment
+        // that looks opened (CI, 2026-12-06: three seconds of polling ran out on a slow runner). A latest pick that opens
+        // nothing leaves a finished task. Kept only while its pick is the latest: a newer pick made inside an open's
+        // synchronous part (none is today) keeps its own, and the older one, handed back after it, does not take its place
+        // (code review, 2026-12-07).
+        // ###########################################################################################
         private Task thisPickOpening = Task.CompletedTask;
 
         internal Task PickOpeningForTests => this.thisPickOpening;
+
+        // What the last call to open a pick started or joined - the same pick's open still under way, for a second click
+        // on the one opening - else a finished task: handed back to a test's pick (PickComponentForTests), whose pick the
+        // list's own handler opens, never an open its pick did not start (code review, 2026-12-07).
+        private Task thisPickAnswer = Task.CompletedTask;
+
+        private void KeepPickOpening(int generation, Task open)
+        {
+            if (generation == this.thisPickGeneration)
+            {
+                this.thisPickOpening = open;
+                this.thisPickAnswer = open;
+            }
+        }
 
         private Task OpenPickedInTheViewPickedAsync(string label, Func<bool> stillWanted)
         {
@@ -1182,14 +1243,16 @@ namespace CRT
             return this.ShowEntryInTableAsync(entry, takeFocus: false);
         }
 
-        // Several picked in the list, as Ctrl+click picks them - for a test.
-        internal void PickComponentsForTests(params string[] labels)
+        // Several picked in the list, as Ctrl+click picks them - for a test, handed the open it started.
+        internal Task PickComponentsForTests(params string[] labels)
         {
             if (this.thisComponentList is not { SelectedItems: { } selected } list)
             {
-                return;
+                return Task.CompletedTask;
             }
 
+            // Nothing, unless the list's handler below starts or joins an open (the key pause's timer, say, does not).
+            this.thisPickAnswer = Task.CompletedTask;
             this.thisFollowingComponentSelection = true;
 
             try
@@ -1207,13 +1270,18 @@ namespace CRT
             }
 
             this.OnComponentsListSelectionChanged(list, new SelectionChangedEventArgs(Avalonia.Controls.Primitives.SelectingItemsControl.SelectionChangedEvent, Array.Empty<object>(), Array.Empty<object>()));
+
+            return this.thisPickAnswer;
         }
 
         // A component picked in the list, as a click on it picks it - for a test, whose tab has no list unless
-        // it hands it one.
-        internal void PickComponentForTests(string label)
+        // it hands it one, handed the open it started (a seam returns what it started - CLAUDE.md).
+        internal Task PickComponentForTests(string label)
         {
             ComponentListItem item = this.thisComponentItems.First(item => string.Equals(item.BoardLabel, label, StringComparison.OrdinalIgnoreCase));
+
+            // Nothing, unless the list's handler below starts or joins an open.
+            this.thisPickAnswer = Task.CompletedTask;
 
             // Already selected, a click changes no selection - and is what opens it again.
             if (this.thisComponentList is { } list && !ReferenceEquals(list.SelectedItem, item))
@@ -1224,6 +1292,8 @@ namespace CRT
             {
                 this.OpenPickedComponent(item);
             }
+
+            return this.thisPickAnswer;
         }
 
         // ---- "My drafts" --------------------------------------------------------------------------
@@ -1283,36 +1353,41 @@ namespace CRT
                 return;
             }
 
-            if (!DraftBoardSource.HasDraft(DraftManager.DraftsRoot, entry.ExcelDataFile))
+            // Its draft is kept until it ends, whatever another action on the board ends with meanwhile (OpeningOn).
+            using (this.OpeningOn(entry))
             {
-                if (this.thisDraftMadeToLook is { } earlier)
+                if (!DraftBoardSource.HasDraft(DraftManager.DraftsRoot, entry.ExcelDataFile))
                 {
-                    this.LetGoOfDraftMadeOnlyToLook(earlier);
-                }
+                    if (this.thisDraftMadeToLook is { } earlier)
+                    {
+                        this.LetGoOfDraftMadeOnlyToLook(earlier);
+                    }
 
-                // Let go of again should what is opened close with nothing in it (LetGoOfDraftMadeOnlyToLook),
-                // and shown as a draft only from its first change - said before it is made, as making it
-                // reads the list again.
-                this.ForgetDraftMadeToLook();
-                this.thisDraftMadeToLook = entry;
-
-                bool made = this.EnsureDraftOverrideForTests is { } ensure
-                    ? await ensure(entry)
-                    : this.thisMainWindow is not null && await this.thisMainWindow.EnsureDraftAsync(entry);
-
-                if (!made)
-                {
+                    // Let go of again should what is opened close with nothing in it (LetGoOfDraftMadeOnlyToLook),
+                    // and shown as a draft only from its first change - said before it is made, as making it
+                    // reads the list again.
                     this.ForgetDraftMadeToLook();
-                    return;
+                    this.thisDraftMadeToLook = entry;
+
+                    bool made = this.EnsureDraftOverrideForTests is { } ensure
+                        ? await ensure(entry)
+                        : this.thisMainWindow is not null && await this.thisMainWindow.EnsureDraftAsync(entry);
+
+                    if (!made)
+                    {
+                        this.ForgetDraftMadeToLook();
+                        return;
+                    }
+
+                    await this.WatchDraftForFirstChangeAsync(entry.ExcelDataFile);
+                    this.RefreshDrafts();
                 }
 
-                await this.WatchDraftForFirstChangeAsync(entry.ExcelDataFile);
-                this.RefreshDrafts();
+                await action(entry);
             }
 
-            await action(entry);
-
-            // Asks nothing of a draft that was there before, or while what the action opened is open.
+            // Asks nothing of a draft that was there before, or while what the action opened is open - or another
+            // action on the board is still under way: the last to end asks.
             this.LetGoOfDraftMadeOnlyToLook(entry);
         }
 

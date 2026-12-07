@@ -251,29 +251,51 @@ namespace CRT
         // (OnCurrentDraftAsync), the table closed first when it is open (what it holds saved).
         // ###########################################################################################
         // `stillWanted`: asked as the pane is about to show it - a pick made since has overtaken it (TabDrafts.Workspace.cs).
-        internal Task OpenComponentAsync(string label, Func<bool>? stillWanted = null) =>
-            this.OnCurrentDraftAsync(entry => this.OpenPaneAsync(
+        // Without it the open is no pick from the list: it overtakes one still opening, is overtaken in its turn by any made
+        // after it (OvertakePicksOpening), and becomes the pick (thisPickedComponent) as the pane shows it - only then (code
+        // review, 2026-12-07: "Edit component" that opened nothing - no draft made, a picture's name held - still moved the
+        // list's selection to it, and let go of the several picked).
+        internal Task OpenComponentAsync(string label, Func<bool>? stillWanted = null)
+        {
+            bool picks = stillWanted is null;
+            stillWanted ??= this.OvertakePicksOpening();
+
+            return this.OnCurrentDraftAsync(entry => this.OpenPaneAsync(
                 entry,
                 (session, published, publishedBoardFile) =>
                 {
-                    if (stillWanted?.Invoke() != false)
+                    if (picks)
                     {
-                        this.ComponentPane.Show(session, label, this.thisCurrentRegion, published, publishedBoardFile);
+                        this.thisPickedComponent = label;
+                        this.thisPickedSeveral = [];
                     }
+
+                    this.ComponentPane.Show(session, label, this.thisCurrentRegion, published, publishedBoardFile);
                 },
-                componentAskedFor: label));
+                componentAskedFor: label,
+                stillWanted));
+        }
 
         // Several components, edited as one in the pane (ComponentPane.Several.cs; owner request, 2026-11-08).
-        internal Task OpenSeveralAsync(IReadOnlyList<string> labels, Func<bool>? stillWanted = null) =>
-            this.OnCurrentDraftAsync(entry => this.OpenPaneAsync(
+        internal Task OpenSeveralAsync(IReadOnlyList<string> labels, Func<bool>? stillWanted = null)
+        {
+            bool picks = stillWanted is null;
+            stillWanted ??= this.OvertakePicksOpening();
+
+            return this.OnCurrentDraftAsync(entry => this.OpenPaneAsync(
                 entry,
                 (session, published, publishedBoardFile) =>
                 {
-                    if (stillWanted?.Invoke() != false)
+                    if (picks)
                     {
-                        this.ComponentPane.ShowSeveral(session, labels, this.thisCurrentRegion, published, publishedBoardFile);
+                        this.thisPickedComponent = labels[0];
+                        this.thisPickedSeveral = labels.ToList();
                     }
-                }));
+
+                    this.ComponentPane.ShowSeveral(session, labels, this.thisCurrentRegion, published, publishedBoardFile);
+                },
+                stillWanted: stillWanted));
+        }
 
         // ###########################################################################################
         // "Edit component" on a popup: the component on its "Basics" page, whichever page the pane was on (owner request,
@@ -304,20 +326,30 @@ namespace CRT
 
         // ###########################################################################################
         // "Add component" (slice 3c): the pane's form for a new one - named there and added to the draft
-        // as one step - on the board shown, its draft made first when it has none.
+        // as one step - on the board shown, its draft made first when it has none. A component still opening gives way to it
+        // (OvertakePicksOpening - code review, 2026-12-07: its open ending last replaced the form and what was typed in it).
         // ###########################################################################################
-        internal Task AddComponentAsync() =>
-            this.OnCurrentDraftAsync(entry => this.OpenPaneAsync(
+        internal Task AddComponentAsync()
+        {
+            Func<bool> stillWanted = this.OvertakePicksOpening();
+
+            return this.OnCurrentDraftAsync(entry => this.OpenPaneAsync(
                 entry,
-                (session, published, publishedBoardFile) => this.ComponentPane.ShowNew(session, this.thisCurrentRegion, published, publishedBoardFile)));
+                (session, published, publishedBoardFile) => this.ComponentPane.ShowNew(session, this.thisCurrentRegion, published, publishedBoardFile),
+                stillWanted: stillWanted));
+        }
 
         // ###########################################################################################
         // One of the board's own lists in the pane (slice 4a) - its files and links, credits or
         // important signals - on the board shown, its draft made first when it has none. For the
-        // signals, the board's KiCad nets are read off the UI thread and handed over once read.
+        // signals, the board's KiCad nets are read off the UI thread and handed over once read. A
+        // component still opening gives way to it, as to "Add component".
         // ###########################################################################################
-        internal Task OpenBoardPartAsync(PaneBoardPart part) =>
-            this.OnCurrentDraftAsync(entry => this.OpenPaneAsync(
+        internal Task OpenBoardPartAsync(PaneBoardPart part)
+        {
+            Func<bool> stillWanted = this.OvertakePicksOpening();
+
+            return this.OnCurrentDraftAsync(entry => this.OpenPaneAsync(
                 entry,
                 (session, published, publishedBoardFile) =>
                 {
@@ -334,7 +366,9 @@ namespace CRT
                     {
                         this.OfferNewBoardCredits(entry, session);
                     }
-                }));
+                },
+                stillWanted: stillWanted));
+        }
 
         // For tests, in place of reading a board's KiCad nets.
         internal Func<HardwareBoardEntry, Task<KiCadNetChoices>>? NetChoicesOverrideForTests { get; set; }
@@ -465,17 +499,25 @@ namespace CRT
         // that board's file - the table closed first when it is open (what it holds saved).
         // ###########################################################################################
         // `componentAskedFor`: the one component it opens on - the pane on it already, nothing it shows is replaced.
-        private async Task OpenPaneAsync(HardwareBoardEntry entry, Action<DraftSession, BoardData?, string> show, string? componentAskedFor = null)
+        // `stillWanted`: whether what it opens is still the latest asked for (OvertakePicksOpening) - asked before anything
+        // closes and once the draft is read, and when not, it changes nothing at all (code review, 2026-12-07: an open
+        // overtaken while it read the draft still marked the pane open on that draft, with nothing shown in it).
+        private async Task OpenPaneAsync(HardwareBoardEntry entry, Action<DraftSession, BoardData?, string> show, string? componentAskedFor = null, Func<bool>? stillWanted = null)
         {
             // What closes on the way hands the draft over - never lets it go (OpeningOn).
             using (this.OpeningOn(entry))
             {
-                await this.OpenPaneOnDraftAsync(entry, show, componentAskedFor);
+                await this.OpenPaneOnDraftAsync(entry, show, componentAskedFor, stillWanted ?? (() => true));
             }
         }
 
-        private async Task OpenPaneOnDraftAsync(HardwareBoardEntry entry, Action<DraftSession, BoardData?, string> show, string? componentAskedFor)
+        private async Task OpenPaneOnDraftAsync(HardwareBoardEntry entry, Action<DraftSession, BoardData?, string> show, string? componentAskedFor, Func<bool> stillWanted)
         {
+            if (!stillWanted())
+            {
+                return;
+            }
+
             // A picture's name the Pictures part cannot take keeps it open, the reason under its
             // heading - another part or component in its place threw the name away (code review,
             // 2026-10-28) - and so do captures "Capture from oscilloscope pin-by-pin" holds not yet
@@ -507,6 +549,12 @@ namespace CRT
             if (session is null)
             {
                 Logger.Warning($"Could not open the component pane on the draft of [{entry.ExcelDataFile}] - its board file could not be read");
+                return;
+            }
+
+            // Overtaken while the draft was read: what was asked for since is what shows.
+            if (!stillWanted())
+            {
                 return;
             }
 

@@ -400,12 +400,7 @@ public sealed class TabDraftsProblemsTests : IDisposable
 
             // Open: that component, on this very page.
             tab.EntryProblemRowsForTests[1].OpenCommand.Execute(null);
-
-            for (int attempt = 0; attempt < 200 && !tab.IsComponentOpen; attempt++)
-            {
-                Dispatcher.UIThread.RunJobs();
-                await Task.Delay(10);
-            }
+            await UiTest.EndedAsync(tab.ProblemOpeningForTests, "\"Open [U9]\"");
 
             Assert.True(tab.IsComponentOpen);
             Assert.Equal("U9", tab.ComponentPaneForTests.Label);
@@ -805,12 +800,7 @@ public sealed class TabDraftsProblemsTests : IDisposable
 
             // The way to the component is that component, on the page it is on.
             components.Rows[1].Children.OfType<Button>().Single().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-
-            for (int attempt = 0; attempt < 200 && !tab.IsComponentOpen; attempt++)
-            {
-                Dispatcher.UIThread.RunJobs();
-                await Task.Delay(10);
-            }
+            await UiTest.EndedAsync(tab.ProblemOpeningForTests, "\"Open [U9]\" on \"Board status\"");
 
             Assert.True(tab.IsComponentOpen, "The way to the component should open it");
             Assert.Equal("U9", tab.ComponentPaneForTests.Label);
@@ -1077,9 +1067,8 @@ public sealed class TabDraftsProblemsTests : IDisposable
             Dispatcher.UIThread.RunJobs();
 
             box.IsChecked = true;
-            tab.PickComponentForTests("U400");
-            await tab.PickOpeningForTests;
-            Assert.True(tab.IsComponentOpen);
+            await UiTest.EndedAsync(tab.PickComponentForTests("U400"), "The open of U400 picked");
+            Assert.True(tab.IsComponentOpen, "U400 picked should be open in the pane");
 
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(["U400"], Listed(tab));
@@ -1150,9 +1139,8 @@ public sealed class TabDraftsProblemsTests : IDisposable
             (ListBox list, CheckBox box) = ListAndBoxFor(tab);
 
             box.IsChecked = true;
-            tab.PickComponentForTests("U8");
-            await tab.PickOpeningForTests;
-            Assert.True(tab.IsComponentOpen);
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
+            Assert.True(tab.IsComponentOpen, "U8 picked should be open in the pane");
 
             await SaveAndReadAsync(tab, content => WithLinks(content, Good("U8"), Bad("U9")));
 
@@ -1160,13 +1148,11 @@ public sealed class TabDraftsProblemsTests : IDisposable
             Assert.Equal(["U8", "U9"], Listed(tab));
             Assert.Equal("U8", (list.SelectedItem as ComponentListItem)?.BoardLabel);
 
-            tab.PickComponentForTests("U9");
-
             // *** UNTIL THE OPEN HAS ENDED, NOT ONLY THE PANE SHOWING U9 (CI on Linux, 2026-11-28). *** The pane shows the pick
             // partway through the open; the list narrowed meanwhile, and the open's last step (ShowNavSelection) puts the
             // selection back on the row picked - read in between, on a slow runner, the selection was null. Waited for by
             // three seconds of looking until 2026-12-06, which a slow runner ran past (CI): the open itself is waited for.
-            await tab.PickOpeningForTests;
+            await UiTest.EndedAsync(tab.PickComponentForTests("U9"), "The open of U9 picked");
             Dispatcher.UIThread.RunJobs();
 
             Assert.Equal("U9", tab.ComponentPaneForTests.Label);
@@ -1212,16 +1198,12 @@ public sealed class TabDraftsProblemsTests : IDisposable
 
     // ---- "Open" ------------------------------------------------------------------
 
-    // Waits for what "Open" does, which runs under the tab's own guard.
-    private static async Task UntilAsync(Func<bool> done)
+    // Waits for what "Open" does, which runs under the tab's own guard: that open, to its end - never a moment that looks
+    // opened, which a slow runner can take longer than any polling waits (code review, 2026-12-07).
+    private static async Task OpenedAsync(TabDrafts tab)
     {
-        for (int attempt = 0; attempt < 200 && !done(); attempt++)
-        {
-            Dispatcher.UIThread.RunJobs();
-            await Task.Delay(10);
-        }
-
-        Assert.True(done(), "What was opened never came");
+        await UiTest.EndedAsync(tab.ProblemOpeningForTests, "What \"Open\" opened");
+        Dispatcher.UIThread.RunJobs();
     }
 
     // A chip with a row per region, and a baseline of the NTSC one off its case.
@@ -1262,8 +1244,9 @@ public sealed class TabDraftsProblemsTests : IDisposable
 
             row.OpenCommand.Execute(null);
 
-            await UntilAsync(() => tab.IsComponentOpen && tab.ComponentPaneForTests.BaselinesForTests.Count > 0);
+            await OpenedAsync(tab);
 
+            Assert.True(tab.IsComponentOpen);
             Assert.Equal("U7", tab.ComponentPaneForTests.Label);
             Assert.Equal(ComponentPage.Baselines, tab.ComponentPaneForTests.Page);
             Assert.Equal("99", Assert.Single(tab.ComponentPaneForTests.BaselinesForTests).Pin);
@@ -1292,8 +1275,9 @@ public sealed class TabDraftsProblemsTests : IDisposable
 
             row.OpenCommand.Execute(null);
 
-            await UntilAsync(() => tab.ComponentPaneForTests.BaselinesForTests.Count > 0);
+            await OpenedAsync(tab);
 
+            Assert.NotEmpty(tab.ComponentPaneForTests.BaselinesForTests);
             Assert.False(tab.EntryProblemRowsForTests.Single(item => item.Message.Contains("pin 99", StringComparison.Ordinal)).CanOpen);
         });
     }
@@ -1332,8 +1316,9 @@ public sealed class TabDraftsProblemsTests : IDisposable
 
             tab.EntryProblemRowsForTests[0].OpenCommand.Execute(null);
 
-            await UntilAsync(() => tab.IsComponentOpen);
+            await OpenedAsync(tab);
 
+            Assert.True(tab.IsComponentOpen);
             Assert.Equal(ComponentPage.Baselines, tab.ComponentPaneForTests.Page);
         });
     }
