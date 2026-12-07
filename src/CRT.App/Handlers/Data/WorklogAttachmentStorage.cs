@@ -12,8 +12,8 @@ namespace Handlers.DataHandling
     // user picks or drops a file, kept out of WorklogEntryEditorWindow so they can be tested
     // without a window, a file dialog or a drop event.
     //
-    // Only the naming and vetting lives here; the actual byte copy is CopyAttachmentIntoFolder,
-    // which is the single method in this class that touches the disk.
+    // Mostly naming and vetting; the disk is touched only by CopyAttachmentIntoFolder, the swap of an
+    // attachment's file (TryReplaceAttachmentFile) and the deletes of an attachment's own file.
     // ###########################################################################################
     public static class WorklogAttachmentStorage
     {
@@ -562,46 +562,6 @@ namespace Handlers.DataHandling
             catch (Exception ex)
             {
                 Logger.Warning($"Failed to copy worklog attachment [{storedFileName}]: {ex.Message}");
-                return false;
-            }
-        }
-
-        // ###########################################################################################
-        // Deletes the file an attachment was sourced FROM, once its bytes have safely landed in the
-        // entry's attachments folder - turning what CopyAttachmentIntoFolder did into a MOVE.
-        //
-        // Deliberately a separate step rather than File.Move inside the copy. The attach sequence
-        // can still fail after the bytes land (WorklogAttachmentWriter rolls the copy back out when
-        // the metadata persist fails), and a move would already have destroyed the original by
-        // then - so a full disk would cost the user the file itself rather than just the filing.
-        // Copy first, delete only once nothing can still be rolled back.
-        //
-        // Reports whether the source is gone. An ALREADY-missing file counts as success: the goal
-        // is that it is no longer there, and a source removed by hand between the copy and this
-        // call has met it. A genuine failure (the file still open elsewhere, a read-only folder) is
-        // logged and reported false but is NOT an error the user needs to act on - the attachment
-        // itself is safely filed, and what is left behind is a duplicate, not a loss.
-        // ###########################################################################################
-        public static bool DeleteSourceFileAfterAttach(string? sourcePath)
-        {
-            if (string.IsNullOrWhiteSpace(sourcePath))
-            {
-                return false;
-            }
-
-            try
-            {
-                if (!File.Exists(sourcePath))
-                {
-                    return true;
-                }
-
-                File.Delete(sourcePath);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning($"Attached worklog file [{sourcePath}] could not be removed from its original folder: {ex.Message} - the copy in the worklog is unaffected");
                 return false;
             }
         }

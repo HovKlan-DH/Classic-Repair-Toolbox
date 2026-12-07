@@ -296,6 +296,36 @@ public sealed class BoardDataChecksTests
         Assert.Equal(BoardProblemLevel.Warning, problem.Level);
     }
 
+    // ###########################################################################################
+    // *** EVERY T/DIV AND V/DIV THE PANE OFFERS IS ONE CRT KNOWS (code review, 2026-12-07). *** The pane's lists
+    // (ComponentVocabulary) start at "1ns" and "1mV", the check's at "2nS" and "5mV", so a setting picked from CRT's own
+    // list was warned of as "not a setting CRT knows". The check knows the pane's lists, and the longer settings it
+    // always knew ("20S" to "1000S", "20V" to "100V") still pass.
+    // ###########################################################################################
+    [Fact]
+    public void Every_setting_the_pane_offers_is_one_CRT_knows()
+    {
+        string[] longer = ["20S", "1000S", "20V", "100V"];
+        IEnumerable<(string TimeDiv, string VoltsDiv)> settings =
+        [
+            .. ComponentVocabulary.TimeDivisions.Select(time => (time, "")),
+            .. ComponentVocabulary.VoltDivisions.Select(volts => ("", volts)),
+            .. longer.Select(value => value.EndsWith('S') ? (value, "") : ("", value)),
+        ];
+
+        foreach ((string timeDiv, string voltsDiv) in settings)
+        {
+            IReadOnlyList<BoardDataProblem> problems = Everything(
+                Rows(
+                    components: [Component("U1")],
+                    images: [Image("U1", timeDiv: timeDiv, voltsDiv: voltsDiv)],
+                    highlights: [Highlight("Main", "U1")]),
+                $"{Board}/U1.png");
+
+            Assert.True(problems.Count == 0, $"[{timeDiv}{voltsDiv}]: {string.Join(" ", problems.Select(problem => problem.Message))}");
+        }
+    }
+
     [Fact]
     public void Files_and_links_for_a_component_that_is_not_there_are_warnings()
     {
@@ -936,6 +966,60 @@ public sealed class BoardDataChecksTests
         Assert.Null(BoardDataChecks.PackageRefusing(twins, "U1", "", "30"));
         Assert.Equal("DIP-40", BoardDataChecks.PackageRefusing(twins, "u1", "", "41"));
         Assert.Null(BoardDataChecks.PackageRefusing(twins, "U99", "", "41"));
+    }
+
+    // ###########################################################################################
+    // *** THE PINS ARE CHECKED AGAINST THEIR CASES AS FAST AS THE BOARD IS LONG (code review, 2026-12-07, Security: an
+    // anonymous submission is checked so before anything else). *** Each pin looked through every row of its component,
+    // and with every case refusing it nothing stopped early: 5,000 rows of one label and 5,000 pins took tens of seconds,
+    // 100,000 of each hours. Every pin is still refused, by the first row's case.
+    // ###########################################################################################
+    [Fact]
+    public void Many_pins_of_a_component_with_many_rows_are_checked_in_no_time()
+    {
+        BoardCheckRows rows = Rows(components: [.. Enumerable.Range(0, 5_000).Select(index => new ComponentEntry { BoardLabel = "U1", Category = "IC", Package = index % 2 == 0 ? "DIP-8" : "DIP-14" })]) with
+        {
+            ComponentPins = [.. Enumerable.Range(0, 5_000).Select(index => new ComponentPinEntry { BoardLabel = "U1", Pin = (15 + index).ToString(System.Globalization.CultureInfo.InvariantCulture) })],
+        };
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        IReadOnlyList<BoardDataProblem> problems = BoardDataChecks.Check(rows, null, BoardCheckScope.Submission);
+
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.Elapsed.TotalSeconds:0.0} s");
+        Assert.Equal(5_000, problems.Count(problem => problem.Code == "pin.outside_package" && problem.Message.Contains("DIP-8", StringComparison.Ordinal)));
+    }
+
+    // The cases a pin is judged by - its own region's and those of no region, the first row's case named - whichever rows
+    // decide it: a wider case, an oscillator's can, a case CRT cannot count.
+    [Theory]
+    [InlineData("DIP-8|NTSC:DIP-40|PAL:DIP-14", "PAL", "12", null)]
+    [InlineData("DIP-8|NTSC:DIP-40|PAL:DIP-14", "PAL", "20", "DIP-8")]
+    [InlineData("DIP-8|NTSC:DIP-40|PAL:DIP-14", "NTSC", "20", null)]
+    [InlineData("DIP-8|NTSC:DIP-40|PAL:DIP-14", "", "39", null)]
+    [InlineData("DIP-8|NTSC:DIP-40|PAL:DIP-14", "japan", "9", "DIP-8")]
+    [InlineData("PAL:DIP-14|Oscillator DIP-8|DIP-4", "pal", "5", null)]
+    [InlineData("PAL:DIP-14|Oscillator DIP-8|DIP-4", "pal", "6", null)]
+    [InlineData("PAL:DIP-14|Oscillator DIP-8|DIP-4", "NTSC", "6", "Oscillator DIP-8")]
+    [InlineData("PAL:DIP-14|Oscillator DIP-8|DIP-4", "NTSC", "8", null)]
+    [InlineData("PAL:DIP-14|Oscillator DIP-8|DIP-4", "", "15", "DIP-14")]
+    [InlineData("DIP-4|Other|DIP-8", "", "99", null)]
+    [InlineData("NTSC:Other|DIP-8", "PAL", "99", "DIP-8")]
+    [InlineData("DIP-4|DIP-8", "", "0", "DIP-4")]
+    public void A_pin_is_refused_only_when_every_case_it_stands_on_refuses_it(string cases, string region, string pin, string? refusing)
+    {
+        ComponentEntry[] components =
+        [
+            .. cases.Split('|').Select(entry => entry.Split(':') is [string own, string package]
+                ? new ComponentEntry { BoardLabel = "U1", Category = "IC", Region = own, Package = package }
+                : new ComponentEntry { BoardLabel = "U1", Category = "IC", Package = entry }),
+        ];
+
+        Assert.Equal(refusing, BoardDataChecks.PackageRefusing(components, "U1", region, pin));
+
+        BoardCheckRows rows = Rows(components: components) with { ComponentPins = [new ComponentPinEntry { BoardLabel = "u1 ", Region = region, Pin = pin }] };
+        BoardDataProblem? error = BoardDataChecks.Check(rows, null, BoardCheckScope.Submission).SingleOrDefault(problem => problem.Code == "pin.outside_package");
+
+        Assert.Equal(refusing is not null, error is not null);
     }
 
     // ###########################################################################################

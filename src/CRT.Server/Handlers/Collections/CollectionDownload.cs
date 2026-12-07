@@ -38,13 +38,51 @@ namespace CRT.Server.Handlers.Collections
         // A collection of a few dozen captures is sent from memory; a larger one goes through a file.
         public const int InMemoryAtMost = 4 * 1024 * 1024;
 
-        public static async Task WriteAsync(Stream target, IReadOnlyList<Entry> entries, Func<string, Stream?> open, CancellationToken cancellationToken)
+        // Where a buffer past InMemoryAtMost goes - the service's own /tmp (PrivateTmp) - and where the route asks for room.
+        public static string TemporaryFolder => Path.GetTempPath();
+
+        // ###########################################################################################
+        // *** THE MOST A ZIP OF THESE ENTRIES TAKES (code review, 2026-12-07 - Security). *** What the route holds against the
+        // disk's reserve while it writes (ReservedDiskGate), and the limit its buffer is held to - so a download cannot write
+        // past what it reserved. The pictures' own sizes (`sizeOf`, null for one gone - left out), stored as they are, and for
+        // each entry its name twice (the local header and the central directory) with every header around it - ZIP64's too -
+        // well inside 256 bytes; then the archive's end records, inside 1 KB.
+        // ###########################################################################################
+        public static long BytesToReserve(IReadOnlyList<Entry> entries, Func<string, long?> sizeOf)
+        {
+            ArgumentNullException.ThrowIfNull(entries);
+            ArgumentNullException.ThrowIfNull(sizeOf);
+
+            long bytes = CollectionDownload.ArchiveOverheadBytes;
+
+            foreach (Entry entry in entries)
+            {
+                bytes += Math.Max(0, sizeOf(entry.Sha256) ?? 0) +
+                    (2L * System.Text.Encoding.UTF8.GetByteCount(entry.Name)) +
+                    CollectionDownload.EntryOverheadBytes;
+            }
+
+            return bytes;
+        }
+
+        private const long EntryOverheadBytes = 256;
+
+        private const long ArchiveOverheadBytes = 1024;
+
+        // `mostBytes`: the most the buffer takes - past it the write throws an IOException, rather than writing more than the
+        // route reserved (BytesToReserve). Null for no limit.
+        public static async Task WriteAsync(Stream target, IReadOnlyList<Entry> entries, Func<string, Stream?> open, CancellationToken cancellationToken, long? mostBytes = null)
         {
             ArgumentNullException.ThrowIfNull(target);
             ArgumentNullException.ThrowIfNull(entries);
             ArgumentNullException.ThrowIfNull(open);
 
-            await using var buffer = new Microsoft.AspNetCore.WebUtilities.FileBufferingWriteStream(CollectionDownload.InMemoryAtMost);
+            // The buffer takes a limit only above what it holds in memory - a smaller one is held in memory alone, limited still.
+            long? limit = mostBytes is long most ? Math.Max(1, most) : null;
+            int inMemory = limit is long bound ? (int)Math.Min(CollectionDownload.InMemoryAtMost, bound - 1) : CollectionDownload.InMemoryAtMost;
+
+            await using var buffer = new Microsoft.AspNetCore.WebUtilities.FileBufferingWriteStream(
+                inMemory, limit, () => CollectionDownload.TemporaryFolder);
 
             using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
             {

@@ -48,6 +48,9 @@ namespace CRT
         private DeepMemoryRun thisDeepRun = new();
         private IScopeClient? thisDeepRunClient;
 
+        // What the run's first capture went by - its end puts the oscilloscope back by it, whatever the model says by then.
+        private (DeepMemoryProfile Profile, ScopeCommands Commands)? thisDeepRunWith;
+
         // Stands in for the sounds - a test hears nothing.
         internal Action<CaptureBeep>? BeepOverrideForTests { get; set; }
 
@@ -173,6 +176,8 @@ namespace CRT
         private (string Edge, PulseTrigger? Pulse, double? Level)? thisTriggerWanted;
         private Task thisTriggerSetting = Task.CompletedTask;
 
+        internal Task TriggerSettingForTests => this.thisTriggerSetting;
+
         private async Task SetTriggerAsync()
         {
             while (this.thisTriggerWanted is { } wanted)
@@ -183,7 +188,22 @@ namespace CRT
                     async client =>
                     {
                         using var within = new CancellationTokenSource(LiveAnswerWithin);
-                        await new VirtualScopeReader(client, this.Commands()).SetTriggerAsync(wanted.Edge, wanted.Pulse, wanted.Level, within.Token);
+                        if (await new VirtualScopeReader(client, this.Commands()).SetTriggerAsync(wanted.Edge, wanted.Pulse, wanted.Level, within.Token))
+                        {
+                            // ### What the keys step the edge's level from (code review, 2026-12-07; TabOscilloscope.Keyboard.cs): an edge's
+                            // level as sent with it, and with a pulse - whose level is its own - read from the oscilloscope at the next step.
+                            // Left as it was, a pulse's level moved and "Rising" picked with it, the next Up stepped from the old level and
+                            // the trigger jumped back. On the session, as the steps set it.
+                            if (wanted.Pulse is not null)
+                            {
+                                this.thisLastTriggerLevelVolts = null;
+                            }
+                            else if (wanted.Level is double volts)
+                            {
+                                this.thisLastTriggerLevelVolts = volts;
+                            }
+                        }
+
                         return string.Empty;
                     },
                     _ => { },
@@ -234,6 +254,11 @@ namespace CRT
             bool hasSlipped = false;
             var read = new TaskCompletionSource<DeepTrace>(TaskCreationOptions.RunContinuationsAsynchronously);
 
+            // ### Called off by the caller, or by CRT going (code review, 2026-12-07; PutBackDeepRunAsync) - let go of once the capture
+            // is over, which may be after this returns: a capture of a round is handed on as soon as it is read.
+            var calledOff = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, this.thisLeaving.Token);
+            CancellationToken calledOffToken = calledOff.Token;
+
             await Dispatcher.UIThread.InvokeAsync(() => this.SetOscilloscopeButtonsEnabled(false), DispatcherPriority.Background);
 
             Task<DeepTrace?> capturing = CaptureAsync();
@@ -248,14 +273,14 @@ namespace CRT
             // Session gone, with no more said of it.
             return new DeepCaptureResult(
                 trace,
-                trace is null && !hasSlipped && !cancellationToken.IsCancellationRequested ? problem ?? VirtualScopeWording.DeepNoSession : null,
+                trace is null && !hasSlipped && !calledOffToken.IsCancellationRequested ? problem ?? VirtualScopeWording.DeepNoSession : null,
                 hasSlipped);
 
             async Task<DeepTrace?> CaptureAsync()
             {
                 try
                 {
-                    return await this.UseSessionAsync(
+                    Task<DeepTrace?> onSession = this.UseSessionAsync(
                     async client =>
                     {
                         VirtualScopeReader reader = await this.LiveReaderAsync(client);
@@ -279,7 +304,7 @@ namespace CRT
 
                         progress(new DeepCaptureProgress(DeepCaptureStage.Waiting));
 
-                        if (await TabOscilloscope.NeverTriggersAsync(reader, cancellationToken) &&
+                        if (await TabOscilloscope.NeverTriggersAsync(reader, calledOffToken) &&
                             await TabOscilloscope.SteadyScreenAsync(reader, profile) is { } screen)
                         {
                             if (inRun?.IsGood(screen) == false)
@@ -301,16 +326,17 @@ namespace CRT
 
                         if (inRun is null)
                         {
-                            captured = await deep.CaptureAsync(profile.PinDepth, null, settings, channel, progress, cancellationToken);
+                            captured = await deep.CaptureAsync(profile.PinDepth, null, settings, channel, progress, calledOffToken);
                         }
                         else
                         {
                             // A session opened anew in the middle of it: what it found at first stays what is put back.
                             this.thisDeepRun.IsOnNewSession |= this.thisDeepRunClient is not null && !ReferenceEquals(this.thisDeepRunClient, client);
                             this.thisDeepRunClient = client;
+                            this.thisDeepRunWith ??= (profile, commands);
 
                             captured = await deep.CaptureInRunAsync(
-                                this.thisDeepRun, profile.PinDepth, settings, channel, inRun.IsGood, trace => read.TrySetResult(trace), progress, cancellationToken);
+                                this.thisDeepRun, profile.PinDepth, settings, channel, inRun.IsGood, trace => read.TrySetResult(trace), progress, calledOffToken);
                             hasSlipped = captured is null;
                         }
 
@@ -320,10 +346,15 @@ namespace CRT
                         return captured;
                     },
                     reason => problem = reason,
-                    cancellationToken);
+                    calledOffToken);
+
+                    // What holds the oscilloscope, which CRT going waits for (HoldsDeepRun) - noted on the UI thread, before any await here.
+                    this.thisDeepCapturing = this.thisDeepCapturing.IsCompleted ? onSession : Task.WhenAll(this.thisDeepCapturing, onSession);
+                    return await onSession;
                 }
                 finally
                 {
+                    calledOff.Dispose();
                     await Dispatcher.UIThread.InvokeAsync(() => this.SetOscilloscopeButtonsEnabled(true), DispatcherPriority.Background);
                 }
             }
@@ -332,6 +363,10 @@ namespace CRT
         // ###########################################################################################
         // Going round the pins over: the oscilloscope put back as the first capture found it (DeepMemoryReader.EndRunAsync) - the task kept,
         // so that CRT going waits for it (PutBackDeepRunAsync).
+        //
+        // *** BY THE PROFILE AND COMMANDS THE RUN CAPTURED WITH (code review, 2026-12-07). *** It asked whether a deep capture is still
+        // offered, and put nothing back when not: a value of the model changed in "Edit my model" during the run - so that "Test deep
+        // capture" no longer counts - left the oscilloscope at the run's depth, and the run forgotten.
         // ###########################################################################################
         Task IBaselineScope.EndDeepRunAsync()
         {
@@ -344,9 +379,9 @@ namespace CRT
             await this.UseSessionAsync(
                 async client =>
                 {
-                    if (this.thisDeepRunClient is not null && this.DeepCaptureOffered() is { } profile)
+                    if (this.thisDeepRunClient is not null && this.thisDeepRunWith is { } with)
                     {
-                        await new DeepMemoryReader(client, profile, this.Commands(), said: this.SayPutBack).EndRunAsync(this.thisDeepRun);
+                        await new DeepMemoryReader(client, with.Profile, with.Commands, said: this.SayPutBack).EndRunAsync(this.thisDeepRun);
                     }
 
                     this.ForgetDeepRun();
@@ -362,23 +397,51 @@ namespace CRT
         // How long CRT going waits for it - some three times the DS2202A's longest measured.
         private static readonly TimeSpan PutBackOnLeavingWithin = TimeSpan.FromSeconds(15);
 
-        // Whether a round of deep captures holds the oscilloscope otherwise than it was found, or is putting it back.
-        internal bool HoldsDeepRun => this.thisDeepRun.Found is not null || !this.thisDeepRunEnding.IsCompleted;
+        // ###########################################################################################
+        // ### A SINGLE DEEP CAPTURE AND "TEST DEEP CAPTURE" TOO (code review, 2026-12-07). Each sets the memory depth and stops the
+        // oscilloscope, and puts it back only in its own finally - and this knew only a round: quitting or an update's restart in the
+        // middle of one's eight seconds waited for nothing, and the DS2202A was left deep and stopped. The captures under way, and
+        // what calls them and the test off as CRT goes (thisDeepTestRun is the test's).
+        // ###########################################################################################
+        private Task thisDeepCapturing = Task.CompletedTask;
+        private CancellationTokenSource thisLeaving = new();
+
+        // Whether a round of deep captures holds the oscilloscope otherwise than it was found, or is putting it back - or a single
+        // deep capture or "Test deep capture" is under way.
+        internal bool HoldsDeepRun =>
+            this.thisDeepRun.Found is not null ||
+            !this.thisDeepRunEnding.IsCompleted ||
+            !this.thisDeepCapturing.IsCompleted ||
+            !this.thisDeepTestRun.IsCompleted;
 
         // ###########################################################################################
         // *** BEFORE CRT GOES - QUITTING, OR AN UPDATE'S RESTART - A ROUND OF DEEP CAPTURES PUTS THE OSCILLOSCOPE BACK (2026-12-06). ***
         // Its put-back was started as the capture window closed and nothing waited for it: CRT's process ended first, and the owner's
         // DS2202A was left at a memory depth of 1.4M, its screen ghosting. Its round ended if it still holds one, then waited for - at
         // most PutBackOnLeavingWithin, so an oscilloscope gone keeps nobody waiting for long.
+        //
+        // ### A single deep capture and "Test deep capture" under way are called off and waited for with it (code review, 2026-12-07):
+        // each stops at its next exchange, its finally putting the oscilloscope back. What comes after - CRT staying, as after an
+        // update's restart that failed - is called off by nothing.
         // ###########################################################################################
         internal async Task PutBackDeepRunAsync()
         {
+            CancellationTokenSource leaving = this.thisLeaving;
+            this.thisLeaving = new CancellationTokenSource();
+
+            using (leaving)
+            {
+                await leaving.CancelAsync();
+            }
+
             if (this.thisDeepRun.Found is not null && this.thisDeepRunEnding.IsCompleted)
             {
                 this.thisDeepRunEnding = this.EndDeepRunAsync();
             }
 
-            await Task.WhenAny(this.thisDeepRunEnding, Task.Delay(PutBackOnLeavingWithin));
+            await Task.WhenAny(
+                Task.WhenAll(this.thisDeepRunEnding, this.thisDeepCapturing, this.thisDeepTestRun),
+                Task.Delay(PutBackOnLeavingWithin));
         }
 
         // What a deep capture found the oscilloscope as, and whether it went back so - in the output, as every exchange is.
@@ -388,6 +451,7 @@ namespace CRT
         private void ForgetDeepRun()
         {
             this.thisDeepRunClient = null;
+            this.thisDeepRunWith = null;
             this.thisDeepRun = new DeepMemoryRun();
         }
 

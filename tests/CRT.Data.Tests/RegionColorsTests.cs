@@ -126,6 +126,26 @@ public sealed class RegionColorsTests
         Assert.Empty(BoardRegions.WithRegions(deleted, false).RegionColors);
     }
 
+    // ###########################################################################################
+    // *** A SUBMISSION'S REGION COLORS ARE CHECKED AS FAST AS THERE ARE MANY (code review, 2026-12-07, Security: an anonymous
+    // submission is checked so before anything else). *** Each row looked through every region said - and a submission
+    // saying no regions says those of its color rows - so 100,000 rows took most of a minute. Each still answers as before:
+    // here every one the board says, given once, and one more for a region it does not say.
+    // ###########################################################################################
+    [Fact]
+    public void Many_region_colors_are_checked_in_no_time()
+    {
+        List<RegionColorEntry> rows = [.. Enumerable.Range(0, 100_000).Select(index => new RegionColorEntry { Region = $"R{index}", Background = "#123456" })];
+        string?[] said = [.. rows.Select(row => row.Region.ToLowerInvariant())];
+        rows.Add(new RegionColorEntry { Region = "Elsewhere", Background = "#123456" });
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        List<(string Region, string Problem)> problems = RegionColors.Problems(rows, said);
+
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.Elapsed.TotalSeconds:0.0} s");
+        Assert.Equal("Elsewhere", Assert.Single(problems).Region);
+    }
+
     // ---- the board file ---------------------------------------------------------------------------
 
     // A board that gives none is written byte for byte as before: nothing published needs converting.

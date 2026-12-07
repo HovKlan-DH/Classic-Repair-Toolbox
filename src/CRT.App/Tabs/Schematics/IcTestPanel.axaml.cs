@@ -165,9 +165,9 @@ namespace CRT
             this.StartElapsed(mode);
             this.StartLogFlushTimer();
 
-            IMiniproRunner runner = this.DemoModeCheck.IsChecked == true
+            IMiniproRunner runner = this.RunnerOverrideForTests?.Invoke() ?? (this.DemoModeCheck.IsChecked == true
                 ? new MockMiniproRunner { Scenario = MockScenario.GoodChip }
-                : new MiniproProcessRunner();
+                : new MiniproProcessRunner());
             var service = new IcTestService(runner);
 
             // Streamed lines are posted back asynchronously, so they can also outlive this run.
@@ -209,6 +209,24 @@ namespace CRT
         }
 
         private void OnCancel(object? sender, RoutedEventArgs e) => this._cts?.Cancel();
+
+        // ###########################################################################################
+        // *** HIDDEN OR GONE, A RUN STILL GOING IS CALLED OFF (code review, 2026-12-07). *** Only the panel's own "Close" did it:
+        // another component shown hid the panel and the window closing went, while minipro went on driving the programmer - up
+        // to two minutes for a full set - so the next chip's test met a programmer still busy. Nothing the run says lands here.
+        // ###########################################################################################
+        internal void Stop()
+        {
+            this._runGeneration++;
+            this._cts?.Cancel();
+            this._cts = null;
+            this.SetRunning(false);
+        }
+
+        // Stands in for the programmer in a test; null in the app.
+        internal Func<IMiniproRunner>? RunnerOverrideForTests { get; set; }
+
+        internal void RunForTests() => this.OnRun(this, new RoutedEventArgs());
 
         private void OnClose(object? sender, RoutedEventArgs e)
         {

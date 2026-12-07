@@ -2484,4 +2484,28 @@ public sealed class BoardTableDocumentTests
         Assert.Equal("PAL", Assert.Single(document.ApplyTo(board).BoardLinks).Region);
         Assert.Contains(BoardWorkbookSchema.ColRegion, BoardWorkbookSchema.BoardLinks.ColumnOrder);
     }
+
+    // ###########################################################################################
+    // *** THE TABLE CHECKS A BOARD BY ITS OWN REGIONS (code review, 2026-12-07). *** It handed the checks no regions, so a
+    // board coming in "EU" and "US" had every row of either warned as showing in no region, "Write PAL or NTSC" - while the
+    // draft's badges, checked with the board's regions, said nothing. A word that is none of them is still warned about.
+    // ###########################################################################################
+    [Fact]
+    public void The_table_checks_a_board_by_its_own_regions()
+    {
+        var board = new BoardData
+        {
+            Regions = ["EU", "US"],
+            BoardLinks =
+            [
+                new BoardLinkEntry { Category = "Resources", Name = "Manual", Url = "https://example.com/manual", Region = "EU" },
+                new BoardLinkEntry { Category = "Resources", Name = "Service", Url = "https://example.com/service", Region = "Japan" },
+            ],
+        };
+
+        BoardTableDocument document = BoardTableDocument.Create(null, board);
+
+        BoardDataProblem warned = Assert.Single(document.Problems, problem => problem.Code == "row.region");
+        Assert.Contains("Japan", warned.Message, StringComparison.Ordinal);
+    }
 }

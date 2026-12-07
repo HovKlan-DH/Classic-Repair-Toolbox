@@ -392,6 +392,49 @@ public sealed class DataManagerTests : IDisposable
     }
 
     // ###########################################################################################
+    // *** THE BOARD LIST STAYS AS IT IS UNTIL THE NEW MAIN FILE IS READ (code review, 2026-12-07). *** A load emptied it first, on
+    // the pool for a manual data check, so for as long as the main file was read and the drafts taken in, the UI asking for a
+    // board - a device picked, a workbook of another board, a board key found in the drop-downs - found none.
+    // ###########################################################################################
+    [Fact]
+    public void A_reload_keeps_the_board_list_until_the_new_one_is_read()
+    {
+        string main = MainFiles.Write(
+            this.thisWorkspace.Root,
+            [AnyBoard, new MainFiles.Board("Commodore/C64/250425", "C64", "250425")],
+            [Oscilloscope("Rigol", "DS1000Z")]);
+        DataManager.LoadFrom(this.thisWorkspace.Root, main, this.OwnModelsFile);
+        Assert.Equal(2, DataManager.HardwareBoards.Count);
+
+        int seen = -1;
+        DataManager.BeforeBoardsListedForTests = () => seen = DataManager.HardwareBoards.Count;
+
+        try
+        {
+            DataManager.LoadFrom(this.thisWorkspace.Root, main, this.OwnModelsFile);
+        }
+        finally
+        {
+            DataManager.BeforeBoardsListedForTests = null;
+        }
+
+        Assert.Equal(2, seen);
+        Assert.Equal(2, DataManager.HardwareBoards.Count);
+    }
+
+    // A main file that cannot be read lists no board, as before.
+    [Fact]
+    public void A_main_file_that_cannot_be_read_lists_no_board()
+    {
+        DataManager.LoadFrom(this.thisWorkspace.Root, MainFiles.Write(this.thisWorkspace.Root, [AnyBoard], [Oscilloscope("Rigol", "DS1000Z")]), this.OwnModelsFile);
+        Assert.Single(DataManager.HardwareBoards);
+
+        DataManager.LoadFrom(this.thisWorkspace.Root, "does-not-exist.json", this.OwnModelsFile);
+
+        Assert.Empty(DataManager.HardwareBoards);
+    }
+
+    // ###########################################################################################
     // A reload of the same main file, HELD just before the own models are taken up - the main file
     // read, the board list in place (DataManager.BeforeOwnScopeModelsForTests) - so a test can look at
     // what the lists say WHILE a manual data check runs on the pool. Disposing the hold lets the

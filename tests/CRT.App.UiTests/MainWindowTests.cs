@@ -1820,6 +1820,54 @@ public sealed class MainWindowTests : IDisposable
     }
 
     // ###########################################################################################
+    // *** AND BUILT AGAIN WHEN THE BOARDS CRT LISTS CHANGE (code review, 2026-12-07). *** Built once a run, a board a data
+    // check brought - or one made here - had no row to hide it by until CRT was started again.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_catalogue_tree_is_built_again_when_the_boards_listed_change()
+    {
+        this.RedirectWorklogToTemp();
+        this.RedirectSettingsToTemp();
+
+        string dataRoot = this.thisWorkspace.Path_("Data-" + Guid.NewGuid().ToString("N"));
+        var first = new MainFiles.Board("Commodore/C64/250407", "Commodore 64", "250407");
+        DataManager.LoadFrom(dataRoot, MainFiles.Write(dataRoot, first));
+
+        await UiTest.RunAsync(async () =>
+        {
+            var tab = new TabConfiguration();
+            var window = new Window { Content = tab, Width = 900, Height = 600 };
+            window.Show();
+
+            try
+            {
+                for (int attempt = 0; attempt < 200 && tab.CatalogueBoardKeysForTests.Count() != 1; attempt++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(10);
+                }
+
+                Assert.Single(tab.CatalogueBoardKeysForTests);
+
+                DataManager.LoadFrom(dataRoot, MainFiles.Write(dataRoot, first, new MainFiles.Board("Commodore/C64/250425", "Commodore 64", "250425")));
+                tab.CatalogueChanged();
+
+                for (int attempt = 0; attempt < 200 && tab.CatalogueBoardKeysForTests.Count() != 2; attempt++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(10);
+                }
+
+                Assert.Equal(2, tab.CatalogueBoardKeysForTests.Count());
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    // ###########################################################################################
     // The component filter waits for the typing to stop (code review, 2026-10-13): each keystroke
     // rebuilt the list, every highlight and the KiCad overlay. A burst of keystrokes is one pending
     // filter; the label editor's direct call is applied at once and leaves nothing pending.

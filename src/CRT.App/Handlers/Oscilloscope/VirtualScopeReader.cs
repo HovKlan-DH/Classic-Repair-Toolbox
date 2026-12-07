@@ -234,19 +234,20 @@ namespace Handlers.Oscilloscope
         // width - by the model's commands (ScopeTriggerTypes). Channel 1 the source, by the model's "Edge trigger on channel 1" or "Pulse
         // trigger on channel 1", after the type - a type names none. Its level goes along where it is known, as the edge's and the pulse's are
         // each a level of the oscilloscope's own; nothing at all is sent for a width of nothing, nor for a type the model has no command for.
+        // Whether it was sent - what the keys step the edge's level from follows it (code review, 2026-12-07; TabOscilloscope.SetTriggerAsync).
         // ###########################################################################################
-        public async Task SetTriggerAsync(string edge, PulseTrigger? pulse, double? level, CancellationToken cancellationToken)
+        public async Task<bool> SetTriggerAsync(string edge, PulseTrigger? pulse, double? level, CancellationToken cancellationToken)
         {
             if (pulse is { Seconds: var seconds } && (!(seconds > 0) || !double.IsFinite(seconds)))
             {
-                return;
+                return false;
             }
 
             var wanted = new ScopeTrigger(edge, pulse);
             string type = this.thisCommands[ScopeTriggerTypes.CommandOf(wanted)];
             if (type.Length == 0)
             {
-                return;
+                return false;
             }
 
             await this.SendAllAsync(pulse is { } width ? ScopeFormatting.FillValue(type, width.Seconds) : type, cancellationToken);
@@ -258,6 +259,8 @@ namespace Handlers.Oscilloscope
             {
                 await this.SendAllAsync(ScopeFormatting.FillValue(setLevel, volts), cancellationToken);
             }
+
+            return true;
         }
 
         // Each command of a value on its own (ScopeFormatting.SplitCommands) - nothing for an empty one.

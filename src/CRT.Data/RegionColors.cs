@@ -253,14 +253,18 @@ namespace Handlers.DataHandling
         public static List<(string Region, string Problem)> Problems(IReadOnlyList<RegionColorEntry>? rows, IReadOnlyList<string?>? regions)
         {
             var problems = new List<(string Region, string Problem)>();
-            List<string> said = BoardRegions.Cleaned(regions ?? []);
+
+            // A set, not a list (code review, 2026-12-07, Security): a submission saying no regions says those of its color
+            // rows (BoardDataChecks.CheckRegions), so each row looked through all of them - 100,000 rows of an anonymous
+            // submission most of a minute.
+            var said = new HashSet<string>(BoardRegions.Cleaned(regions ?? []), StringComparer.OrdinalIgnoreCase);
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (RegionColorEntry? row in rows ?? [])
             {
                 string region = row?.Region?.Trim() ?? string.Empty;
 
-                if (row is null || !said.Contains(region, StringComparer.OrdinalIgnoreCase))
+                if (row is null || !said.Contains(region))
                 {
                     problems.Add((region, $"Colors are given for [{region}], which is not one of the board's regions."));
                 }

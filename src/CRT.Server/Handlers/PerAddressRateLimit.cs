@@ -43,12 +43,15 @@ namespace CRT.Server.Handlers
             });
         }
 
-        // Whose requests count together: the connection's address, or one shared bucket without one.
+        // Whose requests count together: the connection's address - an IPv6 one's whole /64 network (code review, 2026-12-07,
+        // Security: a home or a phone holds a /64, and counted per address a sender took a new one for every ten feedback mails,
+        // without end; Submissions.OscilloscopeModelFlows.ConnectionOf, the oscilloscope models' rule) - or one shared bucket
+        // without one.
         public static string PartitionOf(HttpContext context)
         {
             ArgumentNullException.ThrowIfNull(context);
 
-            return context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            return Submissions.OscilloscopeModelFlows.ConnectionOf(context.Connection.RemoteIpAddress?.ToString()) ?? "unknown";
         }
     }
 }

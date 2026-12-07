@@ -39,7 +39,9 @@ namespace CRT.Server.Tests
         {
             try
             {
-                Directory.Delete(Path.GetDirectoryName(this.thisBeta)!, recursive: true);
+                // Its own folder, never the "crt-listing" folder they share (code review, 2026-12-07): deleted whole, it took
+                // the tree of a test of another run of this suite - another worktree's - from under it.
+                Directory.Delete(this.thisBeta, recursive: true);
             }
             catch (IOException)
             {

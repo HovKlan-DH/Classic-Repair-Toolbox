@@ -24,10 +24,27 @@ namespace CRT.Server.Handlers.Feedback
         // The pictures' widths - a few dozen characters a picture; read no further than this.
         private const int MaximumPictureWidthsCharacters = 64_000;
 
+        // ###########################################################################################
+        // *** THE BODY IS READ AT A RATE AND UNDER A DEADLINE (code review, 2026-12-07 - Security). *** An upload holds a
+        // place of FeedbackEndpoints' UploadGate - four from everybody, two from one internet connection - for as long as its
+        // body takes, and the body had only Kestrel's own floor of 240 bytes a second: two connections trickling two uploads
+        // each held every place for days, and every CRT's feedback was answered 507. So the route asks Kestrel for
+        // MinimumBytesPerSecond (FeedbackEndpoints), as the collections' captures do (CollectionUploadGate - low on purpose,
+        // so a weak mobile line is never cut), and the read gives up at BodyDeadline whatever comes: an hour, CRT's own
+        // (AppConfig.UploadTimeout), so a body still arriving then is one its CRT has given up on. Holding every place now
+        // takes sending, all the time, and no request holds one past the hour.
+        // ###########################################################################################
+        public const int MinimumBytesPerSecond = 4 * 1024;
+
+        public static readonly TimeSpan BodyDeadline = TimeSpan.FromHours(1);
+
+        public const string TooSlow = "The feedback arrived too slowly - please send it again.";
+
         public static async Task<FeedbackFormRead> ReadAsync(
             string? contentType,
             Stream body,
             string attachmentPath,
+            TimeSpan deadline,
             CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(body);
@@ -52,11 +69,16 @@ namespace CRT.Server.Handlers.Feedback
             string pictureWidths = string.Empty;
             bool hasAttachment = false;
 
+            // Every read below is under the deadline as well as the request's own end (BodyDeadline).
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(deadline);
+            CancellationToken reading = limit.Token;
+
             try
             {
                 MultipartSection? section;
 
-                while ((section = await reader.ReadNextSectionAsync(cancellationToken)) is not null)
+                while ((section = await reader.ReadNextSectionAsync(reading)) is not null)
                 {
                     if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out ContentDispositionHeaderValue? disposition))
                         continue;
@@ -66,7 +88,7 @@ namespace CRT.Server.Handlers.Feedback
                     switch (name)
                     {
                         case FeedbackContract.AttachmentField when !hasAttachment:
-                            if (!await FeedbackFormReader.CopyCappedAsync(section.Body, attachmentPath, FeedbackContract.MaximumAttachmentBytes, cancellationToken))
+                            if (!await FeedbackFormReader.CopyCappedAsync(section.Body, attachmentPath, FeedbackContract.MaximumAttachmentBytes, reading))
                             {
                                 File.Delete(attachmentPath);
                                 return FeedbackFormRead.Refused(
@@ -78,19 +100,19 @@ namespace CRT.Server.Handlers.Feedback
                             break;
 
                         case FeedbackContract.EmailField:
-                            email = await FeedbackFormReader.ReadTextAsync(section.Body, FeedbackFormReader.MaximumEmailCharacters, cancellationToken);
+                            email = await FeedbackFormReader.ReadTextAsync(section.Body, FeedbackFormReader.MaximumEmailCharacters, reading);
                             break;
 
                         case FeedbackContract.FeedbackField:
-                            feedback = await FeedbackFormReader.ReadTextAsync(section.Body, FeedbackContract.MaximumFeedbackCharacters, cancellationToken);
+                            feedback = await FeedbackFormReader.ReadTextAsync(section.Body, FeedbackContract.MaximumFeedbackCharacters, reading);
                             break;
 
                         case FeedbackContract.VersionField:
-                            version = await FeedbackFormReader.ReadTextAsync(section.Body, FeedbackFormReader.MaximumVersionCharacters, cancellationToken);
+                            version = await FeedbackFormReader.ReadTextAsync(section.Body, FeedbackFormReader.MaximumVersionCharacters, reading);
                             break;
 
                         case FeedbackContract.PictureWidthsField:
-                            pictureWidths = await FeedbackFormReader.ReadTextAsync(section.Body, FeedbackFormReader.MaximumPictureWidthsCharacters, cancellationToken);
+                            pictureWidths = await FeedbackFormReader.ReadTextAsync(section.Body, FeedbackFormReader.MaximumPictureWidthsCharacters, reading);
                             break;
 
                         // Anything else is read past (the next section skips it).
@@ -102,6 +124,18 @@ namespace CRT.Server.Handlers.Feedback
                 // A form that breaks off or is not multipart after all.
                 File.Delete(attachmentPath);
                 return FeedbackFormRead.Refused(StatusCodes.Status400BadRequest, "The form could not be read.");
+            }
+            catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                // The deadline, not the request: said in words, and the half-written zip gone.
+                File.Delete(attachmentPath);
+                return FeedbackFormRead.Refused(StatusCodes.Status408RequestTimeout, FeedbackFormReader.TooSlow);
+            }
+            catch (BadHttpRequestException exception) when (exception.StatusCode == StatusCodes.Status408RequestTimeout)
+            {
+                // Kestrel's floor (MinimumBytesPerSecond, set by FeedbackEndpoints) ended the body: the same words.
+                File.Delete(attachmentPath);
+                return FeedbackFormRead.Refused(StatusCodes.Status408RequestTimeout, FeedbackFormReader.TooSlow);
             }
 
             return new FeedbackFormRead(new FeedbackForm(email, feedback, version, hasAttachment ? attachmentPath : null, pictureWidths), 0, string.Empty);

@@ -39,7 +39,7 @@ namespace CRT.Server.Tests
         private async Task<FeedbackFormRead> ReadAsync(HttpContent content)
         {
             await using Stream body = await content.ReadAsStreamAsync();
-            return await FeedbackFormReader.ReadAsync(content.Headers.ContentType?.ToString(), body, this.Incoming, CancellationToken.None);
+            return await FeedbackFormReader.ReadAsync(content.Headers.ContentType?.ToString(), body, this.Incoming, FeedbackFormReader.BodyDeadline, CancellationToken.None);
         }
 
         internal static byte[] Zip(params (string Name, string Text)[] entries)
@@ -152,6 +152,100 @@ namespace CRT.Server.Tests
 
             Assert.True(read.IsRefused);
             Assert.Equal(415, read.RefusalStatus);
+        }
+
+        // ###########################################################################################
+        // *** A BODY THAT STOPS COMING IS ENDED BY THE DEADLINE, AND SAID (code review, 2026-12-07 -
+        // Security). *** An upload holds a place of the feedback route's gate (four from everybody)
+        // while its body arrives, and nothing ended a body that trickled - two connections held every
+        // place for days and every CRT's feedback was refused. Here the attachment's part begins and
+        // then nothing more comes: the read gives up at its deadline with a 408 in words, and the
+        // half-written zip is gone. (Bounded by WaitAsync, so the test fails rather than hangs.)
+        // ###########################################################################################
+        [Fact]
+        public async Task A_body_that_stops_arriving_is_refused_at_the_deadline_and_its_zip_removed()
+        {
+            const string boundary = "crt-test-boundary";
+            byte[] start = Encoding.ASCII.GetBytes(
+                $"--{boundary}\r\n" +
+                $"Content-Disposition: form-data; name=\"{FeedbackContract.AttachmentField}\"; filename=\"FeedbackPayload.zip\"\r\n" +
+                "Content-Type: application/zip\r\n\r\n" +
+                "PK partial zip bytes");
+
+            await using var body = new StallingStream(start);
+
+            FeedbackFormRead read = await FeedbackFormReader
+                .ReadAsync($"multipart/form-data; boundary={boundary}", body, this.Incoming, TimeSpan.FromMilliseconds(200), CancellationToken.None)
+                .WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.True(read.IsRefused);
+            Assert.Equal(408, read.RefusalStatus);
+            Assert.Equal(FeedbackFormReader.TooSlow, read.RefusalReason);
+            Assert.False(File.Exists(this.Incoming));
+        }
+
+        // The request itself ended (the sender hung up) is no "too slow": it is cancelled, as before.
+        [Fact]
+        public async Task A_read_the_request_cancels_is_cancelled_not_called_too_slow()
+        {
+            const string boundary = "crt-test-boundary";
+            byte[] start = Encoding.ASCII.GetBytes($"--{boundary}\r\nContent-Disposition: form-data; name=\"feedback\"\r\n\r\nWords");
+
+            await using var body = new StallingStream(start);
+            using var request = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => FeedbackFormReader
+                .ReadAsync($"multipart/form-data; boundary={boundary}", body, this.Incoming, TimeSpan.FromHours(1), request.Token)
+                .WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+
+        // A body that gives its first bytes and then waits for ever - until the read is cancelled.
+        private sealed class StallingStream(byte[] start) : Stream
+        {
+            private int thisPosition;
+
+            public override bool CanRead => true;
+
+            public override bool CanSeek => false;
+
+            public override bool CanWrite => false;
+
+            public override long Length => throw new NotSupportedException();
+
+            public override long Position
+            {
+                get => throw new NotSupportedException();
+                set => throw new NotSupportedException();
+            }
+
+            public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                if (this.thisPosition < start.Length)
+                {
+                    int count = Math.Min(buffer.Length, start.Length - this.thisPosition);
+                    start.AsMemory(this.thisPosition, count).CopyTo(buffer);
+                    this.thisPosition += count;
+                    return count;
+                }
+
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+                return 0;
+            }
+
+            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+                this.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+            public override void Flush()
+            {
+            }
+
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+            public override void SetLength(long value) => throw new NotSupportedException();
+
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         }
     }
 }

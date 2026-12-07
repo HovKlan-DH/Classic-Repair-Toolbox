@@ -1,4 +1,5 @@
 using System.Text;
+using CRT.Server.Handlers;
 using CRT.Server.Handlers.Email;
 using CRT.Server.Handlers.Feedback;
 using CRT.Server.Tests.Fakes;
@@ -606,6 +607,47 @@ namespace CRT.Server.Tests
             Assert.Contains("disk is too full", Assert.Single(this.thisMailer.Sent).Body, StringComparison.Ordinal);
         }
 
+        // ###########################################################################################
+        // *** THE UNPACK ASKS FOR ITS ROOM WITH THE UPLOADS STILL ARRIVING (code review, 2026-12-07). *** Its bytes were held
+        // against the free space alone - every upload arriving at that moment ignored - and those uploads ignored the unpack.
+        // Given the route's gate (FeedbackEndpoints' UploadGate), the unpack asks it for the bytes it is about to write, with
+        // the free space read: refused, nothing is saved and the mail says so, as for a full disk; granted, it unpacks.
+        // ###########################################################################################
+        [Fact]
+        public async Task The_unpack_asks_the_gate_for_its_bytes_and_saves_nothing_when_refused()
+        {
+            string zip = this.ZipFile(("photo.jpg", "jpeg bytes"));
+            var asked = new List<(long Bytes, long? Free)>();
+
+            FeedbackOutcome outcome = await this.SendAsync(string.Empty, "Photo attached.", zip,
+                destination: this.Destination(freeBytes: 1_000_000) with
+                {
+                    ReserveForUnpack = (bytes, free) =>
+                    {
+                        asked.Add((bytes, free));
+                        return false;
+                    },
+                });
+
+            Assert.Equal([(10L, (long?)1_000_000)], asked);
+            Assert.Null(outcome.Reference);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(this.FeedbackRoot));
+            Assert.Contains("disk is too full", Assert.Single(this.thisMailer.Sent).Body, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task An_unpack_the_gate_grants_room_for_is_saved()
+        {
+            string zip = this.ZipFile(("photo.jpg", "jpeg bytes"));
+
+            // A free space the flow alone would call too little: the gate decides once it is given.
+            FeedbackOutcome outcome = await this.SendAsync(string.Empty, "Photo attached.", zip,
+                destination: this.Destination(freeBytes: 100) with { ReserveForUnpack = (_, _) => true });
+
+            Assert.Equal(1, outcome.FilesSaved);
+            Assert.True(File.Exists(Path.Combine(this.Folder, "photo.jpg")));
+        }
+
         // The mail IS the delivery: one postfix refused reached nobody, and CRT must not say "thank you".
         [Fact]
         public async Task A_mail_that_could_not_be_sent_is_a_failure_CRT_sees()
@@ -1046,16 +1088,36 @@ namespace CRT.Server.Tests
             Assert.StartsWith("Feedback from CRT 2.6.0", subject, StringComparison.Ordinal);
         }
 
-        // A 250 MB zip lands on the disk before it is unpacked, so room is asked for first - and an
-        // unknown length or free space is room (the request limit still bounds it).
+        // ###########################################################################################
+        // A 250 MB zip lands on the disk before it is unpacked, so room is asked for first - held against the disk's reserve
+        // with every other upload still arriving (ReservedDiskGate), an unknown free space being room. *** AN UNKNOWN LENGTH
+        // IS THE MOST THE ROUTE TAKES (code review, 2026-12-07 - Security). *** It was room: a body sent in chunks names no
+        // length, so it was never asked about, and each wrote up to the route's limit - as many at once as anybody sent.
+        // ###########################################################################################
         [Theory]
         [InlineData(100L, 10_000L, 1_000L, true)]
         [InlineData(9_500L, 10_000L, 1_000L, false)]
-        [InlineData(null, 10L, 1_000L, true)]
+        [InlineData(null, 10_000L, 1_000L, false)]
+        [InlineData(null, RequestBodyLimits.FeedbackBytes + 1_000L, 1_000L, true)]
         [InlineData(100L, null, 1_000L, true)]
         public void An_upload_is_taken_only_while_the_disk_keeps_its_reserve(long? length, long? free, long reserve, bool expected)
         {
-            Assert.Equal(expected, FeedbackFlow.HasRoomForUpload(length, free, reserve));
+            var gate = new ReservedDiskGate(total: 4, perConnection: 2);
+
+            using ReservedDiskGate.Entry entry = gate.TryEnter("192.0.2.1", FeedbackFlow.BytesToReserve(length), free, reserve);
+
+            Assert.Equal(expected, entry.IsEntered);
+        }
+
+        // What an upload may write: what it declares, never more than the route takes; nothing declared, all the route takes.
+        [Theory]
+        [InlineData(100L, 100L)]
+        [InlineData(null, RequestBodyLimits.FeedbackBytes)]
+        [InlineData(0L, RequestBodyLimits.FeedbackBytes)]
+        [InlineData(RequestBodyLimits.FeedbackBytes * 2, RequestBodyLimits.FeedbackBytes)]
+        public void An_upload_reserves_what_it_declares_and_never_more_than_the_route_takes(long? length, long expected)
+        {
+            Assert.Equal(expected, FeedbackFlow.BytesToReserve(length));
         }
 
         // ###########################################################################################

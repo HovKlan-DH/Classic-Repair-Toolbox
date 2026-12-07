@@ -189,6 +189,11 @@ namespace CRT
             // Kept on the working copy too, so a later Save does not write back the old folds.
             this.thisEntry.CollapsedSections = collapsed;
 
+            // ### A NEW worklog's folds stay on its working copy, which Save writes (code review, 2026-12-07): its number is
+            // only reserved, and another new worklog saved meanwhile under it had these folds written onto it.
+            if (this.thisIsDraftEntry)
+                return;
+
             var stored = WorklogManager.GetEntries(this.thisWorkbookId)
                 .FirstOrDefault(entry => entry.Id == this.thisEntry.Id);
 

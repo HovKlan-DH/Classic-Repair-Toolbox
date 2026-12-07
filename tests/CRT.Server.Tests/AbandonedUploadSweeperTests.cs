@@ -88,8 +88,8 @@ namespace CRT.Server.Tests
             byte[] bytes = [1, 2, 3, 4];
             string hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
 
-            await blobs.AppendChunkAsync(99, hash, 0, new MemoryStream(bytes));
-            Assert.True(await blobs.TryCompleteAsync(99, hash));
+            await blobs.AppendChunkAsync(99, hash, 0, new MemoryStream(bytes), bytes.Length);
+            Assert.True(await blobs.TryCompleteAsync(99, hash, bytes.Length));
 
             await AbandonedUploadSweeper.SweepOnceAsync(
                 new FakeSubmissionStore(), blobs, AbandonedUploadSweeperTests.Now, NullLogger.Instance, CancellationToken.None);

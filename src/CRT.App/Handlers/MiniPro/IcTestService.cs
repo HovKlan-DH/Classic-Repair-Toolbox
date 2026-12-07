@@ -156,7 +156,8 @@ public sealed class IcTestService
     private static string Raw(MiniproRunResult r) =>
         (r.StandardOutput + (string.IsNullOrEmpty(r.StandardError) ? "" : "\n" + r.StandardError)).Trim();
 
-    private static string TempDir => Path.Combine(Path.GetTempPath(), "crt-ic-test");
+    // The user's own app data folder, never the shared temporary one (AppConfig.IcTestFolder; code review, 2026-12-07, Security).
+    private static string TempDir => CRT.AppConfig.IcTestFolder;
 
     private static void TryDelete(string path)
     {

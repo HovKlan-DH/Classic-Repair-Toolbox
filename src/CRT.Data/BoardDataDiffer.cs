@@ -411,6 +411,8 @@ namespace Handlers.DataHandling
         //
         // Returns the pairs as indexes into the two lists, each row in at most one pair.
         // ###########################################################################################
+        internal const long MostPairsLookedAt = 1_000_000;
+
         public static IReadOnlyList<BoardRowRename> PairRenamedRows(IReadOnlyList<object> removed, IReadOnlyList<object> added)
         {
             ArgumentNullException.ThrowIfNull(removed);
@@ -421,72 +423,125 @@ namespace Handlers.DataHandling
                 return [];
             }
 
-            // Only rows with exactly the same non-identifying cells can pair, so the added rows are
+            // Only rows with exactly the same non-identifying cells can pair, so both sides are
             // grouped by those cells first - a sheet relabelled wholesale is then not every removed
-            // row compared with every added one.
-            var addedBySameRest = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+            // row compared with every added one. Rows of two groups never pair, so each group is
+            // paired on its own.
+            var groups = new Dictionary<string, (List<int> Removed, List<int> Added)>(StringComparer.Ordinal);
 
             for (int index = 0; index < added.Count; index++)
             {
-                if (BoardDataDiffer.RestOf(added[index]) is not string rest)
+                if (BoardDataDiffer.RestOf(added[index]) is string rest)
                 {
-                    continue;
-                }
-
-                if (!addedBySameRest.TryGetValue(rest, out List<int>? group))
-                {
-                    group = [];
-                    addedBySameRest[rest] = group;
-                }
-
-                group.Add(index);
-            }
-
-            var candidates = new List<(int Removed, int Added, int Shared, string AddedKey)>();
-
-            for (int removedIndex = 0; removedIndex < removed.Count; removedIndex++)
-            {
-                if (BoardDataDiffer.RestOf(removed[removedIndex]) is not string rest ||
-                    !addedBySameRest.TryGetValue(rest, out List<int>? group))
-                {
-                    continue;
-                }
-
-                bool restIsFilledIn = BoardDataDiffer.HasFilledInRest(removed[removedIndex]);
-
-                foreach (int addedIndex in group)
-                {
-                    int shared = BoardDataDiffer.SharedKeyCells(removed[removedIndex], added[addedIndex]);
-
-                    if (restIsFilledIn || shared > 0)
+                    if (!groups.TryGetValue(rest, out (List<int> Removed, List<int> Added) group))
                     {
-                        candidates.Add((removedIndex, addedIndex, shared, BoardDraftNaturalKeys.ForRow(added[addedIndex])));
+                        group = ([], []);
+                        groups[rest] = group;
                     }
+
+                    group.Added.Add(index);
                 }
             }
 
-            var takenRemoved = new HashSet<int>();
-            var takenAdded = new HashSet<int>();
+            for (int index = 0; index < removed.Count; index++)
+            {
+                if (BoardDataDiffer.RestOf(removed[index]) is string rest && groups.TryGetValue(rest, out (List<int> Removed, List<int> Added) group))
+                {
+                    group.Removed.Add(index);
+                }
+            }
+
+            // ###########################################################################################
+            // *** NO MORE PAIRS LOOKED AT THAN ANY BOARD COULD NEED (code review, 2026-12-07, Security). *** A submission
+            // is anybody's, and the server pairs it every time a maintainer opens it: 100,000 added rows copying the other
+            // cells of a published group of a hundred identical capacitors were ten million pairs. A section past
+            // MostPairsLookedAt pairs nothing - its rows read as removed and added, which they also are; a real board's
+            // largest group relabelled wholesale is some thousands of pairs. One answer whoever asks still: the bound
+            // is the input's, the same for the table, this report and the server.
+            // ###########################################################################################
+            long pairsLookedAt = groups.Values.Sum(group => (long)group.Removed.Count * group.Added.Count);
+            if (pairsLookedAt > BoardDataDiffer.MostPairsLookedAt)
+            {
+                return [];
+            }
+
             var pairs = new List<BoardRowRename>();
 
-            foreach ((int removedIndex, int addedIndex, _, _) in candidates
-                         .OrderByDescending(candidate => candidate.Shared)
-                         .ThenBy(candidate => candidate.Removed)
-                         .ThenBy(candidate => candidate.AddedKey, StringComparer.OrdinalIgnoreCase)
-                         .ThenBy(candidate => candidate.AddedKey, StringComparer.Ordinal))
+            foreach ((List<int> groupRemoved, List<int> groupAdded) in groups.Values)
             {
-                if (takenRemoved.Contains(removedIndex) || takenAdded.Contains(addedIndex))
+                if (groupRemoved.Count > 0)
                 {
-                    continue;
+                    BoardDataDiffer.PairGroup(removed, added, groupRemoved, groupAdded, pairs);
                 }
-
-                takenRemoved.Add(removedIndex);
-                takenAdded.Add(addedIndex);
-                pairs.Add(new BoardRowRename(removedIndex, addedIndex));
             }
 
             return pairs.OrderBy(pair => pair.Removed).ToList();
         }
+
+        // ###########################################################################################
+        // One group's pairs: rows that share the most identifying cells first, then the earlier removed row, then the
+        // added row whose key sorts first - each row's cells read ONCE, no pair stored or sorted (code review,
+        // 2026-12-07). The same answer as sorting every candidate (Shared, Removed, AddedKey) and taking each whose rows
+        // are both still free: for one number of shared cells, the removed rows go in turn, each taking the first free
+        // added row in key order that shares exactly that many - which is the first of its candidates the sort reaches
+        // with both still free. BoardDataDifferTests holds the two to one answer.
+        // ###########################################################################################
+        private static void PairGroup(
+            IReadOnlyList<object> removed,
+            IReadOnlyList<object> added,
+            List<int> groupRemoved,
+            List<int> groupAdded,
+            List<BoardRowRename> pairs)
+        {
+            Type rowType = removed[groupRemoved[0]].GetType();
+            PropertyInfo[] keyProperties = BoardDataDiffer.KeyPropertiesOf(rowType);
+
+            string[] KeyCellsOf(object row) => [.. keyProperties.Select(property => BoardDataDiffer.ReadValue(property, row))];
+
+            // The added rows in key order, ties by their place in the list - the stable sort the candidates had.
+            List<(int Index, string[] Cells)> addedInOrder = [.. groupAdded
+                .Select(index => (Index: index, Key: BoardDraftNaturalKeys.ForRow(added[index])))
+                .OrderBy(row => row.Key, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(row => row.Key, StringComparer.Ordinal)
+                .Select(row => (row.Index, KeyCellsOf(added[row.Index])))];
+
+            // Every row of one group has the same other cells, so they are filled in for all or for none.
+            bool restIsFilledIn = BoardDataDiffer.HasFilledInRest(removed[groupRemoved[0]]);
+
+            List<(int Index, string[] Cells)> removedInOrder = [.. groupRemoved.Select(index => (index, KeyCellsOf(removed[index])))];
+            var takenAdded = new bool[addedInOrder.Count];
+            var takenRemoved = new bool[removedInOrder.Count];
+
+            for (int shared = keyProperties.Length; shared >= (restIsFilledIn ? 0 : 1); shared--)
+            {
+                for (int r = 0; r < removedInOrder.Count; r++)
+                {
+                    if (takenRemoved[r])
+                    {
+                        continue;
+                    }
+
+                    for (int a = 0; a < addedInOrder.Count; a++)
+                    {
+                        if (!takenAdded[a] && BoardDataDiffer.SharedKeyCells(removedInOrder[r].Cells, addedInOrder[a].Cells) == shared)
+                        {
+                            takenRemoved[r] = true;
+                            takenAdded[a] = true;
+                            pairs.Add(new BoardRowRename(removedInOrder[r].Index, addedInOrder[a].Index));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        // A row type's identifying properties, found once per type.
+        private static PropertyInfo[] KeyPropertiesOf(Type rowType) =>
+            BoardDataDiffer.KeyProperties.GetOrAdd(rowType, type => [.. BoardDraftNaturalKeys.PropertiesOf(type)
+                .Select(name => type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance))
+                .OfType<PropertyInfo>()]);
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, PropertyInfo[]> KeyProperties = new();
 
         // ###########################################################################################
         // A row's NON-identifying cells as one comparable string, led by its type - null for a row
@@ -526,21 +581,14 @@ namespace Handlers.DataHandling
 
         // How many identifying cells are filled in and the same in both - case-insensitively, as a
         // key compares.
-        private static int SharedKeyCells(object removed, object added)
+        // (Each row's cells are read once, by KeyPropertiesOf and ReadValue, before the rows are paired.)
+        private static int SharedKeyCells(string[] removed, string[] added)
         {
             int shared = 0;
 
-            foreach (string name in BoardDraftNaturalKeys.PropertiesOf(removed.GetType()))
+            for (int index = 0; index < removed.Length; index++)
             {
-                PropertyInfo? property = removed.GetType().GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
-                if (property is null)
-                {
-                    continue;
-                }
-
-                string before = BoardDataDiffer.ReadValue(property, removed);
-
-                if (before.Length > 0 && string.Equals(before, BoardDataDiffer.ReadValue(property, added), StringComparison.OrdinalIgnoreCase))
+                if (removed[index].Length > 0 && string.Equals(removed[index], added[index], StringComparison.OrdinalIgnoreCase))
                 {
                     shared++;
                 }

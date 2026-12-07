@@ -486,7 +486,7 @@ namespace CRT.Server.Handlers.Collections
         // ###########################################################################################
         // POST /collections/<id>/delete - THE WEBSITE'S DELETE IS THE ADMINISTRATOR'S ALONE (step 4): whoever shared a collection
         // deletes it in CRT, whose window would otherwise not know of a delete made elsewhere until its next send. Anybody else
-        // is refused (Forbidden) before anything is looked up. Deleting what is deleted already is done.
+        // is refused (Forbidden) before anything is looked up. Deleting what is deleted already is done - but not for good (below).
         //
         // *** `forGood`: AND IT MAY NOT BE SHARED AGAIN (owner request, 2026-11-30: "when I as admin delete a collection, then I
         // would like an option of NOT allowing the user to reshare this again, as it might then have violated something, since I
@@ -513,16 +513,29 @@ namespace CRT.Server.Handlers.Collections
             if (existing is null)
                 return CollectionOutcome.Refused(CollectionVerdict.NotFound, "There is no collection with that id.");
 
-            if (!existing.IsDeleted)
+            // ###########################################################################################
+            // A collection deleted already - by its owner, its time up, a plain delete, or a moment ago between the look and the
+            // mark - has no captures left to list, so "for good" can block nothing: said so, never "done" (code review, 2026-12-07),
+            // or the administrator believes its captures refused. One deleted for good already is done, as a second press is.
+            // ###########################################################################################
+            if (forGood)
             {
-                if (forGood)
-                    await store.MarkDeletedForGoodAsync(existing.Id, now, cancellationToken);
-                else
-                    await store.MarkDeletedAsync(existing.Id, CollectionDeletedReasons.Administrator, now, cancellationToken);
+                if (existing.IsResharingBlocked)
+                    return CollectionOutcome.Removed();
+
+                return !existing.IsDeleted && await store.MarkDeletedForGoodAsync(existing.Id, now, cancellationToken)
+                    ? CollectionOutcome.Removed()
+                    : CollectionOutcome.Refused(CollectionVerdict.Gone, CollectionFlows.DeletedAlreadyNothingBlocked);
             }
+
+            if (!existing.IsDeleted)
+                await store.MarkDeletedAsync(existing.Id, CollectionDeletedReasons.Administrator, now, cancellationToken);
 
             return CollectionOutcome.Removed();
         }
+
+        public const string DeletedAlreadyNothingBlocked =
+            "This collection was deleted already, and its captures went with it - so nothing could be kept from being shared again.";
 
         // ###########################################################################################
         // *** WHAT THE ADMINISTRATOR DELETED FOR GOOD IS NEVER SHOWN AGAIN (migration 0035). *** A collection holding one of those

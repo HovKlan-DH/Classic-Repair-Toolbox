@@ -283,6 +283,35 @@ public sealed class KiCadCalibrationInteractionTests : IDisposable
     }
 
     // ###########################################################################################
+    // *** NO OTHER PICTURE OR BOARD WHILE ALIGNING (code review, 2026-12-07). *** The lock followed "Mark components" alone: a click
+    // on another thumbnail kept the box with this picture's corners, and Done saved it as the other picture's alignment; a board
+    // picked in the drop-downs read the board again and the alignment went. The thumbnails and drop-downs are locked as the
+    // alignment starts, a picture asked for from the "Workbooks" tab is not taken, and all of it comes back as it ends.
+    // ###########################################################################################
+    [Fact]
+    public void While_aligning_no_other_picture_or_board_can_be_picked()
+    {
+        UiTest.Run(() =>
+        {
+            (CRT.Main window, TabSchematics tab) = Aligning();
+            tab.currentThumbnails.Add(new SchematicThumbnail { Name = "Bottom" });
+
+            Assert.True(tab.IsThumbnailNavigationLocked);
+            Assert.False(window.BoardComboBox.IsEnabled);
+
+            tab.SelectSchematicByName("Bottom");
+            Assert.Equal("Top", Assert.IsType<SchematicThumbnail>(tab.SelectedThumbnail).Name);
+
+            tab.TakeKiCadCalibrationKey(Key.Escape, KeyModifiers.None);
+
+            Assert.False(tab.IsAligningKiCad);
+            Assert.False(tab.IsThumbnailNavigationLocked);
+            Assert.True(window.BoardComboBox.IsEnabled);
+            window.Close();
+        });
+    }
+
+    // ###########################################################################################
     // NO WORKLOG OVER THE PICTURE WHILE ALIGNING (owner request, 2026-11-07: "When I am aligning KiCad data, then I do
     // not want to see any worklogs on top"): "Show worklogs" ticked, the overlay goes as the alignment starts and stays
     // gone however it is asked for meanwhile, and comes back as the alignment ends.
@@ -500,28 +529,37 @@ public sealed class KiCadCalibrationInteractionTests : IDisposable
     // *** AN OPEN DROP-DOWN KEEPS ITS KEYS (code review, 2026-11-08). *** The arrow keys reach the box from anywhere in
     // the window, but in an open drop-down list they move through it and Escape closes it: with the "Board" drop-down
     // opened while aligning, Down moved the box and the list stayed where it was, and Escape ended the alignment - the
-    // box's place thrown away - with the list still open.
+    // box's place thrown away - with the list still open. The "Board" drop-down is locked while aligning since 2026-12-07
+    // (code review: a board picked threw the alignment away), so the worklog bar's "Workbook" drop-down is the one opened.
     // ###########################################################################################
     [Fact]
     public void In_an_open_drop_down_the_keys_are_the_lists_and_the_alignment_goes_on()
     {
+        WorklogManager.CreateWorkbook("Commodore 64|250407", "No video", string.Empty, null);
+
         UiTest.Run(() =>
         {
             (CRT.Main window, TabSchematics tab) = Aligning();
             var before = tab.KiCadCalibrationBoxForTests;
 
-            ComboBox boards = window.BoardComboBox;
-            boards.Focus();
-            boards.IsDropDownOpen = true;
+            Assert.False(window.BoardComboBox.IsEnabled);
+
+            window.RefreshWorklogBar();
             Dispatcher.UIThread.RunJobs();
-            Assert.True(boards.IsDropDownOpen);
+
+            ComboBox workbooks = window.WorklogJobBox;
+            Assert.True(workbooks.IsVisible && workbooks.IsEnabled);
+            workbooks.Focus();
+            workbooks.IsDropDownOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(workbooks.IsDropDownOpen);
 
             Press(window, Key.Down, PhysicalKey.ArrowDown);
             Assert.Equal(before, tab.KiCadCalibrationBoxForTests);
 
             Press(window, Key.Escape, PhysicalKey.Escape);
             Assert.True(tab.IsCalibrationModeForTests);
-            Assert.False(boards.IsDropDownOpen);
+            Assert.False(workbooks.IsDropDownOpen);
 
             End(window, tab);
         });

@@ -417,6 +417,40 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
         });
     }
 
+    // ###########################################################################################
+    // *** A RECORDING SEEN LARGE IS DRAWN OFF THE UI THREAD (code review, 2026-12-07). *** Seen large where it is not replayed - its trace
+    // read failed a moment before, and the failure is kept - its 1.4 million points were drawn 1400 wide inside the click, the window
+    // frozen meanwhile. The viewer now comes once the picture is drawn, a picture of its own (the viewer disposes what it shows).
+    // ###########################################################################################
+    [Fact]
+    public async Task A_recordings_picture_seen_large_is_drawn_before_the_viewer_opens_not_inside_the_click()
+    {
+        DraftSession session = this.thisDraft.Open();
+        FakeBaselineScope scope = DeepScope();
+        var viewers = new List<WorklogPhotoViewerWindow>();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (ComponentPane pane, Window host) = Shown(session, scope);
+            BaselineCaptureWindow window = Open(pane, viewers);
+            await window.CaptureCurrentAsync();
+            await window.ImagesReadForTests;
+            Dispatcher.UIThread.RunJobs();
+
+            window.OpenPicture(window.CurrentForTests!);
+            Assert.Empty(viewers);
+
+            await window.ImagesReadForTests;
+            Dispatcher.UIThread.RunJobs();
+
+            WorklogPhotoViewerWindow viewer = Assert.Single(viewers);
+            Assert.Equal("Pin 1 - 1A - " + ComponentPaneWording.PictureKind(true), viewer.ShownTitleForTests);
+            Assert.NotNull(viewer.ShownForTests);
+
+            await CloseAsync(pane, window, host);
+        });
+    }
+
     // A baseline with no recording on this computer - an image - is seen large as it is clicked, not replayed.
     [Fact]
     public async Task A_baseline_with_no_recording_is_seen_large_as_it_is_clicked()

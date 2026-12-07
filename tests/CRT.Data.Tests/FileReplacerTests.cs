@@ -98,6 +98,45 @@ public sealed class FileReplacerTests : IDisposable
         Assert.Equal(1, moves);
     }
 
+    // ###########################################################################################
+    // *** THE NEW BYTES ARE ON THE DISK BEFORE THEY REPLACE THE OLD ONES (code review, 2026-12-07). *** The rename went
+    // first, the bytes whenever the system's lazy writer got to them - a power cut or a blue screen between left a draft's
+    // board.json full of zeros: the user's only copy lost, and the draft could not be saved again (a save reads the file
+    // before it in full). Here the flush is asked for once, of the temporary holding the new bytes, while the target is
+    // still the old file.
+    // ###########################################################################################
+    [Fact]
+    public void The_new_content_is_flushed_to_disk_before_it_replaces_the_old()
+    {
+        File.WriteAllText(this.Target, "old");
+        var flushed = new List<string>();
+
+        FileReplacer.Replace(this.Target, temporary => File.WriteAllText(temporary, "new"), temporary =>
+        {
+            flushed.Add(temporary);
+            Assert.Equal("new", File.ReadAllText(temporary));
+            Assert.Equal("old", File.ReadAllText(this.Target));
+        });
+
+        Assert.Single(flushed);
+        Assert.Equal("new", File.ReadAllText(this.Target));
+    }
+
+    // The real flush leaves the bytes as they were, and a file it cannot open is no failure of the write: the rename
+    // still makes the change, as it always did - only when it reaches the disk is the system's again.
+    [Fact]
+    public void A_real_flush_changes_nothing_and_a_missing_file_is_let_be()
+    {
+        File.WriteAllText(this.Target, "content");
+        var pauses = new List<TimeSpan>();
+
+        FileReplacer.FlushToDisk(this.Target, pauses.Add);
+        FileReplacer.FlushToDisk(Path.Combine(this.thisRoot, "missing.json"), pauses.Add);
+
+        Assert.Equal("content", File.ReadAllText(this.Target));
+        Assert.Empty(pauses);
+    }
+
     [Fact]
     public void A_new_file_is_written_and_an_existing_one_replaced()
     {

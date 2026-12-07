@@ -133,6 +133,22 @@ public sealed class NewBoardCreditsTests
         Assert.Contains("Schematic image|Top", Rows(NewBoardCredits.Offer(imageGone, first.Offered).Board));
     }
 
+    // A row whose main contribution was written is the contributor's too (code review, 2026-12-07): only the name
+    // and the contact counted, so the regions checked took the baseline row away with what was written in it.
+    [Fact]
+    public void A_row_with_its_main_contribution_written_stays_when_the_board_stops_wanting_it()
+    {
+        NewBoardCreditOffer first = NewBoardCredits.Offer(Board(regions: false), null);
+        List<CreditEntry> written = first.Board.Credits
+            .Select(row => row.Category == "Oscilloscope baseline" ? new CreditEntry { Category = row.Category, SubCategory = row.SubCategory, MainContribution = "Every pin measured on my own board" } : row)
+            .ToList();
+
+        BoardData withRegions = first.Board.WithBoardSections(credits: written).WithRegions(["PAL", "NTSC"]);
+        BoardData offered = NewBoardCredits.Offer(withRegions, first.Offered).Board;
+
+        Assert.Contains(offered.Credits, row => row.MainContribution == "Every pin measured on my own board");
+    }
+
     // The board's regions ticked later: the row for every region gives way to one per region.
     [Fact]
     public void Regions_ticked_later_turn_the_baseline_row_into_one_per_region()

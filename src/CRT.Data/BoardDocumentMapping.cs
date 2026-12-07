@@ -377,6 +377,11 @@ namespace Handlers.DataHandling
         // A picture's scope setting, written only when it has one - see BoardDocument.ComponentImageRow.
         private static string? WhenGiven(string? value) => string.IsNullOrEmpty(value) ? null : value;
 
+        // A coordinate as the board file keeps it - the ONE rounding, which BoardDataChecks judges a highlight's size by too
+        // (code review, 2026-12-07: a width of 0.4 passed as more than nothing and was stored as 0). `number` must fit
+        // (FitsWholeNumber).
+        internal static int AsStored(double number) => (int)Math.Round(number, MidpointRounding.AwayFromZero);
+
         // A highlight's coordinate in whole pixels. The label editor hands over real geometry
         // ("123.4567" at any zoom), so a fraction is ROUNDED - away from zero, as BoardSidecarWriter
         // and BoardComponentHighlightStorage round it - never refused: refused, every rectangle drawn
@@ -387,7 +392,7 @@ namespace Handlers.DataHandling
             if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double number) &&
                 BoardDocumentMapping.FitsWholeNumber(number))
             {
-                return (int)Math.Round(number, MidpointRounding.AwayFromZero);
+                return BoardDocumentMapping.AsStored(number);
             }
 
             throw new FormatException(

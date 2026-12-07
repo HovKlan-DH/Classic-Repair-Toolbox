@@ -222,9 +222,13 @@ namespace Handlers.DataHandling
                 // absorbed as a rename and never shown to the maintainer as the ADDITION it really
                 // is. Hiding an added row from the person approving it is precisely what this
                 // screen exists to prevent. Caught by its own test.
+                // And a row another declaration already spoke for is not taken again (code review, 2026-12-07,
+                // Security): "U8 became U9" and "U8 became U10" both honoured left U10, an ADDITION, out of the summary.
                 if (!beforeRows.ContainsKey(from) ||
                     !afterRows.ContainsKey(to) ||
-                    afterRows.ContainsKey(from))
+                    afterRows.ContainsKey(from) ||
+                    handledBefore.Contains(from) ||
+                    handledAfter.Contains(to))
                 {
                     continue;
                 }
@@ -332,9 +336,13 @@ namespace Handlers.DataHandling
         // ###########################################################################################
         // Values compared TRIMMED, blank and null alike - BoardDataDiffer's rule (code review,
         // 2026-10-13), so a row the contributor's count calls unchanged is unchanged here too.
+        // A note with formatting is trimmed as notes are (BoardDataDiffer.ComparableText; code review, 2026-12-07): a note
+        // nested a level deeper is a change there, and trimmed whole it was none here, nor in the board's history.
         private static bool RowsMatch(object before, object after) =>
-            ReviewSummary.FieldsOf(before).Select(field => (field.Value ?? string.Empty).Trim())
-                .SequenceEqual(ReviewSummary.FieldsOf(after).Select(field => (field.Value ?? string.Empty).Trim()), StringComparer.Ordinal);
+            ReviewSummary.FieldsOf(before).Select(ReviewSummary.Comparable)
+                .SequenceEqual(ReviewSummary.FieldsOf(after).Select(ReviewSummary.Comparable), StringComparer.Ordinal);
+
+        private static string Comparable(ReviewField field) => BoardDataDiffer.ComparableText(field.Value, field.IsNote);
 
         // ###########################################################################################
         // The same comparison with the fields that make up the natural key removed - used only for
@@ -359,11 +367,11 @@ namespace Handlers.DataHandling
 
             return ReviewSummary.FieldsOf(before)
                 .Where(field => !keyParts.Contains(field.Value))
-                .Select(field => field.Value)
+                .Select(ReviewSummary.Comparable)
                 .SequenceEqual(
                     ReviewSummary.FieldsOf(after)
                         .Where(field => !keyParts.Contains(field.Value))
-                        .Select(field => field.Value),
+                        .Select(ReviewSummary.Comparable),
                     StringComparer.Ordinal);
         }
 
@@ -403,7 +411,7 @@ namespace Handlers.DataHandling
                 new(BoardWorkbookSchema.ColRegion, entry.Region),
                 new(BoardWorkbookSchema.ColDescription, entry.Description),
                 new(BoardWorkbookSchema.ColPackage, entry.Package),
-                new(BoardWorkbookSchema.ColPurpose, entry.Purpose)
+                new(BoardWorkbookSchema.ColPurpose, entry.Purpose, IsNote: true)
             ],
             ComponentImageEntry entry =>
             [
@@ -413,7 +421,7 @@ namespace Handlers.DataHandling
                 new(BoardWorkbookSchema.ColName, entry.Name),
                 new(BoardWorkbookSchema.ColExpectedOscilloscopeReading, entry.ExpectedOscilloscopeReading),
                 new(BoardWorkbookSchema.ColFile, entry.File),
-                new(BoardWorkbookSchema.ColNote, entry.Note),
+                new(BoardWorkbookSchema.ColNote, entry.Note, IsNote: true),
                 new(BoardWorkbookSchema.ColTimeDiv, entry.TimeDiv),
                 new(BoardWorkbookSchema.ColVoltsDiv, entry.VoltsDiv),
                 new(BoardWorkbookSchema.ColTriggerLevelVolts, entry.TriggerLevelVolts),
@@ -486,7 +494,7 @@ namespace Handlers.DataHandling
                 new(BoardWorkbookSchema.ColSubCategory, entry.SubCategory),
                 new(BoardWorkbookSchema.ColNameOrHandle, entry.NameOrHandle),
                 new(BoardWorkbookSchema.ColContact, entry.Contact),
-                new(BoardWorkbookSchema.ColMainContribution, entry.MainContribution),
+                new(BoardWorkbookSchema.ColMainContribution, entry.MainContribution, IsNote: true),
                 new(BoardWorkbookSchema.ColDate, entry.Date)
             ],
             KiCadImportantSignalEntry entry =>
@@ -552,7 +560,7 @@ namespace Handlers.DataHandling
 
             for (int index = 0; index < from.Count; index++)
             {
-                if (!string.Equals(from[index].Value, to[index].Value, StringComparison.Ordinal))
+                if (!string.Equals(ReviewSummary.Comparable(from[index]), ReviewSummary.Comparable(to[index]), StringComparison.Ordinal))
                     changes.Add(new ReviewFieldChange(from[index].Name, from[index].Value, to[index].Value));
             }
 
@@ -640,8 +648,9 @@ namespace Handlers.DataHandling
 
     public sealed record ReviewFieldChange(string Field, string Before, string After);
 
-    // One field of one row: the workbook's own column name, and the value in it.
-    public sealed record ReviewField(string Name, string Value);
+    // One field of one row: the workbook's own column name, and the value in it - and whether it is a note with formatting
+    // ([RichNoteMarkup]), compared as BoardDataDiffer compares one.
+    public sealed record ReviewField(string Name, string Value, bool IsNote = false);
 
     public sealed record ReviewRenamedRow(string From, string To, bool AlsoChanged);
 

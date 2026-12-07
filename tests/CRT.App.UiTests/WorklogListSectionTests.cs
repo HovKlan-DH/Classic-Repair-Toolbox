@@ -436,6 +436,61 @@ public class WorklogListSectionTests
         });
     }
 
+    // ###########################################################################################
+    // *** A NEW WORKLOG'S FOLDS STAY WITH IT (code review, 2026-12-07). *** A new worklog only reserves its number until
+    // Save, and two new-worklog editors open at once reserve the same one - so once the other was saved, a section folded
+    // here was written onto THAT worklog, found by the number. A new worklog's folds are kept on its working copy, which
+    // Save writes.
+    // ###########################################################################################
+    [Fact]
+    public void Folding_a_section_of_a_new_worklog_writes_nothing_onto_a_saved_worklog_of_its_number()
+    {
+        using var workspace = new TempWorkspace();
+        WorklogManager.LoadFrom(workspace.Path_("Workbooks"));
+
+        try
+        {
+            var workbook = WorklogManager.CreateWorkbook("Commodore 64|250407", "Recap", "");
+            Assert.NotNull(workbook);
+
+            UiTest.Run(() =>
+            {
+                using var placementScope = WorklogEntryEditorWindow.SuppressWindowPlacementPersistence();
+                using var bitmap = CreateBitmap();
+
+                var window = new WorklogEntryEditorWindow { Width = 1200, Height = 700 };
+                window.InitializeForNewEntry(workbook!.Id, "Sch", new Rect(10, 20, 30, 40), bitmap);
+
+                // Another new worklog's editor saved first, under the number this one reserved.
+                WorklogManager.AddEntry(workbook.Id, "Sch", new Rect(0, 0, 10, 10), "Saved first", "", "Issue", "Open", Array.Empty<string>());
+                WorklogEntryRecord savedFirst = Assert.Single(WorklogManager.GetEntries(workbook.Id));
+
+                try
+                {
+                    window.Show();
+                    Dispatcher.UIThread.RunJobs();
+
+                    ClickHeader(window, "EditorCommentsHeader");
+
+                    Assert.False(window.FindControl<Control>("EditorCommentsList")!.IsVisible);
+                }
+                finally
+                {
+                    window.Close();
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                WorklogEntryRecord stored = Assert.Single(WorklogManager.GetEntries(workbook.Id));
+                Assert.Equal(savedFirst.Id, stored.Id);
+                Assert.Empty(stored.CollapsedSections ?? new List<string>());
+            });
+        }
+        finally
+        {
+            WorklogManager.LoadFrom(workspace.Path_("Workbooks-after"));
+        }
+    }
+
     // ------------------------------------------------------------- auto-expand on add
 
     // Changing a status writes an automatic "Worklog closed" comment, but must NOT unfold the

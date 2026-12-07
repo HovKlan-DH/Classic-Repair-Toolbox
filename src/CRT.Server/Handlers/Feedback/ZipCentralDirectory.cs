@@ -16,6 +16,19 @@ namespace CRT.Server.Handlers.Feedback
     //
     // A zip whose structure cannot be found is NOT refused here (null): ZipArchive then says what
     // is wrong with it, in the words the mail already uses.
+    //
+    // *** THE DIRECTORY IS FOUND AS ZipArchive FINDS IT, AND WHAT THE ZIP DECLARES COUNTS TOO (code
+    // review, 2026-12-07 - Security). *** ZipArchive takes the directory's start and its count from
+    // the ZIP64 end record whenever the plain end record's disk number, entry count OR offset is all
+    // ones - the counter followed it for the offset alone, so an end record saying 0xFFFF entries,
+    // its offset at bytes that are no record, counted 0 while ZipArchive built an entry for each of
+    // millions of records the ZIP64 record named. Now it follows the ZIP64 record under the same
+    // three conditions, and a zip DECLARING more than the limit is "too many" whatever the walk
+    // finds: ZipArchive stops with an error once it has one entry more than the count declared, so a
+    // declared count within the limit bounds what it builds even if the two ever start at different
+    // places. A zip claiming ZIP64 with no locator right before its end record is "too many" too -
+    // .NET 10 looks there alone (measured), but other versions have looked further back, and CRT
+    // never makes such a zip.
     // ###########################################################################################
     public static class ZipCentralDirectory
     {
@@ -32,8 +45,9 @@ namespace CRT.Server.Handlers.Feedback
         private const int EndSearchSize = ZipCentralDirectory.EndSize + ushort.MaxValue;
 
         // ###########################################################################################
-        // The records counted, at most `limit + 1` (one past it says "too many"); null when the file
-        // cannot be read or has no end record to start from.
+        // The records counted, at most `limit + 1` (one past it says "too many" - also for a zip
+        // declaring more than `limit`, or claiming ZIP64 with no locator where the format puts it);
+        // null when the file cannot be read or has no end record to start from.
         // ###########################################################################################
         public static long? CountRecords(string zipPath, long limit)
         {
@@ -41,9 +55,13 @@ namespace CRT.Server.Handlers.Feedback
             {
                 using var file = new FileStream(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024);
 
-                return ZipCentralDirectory.TryFindDirectoryStart(file, out long start)
-                    ? ZipCentralDirectory.Count(file, start, limit)
-                    : null;
+                if (!ZipCentralDirectory.TryFindDirectory(file, out long start, out ulong declared))
+                    return null;
+
+                if (declared > (ulong)Math.Max(limit, 0))
+                    return limit + 1;
+
+                return ZipCentralDirectory.Count(file, start, limit);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -81,12 +99,16 @@ namespace CRT.Server.Handlers.Feedback
         }
 
         // ###########################################################################################
-        // Where the central directory starts: the end record's offset, or the ZIP64 end record's
-        // when the plain one is too small to hold it (0xFFFFFFFF) and a ZIP64 locator sits before it.
+        // Where the central directory starts, and how many records the zip declares: the end
+        // record's, or the ZIP64 end record's when the end record's disk number, entry count or
+        // offset is all ones - ZipArchive's three conditions (ZipArchive.TryReadZip64EndOfCentral-
+        // Directory) - and a ZIP64 locator sits right before it. Claiming ZIP64 without that locator
+        // declares ulong.MaxValue, which the caller refuses.
         // ###########################################################################################
-        private static bool TryFindDirectoryStart(FileStream file, out long start)
+        private static bool TryFindDirectory(FileStream file, out long start, out ulong declared)
         {
             start = 0;
+            declared = 0;
 
             if (file.Length < ZipCentralDirectory.EndSize)
                 return false;
@@ -114,19 +136,23 @@ namespace CRT.Server.Handlers.Feedback
             if (end < 0)
                 return false;
 
+            ushort disk = BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(end + 4));
+            ushort entries = BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(end + 10));
             uint offset = BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(end + 16));
             start = offset;
+            declared = entries;
 
-            if (offset != uint.MaxValue)
+            if (disk != ushort.MaxValue && entries != ushort.MaxValue && offset != uint.MaxValue)
                 return true;
 
             // ZIP64: the locator is the 20 bytes before the end record, and names the ZIP64 end
-            // record, whose directory offset is at +48.
+            // record, whose entry count is at +32 and directory offset at +48. Too close to the
+            // file's start for one, ZipArchive refuses the zip itself.
             long endInFile = file.Length - size + end;
             long locatorAt = endInFile - ZipCentralDirectory.Zip64LocatorSize;
 
             if (locatorAt < 0)
-                return true;
+                return false;
 
             Span<byte> locator = stackalloc byte[ZipCentralDirectory.Zip64LocatorSize];
             file.Seek(locatorAt, SeekOrigin.Begin);
@@ -134,23 +160,28 @@ namespace CRT.Server.Handlers.Feedback
             if (file.ReadAtLeast(locator, locator.Length, throwOnEndOfStream: false) != locator.Length ||
                 BinaryPrimitives.ReadUInt32LittleEndian(locator) != ZipCentralDirectory.Zip64LocatorSignature)
             {
+                declared = ulong.MaxValue;
                 return true;
             }
 
+            // A ZIP64 record ZipArchive cannot read where the locator names it: ZipArchive refuses
+            // the zip itself, in its own words.
             long zip64End = BinaryPrimitives.ReadInt64LittleEndian(locator[8..]);
 
             if (zip64End < 0 || zip64End > file.Length - 56)
-                return true;
+                return false;
 
             Span<byte> record = stackalloc byte[56];
             file.Seek(zip64End, SeekOrigin.Begin);
 
-            if (file.ReadAtLeast(record, record.Length, throwOnEndOfStream: false) == record.Length &&
-                BinaryPrimitives.ReadUInt32LittleEndian(record) == ZipCentralDirectory.Zip64EndSignature)
+            if (file.ReadAtLeast(record, record.Length, throwOnEndOfStream: false) != record.Length ||
+                BinaryPrimitives.ReadUInt32LittleEndian(record) != ZipCentralDirectory.Zip64EndSignature)
             {
-                start = BinaryPrimitives.ReadInt64LittleEndian(record[48..]);
+                return false;
             }
 
+            declared = BinaryPrimitives.ReadUInt64LittleEndian(record[32..]);
+            start = BinaryPrimitives.ReadInt64LittleEndian(record[48..]);
             return true;
         }
     }

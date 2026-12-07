@@ -731,7 +731,9 @@ reflection) and `UpdateChannelFilter` (which release stages a user opted into).
   WARNS, as the Wiki's does. A tab given a tour goes in its `MAP`.
 - **A picture is moved ONE way everywhere, the Schematics tab's** (owner request, 2026-11-06: "I do think we need to unify
   how pan works, and then have the same pan functionality as present in the 'Schematics' tab"; `Handlers/Geometry/PanGesture`):
-  a drag with the RIGHT or the MIDDLE button pans, the wheel zooms at the pointer, and the left button is left to what it does
+  a drag with the RIGHT or the MIDDLE button pans, the wheel zooms at the pointer (a sideways scroll, no vertical delta,
+  zooms nothing - `ViewportMath.ComputeWheelZoomFactor`; code review, 2026-12-07: it shrank the picture a step per event),
+  and the left button is left to what it does
   there - the Schematics tab in all its tools (aligning KiCad data and marking components were its `TryBeginPan` already), the
   component popup's picture (the right button alone until then), the Contribute tab's previews of the schematic images
   (`PicturePreview`, a left drag until then - Ctrl+wheel still zooms, the wheel scrolling the cards) and the photo viewer
@@ -1097,7 +1099,8 @@ there, and `await` on a finished task looped for ever on the UI thread. A tool f
   (`NewBoardCredits.RowsToAdd`, `BoardReadiness.CreditsToFillIn`). **The left column goes by what is held in memory on a new board**
   (`BoardForList`), so it counts them as they come. **Each row ONCE - what was offered
   is in the draft's marker (`DraftMarker.CreditsOffered`), so a row deleted or undone stays gone**; a row nothing was typed in follows
-  the board (an image renamed or deleted, regions ticked), one with a name stays. **A step that took a row away, undone, puts the
+  the board (an image renamed or deleted, regions ticked), one with a name, a contact, its main contribution or a date written in
+  stays (`NothingTyped`; code review, 2026-12-07: a row with only its main contribution written went). **A step that took a row away, undone, puts the
   marker back** (`CreditsFollowedBoard`; code review, 2026-11-02 - the rows are the step's and what was offered the marker's), so the
   next offer follows again: the old name's row was left for good and the new name's never added.
 - **Each replacement part, picture and oscilloscope baseline stands in a dark gray frame, "Applies to" its last field** (owner
@@ -1396,7 +1399,9 @@ there, and `await` on a finished task looped for ever on the UI thread. A tool f
   the oscilloscope is put back as the round found it** (2026-12-06: the owner's DS2202A was left at a memory depth of 1.4M, its screen
   "ghosting" - the put-back started as the window closed with CRT, and nothing waited for it): at a round's end, as the window closes, and
   before CRT quits or an update restarts it (`Main.PutOscilloscopeBackAsync` - `TabOscilloscope.HoldsDeepRun`/`PutBackDeepRunAsync`,
-  waited for at most 15 s). **The page's buttons and the panels they open stand OVER the baselines** (owner request: "they will be
+  waited for at most 15 s) - **a single deep capture and "Test deep capture" under way too**, called off at their next exchange and
+  waited for (code review, 2026-12-07: only a round was). **"Test deep capture" may take the session's limit plus
+  `DeepMemoryReader.MostFillSeconds`** - at a slow time base the memory takes longer than other work to fill. **The page's buttons and the panels they open stand OVER the baselines** (owner request: "they will be
   hidden if it has any capture"), and **while no oscilloscope is connected a notice says what one offers there** (owner: "I at first
   thought it was not implemented"; `ComponentPaneWording.ScopeHint`, naming the "Configuration" setting while the tab is turned off).
   **Every capture is the pane's, in two halves - `TakeCaptureAsync` (the screen or the memory) and `PutCaptureAsync` (into the draft) -
@@ -1792,7 +1797,17 @@ there, and `await` on a finished task looped for ever on the UI thread. A tool f
   2026-10-26: the reload's reset forgot who asked, and Done never went back). **A board read again
   WAITS while a tool is on** (`Main.WaitsForTool`, run when the tool goes off - `ToolOff`): the
   reload reset the tab and threw the label editor's unsaved rectangles away; a tool asked for while
-  one is on shows the one that is on. **What waits for a board load belongs to the load that TOOK
+  one is on shows the one that is on. **And ANOTHER board asked for while a tool is on shows the tool
+  instead** (`Main.RefusesAnotherBoardForTool` - a workbook or device of another board, "My drafts", a
+  board just made; code review, 2026-12-07: the drop-downs, greyed out, were set from code and the load
+  dropped the rectangles) - a new way to switch boards asks it first, BEFORE it changes anything (a workbook card of
+  another board kept the device pick it wrote; "Add a new board" is refused before its dialog opens - code review,
+  2026-12-07). **The drop-downs filled again - a data check's new main file, a board hidden or shown on the
+  "Configuration" tab - wait for the tool too** (`thisSelectionsRefreshWhenToolEnds`, run by `ReloadWhatWaitedForTool`),
+  **and "Align KiCad" locks the thumbnails and the drop-downs as "Mark components" does** (`UpdatePictureToolNavigationLock`;
+  a picture asked for by name - the "Workbooks" tab - is dropped while either is on, `SelectSchematicByName`; code review,
+  2026-12-07: the alignment was saved as another picture's). Each session of the label editor
+  starts with no undo (`BeginLabelEditorMode`). **What waits for a board load belongs to the load that TOOK
   it** (`Main.TakeWhatWaitsForLoad`): one that never reached its end leaves nothing for a later
   reload to run out of the blue.
   **A right-click on a component turns its highlight on or off, and that is all** (owner request, 2026-11-05: "I
@@ -2338,6 +2353,8 @@ The folder also holds that flow's dialogs (`NewBoardWindow`, `NewBoardMaintainer
 - **One board per submit** (owner request, 2026-11-15 - above, "THE CREDIT FOR A DRAFT'S WORK";
   `SubmitDraftWindow.Sending.cs`): **the dialog changes nothing in the draft**, so a send that failed says the
   draft is unchanged (`SubmitDraftWindow.NoConnectionMessage`) - its credit is a row the draft already holds.
+  **One Submit at a time** (`TabDrafts.SubmitAsync`'s `thisSubmitting`, from the press to its dialog closed; code review,
+  2026-12-07: a double-click during the off-thread check opened two dialogs for one draft).
 - **A submission the server no longer knows reads "No longer on the server"** (404 after a board
   deletion or the data reset; `SubmissionReceipt.NotFoundUtc`): neutral colour, never blocks Submit,
   no BETA try, not reported on a discard.
@@ -2490,7 +2507,12 @@ value in its tooltip), red + strike-through deleted, shown where the row used to
   `BoardDraftNaturalKeys.MayRepeat`, `BoardDataDiffer.LineUpRepeatedRows`, `ReviewSummary` too)), so the tabs' counts equal the draft row's "N rows
   changed". **A key edit with nothing else changed is ONE row modified** (`BoardDataDiffer.PairRenamedRows`,
   owner decision 2026-10-04 - used by the table, the differ and the server's `ReviewSummary`); a key
-  AND another cell changed is an add plus a deleted ghost. **A component's identity is its label
+  AND another cell changed is an add plus a deleted ghost. **Past `BoardDataDiffer.MostPairsLookedAt` (a million removed x added
+  rows of the same other cells) nothing is paired** - the rows read as removed and added (code review, 2026-12-07, Security: the
+  server paired an anonymous submission's 100,000 crafted rows at every opening); below it each row's cells are read once and the
+  pairs found row by row (`PairGroup`), the same answer as sorting every candidate (`BoardDataDifferTests` holds the two to one).
+  **The server's summary compares a note with formatting as the differ does** (`ReviewField.IsNote`), and a declared rename takes
+  a row once. **A component's identity is its label
   PLUS its region**; **an important signal's is its display name PLUS its KiCad net**.
 - **In the Contribute tab the table is a view of the draft held in memory** (CRT 4.0 step 1, 2026-10-25;
   `BoardTableEditor.DraftSession.cs`, the plan: "What goes away: every Save button in drafts, the
@@ -2750,8 +2772,13 @@ repair on one board; it holds worklogs.
   exported files and attachment folders. The
   allocators also skip ids already on disk. **No migration** of old data.
 - **A NEW entry is held in memory until Save** (`thisIsDraftEntry`); Save re-allocates the id
-  (`AddEntryRecord`) and moves the draft's attachment folder; Cancel and the title-bar close delete a
+  (`AddEntryRecord`) and moves the draft's attachments; Cancel and the title-bar close delete a
   draft's attachments. An existing entry's sub-list changes save at once (`PersistEntrySilently`).
+  **Moved or deleted are ONLY the files the draft's own rows name** (`MoveEntryAttachmentsFolder(..., names)`,
+  `WorklogManager.DiscardDraftAttachments`; code review, 2026-12-07): two new worklogs open at once reserve one number and
+  share its folder, and the second, moved on or cancelled, carried away or deleted the first's photos - and its record.
+  **Nothing else writes into a worklog an editor holds** (`WorklogEntryEditorWindow.IsOpenOn`): the editor writes back its
+  copy whole, so a collection attached meanwhile lost its photos - "Attach collection to worklog" refuses it then.
 - **The search** (`WorklogSearchQuery` in CRT.Data, `WorklogSearchIndex`): words ANDed, quotes, -minus,
   case-insensitive substring; text fields only (no numbers, no Open/Closed). The matched ids are
   computed once per refresh and shared by list, pane and entry list. Typing is debounced 200 ms;
@@ -3025,7 +3052,7 @@ that happened (`DeletedUtc`) is said as it happened.
   /56 is 256 connections, and filled the room for a year within the hour) - **holding back only a connection past its fair share
   of the day** (`FairShareCollectionsPerDay`, `FairShareBytesPerDay`: any budget everybody shares can be used up, and must never
   block the hobbyist); a picture sent again counts by its FIRST upload (`first_uploaded_utc`, never `uploaded_utc`, which moves
-  for the sweep). **At most 32 bodies are read at once, 2 from one connection** - captures and collections' words alike, the
+  for the sweep). **At most 16 bodies are read at once (64 MB), 2 from one connection** - captures and collections' words alike, the
   flow deciding before a byte is read (`CollectionUploadGate`, `CollectionFlows.ReceiveImageAsync`/`ReceiveContentAsync`; anybody
   makes a key, so it guards no memory), at 4 KiB a second at least and within 5 minutes. **The connection is kept a day, then
   forgotten** (the hourly sweep's `ForgetConnectionsAsync`) - never at a delete, which must still count against its day. **"All
@@ -3075,8 +3102,8 @@ that happened (`DeletedUtc`) is said as it happened.
   one (`CollectionStore.ReplacePicture`); its "Capture as" remembered in `UserSettings.CollectionDeepCapture`. Every capture is added to the
   collection at once under the virtual oscilloscope's `BusyOverlay`, the same screen twice said and added once. **It never sets the
   oscilloscope for its pin** (`SetScopeFor` - the popup's "Synchronize oscilloscope" did, and the person fine-tunes from there). The popup
-  stays while it is open (`HasCollectionCapture` - Deactivated would close it), and closes it with itself or another component
-  (`CloseCollectionCapture`); the same image and collection pressed again brings the one open to the front. **The popup has no
+  closes it with itself, another component or the same label on another board (`CloseCollectionCapture`; a popup never closed as it
+  lost the front - `CloseOnDeactivate`, never set, went with its handler on 2026-12-07); the same image and collection pressed again brings the one open to the front. **The popup has no
   oscilloscope keys** - "Numpad controls oscilloscope", its "Learn more", the screen saved to the image folder with its banner, "Attach
   image to worklog" and "Take out of the collection" went (`UserSettings.componentInfoKeyboardHandling` stays written as found, for CRT
   3.x); its digits always pick a pin.
@@ -3253,7 +3280,12 @@ that happened (`DeletedUtc`) is said as it happened.
   top left links to CRT's GitHub project** (`EmailTemplates.CrtProjectUrl`; owner request, the same day), never the
   website. "Download all" (`/collections/<id>/download`, `CollectionDownload`) **goes through
   ASP.NET's `FileBufferingWriteStream`: .NET 10's ZipArchive writes each entry's data descriptor SYNCHRONOUSLY even through its
-  async API** (measured by `CollectionFlowsTests`' async-only stream), and Kestrel refuses that.
+  async API** (measured by `CollectionFlowsTests`' async-only stream), and Kestrel refuses that. **So the whole ZIP lies in the
+  service's /tmp while it is read, and each one HOLDS A PLACE** (code review, 2026-12-07, Security: anonymous readers reading
+  slowly kept hundreds on the disk the data trees share): 4 at once from everybody, 1 per connection (`ReservedDiskGate`, the
+  kind of gate feedback's uploads hold too), every byte the ZIP can take reserved against `MinimumFreeDiskBytes` with the others' and its buffer
+  limited to that (`CollectionDownload.BytesToReserve`), read at 16 KiB a second at least and within 30 minutes - else a 503 page in
+  words (`CollectionPages.DownloadNotNow`), the captures still one click each.
 - **"STOP SHARING": THE PAGE OFFLINE, THE SAME LINK BACK** (owner decision, 2026-11-27: "Offline, same link back"; migration
   0028's `unshared_utc`, `PUT /api/collections/<id>/sharing`, `CollectionFlows.SetSharedAsync`; CRT's `SharingStoppedUtc`,
   `IsOnline`): its link then says only that it is not shared at the moment (`ShownCollection.IsWithheld` - its pictures and
@@ -3269,7 +3301,9 @@ that happened (`DeletedUtc`) is said as it happened.
   `Main.AttachCollectionToWorklogAsync`): each a photo of a worklog of the workbook worked in on the COLLECTION'S board, picked in
   the capture's own dialog (`WorklogAttachCaptureWindow.InitializeForCollection`, no comment box), its comment its place,
   settings, reading and note (`CollectionSharing.WorklogCommentOf`), and the page's link under "Links of interest"
-  while it is up; "Create new worklog" only while that board is the one shown. A thumbnail clicked opens the capture in the
+  while it is up; "Create new worklog" only while that board is the one shown, **its editor modal to CRT's window, never the
+  collection's** (code review, 2026-12-07: CRT's window stayed usable, `PictureReads` disposed the schematic image the editor
+  drew, and the render thread took CRT down). A thumbnail clicked opens the capture in the
   worklogs' zooming viewer. ("Looks wrong", a mark per capture, went the same day - owner request.)
 - **A capture is a plain PNG or nothing** (`CollectionPng`: only the chunks a picture needs, every checksum, exactly
   its rows, nothing after its end) - **so what CRT's encoder writes must pass it, tested on SkiaSharp itself**
@@ -3333,6 +3367,8 @@ that happened (`DeletedUtc`) is said as it happened.
   `CollectionRules.TakenDownForGood`, the sentence CRT's window shows. **A pinout drawing is never blocked** - CRT's own drawing
   of a chip, the same for everybody capturing it. Another collection already showing a blocked capture stays up until its next
   share or the administrator's delete. Kept through the data reset - the administrator's decision, not anybody's contribution.
+  **A collection deleted already has no captures left to list, so "for good" on it blocks nothing and says so** - a page of its
+  own, never "done" (`CollectionFlows.DeletedAlreadyNothingBlocked`, `CollectionPages.NothingBlocked`; code review, 2026-12-07).
 
 #### Schematics (`Tabs/Schematics/`)
 
@@ -3486,7 +3522,8 @@ about its centre (`Main.DataSyncStatusIconSpinAngle`). **The "KiCad nets" panel 
   and the hash follows by itself. **A page that acts on a signed-in person takes the website's sign-in AND its token**
   (`WebSessions` - the administrator's delete of a collection) - never one without both. **A form posted from another
   website is refused** (`AccountPages.IsFromAnotherSite` - `Sec-Fetch-Site`, else an older browser's `Origin`; code review,
-  2026-11-25, Security: the mail budget is per IP address, so a hidden form elsewhere spent every visitor's), which is why
+  2026-11-25, Security: the mail budget is per internet connection - an IPv4 address, an IPv6 /64 since 2026-12-07, counted and
+  recorded as one step under `AccountFlows.MailGate`, as are failed sign-ins - so a hidden form elsewhere spent every visitor's), which is why
   the pages' `Referrer-Policy` is `strict-origin` - `no-referrer` makes a browser send `Origin: null` with their own forms.
 - **The tab's badge** (`MaintainerModes.TabAttention`): the two queues' attention counts ADDED UP - and,
   for the administrator, the oscilloscope models waiting (the queue answer's `OscilloscopeModelsWaiting`,
@@ -3712,7 +3749,11 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
   `OnlineServices.FilesNotCurrentAsync`). With nothing unchecked a check is as it always was. The orphan cleanup maps
   the main file, its boards and the stored files they name, and **the stored files any draft lists**
   (2026-11-02: a draft keeps a published file by checksum and holds none of its bytes) - and fails closed
-  as before, on a draft's board file too.
+  as before, on a draft's board file too. **It judges by the manifest read once no data check runs** (read after its gate,
+  never before - code review, 2026-12-07), **and deletes nothing while a folder of the user's own lies inside the data
+  folder** - drafts, workbooks, the settings, the KiCad copies, collections, the captures waiting, the IC tests
+  (`DataManager.UserFolderInsideDataRoot`; code review, 2026-12-07: a `--data-root` holding the drafts folder had them
+  taken for orphans).
 - **A File cell is joined to a root only when shaped as a relative path** (code review, 2026-11-02:
   `Path.Combine` lets a rooted or UNC cell replace the root, and `File.Exists` on a UNC path can leak the
   NTLM hash). Every fallback is `DraftFileResolver.PathUnderDataRoot`, never `Path.Combine(dataRoot, cell)` -
@@ -3814,7 +3855,9 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
   with the published board's - same bytes, or the base's bytes at that path for a replaced file - the
   old draft kept whole in `.crt-pre-4.0/`, an interrupted run resumes, an odd draft converted with
   notes), and `DraftFolderImport` runs it on an Excel-era folder put into Drafts/ by hand (a 4.0
-  folder only gets its marker). The base's checksums are UPPER-case hex, the 4.0 files' lower-case.
+  folder only gets its marker). **The board file moves in LAST, so an EMPTY `.crt-converting` beside it is a conversion done**
+  whose folder could not be taken away (`IsHalfWay`; code review, 2026-12-07: read as half-way, the next launch built the draft
+  again over a run's edits); one with anything in it is built again. The base's checksums are UPPER-case hex, the 4.0 files' lower-case.
   Tests make Excel-era drafts with `LegacyDrafts` (CRT.Data.Tests), 3.1.0's seeder.
 - **A user's own scope models** (rows added to their copy of the main Excel file) are found by
   `OwnOscilloscopeModels`; a published model they changed is kept as "<model> (my version)".

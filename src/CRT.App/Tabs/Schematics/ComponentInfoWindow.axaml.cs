@@ -149,11 +149,6 @@ namespace CRT
         private bool _hasSeenOscilloscopeSessionTitleState;
         private bool _hasActiveOscilloscopeSessionTitleState;
 
-        // ###########################################################################################
-        // When true, the window closes itself whenever it loses focus to another window.
-        // ###########################################################################################
-        public bool CloseOnDeactivate { get; set; }
-
         // What "Edit component" does - null on a popup that does not offer it (the Contribute tab's preview).
         private Action<string>? _editComponent;
 
@@ -295,23 +290,6 @@ namespace CRT
                 }
             };
 
-            this.Deactivated += (_, _) =>
-            {
-                if (!this.CloseOnDeactivate)
-                    return;
-
-                // Immediately abort the close if we are hovering a component (re-use the window)
-                if (this.Owner is Main mainOwner && mainOwner.isHoveringComponent)
-                    return;
-
-                // Its pinout's own window taking the front is no leaving the popup (ComponentInfoWindow.Pinout.cs) - nor is its
-                // virtual oscilloscope, which captures for it (ComponentInfoWindow.CaptureButtons.cs).
-                if (this.CloseUnlessPinoutWindowTakesOver() || this.HasCollectionCapture)
-                    return;
-
-                this.Close();
-            };
-
             this.Closing += (_, _) =>
             {
                 string state = this.WindowState == WindowState.Maximized ? "Maximized" : "Normal";
@@ -340,6 +318,9 @@ namespace CRT
 
                 // Its virtual oscilloscope goes with it - it captures for the image shown here (ComponentInfoWindow.CaptureButtons.cs).
                 this.CloseCollectionCapture();
+
+                // An IC test still running goes with it (IcTestPanel.Stop; code review, 2026-12-07).
+                this.IcTestPanel.Stop();
                 this._loadCts?.Cancel();
                 this._pinBufferCts?.Cancel();
                 this._pinFlashCts?.Cancel();
@@ -499,20 +480,6 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // Intercepts scroll wheel events at the tunnel phase and maps them to thumbnail navigation.
-        // Scroll up → next (right), scroll down → previous (left).
-        // ###########################################################################################
-        private void OnWindowPointerWheelChanged(object? sender, PointerWheelEventArgs e)
-        {
-            if (e.Delta.Y > 0)
-                this.NavigateThumbnails(1);
-            else if (e.Delta.Y < 0)
-                this.NavigateThumbnails(-1);
-
-            e.Handled = true;
-        }
-
-        // ###########################################################################################
         // Intercepts scroll wheel events at the tunnel phase on the left panel and maps them to
         // thumbnail navigation. Scroll up → next (right), scroll down → previous (left).
         // ###########################################################################################
@@ -525,6 +492,13 @@ namespace CRT
 
             if (string.Equals(UserSettings.ComponentInfoScrollAction, "Image zoom", StringComparison.OrdinalIgnoreCase) && isPointerOverImage)
             {
+                // A sideways scroll has no zoom in it (ViewportMath.ComputeWheelZoomFactor) - nor did its factor of 1 reset the zoom.
+                if (e.Delta.Y == 0)
+                {
+                    e.Handled = true;
+                    return;
+                }
+
                 // We base our scaling layout transforms natively on the inner image dimensions accurately.
                 var pos = e.GetPosition(this.MainImageContainer);
                 double delta = ViewportMath.ComputeWheelZoomFactor(e.Delta.Y, 1.2);
@@ -610,46 +584,6 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // Handles panning setup with the right or the middle button (PanGesture, as above). Left clicks clear zoom and
-        // jump to first thumbnail.
-        // ###########################################################################################
-        private void OnMainImageContainerPointerPressed(object? sender, PointerPressedEventArgs e)
-        {
-            var pointer = e.GetCurrentPoint(this.MainImageContainer);
-
-            if (PanGesture.IsPanPress(pointer.Properties))
-            {
-                this._isPanningImage = true;
-                this._panStartPoint = e.GetPosition(this.MainImageContainer);
-                this._panStartMatrix = this._imageMatrix;
-                this.MainImageContainer.Cursor = new Cursor(StandardCursorType.SizeAll);
-                e.Pointer.Capture(this.MainImageContainer);
-                e.Handled = true;
-            }
-            else if (pointer.Properties.IsLeftButtonPressed)
-            {
-                this.ThumbnailList.SelectedIndex = 0;
-                this.ThumbnailList.ScrollIntoView(this.ThumbnailList.SelectedItem!);
-                e.Handled = true;
-            }
-        }
-
-        // ###########################################################################################
-        // Performs matrix transforms while capturing mouse to visually drag the zoomed image location.
-        // ###########################################################################################
-        private void OnMainImageContainerPointerMoved(object? sender, PointerEventArgs e)
-        {
-            if (this._isPanningImage)
-            {
-                var point = e.GetPosition(this.MainImageContainer);
-                var delta = point - this._panStartPoint;
-                this._imageMatrix = this._panStartMatrix * Matrix.CreateTranslation(delta.X, delta.Y);
-                ((MatrixTransform)this.MainComponentImage.RenderTransform!).Matrix = this._imageMatrix;
-                e.Handled = true;
-            }
-        }
-
-        // ###########################################################################################
         // Securely resets zoom matrices entirely to fit exactly and perfectly bounds back inside margins.
         // ###########################################################################################
         private void ResetImageZoom()
@@ -680,20 +614,6 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // Finalizes drag status and releases cursor holds natively back to system expectations.
-        // ###########################################################################################
-        private void OnMainImageContainerPointerReleased(object? sender, PointerReleasedEventArgs e)
-        {
-            if (this._isPanningImage)
-            {
-                this._isPanningImage = false;
-                this.MainImageContainer.Cursor = Cursor.Default;
-                e.Pointer.Capture(null);
-                e.Handled = true;
-            }
-        }
-
-        // ###########################################################################################
         // Saves the mousewheel zoom switch state to the persisted component info settings.
         // ###########################################################################################
         private void OnMousewheelZoomSwitchChanged(object? sender, RoutedEventArgs e)
@@ -702,16 +622,6 @@ namespace CRT
                 this.MousewheelZoomCheckBox.IsChecked == true
                     ? "Image zoom"
                     : "Image change";
-        }
-
-        // ###########################################################################################
-        // Clicking the main image jumps back to the first thumbnail, identical to pressing Space.
-        // ###########################################################################################
-        private void OnMainImagePointerPressed(object? sender, PointerPressedEventArgs e)
-        {
-            this.ThumbnailList.SelectedIndex = 0;
-            this.ThumbnailList.ScrollIntoView(this.ThumbnailList.SelectedItem!);
-            e.Handled = true;
         }
 
         // ###########################################################################################
@@ -747,7 +657,10 @@ namespace CRT
             ArgumentNullException.ThrowIfNull(regions);
 
             // Another component shown: the virtual oscilloscope capturing for this one's image goes (ComponentInfoWindow.CaptureButtons.cs).
-            if (!string.Equals(boardLabel, this._boardLabel, StringComparison.OrdinalIgnoreCase))
+            // ### The same label on another board is another component (code review, 2026-12-07): the popup is kept as another
+            // board is shown, and the virtual oscilloscope stayed, capturing into the first board's collection.
+            if (!string.Equals(boardLabel, this._boardLabel, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(boardIdentity, this._boardIdentity, StringComparison.OrdinalIgnoreCase))
                 this.CloseCollectionCapture();
 
             this._allPins = pins ?? [];
@@ -1418,7 +1331,12 @@ private void OnTestClick(object? sender, RoutedEventArgs e)
     this.IcTestPanel.IsVisible = true;
 }
 
-private void OnIcTestPanelCloseRequested() => this.IcTestPanel.IsVisible = false;
+// Hidden - its own "Close", another component shown - a test still running is called off (IcTestPanel.Stop).
+private void OnIcTestPanelCloseRequested()
+{
+    this.IcTestPanel.Stop();
+    this.IcTestPanel.IsVisible = false;
+}
 
         // ###########################################################################################
         // Queues oscilloscope auto-sync for the currently selected image.

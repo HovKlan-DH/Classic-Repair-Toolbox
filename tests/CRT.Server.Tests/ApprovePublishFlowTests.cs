@@ -194,8 +194,8 @@ namespace CRT.Server.Tests
 
             BlobStore blobs = this.Blobs();
             using var content = new MemoryStream(bytes);
-            await blobs.AppendChunkAsync(1, hash, 0, content, CancellationToken.None);
-            await blobs.TryCompleteAsync(1, hash, CancellationToken.None);
+            await blobs.AppendChunkAsync(1, hash, 0, content, bytes.Length, CancellationToken.None);
+            await blobs.TryCompleteAsync(1, hash, bytes.Length, CancellationToken.None);
 
             return hash;
         }
@@ -731,6 +731,73 @@ namespace CRT.Server.Tests
             Assert.Equal(SubmissionState.Merged, store.Submissions[id].State);
 
             // The steps after the failing one still ran.
+            Assert.Equal(SubmissionState.Merged, store.Decisions[id].State);
+        }
+
+        // ###########################################################################################
+        // *** RECORDING THE PUBLISH IS AFTER THE TREE TOO (code review, 2026-12-07). *** The board's revision and content hash
+        // are written to the database once BETA holds the new board file - and a database hiccup there threw out of the
+        // approval as a 500: no checksum manifest (BETA's CRTs refuse the new board file), no mail, no new maintainer, and the
+        // board left "waiting for stable", so approving again was refused by the one-in-BETA rule. A failure there is tried
+        // once more - the content hash is what the promotion compares - and a publish that happened is answered as one.
+        // ###########################################################################################
+        [Fact]
+        public async Task A_database_hiccup_recording_the_publish_is_tried_again_and_still_answers_published()
+        {
+            (FakeSubmissionStore store, long id) = await ApprovePublishFlowTests.PendingAsync();
+            int tries = 0;
+            store.BeforeBoardPublished = () =>
+            {
+                if (++tries == 1)
+                    throw new InvalidOperationException("The database is not reachable.");
+            };
+
+            ApproveOutcome outcome = await this.Flow(store).ApproveAsync(
+                id, ApprovePublishFlowTests.Account(), this.thisDataTree,
+                ApprovePublishFlowTests.Now, CancellationToken.None);
+
+            Assert.True(outcome.IsPublished, outcome.Error);
+            Assert.Equal(2, tries);
+            Assert.True(store.PublishedBoards.ContainsKey(ApprovePublishFlowTests.BoardId));
+            Assert.Equal(SubmissionState.Merged, store.Submissions[id].State);
+            Assert.Equal(SubmissionState.Merged, store.Decisions[id].State);
+        }
+
+        [Fact]
+        public async Task A_publish_whose_recording_fails_for_good_is_still_answered_as_published()
+        {
+            (FakeSubmissionStore store, long id) = await ApprovePublishFlowTests.PendingAsync();
+            store.BeforeBoardPublished = () => throw new InvalidOperationException("The database is not reachable.");
+
+            ApproveOutcome outcome = await this.Flow(store).ApproveAsync(
+                id, ApprovePublishFlowTests.Account(), this.thisDataTree,
+                ApprovePublishFlowTests.Now, CancellationToken.None);
+
+            // The tree holds the board, so the endpoint's follow-up must run; the steps after it still did.
+            Assert.True(outcome.IsPublished, outcome.Error);
+            Assert.False(store.PublishedBoards.ContainsKey(ApprovePublishFlowTests.BoardId));
+            Assert.Equal(SubmissionState.Merged, store.Submissions[id].State);
+            Assert.Equal(7, store.Decisions[id].DecidedByAccountId);
+        }
+
+        // The submission's own move to merged failing: the decision row after it sets merged again.
+        [Fact]
+        public async Task A_database_failure_marking_the_submission_merged_still_answers_published()
+        {
+            (FakeSubmissionStore store, long id) = await ApprovePublishFlowTests.PendingAsync();
+            store.BeforeSetState = state =>
+            {
+                if (state == SubmissionState.Merged)
+                    throw new InvalidOperationException("The database is not reachable.");
+            };
+
+            ApproveOutcome outcome = await this.Flow(store).ApproveAsync(
+                id, ApprovePublishFlowTests.Account(), this.thisDataTree,
+                ApprovePublishFlowTests.Now, CancellationToken.None);
+
+            Assert.True(outcome.IsPublished, outcome.Error);
+            Assert.True(store.PublishedBoards.ContainsKey(ApprovePublishFlowTests.BoardId));
+            Assert.Equal(SubmissionState.Merged, store.Submissions[id].State);
             Assert.Equal(SubmissionState.Merged, store.Decisions[id].State);
         }
 

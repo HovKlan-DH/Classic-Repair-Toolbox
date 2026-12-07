@@ -34,6 +34,16 @@ namespace CRT
         // ###########################################################################################
         internal async Task OpenNewBoardWindowAsync()
         {
+            // *** NOT WHILE A PICTURE TOOL IS ON (code review, 2026-12-07). *** The board made is shown by refreshing the drop-downs,
+            // which reads the board on screen again and ended "Mark components" or "Align KiCad" - their work not yet saved went
+            // without a word, and the new board's selection, no longer refused, followed. The tool is shown instead, as
+            // "Edit component" does (EditComponentAsync).
+            if (this.IsPictureToolOn)
+            {
+                this.SwitchToSchematicsTab();
+                return;
+            }
+
             // The next step is in the Contribute tab, which says "CRT has to be updated" - out of
             // reach under its cover. Nothing is asked or made (code review, 2026-10-09). The first
             // draft of a run asks the server first, so this can fire (code review, 2026-10-10;
@@ -214,6 +224,12 @@ namespace CRT
 
         private void SelectBoard(string hardwareName, string boardName)
         {
+            // A picture tool on keeps its board (RefusesAnotherBoardForTool).
+            if (this.RefusesAnotherBoardForTool($"{hardwareName}|{boardName}"))
+            {
+                return;
+            }
+
             var currentHardware = this.HardwareComboBox.SelectedItem as string;
 
             if (!string.Equals(currentHardware, hardwareName, StringComparison.OrdinalIgnoreCase))

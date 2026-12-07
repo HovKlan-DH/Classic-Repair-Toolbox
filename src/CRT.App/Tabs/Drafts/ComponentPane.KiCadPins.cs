@@ -212,9 +212,14 @@ namespace CRT
 
             ComponentPane.Fill(this.thisPins, pins.Select(ComponentPanePinRow.From));
 
-            this.Apply(
+            // ### "Capture from oscilloscope pin-by-pin"'s window lists the pins as they now are (code review, 2026-12-07): this step
+            // went past CommitPins, the one pin commit it followed, and the window kept the pins as they were.
+            if (this.Apply(
                 DraftStepWording.ComponentPinsFromKiCad(this.thisLabel),
-                board => ComponentPaneEdits.WithPins(board, this.thisLabel, this.thisRegion, pins));
+                board => ComponentPaneEdits.WithPins(board, this.thisLabel, this.thisRegion, pins)))
+            {
+                this.FollowRowsInBaselineRun();
+            }
 
             this.ShowPinout();
             this.ShowEmptyLines();

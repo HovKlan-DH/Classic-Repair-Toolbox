@@ -1187,9 +1187,11 @@ public partial class TabSchematics
     // ###########################################################################################
     private void RefreshThumbnailWorklogPills(List<WorklogEntryRecord> allEntries)
     {
+        // ### Ignoring capitals, as the image matches them (code review, 2026-12-07): grouped exactly, an entry saved under
+        // "board top" stood on the "Board top" image and not on its thumbnail.
         var entriesBySchematic = allEntries
-            .GroupBy(entry => entry.SchematicName, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
+            .GroupBy(entry => entry.SchematicName ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.OrdinalIgnoreCase);
 
         foreach (var thumbnail in this.currentThumbnails)
         {

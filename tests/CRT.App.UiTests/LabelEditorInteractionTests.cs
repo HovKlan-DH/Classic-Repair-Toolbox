@@ -450,6 +450,35 @@ public class LabelEditorInteractionTests
         });
     }
 
+    // ###########################################################################################
+    // *** A SESSION'S UNDO BEGINS WITH IT (code review, 2026-12-07). *** Only Cancel and a Done that saved cleared the undo
+    // and redo, so a session a board load ended (ResetSchematicsViewer) left its steps behind: the next session undid into
+    // the old one's rectangles - another picture's, which Done then saved as none, deleting the picture's marks.
+    // ###########################################################################################
+    [Fact]
+    public void A_new_session_has_nothing_to_undo_of_one_a_board_load_ended()
+    {
+        UiTest.Run(() =>
+        {
+            TabSchematics tab = CreateTab();
+            tab.BeginLabelEditorModeForTests();
+            tab.DeleteLabelEditorRowForTests(1);
+
+            tab.ResetSchematicsViewer();
+
+            // The board read again holds only U1 on the picture - so the old session's steps differ from what this one starts with.
+            BoardData loaded = CreateBoard();
+            loaded.ComponentHighlights.RemoveAll(row => row.SchematicName == Schematic && row.BoardLabel != "U1");
+            tab.CurrentBoardDataOverrideForTests = loaded;
+            tab.SelectedThumbnail = new SchematicThumbnail { Name = Schematic };
+            tab.BeginLabelEditorModeForTests();
+            Assert.Equal(new[] { U1Rect }, tab.LabelEditorWorkingRowsForTests.Select(row => row.Rect));
+
+            Assert.False(tab.TryUndoLabelEditorChangeForTests());
+            Assert.Equal(new[] { U1Rect }, tab.LabelEditorWorkingRowsForTests.Select(row => row.Rect));
+        });
+    }
+
     // Not under a modifier - Ctrl+Delete and the like are nothing of the editor's - nor while dragging,
     // whose end would be working on what is gone.
     [Fact]

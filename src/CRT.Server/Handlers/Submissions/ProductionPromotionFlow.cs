@@ -103,17 +103,54 @@ namespace CRT.Server.Handlers.Submissions
                          .Where(ProductionPromotionRules.IsAwaitingProduction)
                          .Where(board => ReviewAuthority.CanPublish(access, board.BoardId)))
             {
-                if (options is not null &&
-                    await this.RecordIfProductionAlreadyHoldsAsync(
-                        access, board, options, nowUtc ?? DateTimeOffset.UtcNow, useCache: true, cancellationToken))
+                if (options is null)
                 {
+                    awaiting.Add(board);
                     continue;
                 }
 
-                awaiting.Add(board);
+                if (await this.StillAwaitingFromListAsync(access, board, options, nowUtc ?? DateTimeOffset.UtcNow, cancellationToken) is { } current)
+                    awaiting.Add(current);
             }
 
             return awaiting;
+        }
+
+        // ###########################################################################################
+        // *** WHAT THE LIST RECORDS, IT RECORDS UNDER THE PUBLISH LOCK (code review, 2026-12-07). *** The list is a read every
+        // open Maintainer tab makes each minute, and a board it finds already in stable is WRITTEN as in stable - which ran
+        // with no lock, beside a promotion or a push-back in the middle of changing that very board, and recorded a hash
+        // that no longer held, with a "found in stable" in the board's history for a board somebody had just published
+        // there. So the lock is taken - only if free: a read waits for no publish, and a board passed over now is found
+        // at the next minute's read - and the board is read again under it, so what is recorded is the board as it now
+        // stands. The approval asks RecordIfProductionAlreadyHoldsAsync itself, holding the lock already (not re-entrant).
+        //
+        // The board as it now waits, or null when it waits no more - recorded as in stable here, or moved on meanwhile.
+        // With the lock busy, the board as the list read it.
+        // ###########################################################################################
+        private async Task<BoardRecord?> StillAwaitingFromListAsync(
+            ReviewAccess? access,
+            BoardRecord board,
+            ServerOptions options,
+            DateTimeOffset nowUtc,
+            CancellationToken cancellationToken)
+        {
+            if (!options.IsProductionPublishingConfigured)
+                return board;
+
+            using IDisposable? gate = this.thisLock.TryEnter();
+
+            if (gate is null)
+                return board;
+
+            BoardRecord? current = await this.thisStore.FindBoardAsync(board.BoardId, cancellationToken);
+
+            if (current is null || !ProductionPromotionRules.IsAwaitingProduction(current))
+                return null;
+
+            return await this.RecordIfProductionAlreadyHoldsAsync(access, current, options, nowUtc, useCache: true, cancellationToken)
+                ? null
+                : current;
         }
 
         // ###########################################################################################
@@ -536,14 +573,23 @@ namespace CRT.Server.Handlers.Submissions
                 .Where(name => stillListed?.ContainsKey(name.Trim()) != true)
                 .ToList();
 
-            await this.thisStore.AddProductionApprovalAsync(
+            // ###########################################################################################
+            // *** FROM HERE ON NOTHING MAY UNDO THE ANSWER: THE STABLE TREE IS WRITTEN (code review, 2026-12-07). *** These
+            // three database writes ran unguarded, so a hiccup threw out as a 500 for a board every user was about to download:
+            // the endpoint's follow-up never ran - the stable checksum manifest not rewritten, nobody mailed - and the maintainer
+            // read it as a failed publish. Each is contained and logged now, as the BETA publish's steps after its write are
+            // (ApprovePublishFlow.AfterTheFactAsync). The board's record is tried once more: it is what says the board no longer
+            // waits for stable (IsAwaitingProduction). Left behind for good, the list's next read finds stable holding BETA's
+            // state and records it there (RecordIfProductionAlreadyHoldsAsync), so it heals by itself.
+            // ###########################################################################################
+            await this.AfterTheCopyAsync(board.BoardId, "the approval", attempts: 1, () => this.thisStore.AddProductionApprovalAsync(
                 board.BoardId, board.ContentHash!, approval.YourRole!.Value,
-                access!.Account.Id, ApprovePublishFlow.Label(access), nowUtc, cancellationToken);
+                access!.Account.Id, ApprovePublishFlow.Label(access), nowUtc, cancellationToken));
 
-            await this.thisStore.SetBoardInProductionAsync(
-                board.BoardId, board.CurrentRevision, board.ContentHash, nowUtc, cancellationToken);
+            await this.AfterTheCopyAsync(board.BoardId, "the board as in the stable source", attempts: 2, () => this.thisStore.SetBoardInProductionAsync(
+                board.BoardId, board.CurrentRevision, board.ContentHash, nowUtc, cancellationToken));
 
-            await this.thisAccounts.WriteAuditAsync(
+            await this.AfterTheCopyAsync(board.BoardId, "the audit row", attempts: 1, () => this.thisAccounts.WriteAuditAsync(
                 new AuditEntry(
                     access!.Account.Id,
                     access.Account.Email,
@@ -552,16 +598,44 @@ namespace CRT.Server.Handlers.Submissions
                     $"revision {board.CurrentRevision}; {copy.FilesCopied} file(s) copied; {plan.UnchangedCount} unchanged; " +
                     $"{removedNames.Count} unused file(s) removed",
                     nowUtc),
-                cancellationToken);
+                cancellationToken));
 
             this.thisLogger.LogInformation(
                 "{Account} published {BoardId} revision {Revision} to production ({Copied} file(s) copied).",
-                access.Account.Email, board.BoardId, board.CurrentRevision, copy.FilesCopied);
+                access!.Account.Email, board.BoardId, board.CurrentRevision, copy.FilesCopied);
 
             return PromotionOutcome.Published(board, copy.FilesCopied, board.ProductionPublishedUtc) with
             {
                 RemovedFiles = removedNames
             };
+        }
+
+        // One database write after the stable tree is written: tried up to `attempts` times, a failure of the last logged at
+        // Error rather than thrown - see step 7's end.
+        private async Task AfterTheCopyAsync(string boardId, string what, int attempts, Func<Task> write)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    await write().ConfigureAwait(false);
+                    return;
+                }
+                catch (Exception ex) when (attempt < attempts)
+                {
+                    this.thisLogger.LogWarning(ex, "Publishing {BoardId} to production: recording {What} failed; trying once more.", boardId, what);
+                }
+                catch (Exception ex)
+                {
+                    this.thisLogger.LogError(
+                        ex,
+                        "{BoardId} WAS published to production, but {What} could not be recorded in the database. The stable tree is correct.",
+                        boardId,
+                        what);
+
+                    return;
+                }
+            }
         }
 
         public const string RemovalsChangedMessage =

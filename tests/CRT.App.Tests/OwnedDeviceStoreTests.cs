@@ -242,6 +242,26 @@ public sealed class OwnedDeviceStoreTests : IDisposable
         Assert.Equal("After", Assert.Single(OwnedDeviceStore.Get(device.Id)!.Photos).Comment);
     }
 
+    // ###########################################################################################
+    // *** A PICTURE REPLACED UNDER THE NAME IT HAD IS KEPT (code review, 2026-12-07). *** With the old file gone from
+    // the folder, the copy took the very name that was free again, and the old file's delete then took the new copy:
+    // the photo named a file that was not there.
+    // ###########################################################################################
+    [Fact]
+    public void A_picture_replaced_under_the_name_it_had_is_kept()
+    {
+        OwnedDeviceRecord device = Add();
+        WorklogAttachmentRecord photo = Assert.Single(OwnedDeviceStore.AddPhotos(
+            device.Id,
+            [new OwnedDevicePhotoSource(this.Picture("a", "front.jpg"), "Before")]));
+        File.Delete(OwnedDeviceStore.PhotoPath(device.Id, "front.jpg")!);
+
+        Assert.True(OwnedDeviceStore.UpdatePhoto(device.Id, photo.Id, this.Picture("b", "front.jpg"), "Again"));
+
+        Assert.Equal("front.jpg", Assert.Single(OwnedDeviceStore.Get(device.Id)!.Photos).FileName);
+        Assert.NotNull(OwnedDeviceStore.PhotoPath(device.Id, "front.jpg"));
+    }
+
     [Fact]
     public void A_device_with_no_name_is_not_added()
     {

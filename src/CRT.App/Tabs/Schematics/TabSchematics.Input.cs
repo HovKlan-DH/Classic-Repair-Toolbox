@@ -47,6 +47,13 @@ public partial class TabSchematics
             return;
         }
 
+        // A sideways scroll has no zoom in it (ViewportMath.ComputeWheelZoomFactor).
+        if (e.Delta.Y == 0)
+        {
+            e.Handled = true;
+            return;
+        }
+
         double zoomFactor = ViewportMath.ComputeWheelZoomFactor(e.Delta.Y, AppConfig.SchematicsZoomFactor);
 
         this.ApplySchematicsZoom(zoomFactor, zoomCenterInContainer);

@@ -194,6 +194,12 @@ namespace CRT
                 return;
             }
 
+            // Before anything of it is remembered: a picture tool on keeps its board (RefusesAnotherBoardForTool).
+            if (this.RefusesAnotherBoardForTool(boardKey))
+            {
+                return;
+            }
+
             if (!TryResolveHardwareAndBoardForBoardKey(boardKey, out _, out _))
             {
                 // The board this workbook belongs to is no longer in the synced data (its Excel entry

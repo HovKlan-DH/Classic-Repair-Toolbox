@@ -77,7 +77,8 @@ namespace CRT.Server.Tests
                 CollectionPages.SharingStopped(collection),
                 CollectionPages.ListSignedOut(Site),
                 CollectionPages.List(Site, Administrator, Token, [collection]),
-                CollectionPages.Reported(Site, collection, toldAlready: false)
+                CollectionPages.Reported(Site, collection, toldAlready: false),
+                CollectionPages.NothingBlocked(Site)
             })
             {
                 Assert.DoesNotContain("<footer", page, StringComparison.Ordinal);
@@ -101,6 +102,21 @@ namespace CRT.Server.Tests
             Assert.Contains(Encoded(CollectionPages.ToldAlreadyText), CollectionPages.Reported(Site, collection, toldAlready: true), StringComparison.Ordinal);
             Assert.Contains($"{Encoded(CollectionPages.NoMoreReportsText)}</p>{back}", CollectionPages.NoMoreReports(Site, collection), StringComparison.Ordinal);
             Assert.Contains($"{Encoded(CollectionPages.ReportNotSentText)}</p>{back}", CollectionPages.ReportNotSent(Site, collection), StringComparison.Ordinal);
+        }
+
+        // "Do not allow it to be shared again" on a collection deleted already blocks nothing, and the administrator is told so in
+        // words, with the way back to the list - never the list, as if it had been done (code review, 2026-12-07).
+        [Fact]
+        public void Deleting_for_good_what_was_deleted_already_is_said_with_the_way_back_to_the_list()
+        {
+            string html = CollectionPages.NothingBlocked(Site);
+
+            Assert.Contains(
+                $"<h1>{CollectionPages.NothingBlockedTitle}</h1>" +
+                $"<p class=\"lead\">{System.Net.WebUtility.HtmlEncode(CollectionFlows.DeletedAlreadyNothingBlocked)}</p>" +
+                "<p><a href=\"/collections/\">All collections</a></p>",
+                html,
+                StringComparison.Ordinal);
         }
 
         // Owner request, 2026-11-29: "if the deletion date says 2026-Nov-20, then it should be deleted at earliest at 2026-Nov-21" -

@@ -92,13 +92,21 @@ namespace CRT
 
             try
             {
+                // ### Called off as CRT goes (code review, 2026-12-07; PutBackDeepRunAsync): its capture sets the memory depth and stops the
+                // oscilloscope, and stops at its next exchange, putting it back, while CRT waits for it (HoldsDeepRun).
+                //
+                // ### WITH A LIMIT OF ITS OWN (code review, 2026-12-07): the session's for any work AND the longest its capture waits for the
+                // memory to fill. Under the session's 30 seconds alone it could never pass on a slow time base - some 28 s of filling alone
+                // at 2 s/div on a 14-division screen - and the session ended "timed out".
                 this.AppendOutputLine("---", TabOscilloscope.TestDeepCapture);
-                await this.RunWithEstablishedOscilloscopeSessionAsync(async (scopeClient, model, cancellationToken) =>
-                {
-                    var test = new DeepCaptureTest(new LoggedScopeClient(scopeClient, this.AppendOutputLine), model);
-                    ended = await test.RunAsync(this.AddTestStep, cancellationToken);
-                },
-                CancellationToken.None);
+                await this.RunWithEstablishedOscilloscopeSessionAsync(
+                    async (scopeClient, model, cancellationToken) =>
+                    {
+                        var test = new DeepCaptureTest(new LoggedScopeClient(scopeClient, this.AppendOutputLine), model);
+                        ended = await test.RunAsync(this.AddTestStep, cancellationToken);
+                    },
+                    this.thisLeaving.Token,
+                    limit: this.SessionLimit + TimeSpan.FromSeconds(DeepMemoryReader.MostFillSeconds));
             }
             catch (Exception ex)
             {

@@ -1798,6 +1798,15 @@ namespace Handlers.DataHandling
         internal static class SExpressionParser
         {
             // ###########################################################################################
+            // *** HOW DEEP LISTS MAY NEST - KiCAD WRITES SOME 15 (code review, 2026-12-07, Security). *** ParseNode goes one
+            // call deeper per "(", and a stack overflow ends the process whatever catches it: a published board's KiCad file
+            // or a project dropped on "KiCad: Files" holding a million "(" ended CRT - at every launch, as CRT opens the last
+            // board again. Past this many lists the file is an InvalidDataException, which KiCadProjectLoader logs as a file
+            // that cannot be read (a warning). Every walk over the nodes is held to the same depth by it.
+            // ###########################################################################################
+            internal const int MaximumDepth = 1000;
+
+            // ###########################################################################################
             // Parses KiCad S-expression content into root expression nodes. The tokens are CRT.Data's
             // KiCadSExpressionTokens, which the server's KiCad sheet rule reads too - so the two
             // cannot disagree about what a file says.
@@ -1821,7 +1830,7 @@ namespace Handlers.DataHandling
 
                 while (reader.TryRead(out string? token))
                 {
-                    result.Add(SExpressionParser.ParseNode(reader, token, cancellation));
+                    result.Add(SExpressionParser.ParseNode(reader, token, cancellation, depth: 0));
                 }
 
                 return result;
@@ -1836,9 +1845,10 @@ namespace Handlers.DataHandling
 
             // ###########################################################################################
             // One node, its first token read: an atom, or a list up to its ")" - "(" and ")" compared as STRINGS,
-            // so a quoted "(" opens a list as it always has (KiCadSExpressionTokens' header).
+            // so a quoted "(" opens a list as it always has (KiCadSExpressionTokens' header). `depth`: how many lists
+            // stand around it - one more than MaximumDepth is refused.
             // ###########################################################################################
-            private static SExpressionNode ParseNode(KiCadSExpressionTokens reader, string token, CancellationToken cancellation)
+            private static SExpressionNode ParseNode(KiCadSExpressionTokens reader, string token, CancellationToken cancellation, int depth)
             {
                 if (token != "(")
                 {
@@ -1850,6 +1860,11 @@ namespace Handlers.DataHandling
 
                 cancellation.ThrowIfCancellationRequested();
 
+                if (depth >= SExpressionParser.MaximumDepth)
+                {
+                    throw new InvalidDataException($"KiCad lists nested more than [{SExpressionParser.MaximumDepth}] deep");
+                }
+
                 var items = new List<SExpressionNode>();
 
                 while (reader.TryRead(out string? next))
@@ -1859,7 +1874,7 @@ namespace Handlers.DataHandling
                         break;
                     }
 
-                    SExpressionNode item = SExpressionParser.ParseNode(reader, next, cancellation);
+                    SExpressionNode item = SExpressionParser.ParseNode(reader, next, cancellation, depth + 1);
                     items.Add(item);
 
                     if (items.Count == 1 && item.Atom == "data")

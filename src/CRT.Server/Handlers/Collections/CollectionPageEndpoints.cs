@@ -142,6 +142,11 @@ namespace CRT.Server.Handlers.Collections
 
             CollectionOutcome outcome = await CollectionFlows.DeleteFromWebAsync(account, id, forGood, store, DateTimeOffset.UtcNow, cancellationToken);
 
+            // Deleted already, "for good" could block nothing (code review, 2026-12-07): said on a page of its own - the deleted
+            // collection's own page shows no errors.
+            if (outcome.Verdict == CollectionVerdict.Gone)
+                return CollectionPageEndpoints.Page(context, CollectionPages.NothingBlocked(siteBaseUrl), signedIn: true, StatusCodes.Status409Conflict);
+
             return outcome.Verdict == CollectionVerdict.Removed
                 ? AccountPageEndpoints.SeeOther(context, CollectionPages.ListPath(siteBaseUrl))
                 : await CollectionPageEndpoints.RenderAsync(
@@ -359,13 +364,90 @@ namespace CRT.Server.Handlers.Collections
             var files = new CollectionFiles(options.CollectionsRoot!);
             IReadOnlyList<CollectionDownload.Entry> entries = CollectionDownload.EntriesOf(shown.Collection);
 
+            // ###########################################################################################
+            // *** A PLACE IN THE GATE, AND THE ZIP'S BYTES HELD AGAINST THE DISK'S RESERVE (code review, 2026-12-07 - Security). ***
+            // The whole ZIP is buffered - in the service's /tmp past 4 MB, as ZipArchive writes synchronously (CollectionDownload) -
+            // and anybody with a link could ask for it, again and again, reading slowly: each request kept its buffer on the disk
+            // the data trees share for as long as it was read. So the route holds a place while it writes and sends: so many at once
+            // (DownloadGate), every byte the ZIP can take reserved and its buffer limited to that (BytesToReserve), and the reader
+            // made to keep up (MinimumBytesPerSecond, SendDeadline) - or it is answered in words with a 503, the captures still one
+            // click each on the page. Let go of when the response ends, however it ends.
+            // ###########################################################################################
+            long reserve = CollectionDownload.BytesToReserve(entries, sha => CollectionPageEndpoints.SizeOf(files, sha));
+            string connection = CollectionFlows.ConnectionOf(context.Connection.RemoteIpAddress?.ToString()) ?? CollectionFlows.UnknownConnection;
+
+            ReservedDiskGate.Entry place = CollectionPageEndpoints.DownloadGate.TryEnter(
+                connection, reserve, Program.FreeBytesAt(CollectionDownload.TemporaryFolder), options.MinimumFreeDiskBytes);
+
+            if (!place.IsEntered)
+            {
+                context.Response.Headers.RetryAfter = "60";
+
+                return CollectionPageEndpoints.Page(
+                    context,
+                    CollectionPages.DownloadNotNow(AccountPages.BaseUrl(options.PublicApiBaseUrl), shown.Collection, place.Refusal),
+                    signedIn: false,
+                    StatusCodes.Status503ServiceUnavailable);
+            }
+
+            context.Response.RegisterForDispose(place);
+
+            // HTTP/1.x alone takes a rate (CollectionEndpoints.BodyOf says why); the deadline holds either way.
+            if ((HttpProtocol.IsHttp11(context.Request.Protocol) || HttpProtocol.IsHttp10(context.Request.Protocol)) &&
+                context.Features.Get<Microsoft.AspNetCore.Server.Kestrel.Core.Features.IHttpMinResponseDataRateFeature>() is { } rate)
+            {
+                rate.MinDataRate = new Microsoft.AspNetCore.Server.Kestrel.Core.MinDataRate(
+                    CollectionPageEndpoints.MinimumBytesPerSecond, TimeSpan.FromSeconds(10));
+            }
+
             context.Response.Headers.XContentTypeOptions = "nosniff";
             context.Response.Headers.CacheControl = "private, no-store";
 
             return Results.Stream(
-                body => CollectionDownload.WriteAsync(body, entries, sha => files.OpenRead(sha), cancellationToken),
+                async body =>
+                {
+                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    deadline.CancelAfter(CollectionPageEndpoints.SendDeadline);
+
+                    try
+                    {
+                        await CollectionDownload.WriteAsync(body, entries, sha => files.OpenRead(sha), deadline.Token, mostBytes: reserve);
+                    }
+                    finally
+                    {
+                        place.Dispose();
+                    }
+                },
                 CollectionDownload.ContentType,
                 CollectionDownload.FileNameOf(shown.Collection));
+        }
+
+        // "Download all"s made at once: 4 from everybody, 1 from one internet connection (an IPv4 address, an IPv6 /56) - a ZIP is
+        // some megabytes for a person, and a script asking for many at once gets the one.
+        private static readonly ReservedDiskGate DownloadGate = new(total: 4, perConnection: 1);
+
+        // How fast a ZIP must be read, and how long it may take whatever comes: a reader slower holds no place for hours. 16 KiB a
+        // second is well below a slow mobile link's download; 30 minutes sends the largest collection (300 captures of at most
+        // 2 MB) at some 350 KB a second, and a person's collection - some tens of captures - in seconds.
+        internal const int MinimumBytesPerSecond = 16 * 1024;
+
+        internal static readonly TimeSpan SendDeadline = TimeSpan.FromMinutes(30);
+
+        // A stored picture's size, or null for none.
+        private static long? SizeOf(CollectionFiles files, string sha256)
+        {
+            if (!DataTreeLayout.IsSha256(sha256))
+                return null;
+
+            try
+            {
+                var file = new FileInfo(files.PathOf(sha256));
+                return file.Exists ? file.Length : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
         }
 
         // The reader signed in on the website - the administrator alone (WebSessions.ReaderAsync).

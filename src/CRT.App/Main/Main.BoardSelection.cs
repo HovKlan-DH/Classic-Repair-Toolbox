@@ -82,10 +82,27 @@ namespace CRT
         // ###########################################################################################
         private void RefreshHardwareAndBoardSelectionsAfterMainExcelSync()
         {
+            // *** NOT WHILE A PICTURE TOOL IS ON (code review, 2026-12-07). *** Filling the drop-downs again reads the board on screen
+            // again (the ItemsSource assigned fires the whole selection chain), which reset the Schematics tab - "Mark components"'
+            // rectangles not yet saved went without a word. A data check finding a new main file, or the board shown hidden on the
+            // "Configuration" tab, fills them once the tool ends (ReloadWhatWaitedForTool).
+            if (this.IsPictureToolOn)
+            {
+                this.thisSelectionsRefreshWhenToolEnds = true;
+                Logger.Info("The Hardware and Board drop-downs are filled again once the picture tool on the Schematics tab ends");
+                return;
+            }
+
+            this.thisSelectionsRefreshWhenToolEnds = false;
+
             string previousHardware = this.HardwareComboBox.SelectedItem as string ?? string.Empty;
             string previousBoard = this.BoardComboBox.SelectedItem as string ?? string.Empty;
 
             this.PopulateHardwareDropDown();
+
+            // The "Configuration" tab's list of hardware, boards and schematic images follows (code review, 2026-12-07: built once a
+            // run, a board a data check brought, or one made here, had no row to hide it by).
+            this.TabConfiguration.CatalogueChanged();
 
             var hardwareNames = this.HardwareComboBox.ItemsSource?
                 .Cast<string>()
@@ -270,9 +287,19 @@ namespace CRT
                 if (this._boardSelectionLoadVersion == unchecked(loadsBefore + 1))
                 {
                     this.OtherTabsListsTakeClicks(true);
+
+                    // *** AND THE LISTS ARE SOMEBODY'S TO CHANGE AGAIN, HOWEVER THE LOAD ENDED (code review, 2026-12-07). *** A
+                    // load that threw - or ended with no board - between holding them and letting go left the category ticks
+                    // unsaved and the component list's picks unhighlighted until the next board. Nothing else holds either
+                    // across an await, so this load's end is theirs.
+                    this._suppressCategoryFilterSave = false;
+                    this._suppressComponentHighlightUpdate = false;
                 }
             }
         }
+
+        // Whether the component and category lists' changes are held back from what a person's choice does - for a test.
+        internal bool AreListChangesHeldForTests => this._suppressCategoryFilterSave || this._suppressComponentHighlightUpdate;
 
         // ###########################################################################################
         // The board load itself, separated from the SelectionChanged handler so it can also be
@@ -599,7 +626,14 @@ namespace CRT
                         this.TabSchematicsControl.SetKiCadInitializingIndicatorVisible(rawPaths.Count > 0);
                         this.ThrowInBackgroundLoadForTests?.Invoke();
 
-                        this.SetComponentHighlightRects(highlightRects);
+                        // *** ANOTHER REGION PICKED WHILE THE THUMBNAILS DECODED HAS ITS OWN RECTANGLES (code review, 2026-12-07). ***
+                        // Its switch builds them (ApplyRegionFilterAsync), and these, built for the region this load began in,
+                        // put the old region's highlights back over them.
+                        if (string.Equals(region, this._localRegion, StringComparison.OrdinalIgnoreCase))
+                        {
+                            this.SetComponentHighlightRects(highlightRects);
+                        }
+
                         this.TabSchematicsControl.schematicByName = schematicByName;
                         this.TabSchematicsControl.highlightIndexBySchematic = new(StringComparer.OrdinalIgnoreCase);
 
@@ -1123,7 +1157,8 @@ namespace CRT
 
             // Not a board CHANGE, so the component search box is deliberately left alone - the same
             // thing passing a null sender used to express before this became a typed argument.
-            _ = this.LoadSelectedBoardAsync(clearComponentSearch: false);
+            // Guarded as a pick is (code review, 2026-12-07): a task nobody awaited kept a failure unlogged and unshown.
+            this.LoadSelectedBoardGuarded(clearComponentSearch: false);
         }
 
         // ###########################################################################################
@@ -1255,7 +1290,15 @@ namespace CRT
                 return;
             }
 
-            _ = this.LoadSelectedBoardAsync(clearComponentSearch: false);
+            // Not while a picture tool is on - read again when it ends, as every reload of the board shown (code review,
+            // 2026-12-07: "View boards as officially published" or a schematic image hidden reset the tool's work unsaved).
+            if (this.WaitsForTool(string.Empty))
+            {
+                return;
+            }
+
+            // Guarded as a pick is (code review, 2026-12-07): a task nobody awaited kept a failure unlogged and unshown.
+            this.LoadSelectedBoardGuarded(clearComponentSearch: false);
         }
 
         // ###########################################################################################

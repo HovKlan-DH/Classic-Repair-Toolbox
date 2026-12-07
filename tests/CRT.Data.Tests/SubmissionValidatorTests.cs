@@ -432,10 +432,16 @@ namespace CRT.Data.Tests
         [InlineData("0", "10")]
         [InlineData("10", "0")]
         [InlineData("-5", "10")]
+        [InlineData("0.4", "10")]
+        [InlineData("10", "0.49")]
         public void A_zero_or_negative_sized_highlight_is_an_error(string width, string height)
         {
             // Draws as nothing or as a hairline, and cannot be grabbed and moved - the component
             // looks like it has no highlight and there is no way to fix it from the UI.
+            //
+            // *** JUDGED AS IT WILL BE STORED (code review, 2026-12-07 - Security). *** The board file keeps whole pixels, a
+            // fraction rounded (BoardDocumentMapping.WholeNumber): a width of "0.4" passed as more than nothing, was
+            // published as 0, and every later submission of the board was then refused on its own published row.
             SubmissionManifest manifest = SubmissionValidatorTests.Valid();
             manifest.Rows.ComponentHighlights[0] = new ComponentHighlightEntry
             {

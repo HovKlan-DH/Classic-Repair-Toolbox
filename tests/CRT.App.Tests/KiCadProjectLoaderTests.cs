@@ -55,6 +55,24 @@ public sealed class KiCadProjectLoaderTests : IDisposable
         Assert.DoesNotContain(logged.Lines, line => line.Category == LogCategory.CRIT);
     }
 
+    // ###########################################################################################
+    // *** A KiCAD FILE NESTED FAR DEEPER THAN KiCAD EVER WRITES IS UNREADABLE, NEVER THE END OF CRT (code review, 2026-12-07,
+    // Security: a published board's KiCad file, or a project dropped on "KiCad: Files", is anybody's to write). *** The
+    // parser went one call deeper per "(", so a million of them overflowed the stack - which no catch can take, so CRT
+    // ended, and again at every launch as it opened the last board. Now it is a warning like any file that cannot be read.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_KiCad_file_nested_too_deep_is_a_warning_not_the_end_of_CRT()
+    {
+        using LoggedLines logged = LoggedLines.Watch();
+        string deep = "(kicad_pcb " + new string('(', 1_000_000) + new string(')', 1_000_001);
+
+        Assert.Null(await LoadAsync(this.WritePcb(content: deep)));
+
+        Assert.Equal(1, logged.Count(LogCategory.WARN, "Failed to load raw KiCad files"));
+        Assert.DoesNotContain(logged.Lines, line => line.Category == LogCategory.CRIT);
+    }
+
     [Fact]
     public async Task LoadRawAsync_returns_a_bundle_wrapping_the_parsed_root()
     {

@@ -337,21 +337,26 @@ namespace CRT.Server.Tests
 
             string attackerToken = mailer.ExtractTokenFromLastMail();
 
+            // Asked again once a second mail may go (AccountFlows.ResetMailEvery - code review, 2026-12-07: one account is
+            // mailed a reset at most once in ten minutes), so two links are outstanding.
+            DateTimeOffset second = SessionAndResetTests.Now + AccountFlows.ResetMailEvery + TimeSpan.FromMinutes(1);
+
             await AccountFlows.RequestPasswordResetAsync(
-                "dennis@example.com", store, mailer, SessionAndResetTests.Options(),
-                SessionAndResetTests.Now + TimeSpan.FromMinutes(1));
+                "dennis@example.com", store, mailer, SessionAndResetTests.Options(), second);
 
             string ownerToken = mailer.ExtractTokenFromLastMail();
 
+            Assert.NotEqual(attackerToken, ownerToken);
+
             await AccountFlows.CompletePasswordResetAsync(
                 ownerToken, "the owner's new passphrase", store, mailer, SessionAndResetTests.Hasher(),
-                SessionAndResetTests.Now + TimeSpan.FromMinutes(2));
+                second + TimeSpan.FromMinutes(1));
 
             Assert.Equal(
                 TokenRedemptionOutcome.AlreadyUsed,
                 await AccountFlows.CompletePasswordResetAsync(
                     attackerToken, "the attacker's password", store, mailer, SessionAndResetTests.Hasher(),
-                    SessionAndResetTests.Now + TimeSpan.FromMinutes(3)));
+                    second + TimeSpan.FromMinutes(2)));
         }
 
         [Fact]

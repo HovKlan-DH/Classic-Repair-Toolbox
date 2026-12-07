@@ -1181,6 +1181,79 @@ namespace CRT.Server.Tests
             Assert.Equal(10, outcome.ResumeFrom);
         }
 
+        // ###########################################################################################
+        // *** A FILE IS NO LARGER THAN ITS SUBMISSION SAYS (code review, 2026-12-07 - Security). *** The manifest declares
+        // each file's size, and nothing compared it with the bytes that came: a file declared as 1 byte could be sent as
+        // megabytes - the sender's allowance counting the 1, and the 1 published into the board file as the file's size. A
+        // part taking a file past its declared size is refused in words, the partial upload dropped, and the store never
+        // takes the file. (Its hash is right: only the size lies.)
+        // ###########################################################################################
+        [Fact]
+        public async Task A_file_sent_larger_than_its_declared_size_is_refused_and_never_stored()
+        {
+            var store = new FakeSubmissionStore();
+            BlobStore blobs = this.Blobs();
+
+            const string whole = "PNGDATA-LONGER-CONTENT";
+            SubmissionManifest manifest = SubmissionFlowTests.Manifest(whole);
+            manifest.Files[0].SizeBytes = 1;
+
+            SubmissionCreationOutcome created = await SubmissionFlows.CreateAsync(
+                manifest, SubmissionFlowTests.Contributor(), this.BoardFolder(),
+                store, blobs, SubmissionFlowTests.Now);
+
+            long id = created.Negotiation!.SubmissionId;
+            string hash = manifest.Files[0].Sha256;
+
+            using var content = new MemoryStream(SubmissionFlowTests.Bytes(whole));
+
+            BlobUploadOutcome outcome = await SubmissionFlows.UploadChunkAsync(
+                id, hash, 0, content, created.Negotiation.UploadToken, store, blobs, SubmissionFlowTests.Now);
+
+            Assert.Equal(BlobUploadStatus.LargerThanDeclared, outcome.Status);
+            Assert.Equal(SubmissionFlows.FileArrivedLargerMessage, outcome.Error);
+            Assert.False(blobs.Contains(hash));
+            Assert.Equal(0, blobs.GetUploadedLength(id, hash));
+            Assert.False((await store.GetFilesAsync(id)).Single().IsUploaded);
+        }
+
+        // Sent in parts, the part that crosses the declared size is the one refused - the parts before it were taken.
+        [Fact]
+        public async Task The_part_that_takes_a_file_past_its_declared_size_is_refused()
+        {
+            var store = new FakeSubmissionStore();
+            BlobStore blobs = this.Blobs();
+
+            const string whole = "PNGDATA-LONGER-CONTENT";
+            SubmissionManifest manifest = SubmissionFlowTests.Manifest(whole);
+            byte[] all = SubmissionFlowTests.Bytes(whole);
+            manifest.Files[0].SizeBytes = 12;
+
+            SubmissionCreationOutcome created = await SubmissionFlows.CreateAsync(
+                manifest, SubmissionFlowTests.Contributor(), this.BoardFolder(),
+                store, blobs, SubmissionFlowTests.Now);
+
+            long id = created.Negotiation!.SubmissionId;
+            string hash = manifest.Files[0].Sha256;
+
+            using (var first = new MemoryStream(all[..10]))
+            {
+                BlobUploadOutcome partial = await SubmissionFlows.UploadChunkAsync(
+                    id, hash, 0, first, created.Negotiation.UploadToken, store, blobs, SubmissionFlowTests.Now);
+
+                Assert.Equal(BlobUploadStatus.Partial, partial.Status);
+            }
+
+            using var rest = new MemoryStream(all[10..]);
+
+            BlobUploadOutcome outcome = await SubmissionFlows.UploadChunkAsync(
+                id, hash, 10, rest, created.Negotiation.UploadToken, store, blobs, SubmissionFlowTests.Now);
+
+            Assert.Equal(BlobUploadStatus.LargerThanDeclared, outcome.Status);
+            Assert.False(blobs.Contains(hash));
+            Assert.Equal(0, blobs.GetUploadedLength(id, hash));
+        }
+
         [Fact]
         public async Task Uploading_after_the_window_has_passed_is_refused()
         {
@@ -1594,6 +1667,71 @@ namespace CRT.Server.Tests
                 this.BoardFolder(), store, blobs, SubmissionFlowTests.Now);
 
             Assert.True(other.IsAccepted);
+        }
+
+        // ###########################################################################################
+        // *** CREATES SENT AT ONCE ARE COUNTED BEFORE THE SUBMISSION IS MADE (code review, 2026-12-07 - Security). *** The
+        // sender's allowance was read once, before the work and the gate - so requests sent in parallel all read the same
+        // count and all passed, however many there were. Here the other creates land between that first read and the row,
+        // as they would: read again where the row is made, the one over the limit is refused and leaves nothing.
+        // ###########################################################################################
+        [Fact]
+        public async Task Creates_sent_at_once_from_one_address_cannot_pass_the_limit_together()
+        {
+            var store = new FakeSubmissionStore();
+            BlobStore blobs = this.Blobs();
+
+            store.AfterRecentRead = async () =>
+            {
+                store.AfterRecentRead = null;
+
+                for (int i = 0; i < SubmissionRateLimitPolicy.MaxSubmissionsPerAddress; i++)
+                {
+                    Assert.True((await SubmissionFlows.CreateAsync(
+                        SubmissionFlowTests.Manifest(), SubmissionFlowTests.Contributor(), this.BoardFolder(),
+                        store, blobs, SubmissionFlowTests.Now)).IsAccepted);
+                }
+            };
+
+            SubmissionCreationOutcome late = await SubmissionFlows.CreateAsync(
+                SubmissionFlowTests.Manifest(), SubmissionFlowTests.Contributor(), this.BoardFolder(),
+                store, blobs, SubmissionFlowTests.Now);
+
+            Assert.True(late.IsRateLimited);
+            Assert.Equal(SubmissionRateLimitPolicy.MaxSubmissionsPerAddress, store.Submissions.Count);
+        }
+
+        // ###########################################################################################
+        // *** AN IPv6 SENDER IS COUNTED BY ITS /64 NETWORK (code review, 2026-12-07 - Security). *** A home or a phone gets a
+        // whole /64 - 2^64 addresses - so counted by address, a sender took a new one for every twenty submissions. The
+        // record keeps the address as it was; only the count goes by the network, as the oscilloscope models' limit does.
+        // ###########################################################################################
+        [Fact]
+        public async Task Every_address_of_one_IPv6_network_counts_against_one_limit()
+        {
+            var store = new FakeSubmissionStore();
+            BlobStore blobs = this.Blobs();
+
+            for (int i = 0; i < SubmissionRateLimitPolicy.MaxSubmissionsPerAddress; i++)
+            {
+                Assert.True((await SubmissionFlows.CreateAsync(
+                    SubmissionFlowTests.Manifest(), Submitter.Anonymous("dennis@example.com", $"2001:db8:1:2::{i + 1:x}"),
+                    this.BoardFolder(), store, blobs, SubmissionFlowTests.Now)).IsAccepted);
+            }
+
+            SubmissionCreationOutcome sameNetwork = await SubmissionFlows.CreateAsync(
+                SubmissionFlowTests.Manifest(), Submitter.Anonymous("dennis@example.com", "2001:db8:1:2:aaaa:bbbb:cccc:dddd"),
+                this.BoardFolder(), store, blobs, SubmissionFlowTests.Now);
+
+            SubmissionCreationOutcome nextNetwork = await SubmissionFlows.CreateAsync(
+                SubmissionFlowTests.Manifest(), Submitter.Anonymous("dennis@example.com", "2001:db8:1:3::1"),
+                this.BoardFolder(), store, blobs, SubmissionFlowTests.Now);
+
+            Assert.True(sameNetwork.IsRateLimited);
+            Assert.True(nextNetwork.IsAccepted);
+
+            // What is stored is the address, not the network.
+            Assert.Contains(store.Created.Values, created => created.CreatedIp == "2001:db8:1:2::1");
         }
 
         // A maintainer or administrator is trusted by the database row, and checking things often is

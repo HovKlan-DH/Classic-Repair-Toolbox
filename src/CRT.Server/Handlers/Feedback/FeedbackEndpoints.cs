@@ -11,10 +11,12 @@ namespace CRT.Server.Handlers.Feedback
     //
     //   POST /api/feedback   CRT's Feedback tab form -> 200 "Success",
     //                                                   400 nothing to send / an unreadable form,
+    //                                                   408 the body arrived too slowly,
     //                                                   413 too large, 415 not a form,
     //                                                   429 too many from this address,
     //                                                   502 the mail could not be sent,
-    //                                                   507 no room on the disk for it.
+    //                                                   507 no room on the disk for it, or other
+    //                                                       uploads arriving at this moment.
     //
     // *** OLDER CRTs REACH IT TOO. *** They post the same form to the old feedback address,
     // /app-feedback/, and Apache forwards that here (INSTALLING.md) - which is why the answer is
@@ -27,6 +29,14 @@ namespace CRT.Server.Handlers.Feedback
     public static class FeedbackEndpoints
     {
         public const string RateLimitPolicy = "feedback";
+
+        // Uploads arriving at once (code review, 2026-12-07 - Security): 4 from everybody, 2 from one internet connection (an IPv4
+        // address, an IPv6 /64 - a carrier's shared address holds more than one person) - see ReceiveAsync.
+        private static readonly ReservedDiskGate UploadGate = new(total: 4, perConnection: 2);
+
+        public const string NoRoom = "The server has no room for this just now.";
+
+        public const string Busy = "The server is receiving other feedback just now - try again in a minute.";
 
         public static void MapFeedbackEndpoints(this WebApplication app)
         {
@@ -51,9 +61,42 @@ namespace CRT.Server.Handlers.Feedback
         {
             string root = options.FeedbackRoot!;
 
-            // The zip is written to disk before it is unpacked - so ask for room first.
-            if (!FeedbackFlow.HasRoomForUpload(context.Request.ContentLength, Program.FreeBytesAt(root), options.MinimumFreeDiskBytes))
-                return Results.Text("The server has no room for this just now.", "text/plain", Encoding.UTF8, StatusCodes.Status507InsufficientStorage);
+            // ###########################################################################################
+            // The zip is written to disk before it is unpacked - so ask for room first, and *** HOLD IT WHILE THE UPLOAD ARRIVES
+            // (code review, 2026-12-07 - Security). *** Each asked alone, as if no other upload were arriving, and one sent in
+            // chunks - naming no length - was not asked at all: enough at once, each writing up to 256 MB, filled the disk. Now
+            // at most so many arrive at once (UploadGate), and each holds what it may write - what it declares, else all the
+            // route takes (FeedbackFlow.BytesToReserve) - against the reserve with the others', until the request ends.
+            // ###########################################################################################
+            ReservedDiskGate.Entry place = FeedbackEndpoints.UploadGate.TryEnter(
+                Submissions.OscilloscopeModelFlows.ConnectionOf(context.Connection.RemoteIpAddress?.ToString()) ?? "unknown",
+                FeedbackFlow.BytesToReserve(context.Request.ContentLength),
+                Program.FreeBytesAt(root),
+                options.MinimumFreeDiskBytes);
+
+            // A 507 either way: every CRT ever released words it "no room for the attachments just now - please try again later"
+            // (FeedbackWording.Failed), and a 503 would reach them as a bare "HTTP 503".
+            if (!place.IsEntered)
+            {
+                return Results.Text(
+                    place.Refusal == GateRefusal.NoRoom ? FeedbackEndpoints.NoRoom : FeedbackEndpoints.Busy,
+                    "text/plain",
+                    Encoding.UTF8,
+                    StatusCodes.Status507InsufficientStorage);
+            }
+
+            context.Response.RegisterForDispose(place);
+
+            // *** THE PLACE IS HELD ONLY WHILE THE BODY KEEPS COMING (code review, 2026-12-07 - Security). *** A body slower than
+            // FeedbackFormReader.MinimumBytesPerSecond is ended by Kestrel, and the read gives up at BodyDeadline - two connections
+            // trickling two uploads each held every place for days. HTTP/1.x alone: Kestrel's HTTP/2 and HTTP/3 streams take no
+            // rate but none, and throw (Apache speaks HTTP/1.1 to the service; the deadline holds either way) - as the
+            // collections' captures (CollectionEndpoints.BodyOf).
+            if ((HttpProtocol.IsHttp11(context.Request.Protocol) || HttpProtocol.IsHttp10(context.Request.Protocol)) &&
+                context.Features.Get<Microsoft.AspNetCore.Server.Kestrel.Core.Features.IHttpMinRequestBodyDataRateFeature>() is { } rate)
+            {
+                rate.MinDataRate = new Microsoft.AspNetCore.Server.Kestrel.Core.MinDataRate(FeedbackFormReader.MinimumBytesPerSecond, TimeSpan.FromSeconds(10));
+            }
 
             // The zip lands beside the feedback folders while it is read, named so it is never
             // taken for one, and is gone again whatever happens.
@@ -62,7 +105,7 @@ namespace CRT.Server.Handlers.Feedback
             try
             {
                 FeedbackFormRead read = await FeedbackFormReader.ReadAsync(
-                    context.Request.ContentType, context.Request.Body, incoming, cancellationToken);
+                    context.Request.ContentType, context.Request.Body, incoming, FeedbackFormReader.BodyDeadline, cancellationToken);
 
                 if (read.IsRefused)
                     return Results.Text(read.RefusalReason, "text/plain", Encoding.UTF8, read.RefusalStatus);
@@ -79,7 +122,8 @@ namespace CRT.Server.Handlers.Feedback
                     storage.StoredBytes,
                     UnpackGate: storage.UnpackGate,
                     Saved: storage.Saved,
-                    Removed: storage.Removed);
+                    Removed: storage.Removed,
+                    ReserveForUnpack: (bytes, free) => place.TryReserveInstead(bytes, free, options.MinimumFreeDiskBytes));
 
                 FeedbackOutcome outcome = await FeedbackFlow.HandleAsync(read.Form!, destination, mailer, cancellationToken);
 

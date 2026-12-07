@@ -29,8 +29,6 @@ namespace CRT
     // a place no screen shows any more is given up for one beside the popup. Its size is what each pinout takes
     // (ComponentPinoutWindow.FitToContent).
     //
-    // A popup that closes as it loses the front (CloseOnDeactivate) stays while its pinout window has the front.
-    //
     // Part of the ComponentInfoWindow partial class - see ComponentInfoWindow.axaml.cs for the file map.
     // ###########################################################################################
     public partial class ComponentInfoWindow
@@ -151,7 +149,6 @@ namespace CRT
                         this.TakePinoutBack(closeWindow: false);
                     }
                 };
-                window.Deactivated += (_, _) => this.CloseUnlessPinoutWindowTakesOver();
 
                 this.thisPinoutWindow = window;
                 window.Show(this);
@@ -401,37 +398,6 @@ namespace CRT
                     home.Children.Insert(Math.Clamp(this.thisPinoutHomeIndex, 0, home.Children.Count), this.PinoutSection);
                 }
             }, DispatcherPriority.Background);
-        }
-
-        // ###########################################################################################
-        // The popup or its pinout window lost the front: with a pinout window open the popup closes - as it does by itself
-        // when CloseOnDeactivate - only once neither has it, decided a moment later, when the other has taken it. True when
-        // that is what happens, so the caller closes nothing at once.
-        // ###########################################################################################
-        private bool CloseUnlessPinoutWindowTakesOver()
-        {
-            if (this.thisPinoutWindow is null)
-            {
-                return false;
-            }
-
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (!this.CloseOnDeactivate || !this.IsVisible || this.IsActive || this.thisPinoutWindow?.IsActive == true ||
-                    this.HasCollectionCapture)
-                {
-                    return;
-                }
-
-                if (this.Owner is Main mainOwner && mainOwner.isHoveringComponent)
-                {
-                    return;
-                }
-
-                this.Close();
-            }, DispatcherPriority.Background);
-
-            return true;
         }
     }
 

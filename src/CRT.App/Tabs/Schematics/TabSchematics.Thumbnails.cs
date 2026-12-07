@@ -460,6 +460,13 @@ public partial class TabSchematics
         if (this.SuppressThumbnailSelectionChanged)
             return;
 
+        // *** NOR WHILE A PICTURE TOOL HOLDS THE PICTURE (code review, 2026-12-07). *** The thumbnails are locked then, but this
+        // is not a thumbnail: a workbook card or a schematic image clicked on the "Workbooks" tab swapped the picture under
+        // "Mark components" - its Done saved the rectangles of the picture SHOWN, so the session's own went and the other's were
+        // emptied - and under "Align KiCad", whose Done saved the box as the other picture's alignment.
+        if (this.IsLabelEditorActive)
+            return;
+
         if (this.SelectedThumbnail is SchematicThumbnail current &&
             string.Equals(current.Name, schematicName, StringComparison.OrdinalIgnoreCase))
             return;

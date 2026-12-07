@@ -483,6 +483,73 @@ public sealed class SchematicsViewToolsTests : IDisposable
     }
 
     // ###########################################################################################
+    // *** A DEVICE PICKED, OR ALL OF THEM, CALLS OFF AN AREA BEING MARKED FOR A WORKLOG (code review, 2026-12-07). *** "Add worklog"
+    // holds the workbook it was pressed for; a device picked with no workbook on the board shown hid the button and left the area
+    // armed, and the next drag filed the worklog into a workbook not of the device picked.
+    // ###########################################################################################
+    [Fact]
+    public void A_device_picked_or_all_of_them_calls_off_an_area_being_marked_for_a_worklog()
+    {
+        UiTest.Run(() =>
+        {
+            (CRT.Main main, TabSchematics tab) = ShowWithPicture();
+
+            try
+            {
+                Assert.True(tab.BeginWorklogEntryMode(1));
+                main.ClearDevicePick();
+                Assert.False(tab.IsWorklogEntryModeActive);
+
+                Assert.True(tab.BeginWorklogEntryMode(1));
+                main.PickDevice(new OwnedDeviceRecord { Id = 7, Name = "My C64", BoardKey = "Commodore/C64/250407" }, showPage: false);
+                Assert.False(tab.IsWorklogEntryModeActive);
+            }
+            finally
+            {
+                Close(main);
+            }
+        });
+    }
+
+    // ###########################################################################################
+    // *** A WORKBOOK OF ANOTHER BOARD, CLICKED WHILE A PICTURE TOOL IS ON, CHANGES NOTHING (code review, 2026-12-07). *** Its
+    // activation was refused and the tool shown, but the device pick had been written first - the bar working in another
+    // device's workbooks from then on.
+    // ###########################################################################################
+    [Fact]
+    public void A_workbook_of_another_board_clicked_while_a_picture_tool_is_on_changes_no_device_pick()
+    {
+        OwnedDeviceRecord device = OwnedDeviceStore.Create(
+            new OwnedDeviceDetails("My C64", "Commodore/C64/250407", "PAL", string.Empty, string.Empty, OwnedDeviceStatus.Working))!;
+
+        UiTest.Run(() =>
+        {
+            (CRT.Main main, TabSchematics tab) = ShowWithPicture();
+
+            try
+            {
+                tab.CurrentBoardDataOverrideForTests = new BoardData
+                {
+                    Schematics = [new BoardSchematicEntry { SchematicName = "Picture" }],
+                    Components = [new ComponentEntry { BoardLabel = "U1", Category = "IC" }],
+                };
+
+                tab.BeginLabelEditorModeForTests();
+                UserSettings.WorklogBarDeviceId = device.Id;
+
+                main.TabWorkbooks.SelectWorkbookForTests(42, "Commodore/C64/250425");
+
+                Assert.Equal(device.Id, UserSettings.WorklogBarDeviceId);
+                Assert.True(tab.IsLabelEditorActive);
+            }
+            finally
+            {
+                Close(main);
+            }
+        });
+    }
+
+    // ###########################################################################################
     // *** A PRESS ON THE GREYED-OUT "DRAW TRACE" IS NOT THE PICTURE'S (code review, 2026-10-29). *** A
     // disabled button takes no pointer, so the press went through to the picture under it - in the
     // label editor, where any left press lets go of the rectangles selected, the selection was gone.

@@ -374,7 +374,12 @@ namespace CRT.Server.Tests.Fakes
         // keys it on its own action: it counts successful requests, not failures.
         public List<(string Ip, DateTimeOffset When)> MailRequests { get; } = [];
 
-        public Task<IReadOnlyList<DateTimeOffset>> GetRecentMailRequestsAsync(
+        // Set to hold every read of the mail budget AFTER it has counted, until the task ends - as a
+        // database answering slowly would, so a burst of requests all count before any records
+        // (code review, 2026-12-07).
+        public Task? HoldMailRequestReads { get; set; }
+
+        public async Task<IReadOnlyList<DateTimeOffset>> GetRecentMailRequestsAsync(
             string ipAddress,
             DateTimeOffset since,
             CancellationToken cancellationToken = default)
@@ -385,7 +390,10 @@ namespace CRT.Server.Tests.Fakes
                 .Select(request => request.When)
                 .ToList();
 
-            return Task.FromResult(matches);
+            if (this.HoldMailRequestReads is { } hold)
+                await hold;
+
+            return matches;
         }
 
         public Task RecordMailRequestAsync(string ipAddress, DateTimeOffset whenUtc, CancellationToken cancellationToken = default)

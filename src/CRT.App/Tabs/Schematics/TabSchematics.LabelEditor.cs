@@ -128,6 +128,11 @@ public partial class TabSchematics
         this.thisIsLabelEditorMode = true;
         this.thisLastCreatedLabelEditorCategory = string.Empty;
 
+        // A session's undo begins with it (code review, 2026-12-07): one a board load ended (ResetSchematicsViewer) left its
+        // steps behind, and the next session undid into the old one's rectangles - which Done then saved over the picture's own.
+        this.thisLabelEditorUndoStack.Clear();
+        this.thisLabelEditorRedoStack.Clear();
+
         this.LoadLabelEditorWorkingCopyForCurrentSchematic();
         this.UpdateLabelEditorLockState();
         this.RefreshLabelEditorOverlay();
@@ -1271,12 +1276,7 @@ public partial class TabSchematics
     // ###########################################################################################
     private void UpdateLabelEditorLockState()
     {
-        bool isNavigationEnabled = !this.thisIsLabelEditorMode;
-
-        // Locks every thumbnail gallery at once - in this tab, the detached window and beside the
-        // fullscreen view - since each follows the tab's lock and drops a drag on locking.
-        this.SetThumbnailNavigationLocked(!isNavigationEnabled);
-        this.MainWindow?.SetSchematicsEditorNavigationEnabled(isNavigationEnabled);
+        this.UpdatePictureToolNavigationLock();
         this.MainWindow?.SetSchematicsLabelEditorModeBannerVisible(this.thisIsLabelEditorMode);
         this.MainWindow?.UpdateComponentSearchTextBoxMode();
 
@@ -1290,6 +1290,23 @@ public partial class TabSchematics
         double blinkFactor = this.MainWindow?.GetCurrentBlinkFactor(hasBlinkEligibleSelection) ?? 1.0;
 
         this.ApplyHighlightVisuals(hasComponentSelection, blinkFactor);
+    }
+
+    // ###########################################################################################
+    // The thumbnails and the Hardware/Board drop-downs, locked while EITHER picture tool is on - "Mark components" or "Align
+    // KiCad" (IsLabelEditorActive). Locks every thumbnail gallery at once - in this tab, the detached window and beside the
+    // fullscreen view - since each follows the tab's lock and drops a drag on locking.
+    //
+    // *** "Align KiCad" TOO (code review, 2026-12-07). *** The lock followed the label editor alone: aligning "PCB Top", a click on
+    // the "PCB Bottom" thumbnail kept the box with Top's corners, and Done saved it as Bottom's alignment; a board picked in the
+    // drop-downs read the board again and the alignment went without a word.
+    // ###########################################################################################
+    private void UpdatePictureToolNavigationLock()
+    {
+        bool locked = this.IsLabelEditorActive;
+
+        this.SetThumbnailNavigationLocked(locked);
+        this.MainWindow?.SetSchematicsEditorNavigationEnabled(!locked);
     }
 
     // ###########################################################################################

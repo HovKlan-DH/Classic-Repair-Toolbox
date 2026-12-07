@@ -43,10 +43,16 @@ namespace Handlers.DataHandling
         // IOException or UnauthorizedAccessException for a folder that may not be written - with
         // the target left as it was.
         // ###########################################################################################
-        public static void Replace(string path, Action<string> write)
+        public static void Replace(string path, Action<string> write) =>
+            FileReplacer.Replace(path, write, temporary => FileReplacer.FlushToDisk(temporary, Thread.Sleep));
+
+        // `flush`: what puts the temporary's bytes on the disk before it is renamed over the target (FlushToDisk) - a
+        // test's own, to see that it comes first.
+        internal static void Replace(string path, Action<string> write, Action<string> flush)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(path);
             ArgumentNullException.ThrowIfNull(write);
+            ArgumentNullException.ThrowIfNull(flush);
 
             string target = Path.GetFullPath(path);
             string temporary = FileReplacer.TemporaryPathFor(target);
@@ -54,11 +60,50 @@ namespace Handlers.DataHandling
             try
             {
                 write(temporary);
+                flush(temporary);
                 FileReplacer.MoveOver(temporary, target, (from, to) => File.Move(from, to, overwrite: true), Thread.Sleep);
             }
             finally
             {
                 FileReplacer.TryDelete(temporary);
+            }
+        }
+
+        // ###########################################################################################
+        // *** THE NEW BYTES REACH THE DISK BEFORE THEY REPLACE THE OLD ONES (code review, 2026-12-07). *** A rename is kept
+        // by the file system's journal at once, while the bytes written before it wait in the system's cache for its lazy
+        // writer - so a power cut or a blue screen in between left the target renamed and full of zeros: a draft's
+        // board.json, written a second after every change, was the user's only copy, and the draft could not be saved
+        // again (a save reads the file before it in full). So the temporary is flushed to the disk first (FlushFileBuffers,
+        // fsync) - opened again for that, as `write` is the caller's and closes its own.
+        //
+        // A temporary held for a moment (a virus scanner opens what was just written) is waited for as the rename is; one
+        // that still cannot be opened is no failure of the write - the rename makes the change as it always did, and only
+        // when its bytes reach the disk is the system's again. A temporary that is missing is the rename's to say.
+        // ###########################################################################################
+        internal static void FlushToDisk(string path, Action<TimeSpan> pause)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+                    stream.Flush(flushToDisk: true);
+                    return;
+                }
+                catch (FileNotFoundException)
+                {
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    if (attempt >= FileReplacer.MoveAttempts)
+                    {
+                        return;
+                    }
+
+                    pause(FileReplacer.MovePause);
+                }
             }
         }
 

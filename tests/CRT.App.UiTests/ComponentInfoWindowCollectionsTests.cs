@@ -273,7 +273,7 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
 
             Assert.False(page.IsVisible);
             Assert.True(scope.IsVisible);
-            Assert.True(window.HasCollectionCapture);
+            Assert.Same(page, window.CollectionCaptureForTests);
             Assert.Same(Pin12, window.CollectionCaptureHostForTests!.Shown);
             Assert.Equal("12", page.CurrentForTests!.Step.PinText);
             Assert.Contains("U8", scope.Title, StringComparison.Ordinal);
@@ -297,7 +297,34 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
                 Path.GetTempPath(), [], string.Empty, string.Empty);
             Assert.True(page.IsClosedForTests);
             Assert.False(scope.IsVisible);
-            Assert.False(window.HasCollectionCapture);
+            Assert.Null(window.CollectionCaptureForTests);
+
+            window.Close();
+        });
+    }
+
+    // ###########################################################################################
+    // *** THE SAME LABEL ON ANOTHER BOARD IS ANOTHER COMPONENT (code review, 2026-12-07). *** CRT keeps one popup as other
+    // boards are shown, and only a label that differed closed the virtual oscilloscope - so U8 of another board shown in it
+    // left it open, capturing into the first board's collection for an image no longer shown.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_same_label_on_another_board_closes_the_virtual_oscilloscope()
+    {
+        this.PickedCollection();
+
+        await UiTest.RunAsync(async () =>
+        {
+            ComponentInfoWindow window = await this.PopupShowingBaselinesAsync();
+            BaselineCaptureWindow page = OpenCapturing(window);
+            BaselineRunWindow scope = page.RunWindowForTests!;
+
+            window.SetComponent("U8", "U8", [new ComponentEntry { BoardLabel = "U8", Category = "IC" }], [], [], [], "PAL",
+                Path.GetTempPath(), [], string.Empty, "Commodore/C64/250425/board.json");
+
+            Assert.True(page.IsClosedForTests);
+            Assert.False(scope.IsVisible);
+            Assert.Null(window.CollectionCaptureForTests);
 
             window.Close();
         });
@@ -318,7 +345,7 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
             Dispatcher.UIThread.RunJobs();
 
             Assert.True(first.IsClosedForTests);
-            Assert.False(window.HasCollectionCapture);
+            Assert.Null(window.CollectionCaptureForTests);
 
             BaselineCaptureWindow second = OpenCapturing(window);
             BaselineRunWindow scope = second.RunWindowForTests!;

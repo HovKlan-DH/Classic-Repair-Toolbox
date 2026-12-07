@@ -741,6 +741,38 @@ namespace CRT.Server.Tests
             Assert.Equal(CollectionVerdict.Created, (await this.CreateAsync(newKey, Content(capture))).Verdict);
         }
 
+        // ###########################################################################################
+        // A collection deleted already - by its owner, its time up, or a plain delete - has no captures left to list, so "do not
+        // allow it to be shared again" can block nothing (code review, 2026-12-07): it answered "done" as ever, and the
+        // administrator went on believing the captures were refused. It says so instead, and nothing is marked.
+        // ###########################################################################################
+        [Fact]
+        public async Task Deleting_for_good_a_collection_deleted_already_says_nothing_could_be_blocked()
+        {
+            CollectionAnswer annas = await this.SharedAsync(AnnaKey, seed: 6);
+
+            Assert.Equal(CollectionVerdict.Removed, (await this.DeleteAsync(AnnaKey, annas.Id)).Verdict);
+
+            CollectionOutcome forGood = await this.DeleteFromWebAsync(annas.Id, forGood: true);
+
+            Assert.Equal((CollectionVerdict.Gone, CollectionFlows.DeletedAlreadyNothingBlocked), (forGood.Verdict, forGood.Errors.Single()));
+            Assert.False(this.thisStore.Collections[annas.Id].IsResharingBlocked);
+            Assert.Empty(this.thisStore.BlockedCaptures);
+
+            // A plain delete of it is done, as it always was.
+            Assert.Equal(CollectionVerdict.Removed, (await this.DeleteFromWebAsync(annas.Id, forGood: false)).Verdict);
+        }
+
+        // Pressed twice, the second "for good" finds it blocked already - done, not "nothing could be blocked".
+        [Fact]
+        public async Task Deleting_for_good_again_what_was_deleted_for_good_is_done()
+        {
+            CollectionAnswer annas = await this.SharedAsync(AnnaKey, seed: 7);
+
+            Assert.Equal(CollectionVerdict.Removed, (await this.DeleteFromWebAsync(annas.Id, forGood: true)).Verdict);
+            Assert.Equal(CollectionVerdict.Removed, (await this.DeleteFromWebAsync(annas.Id, forGood: true)).Verdict);
+        }
+
         [Fact]
         public void The_refusal_names_the_first_captures_and_counts_the_rest()
         {
@@ -1578,6 +1610,45 @@ namespace CRT.Server.Tests
                 entry.CopyTo(read);
 
             Assert.Equal(second, read.ToArray());
+        }
+
+        // ###########################################################################################
+        // *** "DOWNLOAD ALL" RESERVES ITS ROOM, AND WRITES NO MORE THAN IT (code review, 2026-12-07 - Security). *** The whole
+        // ZIP goes into a buffer that spills into the service's temporary folder past 4 MB, and nothing bounded how many were
+        // read at once, nor how much they wrote: anonymous readers reading slowly kept hundreds of them on the disk the data
+        // trees share. The route now holds a place and the ZIP's bytes in a gate against the disk's reserve
+        // (ReservedDiskGate), worked out from the pictures' own sizes - so that count must hold every byte the ZIP takes,
+        // and the buffer is limited to it.
+        // ###########################################################################################
+        [Fact]
+        public async Task Download_all_reserves_room_for_every_byte_of_its_zip_and_writes_no_more()
+        {
+            byte[] first = TestPng.Rgb(64, 48, 1);
+            byte[] second = TestPng.Rgb(8, 8, 2);
+            var pictures = new Dictionary<string, byte[]> { ["a"] = first, ["b"] = second };
+            CollectionDownload.Entry[] entries =
+                [new("001-U7-12.png", "a"), new("002-U8-1.png", "gone"), new(new string('x', 200) + ".png", "b")];
+
+            long reserved = CollectionDownload.BytesToReserve(
+                entries, sha => pictures.TryGetValue(sha, out byte[]? bytes) ? bytes.Length : null);
+
+            using var target = new AsyncOnlyStream();
+
+            await CollectionDownload.WriteAsync(
+                target, entries, sha => pictures.TryGetValue(sha, out byte[]? bytes) ? new MemoryStream(bytes) : null,
+                CancellationToken.None, mostBytes: reserved);
+
+            Assert.True(target.Written.Length <= reserved, $"{target.Written.Length} written, {reserved} reserved");
+
+            // A buffer asked to hold less refuses rather than spilling past what was reserved - the write stops (the ZIP's own
+            // closing then meets the stream it broke on), and nothing reaches the reader.
+            using var refused = new AsyncOnlyStream();
+
+            await Assert.ThrowsAnyAsync<Exception>(() => CollectionDownload.WriteAsync(
+                refused, entries, sha => pictures.TryGetValue(sha, out byte[]? bytes) ? new MemoryStream(bytes) : null,
+                CancellationToken.None, mostBytes: first.Length / 2));
+
+            Assert.Equal(0, refused.Written.Length);
         }
 
         // A response body as Kestrel's: write only forward, asynchronously.

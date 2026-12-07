@@ -435,6 +435,30 @@ public sealed class DraftConversionTests
         Assert.False(Directory.Exists(Path.Combine(situation.DraftFolder, ".crt-converting")));
     }
 
+    // ... but an EMPTY working folder is a conversion that moved everything in and could not take the folder away
+    // (code review, 2026-12-07: Windows refuses to delete a folder something holds for a moment). It is done: the draft
+    // was used and edited in that run, and building it again at the next launch threw the edits away.
+    [Fact]
+    public void A_conversion_that_could_not_take_its_empty_working_folder_away_is_done()
+    {
+        using var situation = new Situation();
+        situation.Seed();
+        situation.Convert();
+
+        string boardFile = Path.Combine(situation.DraftFolder, DataTreeLayout.BoardFileName);
+        string edited = File.ReadAllText(boardFile) + "\n";
+        File.WriteAllText(boardFile, edited);
+        Directory.CreateDirectory(Path.Combine(situation.DraftFolder, ".crt-converting"));
+
+        Assert.True(DraftConversion.IsConverted(situation.DraftFolder));
+
+        DraftConversionResult result = situation.Convert();
+
+        Assert.True(result.AlreadyConverted, result.Failure);
+        Assert.Equal(edited, File.ReadAllText(boardFile));
+        Assert.False(Directory.Exists(Path.Combine(situation.DraftFolder, ".crt-converting")));
+    }
+
     // A file nowhere to be found: the draft still converts, keeps the row, and says so.
     [Fact]
     public void A_cited_file_found_nowhere_is_noted_and_the_draft_still_converts()
@@ -452,6 +476,48 @@ public sealed class DraftConversionTests
         Assert.Contains(result.Notes, note => note.Contains("Lost.png", StringComparison.Ordinal));
         Assert.Equal("Component images/Lost.png", situation.Draft().ComponentImages.Single(row => row.Name == "Lost").File);
         Assert.DoesNotContain(situation.Draft().Files, file => file.Name.EndsWith("Lost.png", StringComparison.Ordinal));
+    }
+
+    // ###########################################################################################
+    // *** A CITED FILE IS LOOKED FOR IN THE DRAFT AND THE DATA ONLY (code review, 2026-12-07, Security). *** A cell
+    // climbing out with "..", or naming a whole path, was joined to the draft and the data folder as it stood - so a
+    // draft put into Drafts/ by hand, or a cell typed in Excel, had a file of the user's from anywhere copied into the
+    // draft's store, to go out with the next Submit. Such a cell is found nowhere, said as any file found nowhere is.
+    // ###########################################################################################
+    [Fact]
+    public void A_cited_file_outside_the_draft_and_the_data_is_never_taken()
+    {
+        using var situation = new Situation();
+        situation.Seed();
+
+        string outside = Path.Combine(situation.Drafts, "outside.png");
+        File.WriteAllText(outside, "a file of the user's own");
+        string elsewhere = Path.Combine(Path.GetTempPath(), "crt-draft-conversion-" + Guid.NewGuid().ToString("N"), "elsewhere.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(elsewhere)!);
+        File.WriteAllText(elsewhere, "another file of the user's own");
+
+        try
+        {
+            situation.Edit(board => WithImagesAndComponents(
+                board,
+                [
+                    .. board.ComponentImages,
+                    new ComponentImageEntry { BoardLabel = "U1", Name = "Climbs", File = "../../../outside.png" },
+                    new ComponentImageEntry { BoardLabel = "U1", Name = "Whole", File = elsewhere.Replace('\\', '/') },
+                ],
+                board.Components));
+
+            DraftConversionResult result = situation.Convert();
+
+            Assert.True(result.Converted, result.Failure);
+            Assert.Contains(result.Notes, note => note.Contains("outside.png", StringComparison.Ordinal));
+            Assert.Contains(result.Notes, note => note.Contains("elsewhere.png", StringComparison.Ordinal));
+            Assert.DoesNotContain(situation.Draft().Files, file => file.Sha256 == Sha("a file of the user's own") || file.Sha256 == Sha("another file of the user's own"));
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(elsewhere)!, recursive: true);
+        }
     }
 
     // A board that exists only as a draft: no published names to agree with, every byte its own.

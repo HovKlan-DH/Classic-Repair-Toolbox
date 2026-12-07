@@ -97,8 +97,8 @@ namespace CRT.Server.Tests
 
             BlobStore blobs = this.Blobs();
             using var content = new MemoryStream(bytes);
-            await blobs.AppendChunkAsync(99, hash, 0, content, CancellationToken.None);
-            await blobs.TryCompleteAsync(99, hash, CancellationToken.None);
+            await blobs.AppendChunkAsync(99, hash, 0, content, bytes.Length, CancellationToken.None);
+            await blobs.TryCompleteAsync(99, hash, bytes.Length, CancellationToken.None);
 
             return hash;
         }
@@ -181,12 +181,12 @@ namespace CRT.Server.Tests
             }
         }
 
-        private ProductionPromotionFlow Flow(FakeSubmissionStore store, FakeAccountStore? accounts = null) =>
+        private ProductionPromotionFlow Flow(FakeSubmissionStore store, FakeAccountStore? accounts = null, PublishLock? publishLock = null) =>
             new(
                 store,
                 accounts ?? new FakeAccountStore(),
                 new PublishedBoardReader(NullLogger<PublishedBoardReader>.Instance),
-                new PublishLock(),
+                publishLock ?? new PublishLock(),
                 NullLogger<ProductionPromotionFlow>.Instance);
 
         private static string BetaHashOf(FakeSubmissionStore store) =>
@@ -273,6 +273,63 @@ namespace CRT.Server.Tests
             AuditEntry entry = Assert.Single(accounts.Audit);
             Assert.Equal(ProductionPromotionFlow.PublishedAction, entry.Action);
             Assert.Equal(ProductionPromotionFlowTests.BoardId, entry.Subject);
+        }
+
+        // ###########################################################################################
+        // *** A FAILURE AFTER THE STABLE TREE IS WRITTEN IS STILL A PUBLISH (code review, 2026-12-07). *** Recording the
+        // approval, the board's place in stable and the audit row ran unguarded after the copy, so a database hiccup threw
+        // out as a 500: the stable manifest was never rewritten and nobody was mailed for a board every user was about to
+        // download. Each is contained now - the board's record tried once more, as it says what waits for stable.
+        // ###########################################################################################
+        [Fact]
+        public async Task A_database_failure_after_the_stable_copy_still_answers_published()
+        {
+            FakeSubmissionStore store = await this.PublishToBetaAsync();
+            var accounts = new FakeAccountStore { FailAuditWrites = true };
+            int tries = 0;
+            store.FailAddProductionApproval = true;
+            store.BeforeBoardInProduction = () =>
+            {
+                if (++tries == 1)
+                    throw new InvalidOperationException("The database is not reachable.");
+            };
+
+            PromotionOutcome outcome = await this.Flow(store, accounts).PromoteAsync(
+                ProductionPromotionFlowTests.Admin(), ProductionPromotionFlowTests.BoardId,
+                ProductionPromotionFlowTests.BetaHashOf(store), this.Options(), ProductionPromotionFlowTests.Now);
+
+            Assert.True(outcome.IsPublished, outcome.Error);
+            Assert.True(File.Exists(this.InProduction(ProductionPromotionFlowTests.BoardFile)));
+            Assert.Equal(2, tries);
+            Assert.Equal(ProductionPromotionFlowTests.BetaHashOf(store), store.ProductionBoards[ProductionPromotionFlowTests.BoardId].ContentHash);
+        }
+
+        // Its record failing for good: still a publish, and the list finds the board in stable at its next read.
+        [Fact]
+        public async Task A_promotion_whose_record_fails_for_good_is_still_published_and_the_list_finds_it_in_stable()
+        {
+            FakeSubmissionStore store = await this.PublishToBetaAsync();
+            bool databaseDown = true;
+            store.BeforeBoardInProduction = () =>
+            {
+                if (databaseDown)
+                    throw new InvalidOperationException("The database is not reachable.");
+            };
+
+            PromotionOutcome outcome = await this.Flow(store).PromoteAsync(
+                ProductionPromotionFlowTests.Admin(), ProductionPromotionFlowTests.BoardId,
+                ProductionPromotionFlowTests.BetaHashOf(store), this.Options(), ProductionPromotionFlowTests.Now);
+
+            Assert.True(outcome.IsPublished, outcome.Error);
+            Assert.False(store.ProductionBoards.ContainsKey(ProductionPromotionFlowTests.BoardId));
+
+            databaseDown = false;
+
+            IReadOnlyList<BoardRecord> waiting = await this.Flow(store).ListAwaitingAsync(
+                ProductionPromotionFlowTests.Admin(), this.Options(), ProductionPromotionFlowTests.Now);
+
+            Assert.Empty(waiting);
+            Assert.Equal(ProductionPromotionFlowTests.BetaHashOf(store), store.ProductionBoards[ProductionPromotionFlowTests.BoardId].ContentHash);
         }
 
         [Fact]
@@ -469,6 +526,67 @@ namespace CRT.Server.Tests
 
             Assert.Single(waiting);
             Assert.False(store.ProductionBoards.ContainsKey(ProductionPromotionFlowTests.BoardId));
+            Assert.DoesNotContain(accounts.Audit, entry => entry.Action == BoardHistoryEvents.FoundInProduction);
+        }
+
+        // ###########################################################################################
+        // *** THE LIST WRITES WHAT IT FINDS ONLY UNDER THE PUBLISH LOCK (code review, 2026-12-07). *** Every open Maintainer
+        // tab reads the list each minute, and a board found in stable is RECORDED there - a write, which ran beside a
+        // promotion or a push-back in the middle of changing the same board, and recorded a hash that was no longer so.
+        // A publish holding the lock: the list records nothing this time, the board stays listed, and the next read finds it.
+        // ###########################################################################################
+        [Fact]
+        public async Task While_a_publish_holds_the_lock_the_list_records_nothing_and_its_next_read_finds_the_board()
+        {
+            FakeSubmissionStore store = await this.PublishToBetaAsync();
+            var accounts = new FakeAccountStore();
+            var publishLock = new PublishLock();
+            ProductionPromotionFlow flow = this.Flow(store, accounts, publishLock);
+
+            this.CopyBetaToProductionByHand();
+
+            using (await publishLock.EnterAsync())
+            {
+                IReadOnlyList<BoardRecord> duringPublish = await flow.ListAwaitingAsync(
+                    ProductionPromotionFlowTests.Admin(), this.Options(), ProductionPromotionFlowTests.Now.AddHours(1));
+
+                Assert.Single(duringPublish);
+                Assert.False(store.ProductionBoards.ContainsKey(ProductionPromotionFlowTests.BoardId));
+                Assert.DoesNotContain(accounts.Audit, entry => entry.Action == BoardHistoryEvents.FoundInProduction);
+            }
+
+            IReadOnlyList<BoardRecord> after = await flow.ListAwaitingAsync(
+                ProductionPromotionFlowTests.Admin(), this.Options(), ProductionPromotionFlowTests.Now.AddHours(1));
+
+            Assert.Empty(after);
+            Assert.Contains(accounts.Audit, entry => entry.Action == BoardHistoryEvents.FoundInProduction);
+        }
+
+        // And the board is read again under the lock: a promotion finished after the list's read leaves nothing to find -
+        // no "found in stable" in the board's history for a board somebody just published there.
+        [Fact]
+        public async Task A_promotion_landing_after_the_lists_read_is_not_found_in_stable_again()
+        {
+            FakeSubmissionStore store = await this.PublishToBetaAsync();
+            var accounts = new FakeAccountStore();
+            var publishLock = new PublishLock();
+            ProductionPromotionFlow flow = this.Flow(store, accounts, publishLock);
+
+            store.AfterListBoards = async () =>
+            {
+                store.AfterListBoards = null;
+
+                PromotionOutcome promoted = await flow.PromoteAsync(
+                    ProductionPromotionFlowTests.Admin(), ProductionPromotionFlowTests.BoardId,
+                    ProductionPromotionFlowTests.BetaHashOf(store), this.Options(), ProductionPromotionFlowTests.Now);
+
+                Assert.True(promoted.IsPublished, promoted.Error);
+            };
+
+            IReadOnlyList<BoardRecord> waiting = await flow.ListAwaitingAsync(
+                ProductionPromotionFlowTests.Admin(), this.Options(), ProductionPromotionFlowTests.Now.AddHours(1));
+
+            Assert.Empty(waiting);
             Assert.DoesNotContain(accounts.Audit, entry => entry.Action == BoardHistoryEvents.FoundInProduction);
         }
 

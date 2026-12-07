@@ -745,20 +745,121 @@ public sealed class MainToursTests : IDisposable
             else
                 main.ThrowAfterViewerResetForTests = fail;
 
+            // *** AND THE FAILURE IS SAID (code review, 2026-12-07). *** A board read again - after a save, a data check, a
+            // catalogue box - started its load as a task nobody awaited, so a load that threw went unlogged and unshown. Said as
+            // a warning or an error, both of which "Errors and warnings" lists - the background half's always was a warning.
+            var said = new List<string>();
+            Logger.SeenForTests = (category, message) =>
+            {
+                if (category is LogCategory.CRIT or LogCategory.WARN)
+                    said.Add(message);
+            };
+
+            try
+            {
+                main.ReloadCurrentBoardFromDisk("Top");
+
+                for (int attempt = 0; attempt < 200 && (tab.IsKiCadStillLoading || tab.KiCadInitializingIndicator.IsVisible || said.Count == 0); attempt++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(10);
+                }
+            }
+            finally
+            {
+                Logger.SeenForTests = null;
+            }
+
+            Assert.False(tab.IsKiCadStillLoading);
+            Assert.False(tab.KiCadInitializingIndicator.IsVisible);
+            Assert.Contains(said, message => message.Contains("a load step failed - a test's", StringComparison.Ordinal));
+
+            main.ThrowInBackgroundLoadForTests = null;
+            main.ThrowAfterViewerResetForTests = null;
+        });
+    }
+
+    // ###########################################################################################
+    // *** A BOARD LOAD THAT THROWS LETS GO OF THE LISTS (code review, 2026-12-07). *** It held the category ticks from being
+    // saved as it began, and a step that threw before it let go left them so until the next board.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_board_load_that_throws_lets_go_of_the_lists()
+    {
+        await this.WithMainAsync(async main =>
+        {
+            bool thrown = false;
+            main.ThrowAfterViewerResetForTests = () =>
+            {
+                main.ThrowAfterViewerResetForTests = null;
+                thrown = true;
+                throw new InvalidOperationException("a load step failed - a test's");
+            };
+
             main.ReloadCurrentBoardFromDisk("Top");
 
-            for (int attempt = 0; attempt < 200 && (tab.IsKiCadStillLoading || tab.KiCadInitializingIndicator.IsVisible); attempt++)
+            for (int attempt = 0; attempt < 200 && (!thrown || main.AreListChangesHeldForTests); attempt++)
             {
                 Dispatcher.UIThread.RunJobs();
                 await Task.Delay(10);
             }
 
-            Assert.False(tab.IsKiCadStillLoading);
-            Assert.False(tab.KiCadInitializingIndicator.IsVisible);
+            Assert.True(thrown);
+            Assert.False(main.AreListChangesHeldForTests);
+        }, openGate: false);
+    }
 
-            main.ThrowInBackgroundLoadForTests = null;
-            main.ThrowAfterViewerResetForTests = null;
-        });
+    // ###########################################################################################
+    // *** ANOTHER REGION PICKED WHILE A BOARD LOADS KEEPS ITS OWN HIGHLIGHTS (code review, 2026-12-07). *** The region's switch
+    // builds its rectangles (ApplyRegionFilterAsync); the load's own, built for the region it began in, were put in over them
+    // once the thumbnails had decoded. The switch made here as the load's background half ends, its rectangles in first.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_region_picked_while_the_board_loads_keeps_its_own_highlights()
+    {
+        await this.WithMainAsync(async main =>
+        {
+            TabSchematics tab = main.TabSchematicsControl;
+            string other = string.Equals(main.LocalRegion, "PAL", StringComparison.OrdinalIgnoreCase) ? "NTSC" : "PAL";
+            object? ofTheRegionPicked = null;
+
+            main.ThrowInBackgroundLoadForTests = () =>
+            {
+                main.ThrowInBackgroundLoadForTests = null;
+                object before = tab.highlightRectsBySchematicAndLabel;
+                main.PickRegion(other);
+
+                for (int attempt = 0; attempt < 400 && ReferenceEquals(before, tab.highlightRectsBySchematicAndLabel); attempt++)
+                {
+                    Thread.Sleep(5);
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                ofTheRegionPicked = tab.highlightRectsBySchematicAndLabel;
+                Assert.NotSame(before, ofTheRegionPicked);
+            };
+
+            try
+            {
+                main.ReloadCurrentBoardFromDisk("Top");
+
+                for (int attempt = 0; attempt < 200 && ofTheRegionPicked is null; attempt++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(10);
+                }
+
+                MainToursTests.Settle(main);
+            }
+            finally
+            {
+                main.ThrowInBackgroundLoadForTests = null;
+            }
+
+            Assert.NotNull(ofTheRegionPicked);
+            Assert.Equal(other, main.LocalRegion);
+            Assert.Same(ofTheRegionPicked, tab.highlightRectsBySchematicAndLabel);
+        }, openGate: false, withRegions: true);
     }
 
     // A minimized window holds the tour back too - offered then, it was dropped until another tab was picked (code review,

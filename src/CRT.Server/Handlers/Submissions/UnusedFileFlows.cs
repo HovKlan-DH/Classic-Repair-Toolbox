@@ -145,17 +145,32 @@ namespace CRT.Server.Handlers.Submissions
                 }
             }
 
+            // ###########################################################################################
+            // The files are gone by now, so the audit is written whatever happens to the request, and a
+            // failure to write it is logged, never thrown (code review, 2026-12-07): on the request's
+            // token a CRT closing in that moment threw, the files removed with no audit row naming
+            // them and no answer saying what went. As ManifestRebuildFlow writes its own.
+            // ###########################################################################################
             if (removal.Removed.Count > 0)
             {
-                await accounts.WriteAuditAsync(
-                    new AuditEntry(
-                        access!.Account.Id,
-                        access.Account.Email,
-                        UnusedFileFlows.RemovedAction,
-                        tree.Name,
-                        $"{removal.Removed.Count} file(s): {string.Join(" | ", removal.Removed)}",
-                        nowUtc),
-                    cancellationToken).ConfigureAwait(false);
+                string detail = $"{removal.Removed.Count} file(s): {string.Join(" | ", removal.Removed)}";
+
+                try
+                {
+                    await accounts.WriteAuditAsync(
+                        new AuditEntry(
+                            access!.Account.Id,
+                            access.Account.Email,
+                            UnusedFileFlows.RemovedAction,
+                            tree.Name,
+                            detail,
+                            nowUtc),
+                        CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "The removal of unused files from {Tree} could not be audited ({Detail}).", tree.Name, detail);
+                }
             }
 
             return removal;

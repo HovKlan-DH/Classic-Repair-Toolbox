@@ -253,7 +253,7 @@ public sealed class VirtualScopeReaderTests
     {
         var rigol = new FakeRigol();
 
-        await new VirtualScopeReader(rigol, SimulatedRigol.Commands).SetTriggerAsync(TriggerEdges.Falling, null, 1.5, CancellationToken.None);
+        Assert.True(await new VirtualScopeReader(rigol, SimulatedRigol.Commands).SetTriggerAsync(TriggerEdges.Falling, null, 1.5, CancellationToken.None));
         Assert.Equal([":TRIGger:MODE EDGE", ":TRIGger:EDGe:SLOPe NEGative", ":TRIGger:EDGe:SOURce CHANnel1", ":TRIGger:EDGe:LEVel 1.5"], rigol.Sent);
 
         rigol.Sent.Clear();
@@ -310,14 +310,14 @@ public sealed class VirtualScopeReaderTests
         Assert.Equal([":TRIG:MODE PULS", ":TRIG:PULS:WHEN NLES", ":TRIG:PULS:UWID 1e-06", ":TRIGger:PULSe:SOURce CHANnel1"], rigol.Sent);
     }
 
-    // A trigger type the model has no command for is not set at all - its channel and level neither.
+    // A trigger type the model has no command for is not set at all - its channel and level neither, and it says so.
     [Fact]
     public async Task A_trigger_type_the_model_lacks_sends_nothing()
     {
         var rigol = new FakeRigol();
 
-        await new VirtualScopeReader(rigol, ModelWith((ScopeCommand.TriggerFallingEdge, string.Empty)))
-            .SetTriggerAsync(TriggerEdges.Falling, null, 0.75, CancellationToken.None);
+        Assert.False(await new VirtualScopeReader(rigol, ModelWith((ScopeCommand.TriggerFallingEdge, string.Empty)))
+            .SetTriggerAsync(TriggerEdges.Falling, null, 0.75, CancellationToken.None));
 
         Assert.Empty(rigol.Sent);
     }
@@ -379,7 +379,7 @@ public sealed class VirtualScopeReaderTests
     {
         var rigol = new FakeRigol();
 
-        await new VirtualScopeReader(rigol, SimulatedRigol.Commands).SetTriggerAsync(TriggerEdges.Rising, new PulseTrigger(true, true, seconds), 1, CancellationToken.None);
+        Assert.False(await new VirtualScopeReader(rigol, SimulatedRigol.Commands).SetTriggerAsync(TriggerEdges.Rising, new PulseTrigger(true, true, seconds), 1, CancellationToken.None));
 
         Assert.Empty(rigol.Sent);
     }

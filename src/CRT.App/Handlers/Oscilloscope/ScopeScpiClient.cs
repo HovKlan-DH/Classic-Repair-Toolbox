@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
@@ -78,21 +79,38 @@ namespace Handlers.Oscilloscope
 
             await this.SendAsync(commandText, cancellationToken);
 
-            byte[] hashByte = await this.ReadExactlyAsync(1, cancellationToken);
-            if (hashByte[0] != (byte)'#')
+            byte[] rawBytes = await ScopeScpiClient.ReadBinaryBlockAsync(this.thisStream, cancellationToken);
+
+            await this.DiscardBinaryBlockTerminatorAsync(cancellationToken);
+
+            return rawBytes;
+        }
+
+        // ###########################################################################################
+        // A definite-length binary block read off `stream` - "#", the count of length digits, the length, the payload - returned
+        // whole, header included.
+        //
+        // *** NO MORE THAN AN OSCILLOSCOPE SENDS (code review, 2026-12-07, Security). *** The header's length, up to nine digits, was
+        // trusted and set aside before a byte of the payload came, and then copied into a second array as large: a faulty device, or
+        // anything answering at the address typed, had CRT set aside 2 GB. A block over MostBlockBytes is refused, and the payload is
+        // read straight into the one array.
+        // ###########################################################################################
+        internal static async Task<byte[]> ReadBinaryBlockAsync(Stream stream, CancellationToken cancellationToken)
+        {
+            byte[] header = await ScopeScpiClient.ReadExactlyAsync(stream, 2, cancellationToken);
+            if (header[0] != (byte)'#')
             {
                 throw new InvalidOperationException("Expected SCPI binary block response");
             }
 
-            byte[] lengthDigitsByte = await this.ReadExactlyAsync(1, cancellationToken);
-            int lengthDigits = lengthDigitsByte[0] - (byte)'0';
+            int lengthDigits = header[1] - (byte)'0';
 
             if (lengthDigits < 1 || lengthDigits > 9)
             {
                 throw new InvalidOperationException("Invalid SCPI binary block length header");
             }
 
-            byte[] payloadLengthBytes = await this.ReadExactlyAsync(lengthDigits, cancellationToken);
+            byte[] payloadLengthBytes = await ScopeScpiClient.ReadExactlyAsync(stream, lengthDigits, cancellationToken);
             string payloadLengthText = Encoding.ASCII.GetString(payloadLengthBytes);
 
             if (!int.TryParse(payloadLengthText, out int payloadLength) || payloadLength < 0)
@@ -100,18 +118,26 @@ namespace Handlers.Oscilloscope
                 throw new InvalidOperationException("Invalid SCPI binary block payload length");
             }
 
-            byte[] payloadBytes = await this.ReadExactlyAsync(payloadLength, cancellationToken);
+            if (payloadLength > ScopeScpiClient.MostBlockBytes)
+            {
+                throw new InvalidOperationException(
+                    $"The oscilloscope announced a block of {payloadLength:N0} bytes - more than the {ScopeScpiClient.MostBlockBytes:N0} CRT reads");
+            }
 
             var rawBytes = new byte[2 + lengthDigits + payloadLength];
-            rawBytes[0] = hashByte[0];
-            rawBytes[1] = lengthDigitsByte[0];
+            rawBytes[0] = header[0];
+            rawBytes[1] = header[1];
             Buffer.BlockCopy(payloadLengthBytes, 0, rawBytes, 2, lengthDigits);
-            Buffer.BlockCopy(payloadBytes, 0, rawBytes, 2 + lengthDigits, payloadLength);
-
-            await this.DiscardBinaryBlockTerminatorAsync(cancellationToken);
+            await ScopeScpiClient.ReadExactlyIntoAsync(stream, rawBytes, 2 + lengthDigits, payloadLength, cancellationToken);
 
             return rawBytes;
         }
+
+        // The longest binary block read - far more than a screen picture or a block of a deep capture's memory.
+        internal const int MostBlockBytes = 256 * 1024 * 1024;
+
+        // The longest line read - every answer CRT asks for as a line is a word, a number or a preamble's ten.
+        internal const int MostLineBytes = 16 * 1024 * 1024;
 
         // ###########################################################################################
         // Consumes the trailing CR/LF terminator that may follow a SCPI binary block response.
@@ -183,19 +209,30 @@ namespace Handlers.Oscilloscope
         // ###########################################################################################
         // Reads a single line response from the network stream, trimming CR/LF terminators.
         // ###########################################################################################
-        private async Task<string> ReadLineAsync(CancellationToken cancellationToken)
+        private Task<string> ReadLineAsync(CancellationToken cancellationToken)
         {
             if (this.thisStream == null)
             {
                 throw new InvalidOperationException("No active oscilloscope session exists");
             }
 
+            return ScopeScpiClient.ReadLineAsync(this.thisStream, cancellationToken);
+        }
+
+        // ###########################################################################################
+        // A line read off `stream`, its CR/LF taken off.
+        //
+        // *** NO LONGER THAN MostLineBytes (code review, 2026-12-07, Security). *** It grew for as long as bytes came with no line
+        // feed among them.
+        // ###########################################################################################
+        internal static async Task<string> ReadLineAsync(Stream stream, CancellationToken cancellationToken)
+        {
             var bytes = new List<byte>();
             var singleByte = new byte[1];
 
             while (true)
             {
-                int read = await this.thisStream.ReadAsync(singleByte.AsMemory(0, 1), cancellationToken);
+                int read = await stream.ReadAsync(singleByte.AsMemory(0, 1), cancellationToken);
 
                 // Closed by the scope before it said anything: no answer, said as that - an empty line read as an
                 // answer hid why nothing worked (owner report, 2026-11-07: the scope ended every new connection at once).
@@ -216,6 +253,11 @@ namespace Handlers.Oscilloscope
 
                 if (singleByte[0] != (byte)'\r')
                 {
+                    if (bytes.Count >= ScopeScpiClient.MostLineBytes)
+                    {
+                        throw new IOException($"The oscilloscope's answer ran past {ScopeScpiClient.MostLineBytes:N0} bytes with no end of line");
+                    }
+
                     bytes.Add(singleByte[0]);
                 }
             }
@@ -226,20 +268,22 @@ namespace Handlers.Oscilloscope
         // ###########################################################################################
         // Reads the exact number of bytes requested from the network stream.
         // ###########################################################################################
-        private async Task<byte[]> ReadExactlyAsync(int byteCount, CancellationToken cancellationToken)
+        private static async Task<byte[]> ReadExactlyAsync(Stream stream, int byteCount, CancellationToken cancellationToken)
         {
-            if (this.thisStream == null)
-            {
-                throw new InvalidOperationException("No active oscilloscope session exists");
-            }
-
             var buffer = new byte[byteCount];
+            await ScopeScpiClient.ReadExactlyIntoAsync(stream, buffer, 0, byteCount, cancellationToken);
+            return buffer;
+        }
+
+        // `byteCount` bytes read into `buffer` from `start`.
+        private static async Task ReadExactlyIntoAsync(Stream stream, byte[] buffer, int start, int byteCount, CancellationToken cancellationToken)
+        {
             int offset = 0;
 
             while (offset < byteCount)
             {
-                int read = await this.thisStream.ReadAsync(
-                    buffer.AsMemory(offset, byteCount - offset),
+                int read = await stream.ReadAsync(
+                    buffer.AsMemory(start + offset, byteCount - offset),
                     cancellationToken);
 
                 if (read == 0)
@@ -249,8 +293,6 @@ namespace Handlers.Oscilloscope
 
                 offset += read;
             }
-
-            return buffer;
         }
 
         // ###########################################################################################

@@ -59,6 +59,35 @@ public sealed class MainNewBoardTests : IDisposable
         });
     }
 
+    // ###########################################################################################
+    // *** "Add a new board" WHILE A PICTURE TOOL IS ON SHOWS THE TOOL (code review, 2026-12-07). *** The board made is shown by
+    // refreshing the drop-downs, which read the board on screen again and ended "Mark components" or "Align KiCad" - their work
+    // not yet saved went without a word. As "Edit component" does, the tool is shown and no dialog opens: a dialog shown here
+    // would never return, so a test reaching it hangs - the run's hang timeout names it.
+    // ###########################################################################################
+    [Fact]
+    public async Task Add_a_new_board_while_a_picture_tool_is_on_shows_the_tool_and_opens_nothing()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            var window = new CRT.Main { BoardKeyOverrideForTests = "Commodore 64|250407" };
+            window.TabDrafts.HardwareBoardsOverrideForTests = [];
+
+            var tab = window.TabSchematicsControl;
+            tab.CurrentBoardDataOverrideForTests = new BoardData();
+            tab.SelectedThumbnail = new Tabs.TabSchematics.SchematicThumbnail { Name = "Board top" };
+            tab.BeginLabelEditorModeForTests();
+            window.MainTabControl.SelectedItem = window.ContributeTabItem;
+
+            Task opening = window.OpenNewBoardWindowAsync();
+
+            Assert.True(opening.IsCompleted);
+            await opening;
+            Assert.Same(window.SchematicsTabItem, window.MainTabControl.SelectedItem);
+            Assert.True(window.IsPictureToolOn);
+        });
+    }
+
     [Fact]
     public void A_board_created_says_nothing()
     {

@@ -175,6 +175,30 @@ public sealed class TabOscilloscopeDeepCaptureTests : IDisposable
         Dispatcher.UIThread.RunJobs();
     }
 
+    // ###########################################################################################
+    // *** "TEST DEEP CAPTURE" HAS A LIMIT OF ITS OWN (code review, 2026-12-07). *** It ran under the session's 30 seconds for any work,
+    // while its capture may wait up to a minute for the memory to fill (DeepMemoryReader.MostFillSeconds) - some 28 s of it alone at
+    // 2 s/div on a 14-division screen - so the session ended "timed out" and the test could never pass there. Its limit is the
+    // session's and that minute. Here the session's is a second, and at 100 ms/div the memory takes 1.4 s to fill.
+    // ###########################################################################################
+    [Fact]
+    public async Task Test_deep_capture_may_wait_longer_than_other_work_on_the_session_for_the_memory_to_fill()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            var rigol = new SimulatedRigol { ScreenTimeStep = "1e-03" };
+            rigol.State[":TIMebase:SCALe?"] = "1.000000e-01";
+            TabOscilloscope tab = TabConnectedTo(rigol, "Rigol", "DS2000A");
+            tab.SessionLimitForTests = TimeSpan.FromSeconds(1);
+
+            await TestAsync(tab);
+
+            Assert.Equal(DeepCaptureTest.Steps, tab.TestRowsForTests.Select(row => row.Name));
+            Assert.All(tab.TestRowsForTests, row => Assert.True(row.IsPassed, $"{row.Name}: {row.Detail}"));
+            Assert.True(tab.IsSessionEstablishedForTests);
+        });
+    }
+
     [Fact]
     public async Task Test_deep_capture_shows_each_step_on_its_screen_and_offers_the_results()
     {

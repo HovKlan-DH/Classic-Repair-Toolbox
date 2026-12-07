@@ -41,20 +41,19 @@ namespace Handlers.DataHandling
         // The settings CRT's oscilloscope support knows - what DataValidator logged anything else
         // as a problem against since before submissions existed. Empty is allowed: the columns are
         // optional.
+        //
+        // *** EVERY SETTING THE PANE OFFERS, AND THE LONGER ONES IT ALWAYS KNEW (code review, 2026-12-07). *** The lists
+        // were typed here a second time, from "2nS" and "5mV", while the pane offers ComponentVocabulary's from "1ns" and
+        // "1mV" - so a setting picked from CRT's own list was warned of. Now the pane's lists are the one rule, capitals
+        // aside, and only what they do not reach is added.
         // ###########################################################################################
-        private static readonly HashSet<string> AllowedTimeDivValues = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "2nS", "5nS", "10nS", "20nS", "50nS", "100nS", "200nS", "500nS",
-            "1uS", "2uS", "5uS", "10uS", "20uS", "50uS", "100uS", "200uS", "500uS",
-            "1mS", "2mS", "5mS", "10mS", "20mS", "50mS", "100mS", "200mS", "500mS",
-            "1S", "2S", "5S", "10S", "20S", "50S", "100S", "200S", "500S", "1000S"
-        };
+        private static readonly HashSet<string> AllowedTimeDivValues = new(
+            ComponentVocabulary.TimeDivisions.Concat(["20S", "50S", "100S", "200S", "500S", "1000S"]),
+            StringComparer.OrdinalIgnoreCase);
 
-        private static readonly HashSet<string> AllowedVoltsDivValues = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "5mV", "10mV", "20mV", "50mV", "100mV", "200mV", "500mV",
-            "1V", "2V", "5V", "10V", "20V", "50V", "100V"
-        };
+        private static readonly HashSet<string> AllowedVoltsDivValues = new(
+            ComponentVocabulary.VoltDivisions.Concat(["20V", "50V", "100V"]),
+            StringComparer.OrdinalIgnoreCase);
 
         private static readonly Regex TriggerLevelRegex = new(
             @"^-?\d+(?:\.\d+)?[Vv]$",
@@ -444,7 +443,10 @@ namespace Handlers.DataHandling
                     continue;
                 }
 
-                if (width <= 0 || height <= 0)
+                // Judged as the board file will keep it, in whole pixels (BoardDocumentMapping.AsStored): a width of 0.4 is
+                // stored as 0 (code review, 2026-12-07 - Security: published so, every later submission of the board was
+                // refused on its own row).
+                if (BoardDocumentMapping.AsStored(width) <= 0 || BoardDocumentMapping.AsStored(height) <= 0)
                 {
                     context.Error(
                         "highlight.degenerate",
@@ -623,11 +625,27 @@ namespace Handlers.DataHandling
         // ###########################################################################################
         private static void CheckPinsOnPackage(Context context)
         {
-            // Each component's rows found once (code review, 2026-11-01): a board with thousands of pin
-            // rows scanned every component row for each, at every settled edit of the table.
-            ILookup<string, ComponentEntry> byLabel = context.Rows.Components.ToLookup(
-                row => (row.BoardLabel ?? string.Empty).Trim(),
-                StringComparer.OrdinalIgnoreCase);
+            // ###########################################################################################
+            // Each component's cases worked out ONCE, and only those that decide (code review, 2026-11-01: a board with
+            // thousands of pin rows scanned every component row for each, at every settled edit of the table; and code
+            // review, 2026-12-07, Security: still every row of the pin's component for each pin, and with every case
+            // refusing nothing stopped early - an anonymous submission of 100,000 rows of "U1" and 100,000 pins kept the
+            // server busy for hours). ComponentCases keeps PackageRefusing's very answer.
+            // ###########################################################################################
+            var byLabel = new Dictionary<string, ComponentCases>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < context.Rows.Components.Count; i++)
+            {
+                ComponentEntry row = context.Rows.Components[i];
+                string label = (row.BoardLabel ?? string.Empty).Trim();
+
+                if (!byLabel.TryGetValue(label, out ComponentCases? cases))
+                {
+                    byLabel[label] = cases = new ComponentCases();
+                }
+
+                cases.Add(row, i);
+            }
 
             for (int i = 0; i < context.Rows.ComponentImages.Count; i++)
             {
@@ -647,9 +665,11 @@ namespace Handlers.DataHandling
             }
         }
 
-        private static void ErrorOutsidePackage(Context context, ILookup<string, ComponentEntry> byLabel, string? label, string? region, string? pin, string what, string sheet, int index)
+        private static void ErrorOutsidePackage(Context context, Dictionary<string, ComponentCases> byLabel, string? label, string? region, string? pin, string what, string sheet, int index)
         {
-            if (BoardDataChecks.PackageRefusing(byLabel[(label ?? string.Empty).Trim()], label, region, pin) is { } package)
+            string wanted = (label ?? string.Empty).Trim();
+
+            if (wanted.Length > 0 && byLabel.TryGetValue(wanted, out ComponentCases? cases) && cases.Refusing(region, pin) is { } package)
             {
                 context.Error(
                     "pin.outside_package",
@@ -675,16 +695,132 @@ namespace Handlers.DataHandling
             }
 
             string wanted = (label ?? string.Empty).Trim();
-            string rowRegion = (region ?? string.Empty).Trim();
 
-            List<ComponentEntry> cases = components
-                .Where(row => string.Equals((row.BoardLabel ?? string.Empty).Trim(), wanted, StringComparison.OrdinalIgnoreCase))
-                .Where(row => rowRegion.Length == 0 || ComponentPaneEdits.InRegion(row.Region, rowRegion))
-                .ToList();
+            if (wanted.Length == 0)
+            {
+                return null;
+            }
 
-            return wanted.Length > 0 && cases.Count > 0 && cases.All(row => !ComponentVocabulary.IsOnPackage(row.Package, pin))
-                ? cases[0].Package?.Trim()
-                : null;
+            var cases = new ComponentCases();
+            int index = 0;
+
+            foreach (ComponentEntry row in components)
+            {
+                if (string.Equals((row.BoardLabel ?? string.Empty).Trim(), wanted, StringComparison.OrdinalIgnoreCase))
+                {
+                    cases.Add(row, index);
+                }
+
+                index++;
+            }
+
+            return cases.Refusing(region, pin);
+        }
+
+        // ###########################################################################################
+        // *** ONE COMPONENT'S CASES, KEPT AS THE FEW THAT DECIDE (code review, 2026-12-07, Security). *** A pin is refused
+        // when EVERY case it stands on refuses it (ComponentVocabulary.IsOnPackage) - the rows of its region and those of no
+        // region, or every row for a pin of no region - and the first such row's case is the one named. Of those rows only
+        // a few can decide: a case CRT cannot count (it takes every pin), the case of most pins (a pin past it is past
+        // every narrower one), and one oscillator's can of each kind (the same corners). So each part - every row, the rows
+        // of no region, each region's - keeps just those, and a pin is judged against at most eight cases however many rows
+        // the component has: PackageRefusing's very answer, in time proportional to the board.
+        // ###########################################################################################
+        private sealed class ComponentCases
+        {
+            private readonly DecidingCases thisEvery = new();
+
+            private readonly DecidingCases thisRegionless = new();
+
+            private readonly Dictionary<string, DecidingCases> thisByRegion = new(StringComparer.OrdinalIgnoreCase);
+
+            // A row of the component, `index` its place on the board - the first row of a pin's cases is the one named.
+            public void Add(ComponentEntry row, int index)
+            {
+                string region = (row.Region ?? string.Empty).Trim();
+
+                this.thisEvery.Add(row, index);
+
+                if (region.Length == 0)
+                {
+                    this.thisRegionless.Add(row, index);
+                }
+                else
+                {
+                    if (!this.thisByRegion.TryGetValue(region, out DecidingCases? own))
+                    {
+                        this.thisByRegion[region] = own = new DecidingCases();
+                    }
+
+                    own.Add(row, index);
+                }
+            }
+
+            // The case that has no such pin - null when it can be on the component (ComponentPaneEdits.InRegion's rule).
+            public string? Refusing(string? region, string? pin)
+            {
+                if (ComponentVocabulary.PinNumberOf(pin) is null)
+                {
+                    return null;
+                }
+
+                string rowRegion = (region ?? string.Empty).Trim();
+                DecidingCases[] parts = rowRegion.Length == 0
+                    ? [this.thisEvery]
+                    : this.thisByRegion.TryGetValue(rowRegion, out DecidingCases? own) ? [this.thisRegionless, own] : [this.thisRegionless];
+
+                ComponentEntry? first = parts.Where(part => part.First is not null).MinBy(part => part.FirstIndex)?.First;
+
+                return first is not null && parts.SelectMany(part => part.Deciding).All(row => !ComponentVocabulary.IsOnPackage(row.Package, pin))
+                    ? first.Package?.Trim()
+                    : null;
+            }
+        }
+
+        // Of some rows of a component: the first, and the cases that decide whether a pin is on every one of them.
+        private sealed class DecidingCases
+        {
+            private ComponentEntry? thisTakesEveryPin;
+
+            private ComponentEntry? thisWidest;
+
+            private int thisWidestCount;
+
+            private readonly Dictionary<int, ComponentEntry> thisCans = [];
+
+            public ComponentEntry? First { get; private set; }
+
+            public int FirstIndex { get; private set; }
+
+            public IEnumerable<ComponentEntry> Deciding =>
+                new[] { this.thisTakesEveryPin, this.thisWidest }.OfType<ComponentEntry>().Concat(this.thisCans.Values);
+
+            public void Add(ComponentEntry row, int index)
+            {
+                if (this.First is null)
+                {
+                    this.First = row;
+                    this.FirstIndex = index;
+                }
+
+                // IsOnPackage's own order: an oscillator's can, then a case of a count, else one it cannot count.
+                if (ComponentVocabulary.OscillatorOf(row.Package) is { } can)
+                {
+                    this.thisCans.TryAdd(can.Positions, row);
+                }
+                else if (ComponentVocabulary.PinCountOf(row.Package) is int count)
+                {
+                    if (this.thisWidest is null || count > this.thisWidestCount)
+                    {
+                        this.thisWidest = row;
+                        this.thisWidestCount = count;
+                    }
+                }
+                else
+                {
+                    this.thisTakesEveryPin ??= row;
+                }
+            }
         }
 
         // ###########################################################################################

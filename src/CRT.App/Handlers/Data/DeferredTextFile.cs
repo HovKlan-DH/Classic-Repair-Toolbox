@@ -32,6 +32,11 @@ namespace Handlers.DataHandling
         private (string Path, string Text)? thisWritten;
         private bool thisScheduled;
 
+        // ### How many writes of the text waiting have failed (code review, 2026-12-07) - it is tried again by itself up to
+        // `TriesAtMost` times in all, then only with the next change: each failure is said on the screen.
+        private int thisFailedTries;
+        private const int TriesAtMost = 3;
+
         // `write` writes a text to its path, answering whether it reached the disk.
         public DeferredTextFile(TimeSpan delay, Func<string, string, bool> write)
         {
@@ -63,6 +68,7 @@ namespace Handlers.DataHandling
             lock (this.thisGate)
             {
                 this.thisPending = (path, text);
+                this.thisFailedTries = 0;
 
                 if (!this.thisScheduled)
                 {
@@ -99,6 +105,12 @@ namespace Handlers.DataHandling
                 this.WritesForTests++;
 
                 this.thisWritten = written ? wanted : null;
+
+                if (!written)
+                {
+                    this.WaitToTryAgain(wanted);
+                }
+
                 return written;
             }
         }
@@ -112,6 +124,30 @@ namespace Handlers.DataHandling
             lock (this.thisWriting)
             {
                 this.thisWritten = null;
+            }
+        }
+
+        // ###########################################################################################
+        // *** A TEXT THAT DID NOT REACH THE DISK WAITS AGAIN (code review, 2026-12-07). *** It was taken off the queue before
+        // it was written, so a file held for a moment lost the last change until the next one, which might never come. Put
+        // back only when nothing newer was queued meanwhile - writes never go backwards - and given up after `TriesAtMost`.
+        // ###########################################################################################
+        private void WaitToTryAgain((string Path, string Text) wanted)
+        {
+            lock (this.thisGate)
+            {
+                if (this.thisPending is not null || ++this.thisFailedTries >= DeferredTextFile.TriesAtMost)
+                {
+                    return;
+                }
+
+                this.thisPending = wanted;
+
+                if (!this.thisScheduled)
+                {
+                    this.thisScheduled = true;
+                    this.thisTimer.Change(this.thisDelay, Timeout.InfiniteTimeSpan);
+                }
             }
         }
 

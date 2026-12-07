@@ -80,6 +80,8 @@ namespace Handlers.DataHandling
 
             if (DraftConversion.IsConverted(draftFolder))
             {
+                // An empty working folder left by a conversion that moved everything in (MoveIn) goes now, if it can.
+                DraftConversion.TryDeleteEmptyWorkingFolder(working);
                 return new DraftConversionResult(false, true, [], null);
             }
 
@@ -134,8 +136,32 @@ namespace Handlers.DataHandling
             string originals = Path.Combine(draftFolder, DraftConversion.OriginalsFolder);
 
             return File.Exists(Path.Combine(draftFolder, DataTreeLayout.BoardFileName)) &&
-                   !Directory.Exists(Path.Combine(draftFolder, DraftConversion.WorkingFolder)) &&
+                   !DraftConversion.IsHalfWay(Path.Combine(draftFolder, DraftConversion.WorkingFolder)) &&
                    (!Directory.Exists(originals) || File.Exists(Path.Combine(originals, DraftConversion.SetAsideMarker)));
+        }
+
+        // ###########################################################################################
+        // *** AN EMPTY WORKING FOLDER IS NO CONVERSION HALF-WAY (code review, 2026-12-07). *** MoveIn moves the board
+        // file in LAST, so a board file in the draft folder means everything else is there too, and an empty working
+        // folder beside it is one whose removal failed - Windows refuses to delete a folder something holds for a
+        // moment. Read as half-way, the conversion was reported failed though the draft was in place and used all that
+        // run, and the next launch built it again from the Excel-era files over the edits made. Anything still IN the
+        // working folder is a move that stopped, and is built again (DraftConversionTests).
+        // ###########################################################################################
+        private static bool IsHalfWay(string working) =>
+            Directory.Exists(working) && Directory.EnumerateFileSystemEntries(working).Any();
+
+        private static void TryDeleteEmptyWorkingFolder(string working)
+        {
+            try
+            {
+                if (Directory.Exists(working) && !Directory.EnumerateFileSystemEntries(working).Any())
+                    Directory.Delete(working);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Left for the next launch: it says nothing the draft needs.
+            }
         }
 
         private sealed record Built(IReadOnlyList<string> Notes);
@@ -496,23 +522,31 @@ namespace Handlers.DataHandling
         // Where the Excel-era draft found a cited file: the draft's own copy first - the board's
         // files at their place in the board folder, a new shared file under its whole path
         // (DraftFileResolver's rule) - then the data folder. Null when neither holds it.
+        //
+        // *** ONLY A CELL SHAPED AS A RELATIVE PATH IS LOOKED FOR, AND ONLY INSIDE THOSE TWO (code review, 2026-12-07,
+        // Security). *** Joined as it stood, a cell climbing out with ".." or naming a whole path ("C:/...") had a file of
+        // the user's from anywhere copied into the draft's store, to go out with the next Submit - from a draft put into
+        // Drafts/ by hand, or a cell typed in Excel. The rule every other fallback keeps (CLAUDE.md:
+        // DraftFileResolver.PathUnderDataRoot): such a cell is found nowhere, and said as any file found nowhere is.
         // ###########################################################################################
         private static string? FindBytes(string source, string oldDataRoot, string excelDataFile, string cited, bool draftCopy = true)
         {
             string relative = BoardFileNames.Normalise(cited);
 
+            if (!SubmissionPathRules.IsSafelyShaped(relative, out _))
+                return null;
+
             if (draftCopy)
             {
                 string inDraft = DraftFolderLayout.RelativeToBoardFolder(excelDataFile, relative) ?? relative;
-                string draftPath = Path.Combine(source, inDraft.Replace('/', Path.DirectorySeparatorChar));
 
-                if (File.Exists(draftPath))
+                if (SubmissionPathRules.TryResolve(source, inDraft, out string draftPath, out _) && File.Exists(draftPath))
                     return draftPath;
             }
 
             if (!string.IsNullOrWhiteSpace(oldDataRoot))
             {
-                string dataPath = Path.Combine(oldDataRoot, relative.Replace('/', Path.DirectorySeparatorChar));
+                string dataPath = DraftFileResolver.PathUnderDataRoot(oldDataRoot, relative);
 
                 if (File.Exists(dataPath))
                     return dataPath;
@@ -607,10 +641,13 @@ namespace Handlers.DataHandling
             File.WriteAllText(Path.Combine(originals, DraftConversion.SetAsideMarker), "The Excel-era draft, kept by CRT 4.0's conversion.\n");
         }
 
-        // The new draft into place, over whatever an interrupted move had already put there.
+        // The new draft into place, over whatever an interrupted move had already put there - the board file LAST, so its
+        // being there says every other part is (IsHalfWay), and the empty working folder taken away only if it can be.
         private static void MoveIn(string working, string draftFolder)
         {
-            foreach (string entry in Directory.EnumerateFileSystemEntries(working).ToList())
+            foreach (string entry in Directory.EnumerateFileSystemEntries(working)
+                         .OrderBy(entry => string.Equals(Path.GetFileName(entry), DataTreeLayout.BoardFileName, StringComparison.Ordinal))
+                         .ToList())
             {
                 string target = Path.Combine(draftFolder, Path.GetFileName(entry));
 
@@ -623,7 +660,7 @@ namespace Handlers.DataHandling
                     File.Move(entry, target, overwrite: true);
             }
 
-            Directory.Delete(working, recursive: true);
+            DraftConversion.TryDeleteEmptyWorkingFolder(working);
         }
 
         private static void WriteText(string path, string text) =>

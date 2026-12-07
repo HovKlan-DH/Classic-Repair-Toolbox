@@ -436,6 +436,16 @@ namespace CRT
                     Logger.Warning($"A draft only looked at could not be let go of before the restart - [{ex.Message}]");
                 }
 
+                // A collection's window keeps a box when it is left or the window closes, and the restart does neither.
+                try
+                {
+                    this.SaveOpenCollectionEdits();
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warning($"A collection's window could not keep what was typed in it before the restart - [{ex.Message}]");
+                }
+
                 try
                 {
                     await this.PutOscilloscopeBackAsync();

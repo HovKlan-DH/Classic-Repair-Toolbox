@@ -195,4 +195,38 @@ public sealed class SubmissionClientVersionTests
         Assert.Equal(123_456, SubmissionClient.ReadUploaded(body));
         Assert.Equal(0, SubmissionClient.ReadUploaded("{}"));
     }
+
+    // ###########################################################################################
+    // *** AN ANSWER THAT IS NOT THE OBJECT IT SHOULD BE IS NONE (code review, 2026-12-07). *** JSON that is not an object
+    // - a proxy's or a newer server's - made TryGetProperty throw InvalidOperationException, which the resume query and
+    // the refusals do not catch: the upload ended where it should start from the beginning, and a refusal lost the
+    // server's words. As ReadProblems has read since 2026-10-29.
+    // ###########################################################################################
+    [Theory]
+    [InlineData("[1]")]
+    [InlineData("\"uploaded\"")]
+    [InlineData("""{"uploaded":"many"}""")]
+    [InlineData("""{"uploaded":1.5}""")]
+    [InlineData("""{"uploaded":-20}""")]
+    public void A_resume_answer_that_is_no_count_is_nothing_uploaded(string body)
+    {
+        Assert.Equal(0, SubmissionClient.ReadUploaded(body));
+    }
+
+    [Theory]
+    [InlineData("[1]")]
+    [InlineData("42")]
+    [InlineData("""{"errors":"Some files are missing."}""")]
+    public void A_refusal_that_is_no_list_of_findings_has_none(string body)
+    {
+        Assert.Empty(SubmissionClient.ExtractFindings(body));
+    }
+
+    [Fact]
+    public void A_refusals_findings_are_read()
+    {
+        ValidationFinding finding = Assert.Single(SubmissionClient.ExtractFindings("""{"errors":[{"code":"file.missing","subject":"U8","message":"Missing."}]}"""));
+
+        Assert.Equal(("file.missing", "U8", "Missing."), (finding.Code, finding.Subject, finding.Message));
+    }
 }

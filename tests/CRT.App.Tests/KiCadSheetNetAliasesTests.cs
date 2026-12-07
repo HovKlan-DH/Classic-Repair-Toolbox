@@ -599,4 +599,42 @@ public sealed class KiCadSheetNetAliasesTests
         Assert.Equal("A1", aliases[1]["B1"]);
         Assert.Equal("B1", aliases[2]["A1"]);
     }
+
+    // ###########################################################################################
+    // *** A LONG RUN OF WIRE IS FOLLOWED AS FAST AS IT IS LONG (code review, 2026-12-07). *** The run grew by going over
+    // every wire again until nothing more joined it, each wire's ends compared with every point reached so far - so a run
+    // of 2,000 segments drawn from its far end first joined one segment a pass, and took most of a minute for one pin.
+    // The two pins at its ends still learn each other's name.
+    // ###########################################################################################
+    [Fact]
+    public void A_long_run_drawn_from_its_far_end_is_followed_in_no_time()
+    {
+        const int Segments = 2_000;
+        var parent = new KiCadSchematic
+        {
+            Filename = "parent.kicad_sch",
+            ChildSheets =
+            {
+                new KiCadSchematicChildSheet { SheetName = "Left", FileName = "left.kicad_sch", Pins = { KiCadSheetNetAliasesTests.Pin("CNT1", 0, 0) } },
+                new KiCadSchematicChildSheet { SheetName = "Right", FileName = "right.kicad_sch", Pins = { KiCadSheetNetAliasesTests.Pin("CNT", Segments, 0) } },
+            },
+        };
+
+        for (int segment = Segments - 1; segment >= 0; segment--)
+        {
+            parent.Wires.Add(KiCadSheetNetAliasesTests.Wire(segment, 0, segment + 1, 0));
+        }
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var aliases = KiCadSheetNetAliases.Build(
+        [
+            parent,
+            new KiCadSchematic { Filename = "left.kicad_sch" },
+            new KiCadSchematic { Filename = "right.kicad_sch" },
+        ]);
+
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.Elapsed.TotalSeconds:0.0} s");
+        Assert.Equal("CNT1", aliases[1]["CNT"]);
+        Assert.Equal("CNT", aliases[2]["CNT1"]);
+    }
 }

@@ -146,21 +146,11 @@ namespace CRT
         // WorklogManager.AddEntryRecord moves the reserved folder into place for the NEXT draft that
         // reserves the same id, so the abandoned photos would reappear on an unrelated entry.
         //
-        // Only ever called for a draft, and only for the folder named after its own reserved id.
-        // Failure is logged rather than surfaced: the user asked to cancel, and there is nothing
-        // useful they could do about it.
-        //
-        // TWO things this must not do, both of which the obvious version did:
-        //
-        //  - It must not resolve the path through WorklogManager.GetEntryAttachmentsFolder, which
-        //    CREATES the folder. Resolving to delete would re-create the very folder this is about
-        //    to remove, leaving an empty one behind where there had been none. Hence the
-        //    ...FolderPath form, which only builds the path.
-        //  - It must not delete a folder that a SAVED entry now owns. The reserved id is a peek, not
-        //    a reservation: an entry saved elsewhere while this draft was open can legitimately hold
-        //    that number, and its photo and file bytes live in exactly this folder. Deleting it
-        //    would destroy a saved entry's attachments while its entries.json rows survived, each
-        //    pointing at nothing. So the id is checked against what is actually on disk first.
+        // Only ever called for a draft, and only for the files its own rows name in the folder of its
+        // reserved id - never a saved worklog's of that number, nor another draft's on it
+        // (WorklogManager.DiscardDraftAttachments; code review, 2026-12-07). Failure is logged
+        // rather than surfaced: the user asked to cancel, and there is nothing useful they could do
+        // about it.
         // ###########################################################################################
         private void DiscardDraftAttachments()
         {
@@ -169,37 +159,10 @@ namespace CRT
                 return;
             }
 
-            if (WorklogManager.EntryExists(this.thisWorkbookId, this.thisDraftReservedEntryId))
-            {
-                // Another entry claimed the reserved number while this draft was open. Leaving the
-                // bytes behind is untidy; deleting them destroys that entry's attachments.
-                Logger.Warning(
-                    $"Not discarding cancelled draft attachments for workbook [#{this.thisWorkbookId}] entry [#{this.thisDraftReservedEntryId}]: " +
-                    "a saved entry now uses that id");
-                return;
-            }
-
-            string? attachmentsFolder = WorklogManager.GetEntryAttachmentsFolderPath(
+            WorklogManager.DiscardDraftAttachments(
                 this.thisWorkbookId,
-                this.thisDraftReservedEntryId);
-
-            if (attachmentsFolder == null)
-            {
-                return;
-            }
-
-            try
-            {
-                if (System.IO.Directory.Exists(attachmentsFolder))
-                {
-                    System.IO.Directory.Delete(attachmentsFolder, recursive: true);
-                    Logger.Info($"Discarded attachments of cancelled draft worklog entry [#{this.thisDraftReservedEntryId}]");
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning($"Failed to discard cancelled draft attachments [{attachmentsFolder}]: [{ex.Message}]");
-            }
+                this.thisDraftReservedEntryId,
+                [.. this.thisEntry.Photos, .. this.thisEntry.Files]);
         }
 
         // ###########################################################################################

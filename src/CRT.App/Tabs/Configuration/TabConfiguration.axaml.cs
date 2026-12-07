@@ -120,10 +120,31 @@ namespace CRT
             this.thisMainWindow = mainWindow;
         }
 
-        // Whether the catalogue tree has been asked for - once per tab.
+        // Whether the catalogue tree has been asked for - once, and again after the boards CRT lists changed (CatalogueChanged).
         private bool thisCatalogueTreeRequested;
 
+        // The latest build asked for: an earlier one ending after it is dropped, never put over it.
+        private int thisCatalogueBuild;
+
+        // ###########################################################################################
+        // *** THE BOARDS CRT LISTS CHANGED - A DATA CHECK BROUGHT A NEW MAIN FILE, A BOARD WAS MADE OR RENAMED (code review,
+        // 2026-12-07). *** The tree was built once a run, so a board that came since had no row to hide it by until CRT was
+        // started again. Built again now while the tab is shown, else the next time it is.
+        // ###########################################################################################
+        internal void CatalogueChanged()
+        {
+            this.thisCatalogueTreeRequested = false;
+
+            if (TopLevel.GetTopLevel(this) is not null)
+            {
+                this.EnsureCatalogueTreeBuilt();
+            }
+        }
+
         internal bool IsCatalogueTreeRequestedForTests => this.thisCatalogueTreeRequested;
+
+        // The boards the tree lists, by key - for a test.
+        internal IEnumerable<string> CatalogueBoardKeysForTests => this.thisCatalogueHardwareRows.SelectMany(row => row.Children).Select(row => row.Key);
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
@@ -161,6 +182,7 @@ namespace CRT
 
         private async Task BuildCatalogueTreeAsync()
         {
+            int build = ++this.thisCatalogueBuild;
             var hardwareBoards = DataManager.HardwareBoards.ToList();
             var schematicsByBoardKey = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 
@@ -182,6 +204,11 @@ namespace CRT
 
                 string boardKey = $"{entry.HardwareName}|{entry.BoardName}";
                 schematicsByBoardKey[boardKey] = schematicNames;
+            }
+
+            if (build != this.thisCatalogueBuild)
+            {
+                return;
             }
 
             var result = ConfigurationCatalogueTree.Build(

@@ -259,6 +259,26 @@ public class IcTestServiceTests
         Assert.False(File.Exists(xmlPath), "the temporary logicic XML should be cleaned up");
     }
 
+    // ###########################################################################################
+    // *** IN THE USER'S OWN FOLDER, NEVER THE SHARED TEMPORARY ONE (code review, 2026-12-07, Security). *** On Linux /tmp is every
+    // account's: another could own "crt-ic-test" and swap the vectors before minipro read them, so a faulty chip read as good, or
+    // leave it unwritable to this account, and no chip could be tested at all.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_logicic_xml_is_written_in_the_users_own_folder()
+    {
+        var recording = new RecordingRunner();
+
+        await RunAsync(new IcTestService(recording), TestableEntry());
+
+        string xmlPath = recording.LastArgs![recording.LastArgs.ToList().IndexOf("--logicic") + 1];
+        Assert.Equal(Path.GetFullPath(CRT.AppConfig.IcTestFolder), Path.GetDirectoryName(Path.GetFullPath(xmlPath)));
+        Assert.StartsWith(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            CRT.AppConfig.DefaultIcTestFolder,
+            StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task The_generated_logicic_xml_describes_the_part_and_its_vectors()
     {

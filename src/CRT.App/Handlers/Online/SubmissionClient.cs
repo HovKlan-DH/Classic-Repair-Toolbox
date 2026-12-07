@@ -758,24 +758,35 @@ namespace Handlers.Online
 
         // How much of a blob the server holds, out of its BlobUploadAnswer - 0 when not said. Throws
         // JsonException on a body that is not JSON, which the resume query answers with 0 too.
+        // ### And 0 for JSON that is no object or no whole count of bytes (code review, 2026-12-07): TryGetProperty and
+        // GetInt64 threw InvalidOperationException and FormatException, which the resume query does not catch, and the
+        // upload ended where it should start from the beginning.
         internal static long ReadUploaded(string json)
         {
             using JsonDocument document = JsonDocument.Parse(json);
 
-            return document.RootElement.TryGetProperty("uploaded", out JsonElement uploaded)
-                ? uploaded.GetInt64()
+            return document.RootElement.ValueKind == JsonValueKind.Object &&
+                   document.RootElement.TryGetProperty("uploaded", out JsonElement uploaded) &&
+                   uploaded.ValueKind == JsonValueKind.Number &&
+                   uploaded.TryGetInt64(out long count) &&
+                   count > 0
+                ? count
                 : 0;
         }
 
         // The server answers a refusal with { "errors": [ ... ] }. Pulling the findings out lets
         // the UI show what is actually wrong rather than a status code.
-        private static IReadOnlyList<ValidationFinding> ExtractFindings(string body)
+        // ### JSON that is not an object - a proxy's answer - has none (code review, 2026-12-07): TryGetProperty threw out of
+        // the send, and the refusal lost the server's words. As ReadProblems reads.
+        internal static IReadOnlyList<ValidationFinding> ExtractFindings(string body)
         {
             try
             {
                 using JsonDocument document = JsonDocument.Parse(body);
 
-                if (!document.RootElement.TryGetProperty("errors", out JsonElement errors))
+                if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                    !document.RootElement.TryGetProperty("errors", out JsonElement errors) ||
+                    errors.ValueKind != JsonValueKind.Array)
                     return [];
 
                 return JsonSerializer.Deserialize<List<ValidationFinding>>(

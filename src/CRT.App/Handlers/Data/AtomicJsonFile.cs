@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 
 namespace Handlers.DataHandling
@@ -65,7 +66,15 @@ namespace Handlers.DataHandling
 
             try
             {
-                File.WriteAllText(tempPath, json);
+                // ### On the disk before the swap (code review, 2026-12-07): written by File.WriteAllText and swapped in at
+                // once, a power cut in the moment after could leave the real file empty, its contents still in the disk's
+                // cache. The same bytes File.WriteAllText wrote - UTF-8 with no byte order mark.
+                using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    byte[] bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(json);
+                    stream.Write(bytes, 0, bytes.Length);
+                    stream.Flush(flushToDisk: true);
+                }
 
                 // File.Replace, not File.Move: on Windows a rename-over cannot displace a file
                 // that another handle (backup tool, sync client, antivirus) has open for reading,

@@ -61,6 +61,17 @@ namespace CRT
 
         private int thisWorkbookId;
         private WorklogEntryRecord thisEntry = new();
+
+        // ###########################################################################################
+        // *** THE EDITORS OPEN, SO NOTHING ELSE WRITES INTO A WORKLOG ONE HOLDS (code review, 2026-12-07). *** An editor holds the
+        // worklog as it read it and writes it back whole (PersistEntrySilently, Save): a collection attached to it meanwhile - from
+        // the collection's window, beside CRT's - lost its photos and link at the editor's next write. On the UI thread only.
+        // ###########################################################################################
+        private static readonly HashSet<WorklogEntryEditorWindow> OpenEditors = [];
+
+        // Whether an editor open holds saved worklog `entryId` of workbook `workbookId` - a new worklog's draft holds none yet.
+        internal static bool IsOpenOn(int workbookId, int entryId) =>
+            OpenEditors.Any(editor => !editor.thisIsDraftEntry && editor.thisWorkbookId == workbookId && editor.thisEntry.Id == entryId);
         private Bitmap? thisSchematicBitmap;
 
         // The picture's own size when the bitmap was decoded smaller (Initialize) - null when it is the picture whole.
@@ -274,8 +285,12 @@ namespace CRT
             // The photos' thumbnails are DevicePhotoThumbnails' (2026-11-16) and are never disposed by hand: the
             // device's page and form show the same ones, and one let go of is freed once nothing shows it.
             // thisSchematicBitmap belongs to the caller and is not touched here.
+            this.Opened += (_, _) => OpenEditors.Add(this);
+
             this.Closed += (_, _) =>
             {
+                OpenEditors.Remove(this);
+
                 // Teardown matches construction. A gesture still in flight when the window closes
                 // (released outside it, so no release handler ever ran) leaves thisActiveDragContext
                 // holding the entry's live lists and two bound delegates; clearing the collections

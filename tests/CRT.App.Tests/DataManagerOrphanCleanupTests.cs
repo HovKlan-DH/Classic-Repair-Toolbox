@@ -224,6 +224,97 @@ public sealed class DataManagerOrphanCleanupTests : IDisposable
         DataManager.LoadFrom(this.thisWorkspace.Root, MainName);
     }
 
+    // ###########################################################################################
+    // *** NOT WHILE A DATA CHECK WRITES INTO THE DATA FOLDER (code review, 2026-12-07). *** The cleanup judged every file by the
+    // manifest of the check before, so a manual check started while it walked the folder had what it downloaded - and the
+    // ".tmp" of a download under way - deleted as files no manifest listed. A check holds it off (DataManager.WhileNoCleanupRunsAsync,
+    // which the manual check and the background sync run in), and it runs once the check is done.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_cleanup_waits_while_a_data_check_writes_into_the_data_folder()
+    {
+        this.WriteMinimalBoard();
+        this.thisWorkspace.WriteFile("Files/ab/downloading.png.tmp", "half a download");
+
+        var checkStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var checkDone = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<int> check = DataManager.WhileNoCleanupRunsAsync(async () =>
+        {
+            checkStarted.SetResult();
+            return await checkDone.Task;
+        });
+        await checkStarted.Task;
+
+        Task<int> cleanup = DataManager.DeleteOrphanAndUnusedFilesAsync(this.MinimalManifest());
+        await Task.Delay(300);
+
+        Assert.False(cleanup.IsCompleted);
+        Assert.True(this.FileExists("Files/ab/downloading.png.tmp"));
+
+        // The check over - its leftover now judged as the cleanup judges any file.
+        checkDone.SetResult(0);
+        await check;
+
+        Assert.Equal(1, await cleanup);
+        Assert.False(this.FileExists("Files/ab/downloading.png.tmp"));
+    }
+
+    // ###########################################################################################
+    // *** AND JUDGES BY THE MANIFEST OF THAT CHECK (code review, 2026-12-07). *** The manifest was read as the cleanup was asked
+    // for, BEFORE it waited for the check holding it off: a file the check's new manifest added, and the check just downloaded,
+    // was judged by the old one and deleted - and downloaded again at the next check.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_cleanup_judges_by_the_manifest_the_data_check_holding_it_off_fetched()
+    {
+        this.WriteMinimalBoard();
+        List<DataFileEntry> manifest = this.MinimalManifest();
+
+        var checkStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var checkDone = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<int> check = DataManager.WhileNoCleanupRunsAsync(async () =>
+        {
+            checkStarted.SetResult();
+            return await checkDone.Task;
+        });
+        await checkStarted.Task;
+
+        Task<int> cleanup = DataManager.DeleteOrphanAndUnusedFilesAsync(() => manifest);
+
+        // The check fetches a manifest listing a new file, and downloads it.
+        manifest = [.. this.MinimalManifest(), ManifestEntry("MiniPro/IC tests/7400.json")];
+        this.thisWorkspace.WriteFile("MiniPro/IC tests/7400.json", "a new IC test");
+        checkDone.SetResult(0);
+        await check;
+
+        Assert.Equal(0, await cleanup);
+        Assert.True(this.FileExists("MiniPro/IC tests/7400.json"));
+    }
+
+    // ###########################################################################################
+    // *** NEVER A FOLDER OF THE USER'S OWN INSIDE THE DATA FOLDER (code review, 2026-12-07). *** "--data-root=" is taken as given,
+    // and the cleanup deletes every file under it that no list names: a data folder holding the drafts - or the workbooks, the
+    // settings file, the KiCad cache, the collections - took a contributor's unpublished work with it. Nothing is deleted then.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_drafts_folder_inside_the_data_folder_stops_the_cleanup()
+    {
+        string dataRoot = this.SetUpDataRootWithBoard();
+        DraftManager.LoadFrom(Path.Combine(dataRoot, "Drafts"));
+
+        string draftFile = DraftFolderLayout.GetWorkbookPath(DraftManager.DraftsRoot, BoardFile);
+        CachedWorkbooks.Write(draftFile, new BoardData { RevisionDate = "2026-01-15" });
+        File.WriteAllText(Path.Combine(dataRoot, "stray-orphan.txt"), "not referenced by anything");
+
+        DataManager.LoadFrom(dataRoot, MainName);
+
+        int deleted = await DataManager.DeleteOrphanAndUnusedFilesAsync(new List<DataFileEntry> { ManifestEntry(MainName), ManifestEntry(BoardFile) });
+
+        Assert.Equal(0, deleted);
+        Assert.True(File.Exists(draftFile));
+        Assert.True(File.Exists(Path.Combine(dataRoot, "stray-orphan.txt")));
+    }
+
     [Fact]
     public async Task Captures_the_old_default_left_in_the_data_folder_are_moved_out_before_the_cleanup()
     {

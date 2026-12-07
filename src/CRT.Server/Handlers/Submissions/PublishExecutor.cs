@@ -326,19 +326,34 @@ namespace CRT.Server.Handlers.Submissions
             // Last, so a row claiming a revision can never exist before the tree actually holds
             // it. The reverse order would leave a contributor's next submission diffing against a
             // revision that was never written.
-            await this.thisStore
+            //
+            // ###########################################################################################
+            // *** AND NOTHING HERE MAY UNDO THE ANSWER: THE TREE IS WRITTEN (code review, 2026-12-07). *** These two writes ran
+            // unguarded, so a database hiccup threw out of the approval as a 500 for a board BETA already held: the endpoint's
+            // follow-up never ran - no checksum manifest, so BETA's CRTs refused the new board file; no mail; no new board's
+            // maintainer; unused files kept - and with the board's row moved and the submission still pending, approving again
+            // was refused by the one-in-BETA rule (OneSubmissionInBeta), leaving only a Reject of work that was published. So
+            // each is contained and logged, and the publish is answered as the publish it is, as ApprovePublishFlow's own steps
+            // after the write are.
+            //
+            // The board's row is tried ONCE MORE before it is given up: its content hash is what the promotion to stable
+            // compares (ProductionPromotionRules.IsAwaitingProduction), so a row left behind keeps the board from being offered
+            // for stable until its next publish - said at Error, for the project owner to put right. The submission's own move
+            // to merged needs no second try: the approval's decision row (SetDecisionAsync) sets merged again right after.
+            // ###########################################################################################
+            await this.RecordAfterWriteAsync(plan.BoardId, "the board's revision and content hash", attempts: 2, () => this.thisStore
                 .SetBoardPublishedAsync(
                     plan.BoardId,
                     descriptor.Revision,
                     descriptor.ContentHash,
                     nowUtc,
-                    cancellationToken)
+                    cancellationToken))
                 .ConfigureAwait(false);
 
             if (submissionId is long id)
             {
-                await this.thisStore
-                    .SetStateAsync(id, SubmissionState.Merged, nowUtc, cancellationToken)
+                await this.RecordAfterWriteAsync(plan.BoardId, $"submission {id} as merged", attempts: 1, () => this.thisStore
+                    .SetStateAsync(id, SubmissionState.Merged, nowUtc, cancellationToken))
                     .ConfigureAwait(false);
             }
 
@@ -350,6 +365,35 @@ namespace CRT.Server.Handlers.Submissions
                 plan.BoardFileRelative);
 
             return PublishOutcome.Published(descriptor, boardFileHash, stored.Count);
+        }
+
+        // One database write after the tree is written (step 4): tried up to `attempts` times, and a failure of the last
+        // logged at Error rather than thrown - see step 4.
+        private async Task RecordAfterWriteAsync(string boardId, string what, int attempts, Func<Task> write)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    await write().ConfigureAwait(false);
+                    return;
+                }
+                catch (Exception ex) when (attempt < attempts)
+                {
+                    this.thisLogger.LogWarning(ex, "Publish of {BoardId}: recording {What} failed; trying once more.", boardId, what);
+                }
+                catch (Exception ex)
+                {
+                    this.thisLogger.LogError(
+                        ex,
+                        "Publish of {BoardId} WAS written to the data tree, but {What} could not be recorded in the database. " +
+                        "The data tree is correct; the database row needs putting right by hand.",
+                        boardId,
+                        what);
+
+                    return;
+                }
+            }
         }
 
         // ###########################################################################################

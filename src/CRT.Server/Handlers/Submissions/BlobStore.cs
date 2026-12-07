@@ -155,12 +155,20 @@ namespace CRT.Server.Handlers.Submissions
         //
         // The size cap is enforced DURING the write, not after, so a caller cannot fill the disk by
         // streaming an unbounded body.
+        //
+        // *** AND SO IS THE SIZE THE SUBMISSION DECLARED (code review, 2026-12-07 - Security). *** The
+        // manifest says each file's size, and nothing compared it with the bytes that came: a file
+        // declared as 1 byte could be sent as megabytes - the sender's allowance counting the 1, and
+        // the 1 published into the board file as its size. A chunk taking the file past
+        // `declaredSize` is refused (LargerThanDeclared) and the partial upload dropped, as it can
+        // never complete; TryCompleteAsync takes only exactly `declaredSize` bytes.
         // ###########################################################################################
         public async Task<BlobChunkResult> AppendChunkAsync(
             long submissionId,
             string hash,
             long offset,
             Stream content,
+            long declaredSize,
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(content);
@@ -186,6 +194,11 @@ namespace CRT.Server.Handlers.Submissions
             {
                 long existing = this.GetUploadedLength(submissionId, hash);
 
+                // A partial already past the declared size (an upload from before the size was
+                // held to it) can never complete either.
+                if (existing > declaredSize)
+                    return this.LargerThanDeclared(submissionId, hash, partialPath);
+
                 if (offset != existing)
                 {
                     return BlobChunkResult.OffsetMismatch(
@@ -196,6 +209,7 @@ namespace CRT.Server.Handlers.Submissions
                 Directory.CreateDirectory(Path.GetDirectoryName(partialPath)!);
 
                 long written = existing;
+                bool tooLarge = false;
 
                 // Append mode, so a resumed upload continues the same file rather than truncating it.
                 await using (var target = new FileStream(
@@ -220,9 +234,20 @@ namespace CRT.Server.Handlers.Submissions
                                 $"The file exceeds the maximum of {SubmissionFormat.MaximumBlobBytes} bytes.");
                         }
 
+                        // Nor past the size the submission declared - see the method's header.
+                        if (written > declaredSize)
+                        {
+                            tooLarge = true;
+                            break;
+                        }
+
                         await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
                     }
                 }
+
+                // Dropped once the file is closed - Windows will not delete an open one.
+                if (tooLarge)
+                    return this.LargerThanDeclared(submissionId, hash, partialPath);
 
                 return BlobChunkResult.Accepted(written);
             }
@@ -232,12 +257,27 @@ namespace CRT.Server.Handlers.Submissions
             }
         }
 
+        // A chunk that took the file past the size its submission declared: logged, the partial
+        // upload dropped (it can never complete), and refused in words (AppendChunkAsync's header).
+        private BlobChunkResult LargerThanDeclared(long submissionId, string hash, string partialPath)
+        {
+            this.thisLogger.LogWarning(
+                "Submission {SubmissionId} sent more bytes of {Hash} than its manifest declared. The partial upload has been discarded.",
+                submissionId, hash);
+
+            VerifiedFileCopy.TryDelete(partialPath);
+
+            return BlobChunkResult.LargerThanDeclared();
+        }
+
         // ###########################################################################################
         // Verifies a completed upload and moves it into the store.
         //
         // THE VERIFICATION IS THE POINT - see the class header. The hash is computed from the bytes
         // on disk, not from anything the client said, and a mismatch deletes the partial file so a
-        // retry starts clean rather than resuming a corrupt one.
+        // retry starts clean rather than resuming a corrupt one. *** So does a length other than
+        // the size the submission declared (code review, 2026-12-07 - Security) ***: the size goes
+        // into the board file as published, so only exactly `declaredSize` bytes are taken in.
         //
         // Under the same lock as AppendChunkAsync, from the first byte hashed to the move - so the
         // bytes that were verified are the bytes that enter the store. See thisUploadLocks.
@@ -245,6 +285,7 @@ namespace CRT.Server.Handlers.Submissions
         public async Task<bool> TryCompleteAsync(
             long submissionId,
             string hash,
+            long declaredSize,
             CancellationToken cancellationToken = default)
         {
             if (!BlobStorePaths.TryGetPartialPath(this.thisBlobRoot, submissionId, hash, out string partialPath))
@@ -261,6 +302,20 @@ namespace CRT.Server.Handlers.Submissions
             {
                 if (!File.Exists(partialPath))
                     return false;
+
+                long length = new FileInfo(partialPath).Length;
+
+                if (length != declaredSize)
+                {
+                    this.thisLogger.LogWarning(
+                        "Submission {SubmissionId} completed {Hash} with {Length} bytes where its manifest declared {Declared}. " +
+                        "The partial upload has been discarded.",
+                        submissionId, hash, length, declaredSize);
+
+                    VerifiedFileCopy.TryDelete(partialPath);
+
+                    return false;
+                }
 
                 string actualHash;
 
@@ -635,7 +690,7 @@ namespace CRT.Server.Handlers.Submissions
     // ResumeFrom is meaningful only on an offset mismatch, where it tells the client where to
     // actually resume rather than leaving it to guess or restart.
     // ###########################################################################################
-    public sealed record BlobChunkResult(bool IsAccepted, long BytesOnDisk, long ResumeFrom, string? Error, bool IsNoRoom = false)
+    public sealed record BlobChunkResult(bool IsAccepted, long BytesOnDisk, long ResumeFrom, string? Error, bool IsNoRoom = false, bool IsLargerThanDeclared = false)
     {
         public static BlobChunkResult Accepted(long bytesOnDisk) =>
             new(true, bytesOnDisk, bytesOnDisk, null);
@@ -648,6 +703,10 @@ namespace CRT.Server.Handlers.Submissions
 
         public static BlobChunkResult NoRoom(string error) =>
             new(false, 0, 0, error, IsNoRoom: true);
+
+        // More bytes than the submission declared for the file (BlobStore.AppendChunkAsync's header).
+        public static BlobChunkResult LargerThanDeclared() =>
+            new(false, 0, 0, null, IsLargerThanDeclared: true);
     }
 
     public enum BlobCopyResult

@@ -117,8 +117,14 @@ namespace CRT
             string? stateBefore = shown.Submission.State;
 
             // The version on screen (2026-10-13): the server refuses a decision on a submission
-            // another maintainer has changed since - and the queue then reads it again.
-            int? expectedVersion = shown.Submission.AmendmentVersion;
+            // another maintainer has changed since - and the queue then reads it again. With the
+            // submission's TABLE held, that is the table's version (code review, 2026-12-07): the minute
+            // check reads an amended submission's detail again but never its table, so the detail can be
+            // a version ahead of the rows on screen, and sending the detail's published an amendment
+            // nobody here had seen.
+            int? expectedVersion = this.thisTableRow?.Id == id && this.thisTable is { } tableShown
+                ? tableShown.Version
+                : shown.Submission.AmendmentVersion;
 
             string waiting = ReviewDecisionWording.Waiting(kind, shown.Approval, shown.Submission.BoardId);
 

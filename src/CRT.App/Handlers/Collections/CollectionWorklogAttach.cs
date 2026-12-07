@@ -118,6 +118,11 @@ namespace Handlers.Collections
         public static string BoardNoLongerShown(LocalCollection collection) =>
             $"{collection.HardwareName} - {collection.BoardName} is no longer shown in CRT - show it again to attach the collection to a new worklog.";
 
+        // The worklog picked is open in its editor, which writes it back whole as it read it - so the captures would be lost
+        // (code review, 2026-12-07).
+        public static string EditorOpen(int entryId) =>
+            $"Worklog #{entryId.ToString(System.Globalization.CultureInfo.InvariantCulture)} is open in its editor - close it, then attach the collection again.";
+
         // No workbook worked in on the collection's board to attach into.
         public static string NoWorkbook(LocalCollection collection) =>
             $"There is no workbook for {collection.HardwareName} - {collection.BoardName} to attach it to. Show that board in CRT, " +

@@ -610,6 +610,31 @@ namespace CRT
         // ###########################################################################################
         private async Task SubmitAsync(HardwareBoardEntry entry)
         {
+            // *** ONE SUBMIT AT A TIME (code review, 2026-12-07). *** Submit stays pressable while the draft is settled, read and
+            // checked off the UI thread, so a double-click opened two Submit dialogs for one draft - and it could be sent twice,
+            // the receipt that greys Submit out written only once the first send is done. A press while one is under way is none.
+            if (this.thisSubmitting)
+            {
+                return;
+            }
+
+            this.thisSubmitting = true;
+
+            try
+            {
+                await this.SubmitOnceAsync(entry);
+            }
+            finally
+            {
+                this.thisSubmitting = false;
+            }
+        }
+
+        // Whether a Submit is under way - from the press to its dialog closed (SubmitAsync).
+        private bool thisSubmitting;
+
+        private async Task SubmitOnceAsync(HardwareBoardEntry entry)
+        {
             if (TopLevel.GetTopLevel(this) is not Window ownerWindow)
             {
                 return;

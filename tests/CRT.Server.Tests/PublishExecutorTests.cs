@@ -80,8 +80,8 @@ namespace CRT.Server.Tests
 
             BlobStore blobs = this.Blobs();
             using var content = new MemoryStream(bytes);
-            await blobs.AppendChunkAsync(1, hash, 0, content, CancellationToken.None);
-            await blobs.TryCompleteAsync(1, hash, CancellationToken.None);
+            await blobs.AppendChunkAsync(1, hash, 0, content, bytes.Length, CancellationToken.None);
+            await blobs.TryCompleteAsync(1, hash, bytes.Length, CancellationToken.None);
 
             return hash;
         }

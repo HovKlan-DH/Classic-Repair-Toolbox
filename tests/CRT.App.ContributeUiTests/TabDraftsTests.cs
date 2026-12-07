@@ -1759,6 +1759,78 @@ public sealed class TabDraftsTests : IDisposable
     }
 
     // ###########################################################################################
+    // *** ONE SUBMIT AT A TIME (code review, 2026-12-07). *** Submit stays pressable while the draft is checked off the UI
+    // thread, so a double-click opened two Submit dialogs for one draft. The first press held in its check, the second
+    // changes nothing: one check, then one dialog.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_second_Submit_while_one_is_under_way_opens_nothing()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            const string excelDataFile = "Commodore/C64/250407/Data.xlsx";
+            WriteDraftWithChanges(excelDataFile);
+
+            var tab = new TabDrafts
+            {
+                HardwareBoardsOverrideForTests = [BoardEntry("Commodore 64", "250407", excelDataFile)],
+                ReceiptsOverrideForTests = [],
+            };
+
+            int dialogsOpened = 0;
+            tab.SubmitWindowFactoryForTests = () =>
+            {
+                dialogsOpened++;
+                return new SubmitDraftWindow();
+            };
+
+            var held = new TaskCompletionSource();
+            tab.HoldErrorCheckForTests = held.Task;
+
+            tab.RefreshDrafts();
+            DraftListItem row = Assert.Single(tab.Drafts);
+
+            var window = new Window { Content = tab, Width = 1300, Height = 600 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            try
+            {
+                row.SubmitCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                row.SubmitCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+
+                held.SetResult();
+
+                for (int attempt = 0; attempt < 200 && dialogsOpened == 0; attempt++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(10);
+                }
+
+                for (int attempt = 0; attempt < 30; attempt++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(10);
+                }
+
+                Assert.Equal(1, dialogsOpened);
+            }
+            finally
+            {
+                foreach (SubmitDraftWindow dialog in window.OwnedWindows.OfType<SubmitDraftWindow>().ToList())
+                {
+                    dialog.Close();
+                }
+
+                Dispatcher.UIThread.RunJobs();
+                window.Close();
+            }
+        });
+    }
+
+    // ###########################################################################################
     // *** THE ROW CAN BE A MOMENT BEHIND, SO SUBMIT LOOKS AGAIN (code review, 2026-10-13: the check
     // was load-bearing and untested). *** The row was built before the receipt existed - Submit is
     // on - and by the time it is pressed the draft holds exactly what was sent. No dialog opens.

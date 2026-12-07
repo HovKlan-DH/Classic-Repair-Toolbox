@@ -161,6 +161,7 @@ namespace Handlers.Geometry
 
             // Group the pins into connected runs. Each run is one net under several names.
             var assigned = new bool[pins.Count];
+            var ends = new WireEnds(wires);
 
             for (int seed = 0; seed < pins.Count; seed++)
             {
@@ -169,7 +170,7 @@ namespace Handlers.Geometry
                     continue;
                 }
 
-                var run = KiCadSheetNetAliases.FloodFromPoint(wires, pins[seed].X, pins[seed].Y);
+                var run = KiCadSheetNetAliases.FloodFromPoint(wires, ends, pins[seed].X, pins[seed].Y);
 
                 var onThisRun = new List<int>();
 
@@ -278,25 +279,37 @@ namespace Handlers.Geometry
         // Growth is still endpoint-to-endpoint (a KiCad run is a chain of segments meeting at their
         // ends), but what comes back is the segments themselves so a caller can test a point against
         // any position along them - the same rule the schematic index own label seeding uses.
+        //
+        // *** WALKED BREADTH-FIRST OVER AN INDEX OF THE WIRES' ENDS (code review, 2026-12-07). *** It went over every wire
+        // again until nothing more joined, each end compared with every point reached so far - a run drawn from its far
+        // end joined one segment a pass, so 2,000 segments took most of a minute for one pin, with nothing to stop it. Now
+        // each point reached asks WireEnds for the ends near it: the very same wires come back (a wire joins when one of
+        // its ends is near a point reached), in the order they are reached - which nothing reads, RunTouches asking only
+        // whether any of them holds a point.
         // ###########################################################################################
         private static List<KiCadSchematicPathItem> FloodFromPoint(
             IReadOnlyList<KiCadSchematicPathItem> wires,
+            WireEnds ends,
             double x,
             double y)
         {
-            var reachedPoints = new List<(double X, double Y)> { (x, y) };
             var reachedWires = new List<KiCadSchematicPathItem>();
             var used = new HashSet<int>();
+            var asked = new HashSet<(double X, double Y)>();
+            var points = new Queue<(double X, double Y)>();
+            points.Enqueue((x, y));
 
-            bool grew = true;
-
-            while (grew)
+            while (points.TryDequeue(out var point))
             {
-                grew = false;
-
-                for (int i = 0; i < wires.Count; i++)
+                // A point reached twice finds nothing new the second time.
+                if (!asked.Add(point))
                 {
-                    if (used.Contains(i))
+                    continue;
+                }
+
+                foreach (int i in ends.Near(point.X, point.Y))
+                {
+                    if (!used.Add(i))
                     {
                         continue;
                     }
@@ -304,24 +317,76 @@ namespace Handlers.Geometry
                     var first = wires[i].Points[0];
                     var last = wires[i].Points[^1];
 
-                    bool touches =
-                        reachedPoints.Any(point => KiCadSheetNetAliases.IsNear(point.X, point.Y, first.X, first.Y)) ||
-                        reachedPoints.Any(point => KiCadSheetNetAliases.IsNear(point.X, point.Y, last.X, last.Y));
-
-                    if (!touches)
-                    {
-                        continue;
-                    }
-
-                    used.Add(i);
                     reachedWires.Add(wires[i]);
-                    reachedPoints.Add((first.X, first.Y));
-                    reachedPoints.Add((last.X, last.Y));
-                    grew = true;
+                    points.Enqueue((first.X, first.Y));
+                    points.Enqueue((last.X, last.Y));
                 }
             }
 
             return reachedWires;
+        }
+
+        // ###########################################################################################
+        // Each wire's two ends, filed by a square of the sheet twice PinTouchTolerance wide - so every end near a point
+        // (IsNear: within the tolerance across and down) stands in the 3 x 3 squares around it, whatever the rounding.
+        // Built once per sheet.
+        // ###########################################################################################
+        private sealed class WireEnds
+        {
+            private const double Square = 2 * KiCadSheetNetAliases.PinTouchTolerance;
+
+            private readonly Dictionary<(long Column, long Row), List<(int Wire, double X, double Y)>> thisBySquare = [];
+
+            public WireEnds(IReadOnlyList<KiCadSchematicPathItem> wires)
+            {
+                for (int i = 0; i < wires.Count; i++)
+                {
+                    this.File(i, wires[i].Points[0]);
+                    this.File(i, wires[i].Points[^1]);
+                }
+            }
+
+            // The wires with an end near the point - a wire with both ends near it once for each.
+            public IEnumerable<int> Near(double x, double y)
+            {
+                (long column, long row) = WireEnds.SquareOf(x, y);
+
+                // Offsets, not a range of squares: past long's ends a square number wraps (a coordinate too large for
+                // one is filed at long's end), and an end a whole sheet away is still near nothing.
+                for (int across = -1; across <= 1; across++)
+                {
+                    for (int down = -1; down <= 1; down++)
+                    {
+                        if (!this.thisBySquare.TryGetValue((unchecked(column + across), unchecked(row + down)), out var filed))
+                        {
+                            continue;
+                        }
+
+                        foreach ((int wire, double endX, double endY) in filed)
+                        {
+                            if (KiCadSheetNetAliases.IsNear(x, y, endX, endY))
+                            {
+                                yield return wire;
+                            }
+                        }
+                    }
+                }
+            }
+
+            private void File(int wire, KiCadPoint2D end)
+            {
+                var square = WireEnds.SquareOf(end.X, end.Y);
+
+                if (!this.thisBySquare.TryGetValue(square, out var filed))
+                {
+                    this.thisBySquare[square] = filed = [];
+                }
+
+                filed.Add((wire, end.X, end.Y));
+            }
+
+            private static (long Column, long Row) SquareOf(double x, double y) =>
+                ((long)Math.Floor(x / WireEnds.Square), (long)Math.Floor(y / WireEnds.Square));
         }
 
         // ###########################################################################################

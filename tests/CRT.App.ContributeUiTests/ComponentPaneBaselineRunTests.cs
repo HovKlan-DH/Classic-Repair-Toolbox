@@ -630,6 +630,39 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
     }
 
     // ###########################################################################################
+    // *** PINS FILLED FROM KiCad OR THE DATASHEET REACH THE WINDOW (code review, 2026-12-07). *** Both put the pins in with a step of
+    // their own, past the one pin commit the window follows, so the window open meanwhile kept the case it drew and its lines of the
+    // pins as they were - pin 4 still named by the datasheet, "2A", though the pane had filled in KiCad's "A2". The datasheet's fill
+    // changes nothing the window shows - it falls back on the very datasheet - so it is held to following the pins too.
+    // ###########################################################################################
+    [Fact]
+    public void Pins_filled_from_KiCad_or_the_datasheet_are_the_windows_at_once()
+    {
+        DraftSession session = this.OpenDraft();
+
+        UiTest.Run(() =>
+        {
+            (ComponentPane pane, Window host) = Shown(session, new FakeBaselineScope());
+            BaselineCaptureWindow window = Open(pane);
+            PinoutDrawing drawing = In<PinoutDrawing>(window, "CasePinout");
+            Assert.Equal("2A", drawing.NamesForTests[4]);
+
+            pane.UseKiCadPins(session, "U27", [new KiCadPin("4", "A2", "Input", "/A2")]);
+            Assert.True(pane.FillFromKiCad());
+
+            Assert.Same(window, pane.CaptureWindowForTests);
+            Assert.Equal("A2", In<PinoutDrawing>(window, "CasePinout").NamesForTests[4]);
+
+            int followed = window.RowsFollowedForTests;
+            Assert.True(pane.FillFromDatasheet());
+            Assert.Equal(followed + 1, window.RowsFollowedForTests);
+
+            window.LetGo();
+            host.Close();
+        });
+    }
+
+    // ###########################################################################################
     // A COMMIT IN THE PANE THAT CHANGES NOTHING LEAVES THE WINDOW ALONE (code review, 2026-11-21): every box left and typing pause
     // commits the pins and the baselines, and each built the window's lines again - twice - and wrote its "Signal name" box back
     // trimmed, the space just typed gone with the caret. Only a change reaches it, and the box keeps what is typed in it still.

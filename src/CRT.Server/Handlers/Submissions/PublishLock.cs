@@ -27,6 +27,12 @@ namespace CRT.Server.Handlers.Submissions
             return new Releaser(this.thisGate);
         }
 
+        // The lock when it is free, null at once when a write holds it - for what may as well wait for its next turn: the
+        // Beta > Stable list's minute read recording a board found in stable (code review, 2026-12-07). Not re-entrant,
+        // like EnterAsync: a holder asking again gets null.
+        public IDisposable? TryEnter() =>
+            this.thisGate.Wait(0) ? new Releaser(this.thisGate) : null;
+
         private sealed class Releaser(SemaphoreSlim gate) : IDisposable
         {
             private SemaphoreSlim? thisGate = gate;

@@ -205,18 +205,28 @@ namespace CRT.Server.Handlers.Accounts
             DateTimeOffset accountSince = now - AuthRateLimitPolicy.AccountWindow;
             DateTimeOffset addressSince = now - AuthRateLimitPolicy.AddressWindow;
 
+            // ###########################################################################################
+            // Failures are counted per INTERNET CONNECTION - an IPv4 address, an IPv6 /64 - never by the
+            // exact address (code review, 2026-12-07 - Security): a home or a phone gets a whole /64, so
+            // a new address for every guess never tripped the address buckets. The mail budget counts
+            // the same way (CheckMailBudgetAsync). The audit rows still name the address itself.
+            // ###########################################################################################
+            string? caller = request.IpAddress is null
+                ? null
+                : Submissions.OscilloscopeModelFlows.ConnectionOf(request.IpAddress) ?? request.IpAddress;
+
             IReadOnlyList<DateTimeOffset> accountFailures =
                 await store.GetRecentAuthFailuresAsync(normalised, null, accountSince, cancellationToken);
 
             // This account from THIS address - the tight bucket (code review, 2026-10-13). With no
             // address known, the account's own failures stand in for it, the strict side.
-            IReadOnlyList<DateTimeOffset> pairFailures = request.IpAddress is null
+            IReadOnlyList<DateTimeOffset> pairFailures = caller is null
                 ? accountFailures
-                : await store.GetRecentAuthFailuresAsync(normalised, request.IpAddress, accountSince, cancellationToken);
+                : await store.GetRecentAuthFailuresAsync(normalised, caller, accountSince, cancellationToken);
 
-            IReadOnlyList<DateTimeOffset> addressFailures = request.IpAddress is null
+            IReadOnlyList<DateTimeOffset> addressFailures = caller is null
                 ? Array.Empty<DateTimeOffset>()
-                : await store.GetRecentAuthFailuresAsync(null, request.IpAddress, addressSince, cancellationToken);
+                : await store.GetRecentAuthFailuresAsync(null, caller, addressSince, cancellationToken);
 
             RateLimitVerdict verdict = AuthRateLimitPolicy.CheckLogin(pairFailures, accountFailures, addressFailures, now);
 
@@ -236,14 +246,14 @@ namespace CRT.Server.Handlers.Accounts
                 // hundreds of milliseconds faster than a wrong password (security review,
                 // 2026-10-11).
                 await hasher.VerifyWithoutAccountAsync(request.Password, cancellationToken);
-                await store.RecordAuthFailureAsync(normalised, request.IpAddress, now, cancellationToken);
+                await store.RecordAuthFailureAsync(normalised, caller, now, cancellationToken);
                 return LoginOutcome.Failed();
             }
 
             if (account.IsLocked)
             {
                 await hasher.VerifyWithoutAccountAsync(request.Password, cancellationToken);
-                await store.RecordAuthFailureAsync(normalised, request.IpAddress, now, cancellationToken);
+                await store.RecordAuthFailureAsync(normalised, caller, now, cancellationToken);
 
                 // The SAME answer as a wrong password, in the same time. A distinct "your account
                 // is locked" reply - or a quicker one - confirms the address exists.
@@ -255,7 +265,7 @@ namespace CRT.Server.Handlers.Accounts
 
             if (!verification.IsValid)
             {
-                await store.RecordAuthFailureAsync(normalised, request.IpAddress, now, cancellationToken);
+                await store.RecordAuthFailureAsync(normalised, caller, now, cancellationToken);
 
                 // *** THIS ACTION MUST NOT BE THE ONE THE LIMITER COUNTS. *** RecordAuthFailure
                 // above is what the rate limiter reads, and in the MySQL store both it and this
@@ -281,7 +291,7 @@ namespace CRT.Server.Handlers.Accounts
             // ---- 4. The address not confirmed: a failure like any other (the header). ----
             if (!account.IsVerified)
             {
-                await store.RecordAuthFailureAsync(normalised, request.IpAddress, now, cancellationToken);
+                await store.RecordAuthFailureAsync(normalised, caller, now, cancellationToken);
                 await store.WriteAuditAsync(
                     new AuditEntry(account.Id, account.Email, AccountFlows.SignInUnconfirmedAction, $"account:{account.Id}",
                         request.IpAddress, now),
@@ -560,6 +570,39 @@ namespace CRT.Server.Handlers.Accounts
             if (account is null)
                 return;
 
+            // ###########################################################################################
+            // *** ONE RESET MAIL TO AN ACCOUNT IN TEN MINUTES, WHOEVER ASKS (code review, 2026-12-07 - Security). *** The budget
+            // above is the CALLER's, and a caller with many networks spent a fresh one on the same person - the administrator's
+            // inbox, say - without end. So an account mailed a reset less than ResetMailEvery ago is mailed nothing now, quietly:
+            // the answer is the one every other case gets, so it tells nobody whether the address has an account. Nobody is kept
+            // from a reset by somebody else asking for them - the code mailed then works for hours. Read from the account's own
+            // audit rows (indexed by subject), which every reset mail writes below.
+            //
+            // *** THE ROW IS WRITTEN BEFORE THE MAIL GOES, ONE CHECK AT A TIME (code review, 2026-12-07 - Security). *** It was
+            // written after the send, with the database's round trips and the mail between the look and the row, so a burst
+            // from many networks all found none and each was mailed. Now the look and the row are one step under MailGate (the
+            // service is one process), and the row - "a reset was asked for" - reserves the account before anything is sent.
+            // A send that then fails leaves the account to be asked again after ResetMailEvery, as a refused send always did.
+            // ###########################################################################################
+            await AccountFlows.MailGate.WaitAsync(cancellationToken);
+
+            try
+            {
+                IReadOnlyList<AuditEntry> lately = await store.GetAuditForSubjectsAsync([AccountFlows.AuditSubjectOf(account.Id)], 50, cancellationToken);
+
+                if (lately.Any(entry => entry.Action == AccountFlows.ResetRequestedAction && entry.AtUtc > now - AccountFlows.ResetMailEvery))
+                    return;
+
+                await store.WriteAuditAsync(
+                    new AuditEntry(account.Id, account.Email, AccountFlows.ResetRequestedAction,
+                        AccountFlows.AuditSubjectOf(account.Id), null, now),
+                    cancellationToken);
+            }
+            finally
+            {
+                AccountFlows.MailGate.Release();
+            }
+
             string token = SecureToken.Create();
 
             await store.CreateTokenAsync(
@@ -579,12 +622,14 @@ namespace CRT.Server.Handlers.Accounts
                     (int)AccountFlows.PasswordResetTokenLifetime.TotalHours,
                         AccountPages.Link(AccountPages.BaseUrl(options.PublicApiBaseUrl), "forgot-password")),
                 cancellationToken);
-
-            await store.WriteAuditAsync(
-                new AuditEntry(account.Id, account.Email, "password.reset_requested",
-                    $"account:{account.Id}", null, now),
-                cancellationToken);
         }
+
+        // How often one account may be mailed a reset (above), the audit row that says one was asked for, and its subject.
+        public static readonly TimeSpan ResetMailEvery = TimeSpan.FromMinutes(10);
+
+        private const string ResetRequestedAction = "password.reset_requested";
+
+        private static string AuditSubjectOf(long accountId) => $"account:{accountId}";
 
         // ###########################################################################################
         // COMPLETE a password reset.
@@ -738,17 +783,37 @@ namespace CRT.Server.Handlers.Accounts
             if (string.IsNullOrWhiteSpace(ipAddress))
                 return RateLimitVerdict.Allowed();
 
-            IReadOnlyList<DateTimeOffset> recent = await store.GetRecentMailRequestsAsync(
-                ipAddress, now - AuthRateLimitPolicy.MailWindow, cancellationToken);
+            // *** AN IPv6 CALLER IS ITS /64 NETWORK (code review, 2026-12-07 - Security). *** A home or a phone holds a whole
+            // /64, so counted per address a sender took a new one for every ten mails - a reset mail to anybody's address,
+            // without end. Counted - and recorded, a counter swept after a day - as the oscilloscope models' limit counts.
+            string caller = Submissions.OscilloscopeModelFlows.ConnectionOf(ipAddress) ?? ipAddress;
 
-            RateLimitVerdict verdict = AuthRateLimitPolicy.CheckMailRequest(recent, now);
+            // *** COUNTED AND RECORDED AS ONE STEP (code review, 2026-12-07 - Security). *** A count, then a record, with a
+            // database round trip between them: requests sent at once from one connection all counted fewer than ten and were
+            // all let through. One at a time under MailGate - the service is one process, as OscilloscopeModelFlows' SendGate.
+            await AccountFlows.MailGate.WaitAsync(cancellationToken);
 
-            if (!verdict.IsAllowed)
+            try
+            {
+                IReadOnlyList<DateTimeOffset> recent = await store.GetRecentMailRequestsAsync(
+                    caller, now - AuthRateLimitPolicy.MailWindow, cancellationToken);
+
+                RateLimitVerdict verdict = AuthRateLimitPolicy.CheckMailRequest(recent, now);
+
+                if (!verdict.IsAllowed)
+                    return verdict;
+
+                await store.RecordMailRequestAsync(caller, now, cancellationToken);
+
                 return verdict;
-
-            await store.RecordMailRequestAsync(ipAddress, now, cancellationToken);
-
-            return verdict;
+            }
+            finally
+            {
+                AccountFlows.MailGate.Release();
+            }
         }
+
+        // One mail budget counted and recorded, or one account's reset looked for and reserved, at a time (above).
+        private static readonly SemaphoreSlim MailGate = new(1, 1);
     }
 }

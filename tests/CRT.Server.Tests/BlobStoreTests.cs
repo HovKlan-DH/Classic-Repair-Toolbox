@@ -44,8 +44,8 @@ namespace CRT.Server.Tests
             string hash = BlobStoreTests.HashOf(bytes);
 
             using var content = new MemoryStream(bytes);
-            await store.AppendChunkAsync(1, hash, 0, content);
-            Assert.True(await store.TryCompleteAsync(1, hash));
+            await store.AppendChunkAsync(1, hash, 0, content, bytes.Length);
+            Assert.True(await store.TryCompleteAsync(1, hash, bytes.Length));
 
             return hash;
         }
@@ -76,7 +76,7 @@ namespace CRT.Server.Tests
 
             try
             {
-                append = store.AppendChunkAsync(5, hash, 0, new MemoryStream([1, 2, 3]));
+                append = store.AppendChunkAsync(5, hash, 0, new MemoryStream([1, 2, 3]), 3);
 
                 await Task.Delay(200);
                 Assert.False(append.IsCompleted, "an append must wait for the upload's lock");
@@ -96,7 +96,7 @@ namespace CRT.Server.Tests
             byte[] bytes = [4, 5, 6];
             string hash = BlobStoreTests.HashOf(bytes);
 
-            await store.AppendChunkAsync(5, hash, 0, new MemoryStream(bytes));
+            await store.AppendChunkAsync(5, hash, 0, new MemoryStream(bytes), bytes.Length);
 
             SemaphoreSlim uploadLock = store.LockFor(5, hash);
             await uploadLock.WaitAsync();
@@ -105,7 +105,7 @@ namespace CRT.Server.Tests
 
             try
             {
-                complete = store.TryCompleteAsync(5, hash);
+                complete = store.TryCompleteAsync(5, hash, bytes.Length);
 
                 await Task.Delay(200);
                 Assert.False(complete.IsCompleted, "a completion must wait for the upload's lock");
@@ -126,12 +126,31 @@ namespace CRT.Server.Tests
             BlobStore store = this.Store();
             string hash = BlobStoreTests.HashOf([9, 9, 9, 9]);
 
-            BlobChunkResult first = await store.AppendChunkAsync(5, hash, 0, new MemoryStream([9, 9]));
-            BlobChunkResult second = await store.AppendChunkAsync(5, hash, 0, new MemoryStream([9, 9]));
+            BlobChunkResult first = await store.AppendChunkAsync(5, hash, 0, new MemoryStream([9, 9]), 4);
+            BlobChunkResult second = await store.AppendChunkAsync(5, hash, 0, new MemoryStream([9, 9]), 4);
 
             Assert.True(first.IsAccepted);
             Assert.False(second.IsAccepted);
             Assert.Equal(2, second.ResumeFrom);
+        }
+
+        // ###########################################################################################
+        // *** ONLY EXACTLY THE DECLARED SIZE ENTERS THE STORE (code review, 2026-12-07 - Security). *** The size a submission
+        // declares goes into the board file as published, so a completion of any other length is refused - its hash right or
+        // not - and the partial upload dropped, as a hash mismatch drops it.
+        // ###########################################################################################
+        [Fact]
+        public async Task A_completion_of_any_other_length_than_declared_is_refused_and_dropped()
+        {
+            BlobStore store = this.Store();
+            byte[] bytes = [7, 7, 7];
+            string hash = BlobStoreTests.HashOf(bytes);
+
+            Assert.True((await store.AppendChunkAsync(5, hash, 0, new MemoryStream(bytes), 4)).IsAccepted);
+            Assert.False(await store.TryCompleteAsync(5, hash, 4));
+
+            Assert.False(store.Contains(hash));
+            Assert.Equal(0, store.GetUploadedLength(5, hash));
         }
 
         // -----------------------------------------------------------------------------------

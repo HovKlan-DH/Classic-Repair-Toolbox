@@ -248,7 +248,9 @@ namespace CRT.Server.Handlers.Submissions
                         new BlobChunkRejectedAnswer(outcome.Error, outcome.ResumeFrom),
                         statusCode: StatusCodes.Status416RangeNotSatisfiable),
 
-                BlobUploadStatus.HashMismatch =>
+                // A file that arrived other than the submission described it - its hash, or larger than its declared size
+                // (code review, 2026-12-07): 400 and the words, never retried by CRT's upload loop.
+                BlobUploadStatus.HashMismatch or BlobUploadStatus.LargerThanDeclared =>
                     Results.BadRequest(new { message = outcome.Error }),
 
                 // The disk is below its reserve. Not the contributor's fault and not retried by

@@ -458,21 +458,22 @@ namespace CRT
 
             var newOrder = WorkbookSchematicOrder.ApplyMove(displayedNames, this.thisDraggingSchematicName, targetIndex);
 
-            // Kept in step with disk BEFORE the rebuild below reads it. The pane resolves the
-            // stored order off the header record rather than re-reading every workbook from disk
-            // (see ResolveShownWorkbookRecord), and this path rebuilds through StartFreshBoardPass
-            // rather than RefreshWorkbooks - so nothing else would refresh that record, and the
-            // rebuild would put the previews straight back into the pre-drop order.
-            if (this.thisHeaderWorkbook != null && this.thisHeaderWorkbook.Id == this.thisSelectedWorkbookId)
-            {
-                this.thisHeaderWorkbook.SchematicOrder = newOrder;
-            }
-
             if (!WorklogManager.UpdateWorkbookSchematicOrder(this.thisSelectedWorkbookId, newOrder))
             {
                 // The write failed, so the pane must not be left showing an order that is not on
                 // disk - the rebuild below puts it back to the stored one.
                 Logger.Warning($"Could not save the schematic order for workbook [#{this.thisSelectedWorkbookId}]");
+            }
+            else if (this.thisHeaderWorkbook != null && this.thisHeaderWorkbook.Id == this.thisSelectedWorkbookId)
+            {
+                // Kept in step with disk BEFORE the rebuild below reads it. The pane resolves the
+                // stored order off the header record rather than re-reading every workbook from disk
+                // (see ResolveShownWorkbookRecord), and this path rebuilds through StartFreshBoardPass
+                // rather than RefreshWorkbooks - so nothing else would refresh that record, and the
+                // rebuild would put the previews straight back into the pre-drop order.
+                // ### Only once the write is in (code review, 2026-12-07): set before it, a write that failed left the pane
+                // showing an order that was never saved.
+                this.thisHeaderWorkbook.SchematicOrder = newOrder;
             }
 
             // Removes the placeholder and puts the real previews back, now in the saved order. A

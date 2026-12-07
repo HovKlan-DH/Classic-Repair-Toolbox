@@ -979,6 +979,12 @@ namespace CRT
             if (string.IsNullOrWhiteSpace(boardKey))
                 return;
 
+            // *** A WORKBOOK OF ANOTHER BOARD, CLICKED WHILE A PICTURE TOOL IS ON, CHANGES NOTHING (code review, 2026-12-07). ***
+            // The activation below refuses it and shows the tool (Main.RefusesAnotherBoardForTool), but the device pick was
+            // written first, so the bar went on working in another device's workbooks - asked before anything is changed.
+            if (this.MainWindow?.RefusesAnotherBoardForTool(boardKey) == true)
+                return;
+
             // A workbook picked brings the workbook back in place of a device's page - and picks the device it is
             // on, the bar's "Device" drop-down and "My devices" with it (owner request, 2026-11-06: "when I in the
             // 'Workbooks' list selects a workbook associated to a device, then I want that device selected in both

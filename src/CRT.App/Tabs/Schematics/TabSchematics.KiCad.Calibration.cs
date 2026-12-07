@@ -342,6 +342,9 @@ public partial class TabSchematics
         this.SetDrawingTraces(false);
         this.thisIsKiCadTraceCalibrationMode = true;
 
+        // No other picture or board while aligning (TabSchematics.LabelEditor.cs, UpdatePictureToolNavigationLock).
+        this.UpdatePictureToolNavigationLock();
+
         // Entering the mode switches the active calibration source, so anything recorded from the
         // previous geometry is stale; the refresh at the end of this method records it afresh.
         this.StopKiCadCalibrationSettle();
@@ -380,6 +383,7 @@ public partial class TabSchematics
         this.ReleaseKiCadTraceCalibrationPointerCapture();
 
         this.thisIsKiCadTraceCalibrationMode = false;
+        this.UpdatePictureToolNavigationLock();
         this.thisKiCadTraceCalibrationDragMode = LabelEditorDragMode.None;
         this.thisKiCadCalibrationImageLeft = 0.0;
         this.thisKiCadCalibrationImageTop = 0.0;
@@ -564,6 +568,7 @@ public partial class TabSchematics
         this.ReleaseKiCadTraceCalibrationPointerCapture();
 
         this.thisIsKiCadTraceCalibrationMode = false;
+        this.UpdatePictureToolNavigationLock();
         this.thisKiCadTraceCalibrationDragMode = LabelEditorDragMode.None;
         this.CheckGlobalShowCalibrationTracesAndPads.IsChecked = true;
 

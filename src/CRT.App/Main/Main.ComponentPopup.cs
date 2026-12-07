@@ -491,7 +491,6 @@ namespace CRT
                 this._singleComponentInfoWindow.Closed += (_, _) => this._singleComponentInfoWindow = null;
             }
 
-            this._singleComponentInfoWindow.CloseOnDeactivate = false;
             this._singleComponentInfoWindow.RegionColorRows = regionColors;
             this._singleComponentInfoWindow.SetComponent(
                 boardLabel,
@@ -521,12 +520,16 @@ namespace CRT
             if (!this._singleComponentInfoWindow.IsVisible)
             {
                 // Single-instance popups reuse the last on-screen position (when not maximized)
-                // instead of re-cascading from the main window every time they are reopened.
+                // instead of re-cascading from the main window every time they are reopened - only while
+                // that place is on a screen still (code review, 2026-12-07: a monitor unplugged since, and the
+                // popup opened where nobody could see or move it), as the pinout window's place is kept.
+                var saved = new PixelPoint(UserSettings.ComponentInfoWindowX, UserSettings.ComponentInfoWindowY);
+
                 if (UserSettings.HasComponentInfoWindowLayout &&
-                    this._singleComponentInfoWindow.WindowState != Avalonia.Controls.WindowState.Maximized)
+                    this._singleComponentInfoWindow.WindowState != Avalonia.Controls.WindowState.Maximized &&
+                    this.Screens.ScreenFromPoint(saved) is not null)
                 {
-                    this._singleComponentInfoWindow.Position =
-                        new PixelPoint(UserSettings.ComponentInfoWindowX, UserSettings.ComponentInfoWindowY);
+                    this._singleComponentInfoWindow.Position = saved;
                 }
                 else
                 {

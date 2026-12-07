@@ -15,6 +15,32 @@ next push. The sections from 10.4.1 down to 1.0.0 were written from VERSION.md's
 - Plain ASCII punctuation.
 -->
 
+# 23.0.0, 2026-December-7
+-------------------------
+- A submission with very long notes or links is checked in time proportional to its length, so no request can keep the server busy for long
+- A submission listing very many components or pins under one label, or very many region colors, is checked quickly
+- An oscilloscope baseline's T/DIV or V/DIV that CRT itself offers is no longer warned about
+- A board file written by a publish reaches the disk before it replaces the one there
+- Every address of one IPv6 network counts as one sender for the daily submission allowance, the anonymous routes' hourly limits and the mail budget
+- Submissions sent at the same moment can no longer pass the daily allowance together
+- One account is mailed a password reset at most once in ten minutes, whoever asks; the answer is the same as ever
+- "Download all" on a collection's page is made for at most 4 people at once and 1 per connection, only while the disk has room for the whole ZIP, and must be read within 30 minutes - otherwise a page says to try again in a minute
+- Feedback is taken in at most 4 at once and 2 per connection, each reserving the room it may need on the disk, and a busy server says to try again later
+- A publish to BETA or to stable whose bookkeeping fails after the files were written is answered as published, its manifests rebuilt and its mails sent, rather than as an error
+- The "Awaiting push from BETA to stable" list records a board found already in stable only while no publish is running - otherwise it looks again at its next read
+- A feedback ZIP's files are counted however the ZIP format names them, so none can hold more files than the limit
+- Feedback that arrives slower than 4 KiB a second, or takes over an hour, is refused and asked to be sent again, so a slow upload cannot hold a place for long
+- Unpacking feedback counts the room the uploads under way have reserved on the disk
+- A submission's file that arrives larger than the submission said is refused at once and never stored
+- Removing unused files says what was removed and records it even when the request ends in that moment
+- Failed sign-ins from every address of one IPv6 network count together
+- Password resets and address changes asked for at the same moment can no longer pass the mail budget together, nor mail one account twice in ten minutes
+- "Do not allow it to be shared again" on a collection deleted already says that nothing could be blocked, rather than nothing
+- A component's highlight less than half a pixel wide or high is refused, as the board would keep it as nothing
+- A submission's changes are worked out quickly however many rows it sends, so opening one no longer keeps the server busy
+- A note nested a level deeper is shown as a change in a submission's summary and the board's history, as CRT counts it
+- A rename a submission declares is taken for one row only, so no row it adds is hidden from the maintainer
+
 # 22.0.0, 2026-December-5
 -------------------------
 - An oscilloscope model sent in no longer holds its screen's divisions across or its read speed - CRT's "Test deep capture" measures both - and one that does is refused

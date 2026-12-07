@@ -14,13 +14,27 @@ namespace Handlers.Oscilloscope
     // ###########################################################################################
     public static class DeepMemoryPlan
     {
+        // The deepest memory of the oscilloscopes whose memory CRT reads - Rigol's DS7000 and MSO8000, 500 million points.
+        public const long MostPoints = 500_000_000;
+
         // ###########################################################################################
         // The part of the memory to read, as the oscilloscope counts it - from 1: all of it, or `around` points centred on
         // the trigger (the point at 0 s, from the memory's preamble), moved inside the memory where it would stick out.
+        //
+        // ### A memory deeper than MostPoints is refused (code review, 2026-12-07, Security): the preamble's count sizes the array
+        // the memory is read into (DeepMemoryReader), and a faulty device, or anything answering at the address typed, had CRT set
+        // aside up to 2 GB. Not the depth asked: a stopped oscilloscope refuses a new depth, and its whole memory is read then.
         // ###########################################################################################
         public static (long Start, long Count) Range(WaveformPreamble memory, long? around)
         {
             long points = memory.Points;
+
+            if (points > MostPoints)
+            {
+                throw new InvalidOperationException(
+                    $"The oscilloscope says its memory holds {points:N0} points - more than the {MostPoints:N0} of the deepest one CRT reads");
+            }
+
             if (around is not long count || count >= points)
             {
                 return (1, points);

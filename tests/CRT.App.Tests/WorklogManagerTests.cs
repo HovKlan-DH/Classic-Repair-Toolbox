@@ -2305,9 +2305,10 @@ public sealed class WorklogManagerTests : IDisposable
         WorklogManager.AddEntry(
             workbook.Id, "Sheet 1", new Rect(0, 0, 1, 1), "Written meanwhile", "", "Note", "Open", Array.Empty<string>());
 
+        // The draft's rows name it (since 2026-12-07 only the files they name go along).
         var saved = WorklogManager.AddEntryRecord(
             workbook.Id,
-            new WorklogEntryRecord { Id = reserved, SchematicName = "Sheet 1", Title = "The draft" },
+            new WorklogEntryRecord { Id = reserved, SchematicName = "Sheet 1", Title = "The draft", Photos = [new WorklogAttachmentRecord { Id = 1, FileName = "1_photo.png" }] },
             reserved);
 
         Assert.NotNull(saved);
@@ -2322,6 +2323,77 @@ public sealed class WorklogManagerTests : IDisposable
             Directory.Exists(reservedFolder),
             "the draft's attachment folder was left behind under the reserved id");
     }
+
+    // ###########################################################################################
+    // *** TWO DRAFTS ON ONE RESERVED NUMBER TAKE ONLY THEIR OWN FILES (code review, 2026-12-07). *** Two new worklogs open at
+    // once on one workbook - the bar's "Add worklog" and a collection's "Create new worklog" - both reserve #1 and write their
+    // photos into worklog_1. The first saved keeps #1; the second, saved as #2, moved EVERY file of worklog_1 with it, the
+    // first's photos too, and cancelled it deleted worklog_1 whole, the first worklog's record and photos with it.
+    // ###########################################################################################
+    [Fact]
+    public void A_second_draft_on_the_same_number_moves_only_its_own_photos()
+    {
+        this.LoadWorklog();
+        var workbook = CreateWorkbook("Commodore 64|250469", "C64 job", "");
+
+        int reserved = WorklogManager.PeekNextEntryId(workbook.Id);
+        string folder = WorklogManager.GetEntryAttachmentsFolder(workbook.Id, reserved)!;
+        File.WriteAllText(Path.Combine(folder, "photo_1_first.png"), "first");
+        File.WriteAllText(Path.Combine(folder, "photo_2_second.png"), "second");
+
+        var first = WorklogManager.AddEntryRecord(workbook.Id, DraftNaming(reserved, "photo_1_first.png"), reserved);
+        var second = WorklogManager.AddEntryRecord(workbook.Id, DraftNaming(reserved, "photo_2_second.png"), reserved);
+
+        Assert.Equal((reserved, reserved + 1), (first!.Id, second!.Id));
+        Assert.Equal("first", File.ReadAllText(Path.Combine(folder, "photo_1_first.png")));
+        Assert.False(File.Exists(Path.Combine(folder, "photo_2_second.png")));
+        Assert.Equal("second", File.ReadAllText(Path.Combine(WorklogManager.GetEntryAttachmentsFolder(workbook.Id, second.Id)!, "photo_2_second.png")));
+        Assert.Equal("first", WorklogManager.GetEntries(workbook.Id).Single(entry => entry.Id == reserved).Title);
+    }
+
+    [Fact]
+    public void A_cancelled_draft_on_a_number_another_worklog_took_deletes_only_its_own_photos()
+    {
+        this.LoadWorklog();
+        var workbook = CreateWorkbook("Commodore 64|250469", "C64 job", "");
+
+        int reserved = WorklogManager.PeekNextEntryId(workbook.Id);
+        string folder = WorklogManager.GetEntryAttachmentsFolder(workbook.Id, reserved)!;
+        File.WriteAllText(Path.Combine(folder, "photo_1_first.png"), "first");
+        File.WriteAllText(Path.Combine(folder, "photo_2_second.png"), "second");
+        Assert.NotNull(WorklogManager.AddEntryRecord(workbook.Id, DraftNaming(reserved, "photo_1_first.png"), reserved));
+
+        WorklogManager.DiscardDraftAttachments(workbook.Id, reserved, DraftNaming(reserved, "photo_2_second.png").Photos);
+
+        Assert.False(File.Exists(Path.Combine(folder, "photo_2_second.png")));
+        Assert.Equal("first", File.ReadAllText(Path.Combine(folder, "photo_1_first.png")));
+        Assert.Equal("first", WorklogManager.GetEntries(workbook.Id).Single().Title);
+    }
+
+    // A cancelled draft alone on its number takes its folder with it, as it always did.
+    [Fact]
+    public void A_cancelled_draft_alone_on_its_number_leaves_no_folder()
+    {
+        this.LoadWorklog();
+        var workbook = CreateWorkbook("Commodore 64|250469", "C64 job", "");
+
+        int reserved = WorklogManager.PeekNextEntryId(workbook.Id);
+        string folder = WorklogManager.GetEntryAttachmentsFolder(workbook.Id, reserved)!;
+        File.WriteAllText(Path.Combine(folder, "photo_1_only.png"), "only");
+
+        WorklogManager.DiscardDraftAttachments(workbook.Id, reserved, DraftNaming(reserved, "photo_1_only.png").Photos);
+
+        Assert.False(Directory.Exists(folder));
+    }
+
+    // A draft record naming one photo of its own, titled after it ("first" for "photo_1_first.png").
+    private static WorklogEntryRecord DraftNaming(int reserved, string photo) => new()
+    {
+        Id = reserved,
+        SchematicName = "Sheet 1",
+        Title = photo.Split('_')[2].Replace(".png", string.Empty, StringComparison.Ordinal),
+        Photos = [new WorklogAttachmentRecord { Id = int.Parse(photo.Split('_')[1], System.Globalization.CultureInfo.InvariantCulture), FileName = photo }],
+    };
 
     // The common case, and the one where a move would be actively wrong: the reserved id was still
     // free, so the folder is already in the right place and must be left exactly as it is.
@@ -2382,28 +2454,6 @@ public sealed class WorklogManagerTests : IDisposable
         Assert.Equal(WorklogManager.GetEntryAttachmentsFolder(workbook.Id, 7), path);
     }
 
-    // The editor's cancelled draft asks this before deleting the folder its RESERVED id names. A
-    // peek is not a reservation, so that number can belong to an entry saved meanwhile - whose
-    // photos and files live in exactly that folder. Answering wrongly destroys a saved entry's
-    // attachments while its entries.json rows survive, pointing at nothing.
-    [Fact]
-    public void EntryExists_reports_whether_a_saved_entry_uses_the_id()
-    {
-        this.LoadWorklog();
-        var workbook = CreateWorkbook("Commodore 64|250469", "C64 job", "");
-
-        Assert.False(WorklogManager.EntryExists(workbook.Id, 1));
-
-        WorklogManager.AddEntry(
-            workbook.Id, "Sheet 1", new Rect(0, 0, 1, 1), "Real", "", "Note", "Open", Array.Empty<string>());
-
-        Assert.True(WorklogManager.EntryExists(workbook.Id, 1));
-        Assert.False(WorklogManager.EntryExists(workbook.Id, 2));
-
-        // A workbook that does not exist has no entries rather than throwing.
-        Assert.False(WorklogManager.EntryExists(9999, 1));
-    }
-
     // A draft whose reserved id is taken meanwhile is moved to the id it is actually allocated,
     // and that destination is now guaranteed to be FREE: since ids are handed out from a counter
     // that also walks past any "worklog_{id}" folder already on disk (see PeekNextEntryIdIn), the
@@ -2437,7 +2487,7 @@ public sealed class WorklogManagerTests : IDisposable
 
         var saved = WorklogManager.AddEntryRecord(
             workbook.Id,
-            new WorklogEntryRecord { Id = reserved, SchematicName = "Sheet 1", Title = "The draft" },
+            new WorklogEntryRecord { Id = reserved, SchematicName = "Sheet 1", Title = "The draft", Photos = [new WorklogAttachmentRecord { Id = 1, FileName = "photo_1_draft.png" }] },
             reserved);
 
         Assert.NotNull(saved);
@@ -2470,14 +2520,14 @@ public sealed class WorklogManagerTests : IDisposable
     // (another process, a restored backup, a sync client), and deleting it because today's caller
     // cannot trigger it would remove the handling for the day something can. Same reasoning, and
     // the same technique, as ExternalTargetLauncherTests uses for its private predicates.
-    private static void InvokeMoveEntryAttachmentsFolder(string workbookFolder, int fromEntryId, int toEntryId)
+    private static void InvokeMoveEntryAttachmentsFolder(string workbookFolder, int fromEntryId, int toEntryId, params string[] names)
     {
         var method = typeof(WorklogManager).GetMethod(
             "MoveEntryAttachmentsFolder",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
 
         Assert.NotNull(method);
-        method!.Invoke(null, new object[] { workbookFolder, fromEntryId, toEntryId });
+        method!.Invoke(null, new object[] { workbookFolder, fromEntryId, toEntryId, (IReadOnlyCollection<string>)names });
     }
 
     [Fact]
@@ -2497,7 +2547,7 @@ public sealed class WorklogManagerTests : IDisposable
         string to = WorklogManager.GetEntryAttachmentsFolder(workbook.Id, 2)!;
         File.WriteAllText(Path.Combine(to, "photo_9_orphan.png"), "orphan bytes");
 
-        InvokeMoveEntryAttachmentsFolder(workbookFolder, 1, 2);
+        InvokeMoveEntryAttachmentsFolder(workbookFolder, 1, 2, "photo_1_draft.png");
 
         // The draft's own bytes made it across - the whole point.
         Assert.True(
@@ -2526,7 +2576,7 @@ public sealed class WorklogManagerTests : IDisposable
         string to = WorklogManager.GetEntryAttachmentsFolder(workbook.Id, 2)!;
         File.WriteAllText(Path.Combine(to, "photo_1_shared.png"), "existing bytes");
 
-        InvokeMoveEntryAttachmentsFolder(workbookFolder, 1, 2);
+        InvokeMoveEntryAttachmentsFolder(workbookFolder, 1, 2, "photo_1_shared.png");
 
         Assert.Equal("existing bytes", File.ReadAllText(Path.Combine(to, "photo_1_shared.png")));
 

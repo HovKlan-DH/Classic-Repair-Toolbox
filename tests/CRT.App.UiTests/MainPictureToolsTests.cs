@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -118,6 +119,150 @@ public sealed class MainPictureToolsTests : IDisposable
 
             window.Close();
         });
+    }
+
+    // ###########################################################################################
+    // *** NO OTHER BOARD WHILE A PICTURE TOOL IS ON (code review, 2026-12-07). *** Only the Hardware and Board drop-downs
+    // were locked: a workbook of another board picked in the worklog bar - or a device, a workbook card, "My drafts" -
+    // selected that board from code, and its load reset the Schematics tab, the label editor's rectangles not yet saved
+    // going without a word. The tool is shown instead, and the board and its work stay.
+    // ###########################################################################################
+    [Fact]
+    public async Task Another_board_asked_for_while_a_tool_is_on_shows_the_tool_and_keeps_its_work()
+    {
+        const string Other = "Commodore 64|250425";
+
+        string dataRoot = this.thisWorkspace.Path_("Data");
+        DataManager.LoadFrom(dataRoot, MainFiles.Write(
+            dataRoot,
+            new MainFiles.Board("Commodore/C64/250407", "Commodore 64", "250407"),
+            new MainFiles.Board("Commodore/C64/250425", "Commodore 64", "250425")));
+        UserSettings.SetLastHardware("Commodore 64");
+        UserSettings.EnableWorklog = true;
+        WorkbookRecord other = WorklogManager.CreateWorkbook(Other, "No video", string.Empty, null)!;
+
+        try
+        {
+            await UiTest.RunAsync(async () =>
+            {
+                var main = new CRT.Main { Width = 1400, Height = 900 };
+                main.Show();
+
+                try
+                {
+                    main.PopulateHardwareDropDown();
+                    await Until(() => main.GetCurrentBoardKey() == MainPictureToolsTests.BoardKey, () => $"the board shown is [{main.GetCurrentBoardKey()}]");
+
+                    TabSchematics tab = main.TabSchematicsControl;
+                    tab.CurrentBoardDataOverrideForTests = new BoardData
+                    {
+                        Components = [new ComponentEntry { BoardLabel = "U1", Category = "IC" }],
+                        ComponentHighlights = [new ComponentHighlightEntry { SchematicName = "Board top", BoardLabel = "U1", X = "10", Y = "10", Width = "40", Height = "20" }],
+                    };
+                    tab.SelectedThumbnail = new SchematicThumbnail { Name = "Board top" };
+                    tab.BeginLabelEditorModeForTests();
+                    Assert.Single(tab.LabelEditorWorkingRowsForTests);
+
+                    main.MainTabControl.SelectedItem = main.ContributeTabItem;
+
+                    main.ActivateWorkbookAcrossBoards(Other, other.Id);
+
+                    for (int round = 0; round < 20; round++)
+                    {
+                        Dispatcher.UIThread.RunJobs();
+                        await Task.Delay(10);
+                    }
+
+                    Assert.Equal(MainPictureToolsTests.BoardKey, main.GetCurrentBoardKey());
+                    Assert.True(tab.IsLabelEditorModeForTests);
+                    Assert.Single(tab.LabelEditorWorkingRowsForTests);
+                    Assert.Same(main.SchematicsTabItem, main.MainTabControl.SelectedItem);
+                }
+                finally
+                {
+                    main.IsApplicationShuttingDownForTests = true;
+                    main.Close();
+                }
+            });
+        }
+        finally
+        {
+            PublishedBoardTree.Unload(this.thisWorkspace.Path_("Empty"));
+        }
+    }
+
+    // ###########################################################################################
+    // *** AND THE BOARD SHOWN READ AGAIN WAITS FOR THE TOOL, HOWEVER IT IS ASKED FOR (code review, 2026-12-07). *** A schematic image
+    // of the board shown hidden on the "Configuration" tab, "View boards as officially published", or a data check finding a new
+    // main file read the board again at once - past the wait ReloadCurrentBoardFromDisk keeps - and the tool's rectangles not yet
+    // saved went. Each waits for the tool now, and runs as it ends.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_board_shown_read_again_for_a_setting_or_new_data_waits_for_the_tool()
+    {
+        string dataRoot = this.thisWorkspace.Path_("Data");
+        DataManager.LoadFrom(dataRoot, MainFiles.Write(
+            dataRoot,
+            new MainFiles.Board("Commodore/C64/250407", "Commodore 64", "250407"),
+            new MainFiles.Board("Commodore/C64/250425", "Commodore 64", "250425")));
+        UserSettings.SetLastHardware("Commodore 64");
+
+        try
+        {
+            await UiTest.RunAsync(async () =>
+            {
+                var main = new CRT.Main { Width = 1400, Height = 900 };
+                main.Show();
+
+                try
+                {
+                    main.PopulateHardwareDropDown();
+                    await Until(() => main.GetCurrentBoardKey() == MainPictureToolsTests.BoardKey, () => $"the board shown is [{main.GetCurrentBoardKey()}]");
+
+                    TabSchematics tab = main.TabSchematicsControl;
+                    tab.CurrentBoardDataOverrideForTests = new BoardData
+                    {
+                        Components = [new ComponentEntry { BoardLabel = "U1", Category = "IC" }],
+                        ComponentHighlights = [new ComponentHighlightEntry { SchematicName = "Board top", BoardLabel = "U1", X = "10", Y = "10", Width = "40", Height = "20" }],
+                    };
+                    tab.SelectedThumbnail = new SchematicThumbnail { Name = "Board top" };
+                    tab.BeginLabelEditorModeForTests();
+
+                    main.ApplyCatalogueVisibility(CatalogueVisibility.BuildKey("Commodore 64", "250407", "Board top"));
+                    main.RefreshHardwareAndBoardSelectionsAfterDraftChange();
+
+                    for (int round = 0; round < 20; round++)
+                    {
+                        Dispatcher.UIThread.RunJobs();
+                        await Task.Delay(10);
+                    }
+
+                    Assert.True(tab.IsLabelEditorModeForTests);
+                    Assert.Single(tab.LabelEditorWorkingRowsForTests);
+                    Assert.True(main.IsReloadWaitingForToolForTests);
+                }
+                finally
+                {
+                    main.IsApplicationShuttingDownForTests = true;
+                    main.Close();
+                }
+            });
+        }
+        finally
+        {
+            PublishedBoardTree.Unload(this.thisWorkspace.Path_("Empty"));
+        }
+    }
+
+    private static async Task Until(Func<bool> condition, Func<string> what)
+    {
+        for (int attempt = 0; attempt < 500 && !condition(); attempt++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(10);
+        }
+
+        Assert.True(condition(), what());
     }
 
     // Read again first: started by that board's load, once - and never by another board's.
@@ -479,6 +624,42 @@ public sealed class MainPictureToolsTests : IDisposable
 
             window.IsApplicationShuttingDownForTests = true;
             window.Close();
+        });
+    }
+
+    // ###########################################################################################
+    // *** THE POPUP OPENS WHERE IT WAS LEFT ONLY WHILE THAT PLACE IS ON A SCREEN (code review, 2026-12-07). *** A place kept
+    // on a monitor unplugged since opened the popup where nobody could see or move it; it then opens beside CRT's window.
+    // ###########################################################################################
+    [Theory]
+    [InlineData(300, 200, true)]
+    [InlineData(-40000, -40000, false)]
+    public void The_popup_opens_where_it_was_left_only_while_that_place_is_on_a_screen(int x, int y, bool kept)
+    {
+        UiTest.Run(() =>
+        {
+            var entry = new HardwareBoardEntry { HardwareName = "Commodore 64", BoardName = "250407", ExcelDataFile = "Commodore/C64/250407/board.json" };
+            var board = new BoardData { Components = [new ComponentEntry { BoardLabel = "U8", FriendlyName = "CPU", Category = "IC" }] };
+            var window = new CRT.Main { BoardKeyOverrideForTests = BoardKey };
+
+            UserSettings.SaveComponentInfoWindowLayout("Normal", 680, 420, 0.5, 120, x, y);
+            window.UseBoardForTests(entry, board);
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            try
+            {
+                window.OpenComponentInfoPopup("U8", "U8 | CPU");
+                ComponentInfoWindow popup = window.SingleComponentInfoWindowForTests!;
+
+                Assert.Equal(kept, popup.Position == new PixelPoint(x, y));
+                Assert.NotNull(window.Screens.ScreenFromPoint(popup.Position));
+            }
+            finally
+            {
+                window.IsApplicationShuttingDownForTests = true;
+                window.Close();
+            }
         });
     }
 }

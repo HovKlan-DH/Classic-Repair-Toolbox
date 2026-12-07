@@ -636,7 +636,11 @@ namespace Handlers.DataHandling
                 return false;
             }
 
-            if (oldName is not null && PhotoPath(deviceId, oldName) is { } oldPath)
+            // ### Not when the copy took the old file's very name (code review, 2026-12-07): with the old file gone from the
+            // folder that name was free again, and the delete took the new copy.
+            if (oldName is not null &&
+                !string.Equals(oldName, newName, StringComparison.OrdinalIgnoreCase) &&
+                PhotoPath(deviceId, oldName) is { } oldPath)
             {
                 TryDelete(oldPath);
             }

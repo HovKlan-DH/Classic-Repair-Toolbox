@@ -914,6 +914,13 @@ namespace CRT.Server.Handlers.Submissions
         // The per-address history SubmissionRateLimitPolicy counts (security review, 2026-09-25).
         // ix_submissions_ip (created_ip, created_utc) covers it. Bounded so a flooded address cannot
         // make the check itself expensive - the policy refuses long before 1,000 anyway.
+        //
+        // *** AN IPv6 SENDER BY ITS /64 NETWORK (code review, 2026-12-07 - Security). *** created_ip keeps the address as
+        // it came, so the network is matched here rather than stored: narrowed first by the text every address of the
+        // network begins with (a prefix LIKE, which the same index serves - hex digits and ":" are nothing LIKE reads),
+        // then by the network itself, the first 8 bytes of INET6_ATON (NULL for text that is no address, 4 bytes for an
+        // IPv4 one - neither matches). In the query, not after it, so the LIMIT counts this sender's rows alone. Each
+        // row is held to the same rule in C# too (IsSameSender), so the count can only be the sender's.
         // ###########################################################################################
         public async Task<IReadOnlyList<RecentSubmission>> GetRecentSubmissionsFromAddressAsync(
             string ipAddress,
@@ -923,13 +930,29 @@ namespace CRT.Server.Handlers.Submissions
             await using MySqlConnection connection = await this.OpenAsync(cancellationToken);
             await using MySqlCommand command = connection.CreateCommand();
 
-            command.CommandText = """
-                SELECT created_utc, bytes_to_upload FROM submissions
-                WHERE created_ip = @ip AND created_utc > @since
-                LIMIT 1000;
-                """;
+            if (SubmissionRateLimitPolicy.NetworkOf(ipAddress) is { } network)
+            {
+                command.CommandText = """
+                    SELECT created_utc, bytes_to_upload, created_ip FROM submissions
+                    WHERE created_ip LIKE @like AND created_utc > @since
+                      AND LEFT(INET6_ATON(created_ip), 8) = @network
+                    LIMIT 1000;
+                    """;
 
-            command.Parameters.AddWithValue("@ip", ipAddress);
+                command.Parameters.AddWithValue("@like", network.TextPrefix + "%");
+                command.Parameters.AddWithValue("@network", network.Prefix);
+            }
+            else
+            {
+                command.CommandText = """
+                    SELECT created_utc, bytes_to_upload, created_ip FROM submissions
+                    WHERE created_ip = @ip AND created_utc > @since
+                    LIMIT 1000;
+                    """;
+
+                command.Parameters.AddWithValue("@ip", ipAddress);
+            }
+
             command.Parameters.AddWithValue("@since", since.UtcDateTime);
 
             var recent = new List<RecentSubmission>();
@@ -938,6 +961,11 @@ namespace CRT.Server.Handlers.Submissions
 
             while (await reader.ReadAsync(cancellationToken))
             {
+                string? storedIp = reader.IsDBNull(2) ? null : reader.GetString(2);
+
+                if (!SubmissionRateLimitPolicy.IsSameSender(storedIp, ipAddress))
+                    continue;
+
                 recent.Add(new RecentSubmission(
                     MySqlSubmissionStore.ReadUtc(reader, 0)!.Value,
                     reader.GetInt64(1)));

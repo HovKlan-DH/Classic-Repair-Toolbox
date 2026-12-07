@@ -75,6 +75,11 @@ namespace CRT
             public TextBlock? Chevron { get; init; }
             public required List<Row> Children { get; init; }
 
+            // Whether the row is shown collapsed - set by ApplyCollapsedState, read by its chevron. The chevron read the collapsed
+            // keys the tree was BUILT with, a copy, so every click after the first asked for the same state: a row collapsed
+            // could not be expanded again until CRT restarted (code review, 2026-12-07).
+            public bool IsCollapsed { get; set; }
+
             // Test seam: invokes exactly the same logic the chevron's own PointerPressed handler
             // runs, without fabricating a headless pointer event on a control that is not attached
             // to a window. Null for a leaf row with no chevron.
@@ -272,6 +277,7 @@ namespace CRT
         private static void ApplyCollapsedStateForRow(Row row, IReadOnlySet<string> collapsedKeys, bool parentVisible)
         {
             bool isCollapsed = CatalogueVisibility.IsKeyListed(collapsedKeys, row.Key);
+            row.IsCollapsed = isCollapsed;
             SetChevronCollapsed(row.Chevron, isCollapsed);
 
             bool childrenVisible = parentVisible && !isCollapsed;
@@ -363,6 +369,9 @@ namespace CRT
             TextBlock? chevron = null;
             Action? toggleCollapsed = null;
 
+            // The row this builds, for its chevron to ask how it is shown NOW (Row.IsCollapsed).
+            Row? self = null;
+
             // Always reserves the chevron's box width, even for a leaf row with none, so labels at
             // the same depth line up whether or not their row happens to be collapsible. This is a
             // plain Panel rather than the old Border-as-hit-target: the actual click target is now
@@ -383,7 +392,7 @@ namespace CRT
 
                 chevronSlot.Children.Add(chevron);
 
-                toggleCollapsed = () => onCollapsedChanged(key, !CatalogueVisibility.IsKeyListed(collapsedKeys, key));
+                toggleCollapsed = () => onCollapsedChanged(key, !(self?.IsCollapsed ?? CatalogueVisibility.IsKeyListed(collapsedKeys, key)));
 
                 // A wider, centred, transparent hit-test area layered over the slot via a negative
                 // margin - ZIndex keeps it above the label/checkbox so it wins the hit test even
@@ -426,7 +435,7 @@ namespace CRT
 
             checkBox.IsCheckedChanged += (_, _) => onCheckedChanged(key, checkBox.IsChecked == true);
 
-            return new Row
+            self = new Row
             {
                 Key = key,
                 RowControl = row,
@@ -434,8 +443,11 @@ namespace CRT
                 LabelText = labelText,
                 Chevron = chevron,
                 ToggleCollapsedForTests = toggleCollapsed,
-                Children = new List<Row>()
+                Children = new List<Row>(),
+                IsCollapsed = CatalogueVisibility.IsKeyListed(collapsedKeys, key)
             };
+
+            return self;
         }
     }
 }

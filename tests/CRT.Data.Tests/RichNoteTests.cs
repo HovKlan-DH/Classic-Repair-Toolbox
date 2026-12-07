@@ -450,6 +450,42 @@ public sealed class RichNoteTests
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.Elapsed.TotalSeconds:0.0} s");
     }
 
+    // ###########################################################################################
+    // *** A NOTE ENDING IN MANY EMPTY BULLETS IS TRIMMED AS FAST AS IT IS LONG (code review, 2026-12-07, Security: the
+    // server trims a credit's main contribution of an anonymous submission before any length check). *** Each empty bullet
+    // at the end went with a copy of the whole note made twice over - 200,000 of them, most of a minute. Now a moment, and
+    // the very same result: every empty bullet gone, the words above it kept.
+    // ###########################################################################################
+    [Fact]
+    public void A_note_ending_in_many_empty_bullets_is_trimmed_in_no_time()
+    {
+        string bullets = string.Concat(Enumerable.Repeat("- \n", 200_000));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        Assert.Equal(string.Empty, RichNote.NormalisedMarkup(bullets));
+        Assert.Equal("words", RichNote.TrimMarkup("words\n" + bullets));
+        Assert.Equal("words\n\\-", RichNote.TrimMarkup("words\n\\\\- \n" + bullets));
+
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.Elapsed.TotalSeconds:0.0} s");
+    }
+
+    // ###########################################################################################
+    // *** A WEB ADDRESS FOLLOWED BY A LONG RUN OF CLOSING BRACKETS IS READ AS FAST AS IT IS LONG (code review, 2026-12-07,
+    // Security: the server reads a credit's main contribution of an anonymous submission). *** Each bracket the address let
+    // go of counted every bracket before it again - 200,000 of them, minutes. The address is still the one it was.
+    // ###########################################################################################
+    [Fact]
+    public void A_link_followed_by_a_long_run_of_closing_brackets_is_read_in_no_time()
+    {
+        string brackets = "see http://a" + new string(')', 200_000);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        Assert.Equal(brackets, RichNote.PlainOf(brackets));
+        Assert.Equal(brackets, RichNote.NormalisedMarkup(brackets));
+
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.Elapsed.TotalSeconds:0.0} s");
+    }
+
     // Every note of every shape read back the same - written, read, written again: the same text.
     [Theory]
     [InlineData("**a**")]

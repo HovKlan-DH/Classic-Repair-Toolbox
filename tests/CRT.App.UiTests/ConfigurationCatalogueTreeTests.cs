@@ -636,6 +636,51 @@ public class ConfigurationCatalogueTreeTests
         });
     }
 
+    // The tree is built once per run, and the chevron read the collapsed keys it was BUILT with - a copy - so a second click asked
+    // for the same state as the first, and a row collapsed could not be expanded again until CRT restarted (code review, 2026-12-07).
+    [Fact]
+    public void The_chevron_collapses_and_expands_again_on_every_click()
+    {
+        UiTest.Run(() =>
+        {
+            var hardwareBoards = TwoHardwareTwoBoards();
+            var schematics = SchematicsFor(new TwoHardwareTwoBoardsSchematics());
+
+            var collapsed = new HashSet<string>(CatalogueVisibility.KeyComparer);
+            var asked = new List<bool>();
+            ConfigurationCatalogueTree.BuildResult? built = null;
+
+            built = BuildTree(
+                hardwareBoards, schematics, new HashSet<string>(),
+                (_, _) => { },
+                onCollapsedChanged: (key, isCollapsed) =>
+                {
+                    // As the "Configuration" tab does: the setting changed, then the tree shown again from it.
+                    asked.Add(isCollapsed);
+
+                    if (isCollapsed)
+                    {
+                        collapsed.Add(key);
+                    }
+                    else
+                    {
+                        collapsed.Remove(key);
+                    }
+
+                    ConfigurationCatalogueTree.ApplyCollapsedState(built!.HardwareRows, new HashSet<string>(collapsed, CatalogueVisibility.KeyComparer));
+                });
+
+            var c64 = Assert.Single(built.HardwareRows, r => r.Key == "Commodore 64");
+
+            c64.ToggleCollapsedForTests!();
+            c64.ToggleCollapsedForTests!();
+            c64.ToggleCollapsedForTests!();
+
+            Assert.Equal([true, false, true], asked);
+            Assert.All(c64.Children, board => Assert.False(board.RowControl.IsVisible));
+        });
+    }
+
     [Fact]
     public void A_leaf_schematic_row_has_no_collapse_toggle()
     {

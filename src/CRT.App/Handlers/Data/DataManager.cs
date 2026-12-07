@@ -29,6 +29,27 @@ namespace Handlers.DataHandling
         private static List<DataFileEntry>? _lastFetchedManifest;
         private static readonly System.Threading.SemaphoreSlim OrphanAndUnusedFileCleanupSemaphore = new(1, 1);
 
+        // ###########################################################################################
+        // *** THE ORPHAN CLEANUP AND A DATA CHECK DOWNLOADING INTO THE DATA ROOT RUN ONE AT A TIME (code review, 2026-12-07). ***
+        // The cleanup judged every file by the manifest of the check BEFORE, so a manual check started while it walked the
+        // data root had what it downloaded - and the ".tmp" file of a download under way - deleted as files no manifest
+        // listed: a board's new pictures missing until the next check, a download said to have failed. `work` runs once the
+        // cleanup is done, and holds it off while it runs. Not re-entrant: nothing inside a data check starts a cleanup.
+        // ###########################################################################################
+        internal static async Task<T> WhileNoCleanupRunsAsync<T>(Func<Task<T>> work)
+        {
+            await OrphanAndUnusedFileCleanupSemaphore.WaitAsync();
+
+            try
+            {
+                return await work();
+            }
+            finally
+            {
+                OrphanAndUnusedFileCleanupSemaphore.Release();
+            }
+        }
+
         public static string DataRoot => _dataRoot;
         public static List<HardwareBoardEntry> HardwareBoards { get; private set; } = [];
         public static List<OscilloscopeEntry> Oscilloscopes { get; private set; } = new();
@@ -721,7 +742,10 @@ namespace Handlers.DataHandling
         // onFile:   optional callback fired with the relative file path currently being downloaded.
         // Returns the number of files that were successfully new or updated.
         // ###########################################################################################
-        public static async Task<int> SyncRemainingAsync(Action<string>? onStatus = null, Action<string>? onFile = null)
+        public static Task<int> SyncRemainingAsync(Action<string>? onStatus = null, Action<string>? onFile = null) =>
+            DataManager.WhileNoCleanupRunsAsync(() => DataManager.SyncRemainingNowAsync(onStatus, onFile));
+
+        private static async Task<int> SyncRemainingNowAsync(Action<string>? onStatus, Action<string>? onFile)
         {
             if (_syncManifest == null)
                 return 0;
@@ -773,7 +797,10 @@ namespace Handlers.DataHandling
         // board Excel files and non-Excel files, and finally clears cached board data if any Excel file changed.
         // Returns sync details so the UI can decide whether hardware/board selectors must be refreshed.
         // ###########################################################################################
-        public static async Task<ManualDataSyncResult> CheckForDataUpdatesNowAsync(Action<string>? onStatus = null, Action<string>? onFile = null)
+        public static Task<ManualDataSyncResult> CheckForDataUpdatesNowAsync(Action<string>? onStatus = null, Action<string>? onFile = null) =>
+            DataManager.WhileNoCleanupRunsAsync(() => DataManager.CheckForDataUpdatesWhileNoCleanupAsync(onStatus, onFile));
+
+        private static async Task<ManualDataSyncResult> CheckForDataUpdatesWhileNoCleanupAsync(Action<string>? onStatus, Action<string>? onFile)
         {
             void ReportStatus(string message)
             {
@@ -1025,14 +1052,18 @@ namespace Handlers.DataHandling
         // published model for as long as it ran: a name was checked against the own models alone, and
         // the drop-downs it rebuilt had none of the published ones. Only a main file that cannot be read
         // takes the published models out.
+        //
+        // *** AND SO DOES THE BOARD LIST (code review, 2026-12-07). *** Emptied at the start too, the UI
+        // asking for a board while a manual data check read the main file and took the drafts in - a
+        // device picked, a workbook of another board - found none. Only a main file that cannot be read
+        // lists no board.
         // ###########################################################################################
         private static void LoadMainExcel()
         {
-            HardwareBoards = new List<HardwareBoardEntry>();
-
             if (string.IsNullOrEmpty(ResolvedMainExcelFileName))
             {
                 Logger.Critical("No compatible main data file matched the current application version");
+                HardwareBoards = new List<HardwareBoardEntry>();
                 DataManager.NoPublishedScopeModels();
                 return;
             }
@@ -1042,6 +1073,7 @@ namespace Handlers.DataHandling
             if (!File.Exists(excelPath))
             {
                 Logger.Critical($"Main data file not found - [{excelPath}]");
+                HardwareBoards = new List<HardwareBoardEntry>();
                 DataManager.NoPublishedScopeModels();
                 return;
             }
@@ -1063,6 +1095,7 @@ namespace Handlers.DataHandling
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
             {
                 Logger.Critical($"Failed to load main data file - [{ex.Message}]");
+                HardwareBoards = new List<HardwareBoardEntry>();
                 DataManager.NoPublishedScopeModels();
                 return;
             }
@@ -1091,6 +1124,7 @@ namespace Handlers.DataHandling
 
             MergeDraftOnlyBoards(entries);
 
+            DataManager.BeforeBoardsListedForTests?.Invoke();
             HardwareBoards = entries;
 
             Logger.Info($"Listed [{entries.Count}] boards from main data file:");
@@ -1118,6 +1152,10 @@ namespace Handlers.DataHandling
         // Run just before the own models are taken up - a test's way to look at the lists while a
         // reload is under way (DataManagerTests). Never set by CRT.
         internal static Action? BeforeOwnScopeModelsForTests { get; set; }
+
+        // Run just before the new board list is set - a test's look at the list a reload leaves in place meanwhile
+        // (DataManagerTests). Never set by CRT.
+        internal static Action? BeforeBoardsListedForTests { get; set; }
 
         // What the loads of this run renamed own models to ("<model> (my version)"): the name a model
         // goes by now, by its vendor and the name it had - null when it was not renamed. The
@@ -1766,9 +1804,41 @@ namespace Handlers.DataHandling
                 return 0;
             }
 
+            // The manifest read once the gate is passed (code review, 2026-12-07): read here, a cleanup that waited for a data
+            // check judged by the manifest of the check BEFORE it - a file the new one added, just downloaded, was deleted.
             return await DeleteOrphanAndUnusedFilesAsync(
-                _lastFetchedManifest,
+                () => _lastFetchedManifest,
                 OscilloscopeCaptureRelocation.Plan.ForCurrentSettings(_dataRoot));
+        }
+
+        // The cleanup with a manifest snapshot already in hand (the tests).
+        internal static Task<int> DeleteOrphanAndUnusedFilesAsync(
+            List<DataFileEntry>? manifestSnapshot,
+            OscilloscopeCaptureRelocation.Plan? captures = null) =>
+            DeleteOrphanAndUnusedFilesAsync(() => manifestSnapshot, captures);
+
+        // ###########################################################################################
+        // *** NEVER A FOLDER OF THE USER'S OWN INSIDE THE DATA FOLDER (code review, 2026-12-07). *** "--data-root=" is taken as given,
+        // and the cleanup deletes every file under it that no list names: a data folder holding the drafts, the workbooks, the
+        // settings file or a folder of CRT's own (the KiCad cache, the collections, captures waiting, IC tests) took them with it -
+        // a contributor's unpublished work, a repair's worklogs. The default layout keeps them all beside "Data", never in it.
+        // The first such found, or null.
+        // ###########################################################################################
+        internal static string? UserFolderInsideDataRoot(string dataRootFullPath)
+        {
+            string[] own =
+            [
+                DraftManager.DraftsRoot,
+                WorklogManager.WorkbookRoot,
+                UserSettings.SettingsFilePath,
+                AppConfig.KiCadCacheFolder,
+                AppConfig.CollectionsFolder,
+                AppConfig.ScopeCaptureWaitFolder,
+                AppConfig.IcTestFolder,
+            ];
+
+            return own.FirstOrDefault(folder =>
+                !string.IsNullOrWhiteSpace(folder) && OscilloscopeCaptureRelocation.IsSameOrInside(folder, dataRootFullPath));
         }
 
         // ###########################################################################################
@@ -1783,7 +1853,7 @@ namespace Handlers.DataHandling
         // move was not sure of stays where it is and is kept away from the cleanup too.
         // ###########################################################################################
         internal static async Task<int> DeleteOrphanAndUnusedFilesAsync(
-            List<DataFileEntry>? manifestSnapshot,
+            Func<List<DataFileEntry>?> readManifest,
             OscilloscopeCaptureRelocation.Plan? captures = null)
         {
             if (string.IsNullOrWhiteSpace(_dataRoot) || !Directory.Exists(_dataRoot))
@@ -1792,22 +1862,31 @@ namespace Handlers.DataHandling
                 return 0;
             }
 
-            // Fail closed: with no manifest snapshot (offline launch, failed fetch) there is no
-            // authority on which files the server provides, so "orphan" cannot be determined and
-            // every unreferenced-but-legitimate file would be deleted.
-            if (manifestSnapshot == null || manifestSnapshot.Count == 0)
-            {
-                Logger.Warning("Orphan/non-used file cleanup skipped - no online manifest snapshot is available (offline or failed sync), so orphans cannot be identified safely");
-                return 0;
-            }
-
             await OrphanAndUnusedFileCleanupSemaphore.WaitAsync();
 
             try
             {
+                // Read once no data check runs - the newest manifest, never one a check replaced while this waited.
+                List<DataFileEntry>? manifestSnapshot = readManifest();
+
+                // Fail closed: with no manifest snapshot (offline launch, failed fetch) there is no
+                // authority on which files the server provides, so "orphan" cannot be determined and
+                // every unreferenced-but-legitimate file would be deleted.
+                if (manifestSnapshot == null || manifestSnapshot.Count == 0)
+                {
+                    Logger.Warning("Orphan/non-used file cleanup skipped - no online manifest snapshot is available (offline or failed sync), so orphans cannot be identified safely");
+                    return 0;
+                }
+
                 return await Task.Run(() =>
                 {
                     string dataRootFullPath = thisEnsureTrailingDirectorySeparator(Path.GetFullPath(_dataRoot));
+
+                    if (DataManager.UserFolderInsideDataRoot(dataRootFullPath) is { } held)
+                    {
+                        Logger.Warning($"Orphan/non-used file cleanup skipped - [{held}] is inside the data folder [{dataRootFullPath}], and nothing in it may be deleted");
+                        return 0;
+                    }
 
                     // Captures first: kept out of reach, or the cleanup does not run at all.
                     string? captureFolderInsideDataRoot = null;

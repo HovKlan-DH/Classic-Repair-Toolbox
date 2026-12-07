@@ -831,6 +831,100 @@ public sealed class BoardDataDifferTests
         Assert.Equal("C1", ((ComponentEntry)forward).BoardLabel);
     }
 
+    // ###########################################################################################
+    // THE PAIRING READS EACH ROW ONCE AND GOES ROW BY ROW, NOT PAIR BY PAIR (code review, 2026-12-07, Security): a
+    // submission is anybody's, and the server's review summary paired every removed row with every added row of the same
+    // other cells - a candidate and a key string each, then all of them sorted. So it must still give exactly the answer
+    // the pair-by-pair rule gave: this runs both over many small random sections, ties, capitals and blanks included.
+    // ###########################################################################################
+    [Fact]
+    public void Pairing_row_by_row_gives_what_pairing_every_pair_gave()
+    {
+        var random = new Random(7);
+        string[] labels = ["U1", "U2", "u1", "C1", ""];
+        string[] regions = ["", "PAL", "NTSC", "pal"];
+        string[] descriptions = ["", "100n", " 100n"];
+        string[] parts = ["", "x"];
+
+        ComponentEntry Any() => new()
+        {
+            BoardLabel = labels[random.Next(labels.Length)],
+            Region = regions[random.Next(regions.Length)],
+            Description = descriptions[random.Next(descriptions.Length)],
+            PartNumber = parts[random.Next(parts.Length)],
+        };
+
+        for (int trial = 0; trial < 400; trial++)
+        {
+            List<ComponentEntry> removed = [.. Enumerable.Range(0, random.Next(10)).Select(_ => Any())];
+            List<ComponentEntry> added = [.. Enumerable.Range(0, random.Next(10)).Select(_ => Any())];
+
+            Assert.Equal(
+                BoardDataDifferTests.PairedPairByPair(removed, added),
+                BoardDataDiffer.PairRenamedRows([.. removed], [.. added]));
+        }
+    }
+
+    // The rule as it was written pair by pair - kept here alone, to hold the row-by-row pairing to it.
+    private static List<BoardRowRename> PairedPairByPair(List<ComponentEntry> removed, List<ComponentEntry> added)
+    {
+        static string Rest(ComponentEntry row) => $"{row.Description.Trim()}|{row.PartNumber.Trim()}";
+
+        static int Shared(ComponentEntry before, ComponentEntry after) =>
+            (before.BoardLabel.Trim().Length > 0 && string.Equals(before.BoardLabel.Trim(), after.BoardLabel.Trim(), StringComparison.OrdinalIgnoreCase) ? 1 : 0) +
+            (before.Region.Trim().Length > 0 && string.Equals(before.Region.Trim(), after.Region.Trim(), StringComparison.OrdinalIgnoreCase) ? 1 : 0);
+
+        var candidates = new List<(int Removed, int Added, int Shared, string AddedKey)>();
+
+        for (int r = 0; r < removed.Count; r++)
+        {
+            bool restIsFilledIn = Rest(removed[r]) != "|";
+
+            for (int a = 0; a < added.Count; a++)
+            {
+                if (Rest(removed[r]) != Rest(added[a]))
+                    continue;
+
+                int shared = Shared(removed[r], added[a]);
+                if (restIsFilledIn || shared > 0)
+                    candidates.Add((r, a, shared, BoardDraftNaturalKeys.ForRow(added[a])));
+            }
+        }
+
+        var takenRemoved = new HashSet<int>();
+        var takenAdded = new HashSet<int>();
+        var pairs = new List<BoardRowRename>();
+
+        foreach ((int r, int a, _, _) in candidates
+                     .OrderByDescending(candidate => candidate.Shared)
+                     .ThenBy(candidate => candidate.Removed)
+                     .ThenBy(candidate => candidate.AddedKey, StringComparer.OrdinalIgnoreCase)
+                     .ThenBy(candidate => candidate.AddedKey, StringComparer.Ordinal))
+        {
+            if (takenRemoved.Contains(r) || takenAdded.Contains(a))
+                continue;
+
+            takenRemoved.Add(r);
+            takenAdded.Add(a);
+            pairs.Add(new BoardRowRename(r, a));
+        }
+
+        return [.. pairs.OrderBy(pair => pair.Removed)];
+    }
+
+    // A section with more removed and added rows of one kind than any board holds is not paired at all (code review,
+    // 2026-12-07, Security): every pair is still looked at row by row, and a submission of 100,000 rows copying one group's
+    // cells kept the server busy for every maintainer who opened it. Its rows read as removed and added, nothing lost.
+    [Fact]
+    public void More_rows_of_one_kind_than_the_pairing_looks_at_are_not_paired()
+    {
+        int each = (int)Math.Sqrt(BoardDataDiffer.MostPairsLookedAt) + 1;
+        List<object> removed = [.. Enumerable.Range(0, each).Select(index => (object)Component($"C{index}", "100n"))];
+        List<object> added = [.. Enumerable.Range(0, each).Select(index => (object)Component($"X{index}", "100n"))];
+
+        Assert.Empty(BoardDataDiffer.PairRenamedRows(removed, added));
+    }
+
     [Fact]
     public void Each_row_is_in_at_most_one_pair_and_rows_of_different_kinds_never_pair()
     {

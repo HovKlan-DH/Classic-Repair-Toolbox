@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -1270,6 +1271,57 @@ public sealed class TabMaintainerQueueTests
             await (Task)typeof(TabMaintainer).GetMethod("RefreshQueueAsync", Any)!.Invoke(main, [true])!;
 
             Assert.Equal(readAgain ? 1 : 0, detailReads);
+        });
+    }
+
+    // ###########################################################################################
+    // *** A DECISION CARRIES THE VERSION OF THE TABLE ON SCREEN (code review, 2026-12-07). *** The
+    // minute check reads an amended submission's DETAIL again, never its table (no surprise rebuilds),
+    // so the detail can be a version ahead of the rows on screen - and Approve sent the detail's
+    // version, which the server took: another maintainer's amendment went to BETA unseen. With the
+    // table of the submission held, its version is what the screen showed; the server refuses a
+    // decision on any other, and the queue then reads both again.
+    // ###########################################################################################
+    [Fact]
+    public async Task Approve_sends_the_version_of_the_table_on_screen_when_the_detail_moved_ahead()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            var created = new DateTimeOffset(2026, 10, 12, 8, 0, 0, TimeSpan.Zero);
+
+            var main = new TabMaintainer();
+            var seen = new ReviewQueueRow(42, "Commodore/C64/250407", "pending", "Corrected U8.", "c@example.com", created, false, false, true, null, AmendmentVersion: 0);
+            var amended = seen with { AmendmentVersion = 1 };
+
+            Queue(main, amended);
+            Select(main, amended);
+
+            // The table as it was read - version 0 - and the detail the minute check read since: version 1.
+            typeof(TabMaintainer).GetField("thisTableRow", Any)!.SetValue(main, seen);
+            typeof(TabMaintainer).GetField("thisTable", Any)!.SetValue(main, new ReviewTableData(0, null, new SubmissionRows()));
+            main.ShowDetail(Detail(amended));
+            MaintainerTabHost.AddOverlay(main);
+
+            string? approvalBody = null;
+
+            var server = new AnsweringHttpHandler(request =>
+            {
+                if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath.EndsWith("/approve", StringComparison.Ordinal))
+                    approvalBody = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+
+                return AnsweringHttpHandler.Refused();
+            });
+
+            typeof(TabMaintainer).GetField("thisClient", Any)!
+                .SetValue(main, new ReviewApiClient("https://review.invalid", new HttpClient(server)));
+            typeof(TabMaintainer).GetField("thisSession", Any)!
+                .SetValue(main, new ReviewSession("token", DateTimeOffset.UtcNow.AddDays(1), 1, "dh@example.com", "Dennis"));
+
+            await (Task)typeof(TabMaintainer).GetMethod("DecideAsync", Any)!.Invoke(main, [ReviewDecisionKind.Approve])!;
+
+            Assert.NotNull(approvalBody);
+            using JsonDocument sent = JsonDocument.Parse(approvalBody!);
+            Assert.Equal(0, sent.RootElement.GetProperty("expectedVersion").GetInt32());
         });
     }
 

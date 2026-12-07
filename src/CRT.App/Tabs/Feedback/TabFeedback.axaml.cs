@@ -434,7 +434,7 @@ namespace CRT
                 // frequently no longer contains the crash they are writing about.
                 //
                 // Added unconditionally: it does not exist on an installation that has never
-                // crashed, and AddFileToZipSafe already skips a missing source rather than failing
+                // crashed, and FeedbackZip.AddFilesWithin already skips a missing source rather than failing
                 // the whole submission.
                 targetFiles.Add((Path.Combine(localAppFolder, AppConfig.CrashFileName), AppConfig.CrashFileName));
             }
@@ -520,9 +520,10 @@ namespace CRT
                     }
                 }
 
-                foreach (var file in targetFiles)
+                // Packed only while the zip is within what the server takes - the rest never read (FeedbackZip.AddFilesWithin).
+                if (!FeedbackZip.AddFilesWithin(archive, zipFile, targetFiles, FeedbackContract.MaximumAttachmentBytes, ReportAdded))
                 {
-                    AddFileToZipSafe(archive, file.Source, file.ZipEntryName, ReportAdded);
+                    return (false, 413, $"Not sent: the zip is over {FeedbackContract.MaximumAttachmentBytes} bytes.", null);
                 }
             }
 
@@ -556,41 +557,6 @@ namespace CRT
             string responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
 
             return (FeedbackContract.IsSuccess((int)response.StatusCode, responseBody), (int)response.StatusCode, responseBody, null);
-        }
-
-        // ###########################################################################################
-        // Adds a local file path to the provided ZipArchive, silencing read-access violations 
-        // if file doesn't exist or is locked. Reports bytes copied back out to optionally track 
-        // compression progress dynamically.
-        // ###########################################################################################
-        private static void AddFileToZipSafe(ZipArchive archive, string sourcePath, string entryName, Action<int>? onBytesRead = null)
-        {
-            if (!File.Exists(sourcePath)) return;
-            try
-            {
-                using var fs = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                var entry = archive.CreateEntry(entryName, FeedbackZip.CompressionFor(entryName));
-                using var entryStream = entry.Open();
-
-                if (onBytesRead != null)
-                {
-                    var buffer = new byte[81920]; // 80 KB chunks
-                    int bytesRead;
-                    while ((bytesRead = fs.Read(buffer, 0, buffer.Length)) > 0)
-                    {
-                        entryStream.Write(buffer, 0, bytesRead);
-                        onBytesRead(bytesRead);
-                    }
-                }
-                else
-                {
-                    fs.CopyTo(entryStream);
-                }
-            }
-            catch
-            {
-                // Ignore files that are heavily locked or otherwise unreadable
-            }
         }
     }
 

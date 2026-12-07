@@ -132,6 +132,20 @@ namespace CRT
         // the user's real folder, where one a failing test left stayed). Set as a test assembly loads (TestScopeCaptures.cs).
         internal static string? ScopeCaptureWaitFolderForTests { get; set; }
 
+        // Where an IC test's vectors are written for minipro to read, and deleted after (code review, 2026-12-07, Security): in the
+        // user's OWN app data folder, for the KiCad cache's reason - under the shared /tmp another account could own the folder,
+        // swap the vectors so a faulty chip read as good, or leave one this account cannot write into, so no chip could be tested.
+        // Used by: IcTestService
+        public static string IcTestFolder => IcTestFolderForTests ?? DefaultIcTestFolder;
+
+        public static string DefaultIcTestFolder => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            AppFolderName,
+            "IC tests");
+
+        // A test process's own folder (TestIcTestFolder.cs), as the scope captures'.
+        internal static string? IcTestFolderForTests { get; set; }
+
         // Where oscilloscope collections are kept on this computer until shared, and after (2026-11-26; CollectionStore) - one
         // folder each, its captures in it by checksum. In the user's own app data folder, as everything CRT keeps of theirs.
         // PER SERVICE (code review, 2026-11-27): "Collections" for a release, "Collections-test" for a pre-release, whose server

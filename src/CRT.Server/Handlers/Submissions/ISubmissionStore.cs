@@ -212,7 +212,9 @@ namespace CRT.Server.Handlers.Submissions
 
         // ###########################################################################################
         // What one address has submitted since a moment - when, and how many bytes each asked to
-        // upload - for SubmissionRateLimitPolicy (security review, 2026-09-25).
+        // upload - for SubmissionRateLimitPolicy (security review, 2026-09-25). An IPv6 address is
+        // its whole /64 network: every row SubmissionRateLimitPolicy.IsSameSender says is the same
+        // sender (code review, 2026-12-07 - Security).
         // ###########################################################################################
         Task<IReadOnlyList<RecentSubmission>> GetRecentSubmissionsFromAddressAsync(
             string ipAddress,

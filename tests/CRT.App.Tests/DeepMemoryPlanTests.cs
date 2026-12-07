@@ -17,6 +17,22 @@ public sealed class DeepMemoryPlanTests
         Assert.Equal((1L, 600_000L), DeepMemoryPlan.Range(memory, 1_000_000));
     }
 
+    // ###########################################################################################
+    // *** A MEMORY NO OSCILLOSCOPE HOLDS IS REFUSED, NOT READ INTO (code review, 2026-12-07, Security). *** The preamble's point
+    // count sized the array the memory is read into, unchecked - a faulty device, or anything answering at the address typed, had
+    // CRT set aside up to 2 GB. The deepest memory of the oscilloscopes CRT reads, 500 million points, passes; more is refused.
+    // ###########################################################################################
+    [Fact]
+    public void A_memory_deeper_than_any_oscilloscope_holds_is_refused()
+    {
+        WaveformPreamble deepest = WaveformPreamble.TryParse("0,2,500000000,1,1e-09,-3e-04,0,4e-02,-76,127")!;
+        WaveformPreamble spoofed = WaveformPreamble.TryParse("0,2,2000000000,1,1e-09,-3e-04,0,4e-02,-76,127")!;
+
+        Assert.Equal((1L, 500_000_000L), DeepMemoryPlan.Range(deepest, null));
+        Assert.Throws<InvalidOperationException>(() => DeepMemoryPlan.Range(spoofed, null));
+        Assert.Throws<InvalidOperationException>(() => DeepMemoryPlan.Range(spoofed, 100_000));
+    }
+
     // A trigger near an end: the part is moved inside the memory.
     [Fact]
     public void A_part_that_would_stick_out_is_moved_inside_the_memory()

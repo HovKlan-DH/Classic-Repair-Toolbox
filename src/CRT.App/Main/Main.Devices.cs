@@ -394,9 +394,24 @@ namespace CRT
         // ###########################################################################################
         internal void PickDevice(OwnedDeviceRecord device, bool showPage)
         {
-            UserSettings.WorklogBarDeviceId = device.Id;
-
             WorkbookRecord? repair = OwnedDeviceRepairs.RepairToWorkOn(device, this.thisWorkbooksLastRead, this.CanShowBoard);
+
+            // The board the pick would show - its repair's, else its own when CRT lists it - is refused while a picture tool
+            // is on, before the pick is remembered (RefusesAnotherBoardForTool).
+            string? boardItShows = repair?.BoardKey ?? (FindListedEntryForBoardKey(device.BoardKey) is null ? null : device.BoardKey);
+
+            if (this.RefusesAnotherBoardForTool(boardItShows))
+            {
+                return;
+            }
+
+            // *** AN AREA BEING MARKED FOR A WORKLOG IS CALLED OFF (code review, 2026-12-07). *** "Add worklog" holds the workbook it
+            // was pressed for; a device picked with no workbook on the board shown hid the button and left the area armed, and the
+            // next drag filed the worklog into a workbook not of the device picked - "never another device's written into unseen".
+            // As activating another workbook calls it off (ActivateWorkbook, ClearWorkbookPick).
+            this.TabSchematicsControl.CancelWorklogEntryMode();
+
+            UserSettings.WorklogBarDeviceId = device.Id;
 
             if (repair is not null)
             {
@@ -424,6 +439,8 @@ namespace CRT
         // ###########################################################################################
         internal void ClearDevicePick()
         {
+            // The workbook worked in can change with it, so an area being marked is called off (PickDevice says why).
+            this.TabSchematicsControl.CancelWorklogEntryMode();
             UserSettings.WorklogBarDeviceId = null;
             this.RefreshWorklogBar();
         }

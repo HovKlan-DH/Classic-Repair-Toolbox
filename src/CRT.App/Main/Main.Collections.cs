@@ -89,6 +89,19 @@ namespace CRT
         // ###########################################################################################
         internal void OpenCollectionWindow(string localId) => this.ShowCollectionWindow(localId);
 
+        // What every collection's window holds in its boxes, kept - before an update's restart, which exits with no Closing event
+        // and so left a box being typed in unsaved (code review, 2026-12-07; a window closing keeps them itself).
+        internal void SaveOpenCollectionEdits()
+        {
+            foreach (CollectionWindow window in this.thisCollectionWindows.Values.ToList())
+            {
+                if (window.IsVisible)
+                {
+                    window.SaveEdits();
+                }
+            }
+        }
+
         // "Delete collection" on the "Collections" list: its window, ASKING - the window's delete takes the page down too, so the
         // list has no second copy of it.
         internal void OpenCollectionWindowToDelete(string localId) => this.ShowCollectionWindow(localId)?.AskToDelete();
@@ -198,6 +211,10 @@ namespace CRT
 
             if (result.EntryId is { } entryId)
             {
+                // Its editor would write it back without them (WorklogEntryEditorWindow.IsOpenOn; code review, 2026-12-07).
+                if (WorklogEntryEditorWindow.IsOpenOn(workbook.Id, entryId))
+                    return CollectionWorklogAttach.EditorOpen(entryId);
+
                 CollectionWorklogAttach.Outcome outcome = CollectionWorklogAttach.ToEntry(workbook.Id, entryId, collection, CapturePath);
                 this.RefreshWorklogBar();
 
@@ -223,7 +240,14 @@ namespace CRT
             if (added.Added == 0)
                 return CollectionWorklogAttach.Said(added, "a new worklog");
 
-            await editor.ShowDialog(owner);
+            // ###########################################################################################
+            // *** MODAL TO CRT'S WINDOW, NEVER TO THE COLLECTION'S (code review, 2026-12-07). *** The editor draws the schematic
+            // image shown, which PictureReads disposes once it is neither shown nor among the last read. Over the collection's
+            // window - itself beside CRT's, never modal - CRT's window stayed usable, a few other images clicked there disposed
+            // the picture the editor drew, and the render thread took CRT down with the worklog being typed; and the bar's
+            // "Add worklog" could open a second new worklog under the same number. Its other ways in were always modal to CRT's.
+            // ###########################################################################################
+            await editor.ShowDialog(this);
             this.RefreshWorklogBar();
 
             return editor.WasSaved ? CollectionWorklogAttach.Said(added, "a new worklog") : null;

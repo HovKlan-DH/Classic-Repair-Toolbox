@@ -122,7 +122,7 @@ namespace Handlers.DataHandling
         }
 
         // How many spaces a line starts with - its indent, the one count every rule of a line's start reads.
-        private static int IndentOf(string line)
+        private static int IndentOf(ReadOnlySpan<char> line)
         {
             int indent = 0;
             while (indent < line.Length && line[indent] == ' ')
@@ -182,21 +182,34 @@ namespace Handlers.DataHandling
         // needed, and showed it. So an empty bullet at the end goes whole, as the blank it is, and a typed dash keeps only
         // the "\"s that were its own (BackslashesBeforeDash: the first says "no bullet", and a dash with no space after it is
         // none anyway).
+        //
+        // *** IN TIME PROPORTIONAL TO THE NOTE (code review, 2026-12-07, Security: the server trims a credit's main
+        // contribution of an anonymous submission before any length check). *** Each empty bullet at the end went with a copy
+        // of the whole note made twice over (TrimEnd, then the text before the line), so "- \n" 2 million times kept a request
+        // busy for hours. Now `limit` marks where the note still to be trimmed ends, every character is looked at a constant
+        // number of times, and the one string is cut only once, at the end - with the very same result.
         // ###########################################################################################
         private static string TrimEndKeepingReading(string text)
         {
+            int limit = text.Length;
+
             while (true)
             {
-                int end = text.TrimEnd().Length;
+                // Where text[..limit] ends once trimmed - string.TrimEnd()'s white space.
+                int end = limit;
+                while (end > 0 && char.IsWhiteSpace(text[end - 1]))
+                {
+                    end--;
+                }
 
                 // Nothing trimmed, or no space right after the last word: no "- " lost its space.
-                if (end == 0 || end == text.Length || text[end] != ' ')
+                if (end == 0 || end == limit || text[end] != ' ')
                 {
                     return text[..end];
                 }
 
                 int lineStart = text.LastIndexOf('\n', end - 1) + 1;
-                string line = text[lineStart..end];
+                ReadOnlySpan<char> line = text.AsSpan(lineStart, end - lineStart);
                 int indent = IndentOf(line);
                 int backslashes = BackslashesAt(line, indent);
 
@@ -207,11 +220,11 @@ namespace Handlers.DataHandling
 
                 if (backslashes > 0)
                 {
-                    return text[..lineStart] + line[..indent] + new string('\\', backslashes - 1) + "-";
+                    return string.Concat(text.AsSpan(0, lineStart), line[..indent], new string('\\', backslashes - 1), "-");
                 }
 
                 // An empty bullet: the line goes, and what is above it is trimmed in turn.
-                text = text[..lineStart];
+                limit = lineStart;
             }
         }
 
@@ -289,7 +302,7 @@ namespace Handlers.DataHandling
         }
 
         // How many backslashes stand in a row from `at` on.
-        private static int BackslashesAt(string line, int at)
+        private static int BackslashesAt(ReadOnlySpan<char> line, int at)
         {
             int count = 0;
             while (at + count < line.Length && line[at + count] == '\\')

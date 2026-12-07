@@ -404,20 +404,54 @@ namespace CRT
             string title = ComponentPaneWording.RunPictureTitle(
                 target.Step,
                 baselineOnly ? ComponentPaneWording.PictureActive : ComponentPaneWording.PictureKind(BaselineCaptureWindow.RecordingOf(row.Committed).Length > 0));
-            var shown = new WorklogPhotoViewerWindow();
             string? path = this.thisHost?.ResolvePictureOf(row.Committed);
             string named = ComponentPaneWording.RunSettingsNamed(row.Committed);
 
-            if (OscilloscopeRecording.IsRecording(path) && RecordingPicture.OfFile(path!, RecordingDrawnWidth, row.Committed.ThumbnailView) is { } drawn)
+            if (OscilloscopeRecording.IsRecording(path))
             {
-                shown.Initialize(title, named, drawn);
-            }
-            else
-            {
-                shown.Initialize(title, named, path);
+                this.thisPictureReads.Add(this.OpenRecordingPictureAsync(title, named, path!, row.Committed.ThumbnailView, over));
+                return;
             }
 
+            var shown = new WorklogPhotoViewerWindow();
+            shown.Initialize(title, named, path);
             this.ShowPicture(shown, over);
+        }
+
+        // ###########################################################################################
+        // *** A RECORDING SEEN LARGE IS DRAWN OFF THE UI THREAD (code review, 2026-12-07). *** Its 1.4 million points were drawn 1400 wide
+        // inside the click, the window frozen meanwhile. The viewer opens once the picture is drawn - a picture of its own, never one the
+        // window keeps - and not at all once the window has closed.
+        // ###########################################################################################
+        private async Task OpenRecordingPictureAsync(string title, string named, string path, string? thumbnailView, Window over)
+        {
+            try
+            {
+                Bitmap? drawn = await Task.Run(() => RecordingPicture.OfFile(path, RecordingDrawnWidth, thumbnailView), CancellationToken.None);
+
+                if (this.thisClosed)
+                {
+                    drawn?.Dispose();
+                    return;
+                }
+
+                var shown = new WorklogPhotoViewerWindow();
+
+                if (drawn is not null)
+                {
+                    shown.Initialize(title, named, drawn);
+                }
+                else
+                {
+                    shown.Initialize(title, named, path);
+                }
+
+                this.ShowPicture(shown, over);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning($"Could not show the oscilloscope recording [{path}] large - [{ex.Message}]");
+            }
         }
 
         // ###########################################################################################

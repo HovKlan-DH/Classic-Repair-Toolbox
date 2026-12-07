@@ -37,6 +37,31 @@ public sealed class KiCadRawProjectLoaderTests : IDisposable
         Assert.False(reader.ReachedTheEnd);
     }
 
+    // ###########################################################################################
+    // *** NESTED DEEPER THAN KiCAD EVER WRITES, A FILE IS REFUSED - NOT A STACK OVERFLOW (code review, 2026-12-07,
+    // Security). *** The parser went one call deeper per "(", and a stack overflow ends the process whatever catches it.
+    // Past MaximumDepth lists it is an InvalidDataException, which KiCadProjectLoader logs as a file that cannot be read;
+    // anything a real file holds (KiCad nests some 15 deep) parses as before.
+    // ###########################################################################################
+    [Fact]
+    public void A_file_nested_far_too_deep_is_refused_and_one_nested_as_deep_as_allowed_parses()
+    {
+        int allowed = KiCadRawProjectLoader.SExpressionParser.MaximumDepth;
+        string tooDeep = new string('(', 1_000_000) + new string(')', 1_000_000);
+        string deepest = new string('(', allowed) + "x" + new string(')', allowed);
+
+        Assert.Throws<InvalidDataException>(() => KiCadRawProjectLoader.SExpressionParser.Parse(new StringReader(tooDeep)));
+        Assert.Throws<InvalidDataException>(() => KiCadRawProjectLoader.SExpressionParser.Parse(new StringReader("(" + deepest + ")")));
+
+        KiCadRawProjectLoader.SExpressionNode node = Assert.Single(KiCadRawProjectLoader.SExpressionParser.Parse(new StringReader(deepest)));
+        for (int depth = 1; depth < allowed; depth++)
+        {
+            node = Assert.Single(node.Items);
+        }
+
+        Assert.Equal("x", Assert.Single(node.Items).Atom);
+    }
+
     // A reader that cancels once `cancelAfter` characters are read, and says whether it was read to its end.
     private sealed class CancellingReader(string text, int cancelAfter, CancellationTokenSource cancellation) : TextReader
     {
@@ -951,6 +976,41 @@ public sealed class KiCadRawProjectLoaderTests : IDisposable
         Assert.Single(nets["GND"]);
         Assert.False(nets.ContainsKey("PWR_FLAG"));
         Assert.Equal(["+5V", "GND"], nets.Keys.Order());
+    }
+
+    // ###########################################################################################
+    // A NET'S WIRES ONCE EACH, HOWEVER MANY LABELS NAME IT (code review, 2026-12-07, Security): every label flooded the
+    // whole run of wires it touches and copied each of them again, so a sheet's hundred GND symbols on one run of
+    // a thousand wires held a hundred thousand copies - and a KiCad file is anybody's once it is published. Three labels
+    // on a run of four wires, and a star of wires all meeting at one point, are each wire once.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_net_named_by_several_labels_holds_each_of_its_wires_once()
+    {
+        const string Sheet = """
+            (kicad_sch (version 20230121) (generator eeschema)
+              (wire (pts (xy 0 0) (xy 10 0)))
+              (wire (pts (xy 10 0) (xy 20 0)))
+              (wire (pts (xy 20 0) (xy 30 0)))
+              (wire (pts (xy 30 0) (xy 40 0)))
+              (wire (pts (xy 100 100) (xy 110 100)))
+              (wire (pts (xy 100 100) (xy 100 110)))
+              (wire (pts (xy 100 100) (xy 90 100)))
+              (label "GND" (at 5 0 0))
+              (label "GND" (at 25 0 0))
+              (label "GND" (at 40 0 0))
+              (label "STAR" (at 110 100 0))
+              (label "STAR" (at 100 110 0))
+            )
+            """;
+
+        string schematic = this.thisWorkspace.WriteFile("labels.kicad_sch", Sheet);
+
+        KiCadProjectBundle? bundle = await KiCadProjectLoader.LoadRawAsync([schematic]);
+        Dictionary<string, List<KiCadResolvedPath>> nets = bundle!.SchematicNetPathIndexBySchematicIndex[0];
+
+        Assert.Equal(4, nets["GND"].Count);
+        Assert.Equal(3, nets["STAR"].Count);
     }
 
     // ----------------------------------------------------------------------- views

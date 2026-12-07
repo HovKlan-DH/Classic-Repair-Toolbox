@@ -15,9 +15,17 @@ namespace Handlers.Geometry
         // Linux and macOS deliver many small high-resolution wheel deltas where Windows delivers
         // one notch of magnitude 1.0; treating every event as a full step made zooming very coarse
         // and aggressive there. A delta magnitude of exactly 1.0 reduces this to exactly baseFactor.
+        //
+        // No vertical delta is no zoom: a tilt wheel or a sideways swipe on a touchpad is a wheel event with only Delta.X, and it
+        // took the "zoom out" branch at the floor magnitude - the schematic image shrank a little per event (code review, 2026-12-07).
         // ###########################################################################################
         public static double ComputeWheelZoomFactor(double deltaY, double baseFactor)
         {
+            if (deltaY == 0)
+            {
+                return 1.0;
+            }
+
             double magnitude = Math.Clamp(Math.Abs(deltaY), 0.1, 3.0);
             double factor = Math.Pow(baseFactor, magnitude);
             return deltaY > 0 ? factor : 1.0 / factor;

@@ -72,6 +72,11 @@ namespace Handlers.DataHandling
         // ###########################################################################################
         private const string TrailingPunctuation = ".,;:!?'\"";
 
+        // The brackets a link may close, and the opener of each - the same place in both.
+        private const string Closers = ")]}>";
+
+        private const string Openers = "([{<";
+
         // ###########################################################################################
         // Splits text into ordered spans covering it completely: plain runs and link runs.
         //
@@ -233,6 +238,11 @@ namespace Handlers.DataHandling
         // opener is what tells the two cases apart. "(https://example.com)" ends at the "m"; but
         // "https://en.wikipedia.org/wiki/Foo_(bar)" keeps its ")", because that bracket has its own
         // opener inside the URL.
+        //
+        // *** IN TIME PROPORTIONAL TO THE LINK (code review, 2026-12-07, Security: the server reads a credit's main
+        // contribution of an anonymous submission through this). *** Each closer let go of counted every bracket before it
+        // again, so "http://a" and a million ")" kept a request busy for hours. Now each kind's balance is counted ONCE over
+        // the candidate and followed as characters go from its end - the very same answer for every closer.
         // ###########################################################################################
         private static int FindLinkEnd(string text, int start)
         {
@@ -242,18 +252,20 @@ namespace Handlers.DataHandling
                 end++;
             }
 
+            // For each kind of bracket, its openers less its closers in text[start..end].
+            var balance = new int[Closers.Length];
+            for (int i = start; i < end; i++)
+            {
+                Count(balance, text[i], +1);
+            }
+
             while (end > start)
             {
                 char last = text[end - 1];
 
-                if (TrailingPunctuation.IndexOf(last) >= 0)
+                if (TrailingPunctuation.IndexOf(last) >= 0 || IsUnbalancedCloser(balance, last))
                 {
-                    end--;
-                    continue;
-                }
-
-                if (IsUnbalancedCloser(text, start, end, last))
-                {
+                    Count(balance, last, -1);
                     end--;
                     continue;
                 }
@@ -264,40 +276,32 @@ namespace Handlers.DataHandling
             return end;
         }
 
+        // Counts a character into the balance of its kind of bracket - `sign` -1 takes it out again.
+        private static void Count(int[] balance, char character, int sign)
+        {
+            int opener = Openers.IndexOf(character);
+            int closer = Closers.IndexOf(character);
+
+            if (opener >= 0)
+            {
+                balance[opener] += sign;
+            }
+            else if (closer >= 0)
+            {
+                balance[closer] -= sign;
+            }
+        }
+
         // ###########################################################################################
         // True when the closing bracket at the end of the candidate has no matching opener inside
-        // it, which means it belongs to the surrounding prose and not to the URL.
+        // it, which means it belongs to the surrounding prose and not to the URL: the candidate's
+        // openers less its closers, the bracket itself left out (+1), is none.
         // ###########################################################################################
-        private static bool IsUnbalancedCloser(string text, int start, int end, char closer)
+        private static bool IsUnbalancedCloser(int[] balance, char closer)
         {
-            char opener = closer switch
-            {
-                ')' => '(',
-                ']' => '[',
-                '}' => '{',
-                '>' => '<',
-                _ => '\0'
-            };
+            int kind = Closers.IndexOf(closer);
 
-            if (opener == '\0')
-            {
-                return false;
-            }
-
-            int depth = 0;
-            for (int i = start; i < end - 1; i++)
-            {
-                if (text[i] == opener)
-                {
-                    depth++;
-                }
-                else if (text[i] == closer)
-                {
-                    depth--;
-                }
-            }
-
-            return depth <= 0;
+            return kind >= 0 && balance[kind] + 1 <= 0;
         }
     }
 }

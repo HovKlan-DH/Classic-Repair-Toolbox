@@ -69,15 +69,13 @@ public class ViewportMathTests
             precision: 12);
     }
 
+    // A tilt wheel or a sideways swipe on a touchpad is a wheel event with no vertical delta. It took the "zoom out" branch at the
+    // floor magnitude, so a laptop user swiping sideways saw the schematic image shrink a little per event (code review, 2026-12-07;
+    // the test pinned that until then).
     [Fact]
-    public void A_zero_delta_is_treated_as_a_zoom_out_at_the_floor_magnitude()
+    public void A_sideways_scroll_with_no_vertical_delta_does_not_zoom()
     {
-        // Documents current behaviour: the sign test is "> 0", so exactly zero takes the
-        // reciprocal branch rather than being a no-op.
-        double factor = ViewportMath.ComputeWheelZoomFactor(0.0, Base);
-
-        Assert.True(factor < 1.0);
-        Assert.Equal(1.0 / ViewportMath.ComputeWheelZoomFactor(0.1, Base), factor, precision: 12);
+        Assert.Equal(1.0, ViewportMath.ComputeWheelZoomFactor(0.0, Base));
     }
 
     // ------------------------------------------------- ComputeAxisTranslationRange

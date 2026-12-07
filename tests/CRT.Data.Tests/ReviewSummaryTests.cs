@@ -248,6 +248,43 @@ public sealed class ReviewSummaryTests
         Assert.Equal(["U9"], components.Added);
     }
 
+    // A row a declared rename has spoken for is not another's (code review, 2026-12-07, Security): "U8 became U9" and
+    // "U8 became U10" were both honoured, so U10 - an ADDITION - was left out of what the maintainer is shown.
+    [Fact]
+    public void Two_renames_declared_from_one_row_take_it_once()
+    {
+        BoardData published = ReviewSummaryTests.Board(ReviewSummaryTests.Component("U8"));
+        BoardData submitted = ReviewSummaryTests.Board(
+            ReviewSummaryTests.Component("U9"),
+            ReviewSummaryTests.Component("U10", friendly: "Another chip", part: "999"));
+
+        ReviewChangeSummary summary = ReviewSummary.Compare(
+            published,
+            submitted,
+            [
+                new SubmissionRename { Section = BoardWorkbookSchema.SheetComponents, From = "U8", To = "U9" },
+                new SubmissionRename { Section = BoardWorkbookSchema.SheetComponents, From = "U8", To = "U10" }
+            ]);
+
+        ReviewSectionChange components = ReviewSummaryTests.Components(summary);
+
+        Assert.Single(components.Renamed);
+        Assert.Equal(["U10"], components.Added);
+    }
+
+    // A note nested a level deeper is a change here as in the contributor's count (code review, 2026-12-07; owner
+    // decision, 2026-11-08: an indent-only change "is a change like any other change so it should count"): the
+    // summary trimmed the note whole, so the board's history said nothing of it.
+    [Fact]
+    public void A_note_nested_a_level_deeper_is_a_change()
+    {
+        BoardData published = ReviewSummaryTests.Board(new ComponentEntry { BoardLabel = "U8", Category = "IC", Purpose = "- check" });
+        BoardData submitted = ReviewSummaryTests.Board(new ComponentEntry { BoardLabel = "U8", Category = "IC", Purpose = "  - check" });
+
+        Assert.Equal(["U8"], ReviewSummaryTests.Components(ReviewSummary.Compare(published, submitted)).Changed);
+        Assert.NotEmpty(BoardDataDiffer.Compare(published, submitted));
+    }
+
     [Fact]
     public void A_rename_declared_for_another_section_does_not_move_a_row_here()
     {

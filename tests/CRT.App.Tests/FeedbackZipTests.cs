@@ -143,4 +143,51 @@ public sealed class FeedbackZipTests
         Assert.Throws<ArgumentException>(() => FeedbackZipPicture.FromFile("a.png", " "));
         Assert.Throws<ArgumentException>(() => FeedbackZipPicture.FromBytes(" ", [1]));
     }
+
+    // ###########################################################################################
+    // *** THE ATTACHMENTS GO IN ONLY WHILE THE ZIP IS WITHIN WHAT THE SERVER TAKES (code review, 2026-12-07). *** A whole folder
+    // was packed into the temporary file before its size was looked at. Each file is added, then the zip's size asked: past
+    // the limit, nothing more is read. A file that has gone is left out, as before.
+    // ###########################################################################################
+    [Fact]
+    public void The_attachments_go_in_only_while_the_zip_is_within_the_limit()
+    {
+        using var workspace = new TempWorkspace();
+        var random = new Random(7);
+        string[] paths = new string[3];
+
+        for (int i = 0; i < paths.Length; i++)
+        {
+            byte[] bytes = new byte[4000];
+            random.NextBytes(bytes);
+            paths[i] = workspace.Path_($"file{i}.bin");
+            File.WriteAllBytes(paths[i], bytes);
+        }
+
+        (string, string)[] files = [(paths[0], "file0.bin"), (workspace.Path_("gone.bin"), "gone.bin"), (paths[1], "file1.bin"), (paths[2], "file2.bin")];
+
+        using var stream = new MemoryStream();
+        bool within;
+        long added = 0;
+
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+            within = FeedbackZip.AddFilesWithin(archive, stream, files, limit: 6000, bytes => added += bytes);
+
+        Assert.False(within);
+        Assert.Equal(8000, added);
+
+        stream.Position = 0;
+        using var read = new ZipArchive(stream, ZipArchiveMode.Read);
+        Assert.Equal(["file0.bin", "file1.bin"], read.Entries.Select(entry => entry.FullName));
+
+        // Well within: every file there is, the one gone left out.
+        using var all = new MemoryStream();
+
+        using (var archive = new ZipArchive(all, ZipArchiveMode.Create, leaveOpen: true))
+            Assert.True(FeedbackZip.AddFilesWithin(archive, all, files, limit: 1_000_000));
+
+        all.Position = 0;
+        using var readAll = new ZipArchive(all, ZipArchiveMode.Read);
+        Assert.Equal(["file0.bin", "file1.bin", "file2.bin"], readAll.Entries.Select(entry => entry.FullName));
+    }
 }

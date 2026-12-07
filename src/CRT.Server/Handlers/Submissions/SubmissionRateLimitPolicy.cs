@@ -1,3 +1,7 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using CRT.Server.Handlers.Accounts;
 
 namespace CRT.Server.Handlers.Submissions
@@ -86,7 +90,65 @@ namespace CRT.Server.Handlers.Submissions
 
             return RateLimitVerdict.Refused(retryAfter);
         }
+
+        // ###########################################################################################
+        // *** AN IPv6 SENDER IS COUNTED BY ITS /64 NETWORK (code review, 2026-12-07 - Security). *** A home or a phone gets a
+        // whole /64 - 2^64 addresses - so counted by address, anybody could take a new one for every twenty submissions and
+        // the daily allowance meant nothing; the oscilloscope models count the same way (OscilloscopeModelFlows.ConnectionOf).
+        // An IPv4 address, one inside IPv6 too, is counted as it is written, as before.
+        //
+        // What is STORED stays the address (created_ip, written as .NET writes it): the count matches the network in the
+        // query instead. NetworkOf is that network - its first 8 bytes - and the text every address of it begins with,
+        // which the query narrows by first, as its index can use that: the groups before the first zero group among the
+        // first four, each with its ":" - .NET writes a group without leading zeros, in lower case, and shortens only runs
+        // of zero groups, so a group before the first zero one is always written whole. Null for an IPv4 address, one inside
+        // IPv6, or text that is no address.
+        // ###########################################################################################
+        public static SenderNetwork? NetworkOf(string? address)
+        {
+            if (string.IsNullOrWhiteSpace(address) ||
+                !IPAddress.TryParse(address.Trim(), out IPAddress? parsed) ||
+                parsed.AddressFamily != AddressFamily.InterNetworkV6 ||
+                parsed.IsIPv4MappedToIPv6)
+            {
+                return null;
+            }
+
+            byte[] bytes = parsed.GetAddressBytes();
+            byte[] network = bytes[..8];
+
+            // All four zero: no global address, and .NET writes such an address as an IPv4 one in dots.
+            if (network.All(value => value == 0))
+                return null;
+
+            var text = new StringBuilder();
+
+            for (int group = 0; group < 4; group++)
+            {
+                int value = (bytes[group * 2] << 8) | bytes[(group * 2) + 1];
+
+                if (value == 0)
+                    break;
+
+                text.Append(value.ToString("x", CultureInfo.InvariantCulture)).Append(':');
+            }
+
+            return new SenderNetwork(network, text.ToString());
+        }
+
+        // Is the address a row was stored with the same sender as `address`? The rule the store's query keeps.
+        public static bool IsSameSender(string? stored, string address)
+        {
+            if (SubmissionRateLimitPolicy.NetworkOf(address) is not { } sender)
+                return string.Equals(stored, address, StringComparison.Ordinal);
+
+            return SubmissionRateLimitPolicy.NetworkOf(stored) is { } storedSender &&
+                storedSender.Prefix.AsSpan().SequenceEqual(sender.Prefix);
+        }
     }
+
+    // An IPv6 sender's /64: its first 8 bytes, and the text every address of it begins with as .NET writes it.
+    public sealed record SenderNetwork(byte[] Prefix, string TextPrefix);
 
     // One earlier submission from an address: when, and how many bytes it asked to upload.
     public readonly record struct RecentSubmission(DateTimeOffset CreatedUtc, long BytesRequested);

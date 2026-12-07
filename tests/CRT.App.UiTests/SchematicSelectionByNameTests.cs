@@ -116,6 +116,27 @@ public class SchematicSelectionByNameTests
     }
 
     // ###########################################################################################
+    // *** NOT WHILE "Mark components" HOLDS THE PICTURE (code review, 2026-12-07). *** A workbook card or a schematic image clicked
+    // on the "Workbooks" tab swapped the picture under the label editor, and its Done saved the rectangles of the picture SHOWN:
+    // the session's own went, and the other picture's highlights were emptied. The request is dropped while the tool is on.
+    // ###########################################################################################
+    [Fact]
+    public void A_selection_while_the_label_editor_is_on_is_dropped()
+    {
+        UiTest.Run(() =>
+        {
+            var tab = CreateTabWithThumbnails("Sheet 1", "Sheet 2");
+            tab.CurrentBoardDataOverrideForTests = new Handlers.DataHandling.BoardData();
+            tab.SelectedThumbnail = tab.currentThumbnails[0];
+            tab.BeginLabelEditorModeForTests();
+
+            tab.SelectSchematicByName("Sheet 2");
+
+            Assert.Same(tab.currentThumbnails[0], tab.SelectedThumbnail);
+        });
+    }
+
+    // ###########################################################################################
     // A thumbnail DRAG-REORDER suppresses OnSchematicsThumbnailSelectionChanged for its whole
     // duration (the flag is set on drag start, cleared only on release). Assigning SelectedItem in
     // that window would move the list's highlight while the schematic image, the overlays and

@@ -229,6 +229,35 @@ public sealed class WorkbooksPreviewReorderTests : IDisposable
         });
     }
 
+    // ###########################################################################################
+    // *** A DROP THAT COULD NOT BE SAVED SHOWS THE ORDER ON DISK (code review, 2026-12-07). *** The workbook the pane reads
+    // its order from was given the new order BEFORE the write, so a write that failed left the pane showing an order that
+    // was never saved - gone at the next refresh. An index.json that cannot be read makes the write fail.
+    // ###########################################################################################
+    [Fact]
+    public void A_drop_that_could_not_be_saved_leaves_the_pane_in_the_order_on_disk()
+    {
+        UiTest.Run(() =>
+        {
+            var (tab, workbookId) = this.BuildTabWithThreePreviews();
+
+            File.WriteAllText(
+                Path.Combine(WorklogManager.WorkbookRoot, WorklogManager.BuildWorkbookFolderName(workbookId), "index.json"),
+                "not a workbook");
+
+            var dragged = (Border)PreviewPanel(tab).Children[2];
+            tab.SetDraggingPreviewForTests(dragged, "Charlie");
+
+            tab.BeginPreviewDragForTests(dragged);
+            tab.MovePreviewPlaceholderToForTests(0);
+            tab.CommitPreviewDropForTests();
+
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(new[] { "Alpha", "Bravo", "Charlie" }, ShownSchematicNames(tab));
+        });
+    }
+
     // An abandoned drag (capture lost to another control, the window deactivating, a refresh
     // rebuilding the pane) must put the preview back where it was and leave the placeholder nowhere
     // in the panel - a stranded placeholder is a permanent empty slot.

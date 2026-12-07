@@ -214,7 +214,8 @@ namespace Handlers.DataHandling
 
         private static readonly ConcurrentDictionary<string, object> UpdateGates = new(StringComparer.OrdinalIgnoreCase);
 
-        internal static void Save(string markerPath, DraftMarker marker, Action<TimeSpan> pause)
+        // `flush`: FileReplacer.FlushToDisk, unless a test hands its own to see that it comes before the rename.
+        internal static void Save(string markerPath, DraftMarker marker, Action<TimeSpan> pause, Action<string>? flush = null)
         {
             if (string.IsNullOrWhiteSpace(markerPath))
             {
@@ -234,6 +235,10 @@ namespace Handlers.DataHandling
             File.WriteAllText(
                 temporary,
                 JsonSerializer.Serialize(marker, DraftMarkerStore.WriteOptions));
+
+            // On the disk before it replaces the marker (code review, 2026-12-07): renamed first, a power cut before the
+            // system's lazy writer came left a marker of zeros, and the folder no draft (FileReplacer.FlushToDisk).
+            (flush ?? (path => FileReplacer.FlushToDisk(path, pause)))(temporary);
 
             // A marker held for a moment is waited for (2026-11-02: a rename of a new board was refused about
             // once in 64 runs) - a virus scanner opens what was just written or moved.

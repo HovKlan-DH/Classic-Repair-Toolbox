@@ -1,3 +1,5 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using CRT;
 using Handlers.DataHandling;
@@ -246,6 +248,177 @@ public sealed class TabOscilloscopeDeepBaselinesTests : IDisposable
             rigol.Sent.Clear();
             await scope.EndDeepRunAsync();
             Assert.Empty(rigol.Sent);
+        });
+    }
+
+    // ###########################################################################################
+    // *** PUT BACK WHATEVER THE MODEL NOW SAYS (code review, 2026-12-07). *** The run's end asked whether a deep capture is still
+    // offered and put nothing back when not - a value of the model changed in "Edit my model" during the run, so that "Test deep
+    // capture" no longer counts, left the oscilloscope at the run's depth of 1.4M, its screen ghosting, and the run forgotten.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_run_ends_putting_the_oscilloscope_back_though_a_deep_capture_is_no_longer_offered()
+    {
+        var rigol = new SimulatedRigol();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (TabOscilloscope tab, IBaselineScope scope, _) = Connected(rigol);
+            VirtualScopeSettings known = (await scope.ReadLiveAsync(true, true, CancellationToken.None))!.Frame.Settings;
+            Assert.NotNull((await scope.CaptureDeepAsync(_ => { }, new DeepCaptureInRun(known, _ => true), CancellationToken.None)).Trace);
+            await scope.ReadLiveAsync(false, true, CancellationToken.None);
+            Assert.Equal("1400000", rigol.State[":ACQuire:MDEPth?"]);
+
+            // The pass no longer for the model as it is.
+            UserSettings.MoveDeepCaptureTestPassed("Rigol", "DS2000A", "Rigol", "DS2000A plus");
+            Assert.Null(scope.DeepCapture);
+
+            await scope.EndDeepRunAsync();
+
+            Assert.Equal("56000000", rigol.State[":ACQuire:MDEPth?"]);
+            Assert.True(rigol.Running);
+            Assert.False(tab.HoldsDeepRun);
+        });
+    }
+
+    // ###########################################################################################
+    // *** A SINGLE DEEP CAPTURE UNDER WAY AS CRT GOES IS CALLED OFF AND THE OSCILLOSCOPE PUT BACK FIRST (code review, 2026-12-07). ***
+    // A capture outside a round sets the memory depth and stops the oscilloscope, and puts it back only in its own finally - and
+    // HoldsDeepRun knew only a round: quitting or an update's restart in the middle of its eight seconds waited for nothing, and the
+    // DS2202A was left at 1.4M and stopped. Caught reading the memory, it is called off at its next exchange and waited for.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_single_deep_capture_under_way_as_CRT_goes_is_called_off_and_the_oscilloscope_put_back_first()
+    {
+        var rigol = new SimulatedRigol();
+        var held = new HeldAtTheMemory(rigol);
+
+        await UiTest.RunAsync(async () =>
+        {
+            (TabOscilloscope tab, IBaselineScope scope, _) = Connected(held);
+            Task<DeepCaptureResult> capturing = scope.CaptureDeepAsync(_ => { }, null, CancellationToken.None);
+
+            try
+            {
+                await held.Reached;
+                Assert.Equal("1400000", rigol.State[":ACQuire:MDEPth?"]);
+                Assert.False(rigol.Running);
+                Assert.True(tab.HoldsDeepRun);
+
+                Task puttingBack = tab.PutBackDeepRunAsync();
+                Assert.False(puttingBack.IsCompleted);
+
+                held.LetGo();
+                await puttingBack;
+
+                Assert.Equal("56000000", rigol.State[":ACQuire:MDEPth?"]);
+                Assert.True(rigol.Running);
+                Assert.False(tab.HoldsDeepRun);
+                Assert.Equal((null, null), ((await capturing).Trace, (await capturing).Problem));
+            }
+            finally
+            {
+                held.LetGo();
+                await capturing;
+            }
+
+            // CRT staying after all - an update's restart that failed - captures again.
+            Assert.NotNull((await scope.CaptureDeepAsync(_ => { }, null, CancellationToken.None)).Trace);
+        });
+    }
+
+    // ###########################################################################################
+    // *** AND SO IS "TEST DEEP CAPTURE" (code review, 2026-12-07). *** Its capture sets the depth and stops the oscilloscope as a single
+    // capture's does: caught reading the memory as CRT goes, it is called off and waited for, the oscilloscope as it was found.
+    // ###########################################################################################
+    [Fact]
+    public async Task Test_deep_capture_under_way_as_CRT_goes_is_called_off_and_the_oscilloscope_put_back_first()
+    {
+        var rigol = new SimulatedRigol();
+        var held = new HeldAtTheMemory(rigol);
+
+        await UiTest.RunAsync(async () =>
+        {
+            (TabOscilloscope tab, _, _) = Connected(held);
+            tab.TestDeepCaptureButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            try
+            {
+                await held.Reached;
+                Assert.False(rigol.Running);
+                Assert.True(tab.HoldsDeepRun);
+
+                Task puttingBack = tab.PutBackDeepRunAsync();
+                Assert.False(puttingBack.IsCompleted);
+
+                held.LetGo();
+                await puttingBack;
+
+                Assert.True(tab.DeepTestRunForTests.IsCompleted);
+                Assert.Equal("56000000", rigol.State[":ACQuire:MDEPth?"]);
+                Assert.True(rigol.Running);
+                Assert.False(tab.HoldsDeepRun);
+            }
+            finally
+            {
+                held.LetGo();
+                await tab.DeepTestRunForTests;
+            }
+        });
+    }
+
+    // The simulated DS2202A, its first read of the deep memory held until let go - a capture caught in the middle of it.
+    private sealed class HeldAtTheMemory(SimulatedRigol rigol) : IScopeClient
+    {
+        private readonly TaskCompletionSource thisReached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource thisLetGo = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Reached => this.thisReached.Task;
+
+        public void LetGo() => this.thisLetGo.TrySetResult();
+
+        public Task SendAsync(string commandText, CancellationToken cancellationToken) => rigol.SendAsync(commandText, cancellationToken);
+
+        public Task<string> QueryLineAsync(string commandText, CancellationToken cancellationToken) => rigol.QueryLineAsync(commandText, cancellationToken);
+
+        public async Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken)
+        {
+            if (rigol.State[":WAVeform:MODE?"].StartsWith("RAW", StringComparison.OrdinalIgnoreCase) && this.thisReached.TrySetResult())
+            {
+                await this.thisLetGo.Task;
+            }
+
+            return await rigol.QueryBinaryBlockAsync(commandText, cancellationToken);
+        }
+    }
+
+    // ###########################################################################################
+    // *** A TRIGGER PICKED WITH ITS LEVEL IS WHAT THE NEXT STEP OF THE LEVEL GOES FROM (code review, 2026-12-07). *** The keys step the
+    // edge's trigger level from the level last sent or read (TabOscilloscope.Keyboard.cs); a trigger picked in the virtual oscilloscope
+    // sends a level too - an edge's its own, a pulse's the pulse's - and changed nothing of what the steps went from: after a pulse's
+    // level was moved and "Rising" picked with it, the next Up stepped from the old level and the trigger jumped back.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_trigger_picked_with_its_level_is_what_the_next_step_of_the_level_goes_from()
+    {
+        var rigol = new SimulatedRigol();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (TabOscilloscope tab, IBaselineScope scope, _) = Connected(rigol);
+            tab.SetLastTriggerLevelVoltsForTests(0.5);
+
+            scope.SetTrigger(TriggerEdges.Rising, null, 1.5);
+            await tab.TriggerSettingForTests;
+
+            Assert.Equal("1.5", rigol.State[":TRIGger:EDGe:LEVel?"]);
+            Assert.Equal(1.5, tab.LastTriggerLevelVoltsForTests);
+
+            // A pulse's level is its own, and the edge's is read from the oscilloscope at the next step.
+            scope.SetTrigger(TriggerEdges.Rising, new PulseTrigger(true, true, 1e-6), 2);
+            await tab.TriggerSettingForTests;
+
+            Assert.Null(tab.LastTriggerLevelVoltsForTests);
         });
     }
 

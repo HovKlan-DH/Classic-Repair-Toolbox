@@ -237,7 +237,6 @@ namespace CRT.Server.Handlers.Submissions
             // below records it; the check inside the gate then finds it gone and asks for it.
             // ###########################################################################################
             var imported = new HashSet<string>(StringComparer.Ordinal);
-            bool uploadGrew = false;
 
             foreach ((string hash, (string source, long sizeBytes)) in importable)
             {
@@ -256,7 +255,6 @@ namespace CRT.Server.Handlers.Submissions
                     // Changed on disk since it was hashed, or unreadable. Ask for it instead.
                     missing.Add(hash);
                     bytesToUpload += sizeBytes;
-                    uploadGrew = true;
                 }
             }
 
@@ -288,22 +286,27 @@ namespace CRT.Server.Handlers.Submissions
                     imported.Remove(hash);
                     missing.Add(hash);
                     bytesToUpload += manifest.Files.First(file => file.Sha256 == hash).SizeBytes;
-                    uploadGrew = true;
                 }
 
-                // Rare - only a failed import or a collected blob moves bytes here - but those ARE
-                // sent by the contributor, so they are held to the same budget. A refusal takes back
-                // what this create imported: nothing else can reference it yet except a submission
-                // recorded meanwhile, which the live set shows.
-                if (uploadGrew && bytesToUpload > 0)
-                {
-                    RateLimitVerdict afterImports = SubmissionRateLimitPolicy.Check(recent, bytesToUpload, now);
+                // ###########################################################################################
+                // *** THE SENDER'S ALLOWANCE IS READ AGAIN HERE, WHERE THE ROW IS MADE (code review, 2026-12-07 - Security). ***
+                // It was read once, before the work above and outside this gate - so creates sent in parallel all read the
+                // same count and all passed, however many there were. Every create makes its row inside this one gate, so
+                // read here the count holds every row made before this one, and the count and the bytes are checked as one
+                // step with the row - the bytes as they stand now, grown when a failed import or a collected blob moved
+                // them here, which ARE sent by the contributor. A refusal takes back what this create imported: nothing
+                // else can reference it yet except a submission recorded meanwhile, which the live set shows. The early
+                // check stays, so a sender well over the limit still costs one query and no work.
+                // ###########################################################################################
+                IReadOnlyList<RecentSubmission> recentNow = await SubmissionFlows.RecentFromAsync(
+                    submitter, store, now, cancellationToken);
 
-                    if (!afterImports.IsAllowed)
-                    {
-                        await SubmissionFlows.TakeBackImportsAsync(imported, store, blobs, cancellationToken);
-                        return SubmissionCreationOutcome.RateLimited(afterImports.RetryAfter);
-                    }
+                RateLimitVerdict atCreate = SubmissionRateLimitPolicy.Check(recentNow, bytesToUpload, now);
+
+                if (!atCreate.IsAllowed)
+                {
+                    await SubmissionFlows.TakeBackImportsAsync(imported, store, blobs, cancellationToken);
+                    return SubmissionCreationOutcome.RateLimited(atCreate.RetryAfter);
                 }
 
                 submissionId = await store.CreateAsync(
@@ -413,25 +416,35 @@ namespace CRT.Server.Handlers.Submissions
             if (!files.Any(file => string.Equals(file.Sha256, hash, StringComparison.Ordinal)))
                 return BlobUploadOutcome.UnexpectedHash();
 
+            // ###########################################################################################
+            // *** THE BYTES ARE HELD TO THE SIZE THE SUBMISSION DECLARED (code review, 2026-12-07 - Security). *** Nothing
+            // compared them: a file declared as 1 byte could be sent as megabytes - the allowance counting the 1, and the 1
+            // published into the board file as its size. Now a part taking the file past its declared size is refused in
+            // words (LargerThanDeclared, the route's 400 with a message) and the file completes only at exactly that size
+            // (BlobStore.AppendChunkAsync, TryCompleteAsync). The same hash listed twice is the same bytes, so the same size.
+            // ###########################################################################################
+            long expectedSize = files
+                .First(file => string.Equals(file.Sha256, hash, StringComparison.Ordinal))
+                .SizeBytes;
+
             BlobChunkResult result = await blobs.AppendChunkAsync(
-                submissionId, hash, offset, content, cancellationToken);
+                submissionId, hash, offset, content, expectedSize, cancellationToken);
 
             if (result.IsNoRoom)
                 return BlobUploadOutcome.NoRoom(result.Error ?? "The server is short of storage space.");
+
+            if (result.IsLargerThanDeclared)
+                return BlobUploadOutcome.LargerThanDeclared();
 
             if (!result.IsAccepted)
                 return BlobUploadOutcome.ChunkRejected(result.ResumeFrom, result.Error ?? SubmissionFlows.PartRefusedMessage);
 
             // The client says it has sent everything by asking to complete. Verification of the
             // hash happens inside TryCompleteAsync and is what makes the store trustworthy.
-            long expectedSize = files
-                .First(file => string.Equals(file.Sha256, hash, StringComparison.Ordinal))
-                .SizeBytes;
-
             if (result.BytesOnDisk < expectedSize)
                 return BlobUploadOutcome.Partial(result.BytesOnDisk);
 
-            if (!await blobs.TryCompleteAsync(submissionId, hash, cancellationToken))
+            if (!await blobs.TryCompleteAsync(submissionId, hash, expectedSize, cancellationToken))
                 return BlobUploadOutcome.HashMismatch(SubmissionFlows.FileArrivedDifferentMessage);
 
             await store.MarkUploadedAsync(submissionId, hash, cancellationToken);
@@ -682,6 +695,9 @@ namespace CRT.Server.Handlers.Submissions
 
         public const string FileArrivedDifferentMessage =
             "A file arrived different from what the submission described - send it again.";
+
+        public const string FileArrivedLargerMessage =
+            "A file arrived larger than the submission described - send it again.";
 
         public const string UploadWindowClosedMessage = "The upload window for this submission has passed. Submit again.";
 
@@ -949,7 +965,8 @@ namespace CRT.Server.Handlers.Submissions
         }
 
         // ###########################################################################################
-        // What an address has submitted inside the rate-limit window, or nothing at all for a
+        // What an address has submitted inside the rate-limit window - an IPv6 one's whole /64 network
+        // (SubmissionRateLimitPolicy.NetworkOf, matched by the store) - or nothing at all for a
         // caller the policy does not limit - a trusted account, or a request with no address,
         // which in practice is a test (see AccountFlows.MaySendMailAsync for the same reasoning).
         // ###########################################################################################
@@ -1135,6 +1152,9 @@ namespace CRT.Server.Handlers.Submissions
 
         public static BlobUploadOutcome NoRoom(string error) =>
             new(BlobUploadStatus.NoRoom, 0, error);
+
+        public static BlobUploadOutcome LargerThanDeclared() =>
+            new(BlobUploadStatus.LargerThanDeclared, 0, SubmissionFlows.FileArrivedLargerMessage);
     }
 
     // What finalising did: the answer the contributor's CRT reads, and whether THIS call moved the
@@ -1154,6 +1174,7 @@ namespace CRT.Server.Handlers.Submissions
         UnexpectedHash,
         ChunkRejected,
         HashMismatch,
-        NoRoom
+        NoRoom,
+        LargerThanDeclared
     }
 }

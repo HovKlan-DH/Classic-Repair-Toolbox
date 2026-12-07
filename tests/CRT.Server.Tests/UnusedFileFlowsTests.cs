@@ -3,6 +3,7 @@ using CRT.Server.Handlers.Accounts;
 using CRT.Server.Handlers.Submissions;
 using CRT.Server.Tests.Fakes;
 using Handlers.DataHandling;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -120,6 +121,68 @@ namespace CRT.Server.Tests
             Assert.Equal(UnusedFileFlows.RemovedAction, audit.Action);
             Assert.Equal("beta", audit.Subject);
             Assert.Contains(UnusedFileFlowsTests.Orphan, audit.Detail, StringComparison.Ordinal);
+        }
+
+        // ###########################################################################################
+        // The files are gone once the remover has run, so nothing after it may say otherwise (code
+        // review, 2026-12-07): the audit was written on the request's token, and a request ended
+        // in that moment - the administrator's CRT closed - threw, the files gone with no audit row
+        // naming them and no answer saying so.
+        // ###########################################################################################
+        [Fact]
+        public async Task A_request_ended_once_the_files_are_gone_still_audits_them_and_says_what_went()
+        {
+            var accounts = new FakeAccountStore();
+            using var request = new CancellationTokenSource();
+
+            // The remover logs what it removed as the last thing it does; the request ends there.
+            var logger = new CancellingLogger(request, "unused file(s)");
+
+            UnusedFileRemoval removal = await UnusedFileFlows.RemoveAsync(
+                UnusedFileFlowsTests.Access(administrator: true), this.Beta(), [UnusedFileFlowsTests.Orphan],
+                new PublishLock(), accounts, logger, UnusedFileFlowsTests.Now, request.Token);
+
+            Assert.True(request.IsCancellationRequested);
+            Assert.Equal([UnusedFileFlowsTests.Orphan], removal.Removed);
+            AuditEntry audit = Assert.Single(accounts.Audit);
+            Assert.Contains(UnusedFileFlowsTests.Orphan, audit.Detail, StringComparison.Ordinal);
+        }
+
+        // A database that cannot take the audit row cannot bring the files back either: the answer
+        // still says what went, and the failure is logged as an error (code review, 2026-12-07).
+        [Fact]
+        public async Task An_audit_that_cannot_be_written_still_answers_what_was_removed_and_is_logged()
+        {
+            var accounts = new FakeAccountStore { FailAuditWrites = true };
+            using var never = new CancellationTokenSource();
+            var logger = new CancellingLogger(never, "a message no line holds");
+
+            UnusedFileRemoval removal = await UnusedFileFlows.RemoveAsync(
+                UnusedFileFlowsTests.Access(administrator: true), this.Beta(), [UnusedFileFlowsTests.Orphan],
+                new PublishLock(), accounts, logger, UnusedFileFlowsTests.Now);
+
+            Assert.Equal([UnusedFileFlowsTests.Orphan], removal.Removed);
+            Assert.False(File.Exists(DataTreeBuilder.Full(this.thisData, UnusedFileFlowsTests.Orphan)));
+            Assert.Contains(LogLevel.Error, logger.Levels);
+        }
+
+        // A logger that ends a request when a line containing its words is logged, and keeps the
+        // level of every line.
+        private sealed class CancellingLogger(CancellationTokenSource request, string words) : ILogger
+        {
+            public List<LogLevel> Levels { get; } = [];
+
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                this.Levels.Add(logLevel);
+
+                if (formatter(state, exception).Contains(words, StringComparison.Ordinal))
+                    request.Cancel();
+            }
         }
 
         [Fact]

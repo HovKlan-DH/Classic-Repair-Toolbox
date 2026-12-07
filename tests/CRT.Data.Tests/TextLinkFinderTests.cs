@@ -211,5 +211,26 @@ namespace Classic_Repair_Toolbox.Tests
             Assert.Equal(link.Start + link.Length, link.End);
             Assert.Equal(text.Length, link.End);
         }
+
+        // ###########################################################################################
+        // *** A LINK'S END IS FOUND AS FAST AS THE LINK IS LONG (code review, 2026-12-07, Security: the server reads a
+        // credit's main contribution of an anonymous submission through this). *** Each closing bracket let go of at the
+        // end counted every bracket before it again, so 300,000 of them took minutes. The brackets are still told apart
+        // as before: unbalanced ones go, while those the address opened itself stay.
+        // ###########################################################################################
+        [Fact]
+        public void A_link_followed_by_a_long_run_of_closing_brackets_is_found_in_no_time()
+        {
+            string unbalanced = "http://a" + new string(')', 300_000);
+            string balanced = "http://a" + new string('(', 300_000) + new string(')', 300_001);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+
+            TextLinkSpan link = Assert.Single(TextLinkFinder.FindSpans(unbalanced), span => span.IsLink);
+            TextLinkSpan nested = Assert.Single(TextLinkFinder.FindSpans(balanced), span => span.IsLink);
+
+            Assert.True(clock.Elapsed < System.TimeSpan.FromSeconds(5), $"took {clock.Elapsed.TotalSeconds:0.0} s");
+            Assert.Equal("http://a", unbalanced.Substring(link.Start, link.Length));
+            Assert.Equal(balanced.Length - 1, nested.Length);
+        }
     }
 }

@@ -91,6 +91,74 @@ public sealed class DeferredTextFileTests
         Assert.Equal(2, tries);
     }
 
+    // ###########################################################################################
+    // *** A WRITE THAT FAILED WAITS TO BE TRIED AGAIN (code review, 2026-12-07). *** The text was taken off the queue
+    // before it was written, so a file held for a moment lost the last change until the next one - which might never
+    // come. It is put back, unless something newer came meanwhile, and tried again a moment later by itself - a few
+    // times at most, as each failure is said on the screen.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_text_that_could_not_be_written_is_tried_again_by_itself()
+    {
+        int tries = 0;
+        string? written = null;
+        var writer = new DeferredTextFile(TimeSpan.FromMilliseconds(20), (_, text) =>
+        {
+            if (Interlocked.Increment(ref tries) == 1)
+            {
+                return false;
+            }
+
+            Volatile.Write(ref written, text);
+            return true;
+        });
+
+        writer.Queue("settings.json", "text");
+        Assert.False(writer.Flush());
+        Assert.True(writer.IsPending);
+
+        DateTime giveUp = DateTime.UtcNow.AddSeconds(10);
+
+        while (Volatile.Read(ref written) is null && DateTime.UtcNow < giveUp)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.Equal("text", Volatile.Read(ref written));
+        Assert.False(writer.IsPending);
+    }
+
+    // A newer text queued while the failed one was being written is the one tried again, never the older - and a
+    // write that keeps failing is given up after three tries, until the next change.
+    [Fact]
+    public void A_failed_write_never_goes_back_and_gives_up_after_three_tries()
+    {
+        var tried = new List<string>();
+        DeferredTextFile? writer = null;
+        writer = new DeferredTextFile(TimeSpan.FromHours(1), (_, text) =>
+        {
+            tried.Add(text);
+
+            if (text == "old")
+            {
+                writer!.Queue("settings.json", "new");
+            }
+
+            return false;
+        });
+
+        writer.Queue("settings.json", "old");
+        Assert.False(writer.Flush());
+
+        for (int i = 0; i < 10; i++)
+        {
+            writer.Flush();
+        }
+
+        Assert.Equal(["old", "new", "new", "new"], tried);
+        Assert.False(writer.IsPending);
+    }
+
     [Fact]
     public void Nothing_waiting_writes_nothing()
     {

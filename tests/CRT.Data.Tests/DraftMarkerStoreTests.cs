@@ -64,6 +64,30 @@ public sealed class DraftMarkerStoreTests : IDisposable
         Assert.Equal("Commodore/C64/250425/board.json", DraftMarkerStore.Load(path)!.BoardKey);
     }
 
+    // ###########################################################################################
+    // *** THE NEW MARKER IS ON THE DISK BEFORE IT REPLACES THE OLD ONE (code review, 2026-12-07). *** Renamed first and
+    // written to the disk whenever the system got to it, a power cut between left a marker of zeros - and a folder with no
+    // marker that can be read is no draft, its work no longer the contributor's. The flush is asked of the temporary
+    // holding the new marker while the marker is still the old one.
+    // ###########################################################################################
+    [Fact]
+    public void The_new_marker_is_flushed_to_disk_before_it_replaces_the_old()
+    {
+        string path = this.thisWorkspace.Path_("Drafts", "Commodore", "C64", "250407", DraftFolderLayout.DraftMarkerFileName);
+        DraftMarkerStore.Save(path, new DraftMarker { BoardKey = "Commodore/C64/250407/board.json" });
+        var flushed = new List<string>();
+
+        DraftMarkerStore.Save(path, new DraftMarker { BoardKey = "Commodore/C64/250425/board.json" }, _ => { }, temporary =>
+        {
+            flushed.Add(temporary);
+            Assert.Contains("250425", File.ReadAllText(temporary), StringComparison.Ordinal);
+            Assert.Equal("Commodore/C64/250407/board.json", DraftMarkerStore.Load(path)!.BoardKey);
+        });
+
+        Assert.Single(flushed);
+        Assert.Equal("Commodore/C64/250425/board.json", DraftMarkerStore.Load(path)!.BoardKey);
+    }
+
     [Fact]
     public void A_marker_is_written_with_the_names_every_CRT_reads()
     {

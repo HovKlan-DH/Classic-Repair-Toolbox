@@ -117,11 +117,17 @@ namespace CRT.Server.Tests.Fakes
             // MySqlConnector honours the token - a write asked for with a cancelled one never happens.
             cancellationToken.ThrowIfCancellationRequested();
 
+            // Run first, with the state asked for - a test throws here as the database failing would (code review,
+            // 2026-12-07: a publish's own move to merged, after the tree is written).
+            this.BeforeSetState?.Invoke(state);
+
             if (this.Submissions.TryGetValue(submissionId, out SubmissionRecord? record))
                 this.Submissions[submissionId] = record with { State = state, DecidedUtc = whenUtc };
 
             return Task.CompletedTask;
         }
+
+        public Action<string>? BeforeSetState { get; set; }
 
         // Runs at the start of TrySetStateAsync and TrySetDecisionAsync, so a test can land another
         // writer's change in the gap between a flow's own read and its conditional write - the race
@@ -467,23 +473,31 @@ namespace CRT.Server.Tests.Fakes
         // so a test that only checked the state would pass while it was being dropped.
         public Dictionary<long, RecordedDecision> Decisions { get; } = new();
 
-        // The same WHERE as the real query: this address, strictly after `since`.
-        public Task<IReadOnlyList<RecentSubmission>> GetRecentSubmissionsFromAddressAsync(
+        // The same WHERE as the real query: this sender - an IPv6 address by its /64 network (code review, 2026-12-07) -
+        // strictly after `since`.
+        public async Task<IReadOnlyList<RecentSubmission>> GetRecentSubmissionsFromAddressAsync(
             string ipAddress,
             DateTimeOffset since,
             CancellationToken cancellationToken = default)
         {
             IReadOnlyList<RecentSubmission> recent = this.Created.Values
-                .Where(created => string.Equals(created.CreatedIp, ipAddress, StringComparison.Ordinal))
+                .Where(created => SubmissionRateLimitPolicy.IsSameSender(created.CreatedIp, ipAddress))
                 .Where(created => created.CreatedUtc > since)
                 .Select(created => new RecentSubmission(created.CreatedUtc, created.BytesToUpload))
                 .ToList();
 
-            return Task.FromResult(recent);
+            // Run after the read - a test lands other creates here, as parallel requests from the same sender would
+            // between a create's first look and its row.
+            if (this.AfterRecentRead is { } after)
+                await after();
+
+            return recent;
         }
 
+        public Func<Task>? AfterRecentRead { get; set; }
+
         // Null for a board with no row, like the real SELECT finding nothing.
-        public Task<IReadOnlyList<BoardRecord>> ListBoardsAsync(CancellationToken cancellationToken = default)
+        public async Task<IReadOnlyList<BoardRecord>> ListBoardsAsync(CancellationToken cancellationToken = default)
         {
             this.ListBoardsCalls++;
 
@@ -492,8 +506,15 @@ namespace CRT.Server.Tests.Fakes
                 .OrderBy(board => board.BoardId, StringComparer.Ordinal)
                 .ToList();
 
-            return Task.FromResult(boards);
+            // Run after the read - a test lands a promotion here, between a list's read and what it does with the rows
+            // (code review, 2026-12-07).
+            if (this.AfterListBoards is { } after)
+                await after();
+
+            return boards;
         }
+
+        public Func<Task>? AfterListBoards { get; set; }
 
         // The row as the real SELECT assembles it: the BETA half from PublishedBoards, the
         // Production half from ProductionBoards.
@@ -623,6 +644,9 @@ namespace CRT.Server.Tests.Fakes
             DateTimeOffset publishedUtc,
             CancellationToken cancellationToken = default)
         {
+            // Run first - a test throws here as the database failing after the stable copy would (code review, 2026-12-07).
+            this.BeforeBoardInProduction?.Invoke();
+
             if (!this.Boards.ContainsKey(boardId))
             {
                 throw new InvalidOperationException(
@@ -633,6 +657,11 @@ namespace CRT.Server.Tests.Fakes
 
             return Task.CompletedTask;
         }
+
+        public Action? BeforeBoardInProduction { get; set; }
+
+        // Set to make every production approval write throw, as a database that has gone away would.
+        public bool FailAddProductionApproval { get; set; }
 
         // ---- Approvals (migration 0008). First approval in a role wins, as INSERT IGNORE does.
 
@@ -950,6 +979,9 @@ namespace CRT.Server.Tests.Fakes
             DateTimeOffset approvedUtc,
             CancellationToken cancellationToken = default)
         {
+            if (this.FailAddProductionApproval)
+                throw new InvalidOperationException("The database is not reachable.");
+
             if (!this.ProductionApprovals.TryGetValue((boardId, betaContentHash), out List<GivenApproval>? list))
                 this.ProductionApprovals[(boardId, betaContentHash)] = list = [];
 

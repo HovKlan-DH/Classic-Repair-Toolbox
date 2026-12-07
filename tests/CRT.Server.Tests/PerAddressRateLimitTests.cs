@@ -19,6 +19,27 @@ namespace CRT.Server.Tests
             Assert.Equal("192.0.2.7", PerAddressRateLimit.PartitionOf(context));
         }
 
+        // ###########################################################################################
+        // *** AN IPv6 CALLER IS ITS /64 NETWORK (code review, 2026-12-07 - Security). *** Feedback, the check-in, board views and
+        // CRT 2.x's upload were counted per address, and a home or a phone holds a whole /64 - so a sender took a new address for
+        // every ten feedback mails, without end. Counted as the oscilloscope models are (OscilloscopeModelFlows.ConnectionOf).
+        // ###########################################################################################
+        [Fact]
+        public void Requests_from_one_IPv6_network_are_counted_together()
+        {
+            static string Of(string address)
+            {
+                var context = new DefaultHttpContext();
+                context.Connection.RemoteIpAddress = IPAddress.Parse(address);
+
+                return PerAddressRateLimit.PartitionOf(context);
+            }
+
+            Assert.Equal(Of("2001:db8:5:7::1"), Of("2001:db8:5:7:abcd:ef01:2345:6789"));
+            Assert.NotEqual(Of("2001:db8:5:7::1"), Of("2001:db8:5:8::1"));
+            Assert.Equal("192.0.2.7", Of("::ffff:192.0.2.7"));
+        }
+
         // A request with no address shares one bucket rather than going unlimited.
         [Fact]
         public void A_request_with_no_address_shares_one_bucket()

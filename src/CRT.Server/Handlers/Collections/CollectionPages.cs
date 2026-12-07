@@ -237,6 +237,32 @@ namespace CRT.Server.Handlers.Collections
         public static string DownloadUrl(string siteBaseUrl, string id) => $"{CollectionRules.PageUrl(siteBaseUrl, id)}/download";
 
         // ###########################################################################################
+        // "DOWNLOAD ALL" NOT MADE NOW (code review, 2026-12-07 - Security): so many ZIPs are made at once, one per internet
+        // connection, and only while the disk keeps its reserve (ReservedDiskGate) - said in words, with the way back, as a 503.
+        // The captures stay one click each on the page.
+        // ###########################################################################################
+        public const string DownloadNotNowTitle = "The download cannot be made just now";
+
+        public const string DownloadBusyText =
+            "Many collections are being downloaded at this moment. Try again in a minute - or download the captures one by one from the page.";
+
+        public const string DownloadConnectionBusyText =
+            "Your internet connection is downloading a collection already. Wait for it to finish, then try again.";
+
+        public const string DownloadNoRoomText =
+            "The server has no room to put the download together just now. Try again later - or download the captures one by one from the page.";
+
+        public static string DownloadNotNow(string siteBaseUrl, CollectionRecord collection, GateRefusal why) =>
+            CollectionPages.Layout(
+                CollectionPages.DownloadNotNowTitle,
+                $"<p class=\"lead\">{Encode(why switch
+                {
+                    GateRefusal.ConnectionBusy => CollectionPages.DownloadConnectionBusyText,
+                    GateRefusal.NoRoom => CollectionPages.DownloadNoRoomText,
+                    _ => CollectionPages.DownloadBusyText,
+                })}</p>" + CollectionPages.BackToPage(siteBaseUrl, collection));
+
+        // ###########################################################################################
         // THE GRID OF CAPTURES - THE PAGE'S ONLY PICTURES (owner requests, 2026-11-28: "it should not show any large images - only
         // the thumbnails"; 2026-11-29: "only show the thumbnails ... each thumbnail and image should show its headline and
         // description/note", then "U21 | VIC-II | 8566 / Pin 2 | A14 .. and then the text at the right-side (so it has two panels,
@@ -888,6 +914,19 @@ namespace CRT.Server.Handlers.Collections
         public const string OfflineSharingStoppedForGood =
             "Not shared: its sharing was stopped before collections were shared without an account (or its account was locked), " +
             "so only you see this page - and no CRT can share it again. It goes at its deletion date, or when you delete it.";
+
+        // ###########################################################################################
+        // "DO NOT ALLOW IT TO BE SHARED AGAIN" ON A COLLECTION DELETED ALREADY (CollectionFlows.DeleteFromWebAsync; code review,
+        // 2026-12-07): its captures went with it, so nothing could be blocked - said in words, with the way back to the list,
+        // never the list as if it had been done.
+        // ###########################################################################################
+        public const string NothingBlockedTitle = "Nothing could be blocked";
+
+        public static string NothingBlocked(string siteBaseUrl) =>
+            CollectionPages.Layout(
+                CollectionPages.NothingBlockedTitle,
+                $"<p class=\"lead\">{Encode(CollectionFlows.DeletedAlreadyNothingBlocked)}</p>" +
+                $"<p><a href=\"{Encode(CollectionPages.ListPath(siteBaseUrl))}\">All collections</a></p>");
 
         public static string NotFound() =>
             CollectionPages.Layout(

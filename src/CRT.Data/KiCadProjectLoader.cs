@@ -248,7 +248,18 @@ namespace Handlers.DataHandling
                     continue;
                 }
 
-                var adjacency = KiCadProjectLoader.BuildEndpointAdjacency(sourcePaths);
+                // ###########################################################################################
+                // *** EACH RUN OF WIRES WORKED OUT ONCE, AND EACH NET TAKES A RUN ONCE (code review, 2026-12-07,
+                // Security). *** Every label flooded the run it touches and copied each wire of it again, and every two
+                // wires ending at one point were linked to each other: a sheet's hundred GND symbols on a run of a
+                // thousand wires held a hundred thousand copies, a star of wires at one point a link per pair - and a
+                // KiCad file is anybody's once it is published. The runs are the groups of wires joined end to end
+                // (EndpointRuns); a net holds the wires of every run a label of it touches, each wire once, one
+                // KiCadResolvedPath per wire for every net that has it (aliases share them already).
+                // ###########################################################################################
+                List<List<int>> runs = KiCadProjectLoader.EndpointRuns(sourcePaths, out int[] runOf);
+                var resolved = new KiCadResolvedPath?[sourcePaths.Count];
+                var runsTakenByNet = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
                 var indexByNet = new Dictionary<string, List<KiCadResolvedPath>>(StringComparer.OrdinalIgnoreCase);
 
                 foreach (var label in KiCadProjectLoader.EnumerateNetLabels(schematic))
@@ -282,36 +293,30 @@ namespace Handlers.DataHandling
                     {
                         targetList = new List<KiCadResolvedPath>();
                         indexByNet[normalizedText] = targetList;
+                        runsTakenByNet[normalizedText] = [];
                     }
 
-                    var visited = new HashSet<int>();
-                    var queue = new Queue<int>(seedPathIndexes);
+                    HashSet<int> runsTaken = runsTakenByNet[normalizedText];
 
-                    while (queue.Count > 0)
+                    foreach (int seed in seedPathIndexes)
                     {
-                        int current = queue.Dequeue();
-                        if (!visited.Add(current))
+                        if (!runsTaken.Add(runOf[seed]))
                         {
                             continue;
                         }
 
-                        targetList.Add(new KiCadResolvedPath
+                        foreach (int member in runs[runOf[seed]])
                         {
-                            Points = sourcePaths[current].Points
-                                .Select(point => new KiCadPoint2D
-                                {
-                                    X = point.X,
-                                    Y = point.Y
-                                })
-                                .ToList()
-                        });
-
-                        foreach (int adjacent in adjacency[current])
-                        {
-                            if (!visited.Contains(adjacent))
+                            targetList.Add(resolved[member] ??= new KiCadResolvedPath
                             {
-                                queue.Enqueue(adjacent);
-                            }
+                                Points = sourcePaths[member].Points
+                                    .Select(point => new KiCadPoint2D
+                                    {
+                                        X = point.X,
+                                        Y = point.Y
+                                    })
+                                    .ToList()
+                            });
                         }
                     }
                 }
@@ -390,17 +395,29 @@ namespace Handlers.DataHandling
         }
 
         // ###########################################################################################
-        // Connects path indexes that share exact or near-exact endpoints. This is the fast backbone
-        // used by the schematic net flood-fill.
+        // The runs of paths joined end to end - paths sharing exact or near-exact endpoints, and what those join in turn
+        // - as lists of path indexes in ascending order, and each path's run (`runOf`). One pass of union-find: the
+        // paths of an endpoint's bucket are joined to its first, never every pair (code review, 2026-12-07).
         // ###########################################################################################
-        private static List<HashSet<int>> BuildEndpointAdjacency(IReadOnlyList<IndexedPath> paths)
+        private static List<List<int>> EndpointRuns(IReadOnlyList<IndexedPath> paths, out int[] runOf)
         {
             const double endpointTolerance = 0.02;
 
-            var adjacency = new List<HashSet<int>>(paths.Count);
+            var parent = new int[paths.Count];
             for (int i = 0; i < paths.Count; i++)
             {
-                adjacency.Add(new HashSet<int>());
+                parent[i] = i;
+            }
+
+            int Root(int path)
+            {
+                while (parent[path] != path)
+                {
+                    parent[path] = parent[parent[path]];
+                    path = parent[path];
+                }
+
+                return path;
             }
 
             var endpointBuckets = new Dictionary<string, List<int>>(StringComparer.Ordinal);
@@ -423,22 +440,38 @@ namespace Handlers.DataHandling
 
             foreach (var bucket in endpointBuckets.Values)
             {
-                if (bucket.Count < 2)
+                for (int i = 1; i < bucket.Count; i++)
                 {
-                    continue;
-                }
+                    int first = Root(bucket[0]);
+                    int other = Root(bucket[i]);
 
-                for (int i = 0; i < bucket.Count; i++)
-                {
-                    for (int j = i + 1; j < bucket.Count; j++)
+                    if (first != other)
                     {
-                        adjacency[bucket[i]].Add(bucket[j]);
-                        adjacency[bucket[j]].Add(bucket[i]);
+                        parent[Math.Max(first, other)] = Math.Min(first, other);
                     }
                 }
             }
 
-            return adjacency;
+            runOf = new int[paths.Count];
+            var runs = new List<List<int>>();
+            var runByRoot = new Dictionary<int, int>();
+
+            for (int i = 0; i < paths.Count; i++)
+            {
+                int root = Root(i);
+
+                if (!runByRoot.TryGetValue(root, out int run))
+                {
+                    run = runs.Count;
+                    runByRoot[root] = run;
+                    runs.Add([]);
+                }
+
+                runs[run].Add(i);
+                runOf[i] = run;
+            }
+
+            return runs;
         }
 
         // ###########################################################################################

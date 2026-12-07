@@ -483,6 +483,118 @@ namespace CRT.Server.Tests
             Assert.Equal(spent + 1, mailer.Sent.Count);
         }
 
+        // ###########################################################################################
+        // *** AN IPv6 CALLER IS ITS /64 NETWORK TO THE MAIL BUDGET (code review, 2026-12-07 - Security). *** A home or a phone
+        // holds a whole /64, so counted per address a sender took a new one for every ten mails - "forgot my password" for
+        // anybody's address, without end, under this service's name.
+        // ###########################################################################################
+        [Fact]
+        public async Task The_mail_budget_counts_every_address_of_one_IPv6_network_as_one_caller()
+        {
+            (FakeAccountStore store, FakeEmailSender mailer) = await AccountFlowTests.VictimsAsync(AuthRateLimitPolicy.MaxMailRequestsPerAddress + 2);
+
+            for (int attempt = 0; attempt <= AuthRateLimitPolicy.MaxMailRequestsPerAddress; attempt++)
+                await AccountFlowTests.ResetAsync(store, mailer, $"victim{attempt}@example.com", $"2001:db8:7:9::{attempt + 1:x}");
+
+            Assert.Equal(AuthRateLimitPolicy.MaxMailRequestsPerAddress, mailer.Sent.Count);
+
+            // Another network is another caller.
+            await AccountFlowTests.ResetAsync(store, mailer, $"victim{AuthRateLimitPolicy.MaxMailRequestsPerAddress + 1}@example.com", "2001:db8:7:a::1");
+
+            Assert.Equal(AuthRateLimitPolicy.MaxMailRequestsPerAddress + 1, mailer.Sent.Count);
+        }
+
+        // ###########################################################################################
+        // *** ONE ACCOUNT IS MAILED A RESET AT MOST ONCE IN TEN MINUTES, WHOEVER ASKS (code review, 2026-12-07 - Security). ***
+        // The budget is the CALLER's, and a caller with many networks spent a fresh one on the same person - the
+        // administrator's inbox, say - without end. Asked again sooner, nothing is sent and the answer is the same as ever
+        // (it says nothing: "NO REQUEST SAYS WHETHER AN ADDRESS HAS AN ACCOUNT"); the code mailed first still works, so
+        // nobody is kept from resetting a password by somebody else asking for them.
+        // ###########################################################################################
+        [Fact]
+        public async Task One_account_is_mailed_a_reset_at_most_once_in_ten_minutes_whoever_asks()
+        {
+            (FakeAccountStore store, FakeEmailSender mailer) = await AccountFlowTests.VictimsAsync(1);
+
+            await AccountFlowTests.ResetAsync(store, mailer, "victim0@example.com", "192.0.2.1");
+            await AccountFlowTests.ResetAsync(store, mailer, "victim0@example.com", "198.51.100.2", AccountFlowTests.Now + TimeSpan.FromMinutes(3));
+            await AccountFlowTests.ResetAsync(store, mailer, "victim0@example.com", "203.0.113.3", AccountFlowTests.Now + TimeSpan.FromMinutes(9));
+
+            Assert.Single(mailer.Sent);
+
+            await AccountFlowTests.ResetAsync(store, mailer, "victim0@example.com", "203.0.113.3", AccountFlowTests.Now + TimeSpan.FromMinutes(11));
+
+            Assert.Equal(2, mailer.Sent.Count);
+        }
+
+        // ###########################################################################################
+        // *** AND SO IT DOES FOR A BURST (code review, 2026-12-07 - Security). *** The account's last reset was read, the
+        // mail sent and only then the audit row written that says so - so requests sent at once from many networks all
+        // found none, and each was mailed while the first was still being sent. The mailer here holds every send until
+        // the burst is in.
+        // ###########################################################################################
+        [Fact]
+        public async Task A_burst_of_resets_for_one_account_from_many_networks_mails_it_once()
+        {
+            (FakeAccountStore store, _) = await AccountFlowTests.VictimsAsync(1);
+            var mailer = new HeldMailer();
+
+            Task[] burst = Enumerable.Range(1, 8)
+                .Select(network => AccountFlows.RequestPasswordResetAsync(
+                    "victim0@example.com", store, mailer, AccountFlowTests.Options(), AccountFlowTests.Now, $"192.0.2.{network}"))
+                .ToArray();
+
+            // Every request has come as far as it goes while the first send is held.
+            Assert.Equal(1, mailer.Count);
+
+            mailer.Release();
+            await Task.WhenAll(burst);
+
+            Assert.Equal(1, mailer.Count);
+        }
+
+        // ###########################################################################################
+        // *** THE MAIL BUDGET HOLDS FOR A BURST (code review, 2026-12-07 - Security). *** It was a count followed by a
+        // record with a database round trip between them, so requests sent at once from one connection all counted fewer
+        // than ten and were all let through - a reset mail each, to whatever addresses they named. The store here holds
+        // every count until the burst is in.
+        // ###########################################################################################
+        [Fact]
+        public async Task A_burst_from_one_connection_spends_no_more_than_the_mail_budget()
+        {
+            var store = new FakeAccountStore();
+            var counted = new TaskCompletionSource();
+            store.HoldMailRequestReads = counted.Task;
+
+            Task<RateLimitVerdict>[] burst = Enumerable.Range(0, AuthRateLimitPolicy.MaxMailRequestsPerAddress * 2)
+                .Select(_ => AccountFlows.CheckMailBudgetAsync("192.0.2.9", store, AccountFlowTests.Now, CancellationToken.None))
+                .ToArray();
+
+            counted.SetResult();
+            RateLimitVerdict[] verdicts = await Task.WhenAll(burst);
+
+            Assert.Equal(AuthRateLimitPolicy.MaxMailRequestsPerAddress, verdicts.Count(verdict => verdict.IsAllowed));
+            Assert.Equal(AuthRateLimitPolicy.MaxMailRequestsPerAddress, store.MailRequests.Count);
+        }
+
+        // A mailer that holds every send until released, counting what reached it.
+        private sealed class HeldMailer : IEmailSender
+        {
+            private readonly TaskCompletionSource thisReleased = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private int thisCount;
+
+            public int Count => Volatile.Read(ref this.thisCount);
+
+            public void Release() => this.thisReleased.SetResult();
+
+            public async Task<bool> SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
+            {
+                Interlocked.Increment(ref this.thisCount);
+                await this.thisReleased.Task;
+                return true;
+            }
+        }
+
         [Fact]
         public async Task A_wrong_password_counts_as_ONE_failure_against_the_rate_limiter()
         {
@@ -573,6 +685,34 @@ namespace CRT.Server.Tests
 
             Assert.True(stranger.IsRateLimited);
             Assert.True(owner.IsSuccess);
+        }
+
+        // A home or a phone gets a whole IPv6 /64, so failures counted by the exact address could be
+        // spread over a new address for every guess and never trip the limiter (code review,
+        // 2026-12-07 - Security). Counted by the connection, as the mail budget already was, they
+        // add up - and the owner signing in from another network is still let in.
+        [Fact]
+        public async Task Failures_from_addresses_of_one_ipv6_network_count_together()
+        {
+            (FakeAccountStore store, _, _) = await AccountFlowTests.AccountAsync(confirmed: true);
+
+            for (int attempt = 0; attempt < AuthRateLimitPolicy.MaxFailuresPerAccountAndAddress; attempt++)
+            {
+                await AccountFlows.LoginAsync(
+                    new LoginRequest("dennis@example.com", "wrong", null, $"2001:db8:1:2::{attempt + 1:x}"),
+                    store, AccountFlowTests.Hasher(), AccountFlowTests.Options(), AccountFlowTests.Now);
+            }
+
+            LoginOutcome sameNetwork = await AccountFlows.LoginAsync(
+                new LoginRequest("dennis@example.com", AccountFlowTests.GoodPassword, null, "2001:db8:1:2:ffff::1"),
+                store, AccountFlowTests.Hasher(), AccountFlowTests.Options(), AccountFlowTests.Now);
+
+            LoginOutcome otherNetwork = await AccountFlows.LoginAsync(
+                new LoginRequest("dennis@example.com", AccountFlowTests.GoodPassword, null, "2001:db8:9:9::1"),
+                store, AccountFlowTests.Hasher(), AccountFlowTests.Options(), AccountFlowTests.Now);
+
+            Assert.True(sameNetwork.IsRateLimited);
+            Assert.True(otherNetwork.IsSuccess);
         }
 
         [Fact]

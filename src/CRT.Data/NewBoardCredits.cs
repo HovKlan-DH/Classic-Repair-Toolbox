@@ -129,8 +129,14 @@ namespace Handlers.DataHandling
             return NewBoardCredits.Offer(board, offered).Board.Credits.Count(row => !present.Contains(NewBoardCredits.KeyOf(row)));
         }
 
+        // Every field a contributor writes in a starting row: a name, a contact, the main contribution (formatting marks
+        // alone are no words) or a date typed - the main contribution came after this rule (2026-11-14), and a row with
+        // only that written was taken away with it (code review, 2026-12-07).
         private static bool NothingTyped(CreditEntry row) =>
-            string.IsNullOrWhiteSpace(row.NameOrHandle) && string.IsNullOrWhiteSpace(row.Contact);
+            string.IsNullOrWhiteSpace(row.NameOrHandle) &&
+            string.IsNullOrWhiteSpace(row.Contact) &&
+            string.IsNullOrWhiteSpace(RichNote.PlainOf(row.MainContribution)) &&
+            string.IsNullOrWhiteSpace(row.Date);
 
         // After the last row of its kind - else a schematic image first, as they come first, and the
         // others last.

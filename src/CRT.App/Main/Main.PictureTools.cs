@@ -92,7 +92,11 @@ namespace CRT
         // when the tool ends.
         private string? thisReloadWhenToolEnds;
 
-        internal bool IsReloadWaitingForToolForTests => this.thisReloadWhenToolEnds is not null;
+        // The Hardware and Board drop-downs were to be filled again while a tool was on (RefreshHardwareAndBoardSelectionsAfter
+        // MainExcelSync) - done when it ends.
+        private bool thisSelectionsRefreshWhenToolEnds;
+
+        internal bool IsReloadWaitingForToolForTests => this.thisReloadWhenToolEnds is not null || this.thisSelectionsRefreshWhenToolEnds;
 
         private void WirePictureTools()
         {
@@ -127,7 +131,18 @@ namespace CRT
 
         private void ReloadWhatWaitedForTool()
         {
-            if (this.thisReloadWhenToolEnds is { } schematic && !this.TabSchematicsControl.IsLabelEditorActive)
+            if (this.TabSchematicsControl.IsLabelEditorActive)
+            {
+                return;
+            }
+
+            // The drop-downs first: filling them reads the board shown again, or another where it was hidden meanwhile.
+            if (this.thisSelectionsRefreshWhenToolEnds)
+            {
+                this.RefreshHardwareAndBoardSelectionsAfterMainExcelSync();
+            }
+
+            if (this.thisReloadWhenToolEnds is { } schematic)
             {
                 this.ReloadCurrentBoardFromDisk(schematic);
             }
@@ -136,6 +151,29 @@ namespace CRT
         // Whether "Mark components" or "Align KiCad" is on on the Schematics tab - its Done writes what
         // it holds, so the Contribute tab's "Mark all automatically" waits for it.
         internal bool IsPictureToolOn => this.TabSchematicsControl.IsLabelEditorActive;
+
+        // ###########################################################################################
+        // *** NO OTHER BOARD WHILE A PICTURE TOOL IS ON (code review, 2026-12-07). *** Only the Hardware and Board drop-downs
+        // were locked (SetSchematicsEditorNavigationEnabled): a workbook of another board picked in the worklog bar, a device
+        // picked, a workbook card or "My drafts" selected that board from code, and its load reset the Schematics tab - the
+        // label editor's rectangles not yet saved went without a word. Asked before anything of the pick is remembered: the
+        // tool is shown instead, and the worklog bar drawn again so its drop-downs say what is still worked on. True when it
+        // refused; `boardKey` null or the board shown is no other board.
+        // ###########################################################################################
+        internal bool RefusesAnotherBoardForTool(string? boardKey)
+        {
+            if (!this.IsPictureToolOn ||
+                string.IsNullOrWhiteSpace(boardKey) ||
+                string.Equals(boardKey.Trim(), this.GetCurrentBoardKey(), StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            Logger.Info($"Board [{boardKey}] was asked for while a picture tool is on - the tool is shown instead");
+            this.SwitchToSchematicsTab();
+            this.RefreshWorklogBar();
+            return true;
+        }
 
         // ###########################################################################################
         // A tool on a picture, from the Contribute tab: the Schematics tab, the picture, the tool. With

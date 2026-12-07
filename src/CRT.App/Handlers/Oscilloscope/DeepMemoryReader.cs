@@ -125,8 +125,9 @@ namespace Handlers.Oscilloscope
         // Read first in a run, round the trigger: 0.25 s of the DS2202A's, and 25 us at its fastest.
         public const long FirstPointsInARun = 50_000;
 
-        // A time per division read wrong holds no capture up for ever.
-        private const double MostFillSeconds = 60;
+        // A time per division read wrong holds no capture up for ever - and "Test deep capture" may take that much longer than other
+        // work on the oscilloscope's session (TabOscilloscope.DeepCaptureTest.cs).
+        internal const double MostFillSeconds = 60;
 
         // An empty memory is asked again for this long.
         private static readonly TimeSpan FilledWithin = TimeSpan.FromSeconds(2);

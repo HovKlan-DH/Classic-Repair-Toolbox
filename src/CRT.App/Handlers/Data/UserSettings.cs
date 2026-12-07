@@ -431,6 +431,10 @@ namespace Handlers.DataHandling
         private static UserSettingsData _data = new();
         private static string _settingsFilePath = string.Empty;
 
+        // The settings file this run reads and writes - the orphan cleanup never runs over a data folder holding it
+        // (DataManager.UserFolderInsideDataRoot).
+        internal static string SettingsFilePath => _settingsFilePath;
+
         public static bool AllowDeletionOfOrphanAndNonUsedFiles
         {
             get => _data.AllowDeletionOfOrphanAndNonUsedFiles ?? false;

@@ -176,6 +176,30 @@ public class WorklogOverlayRefreshTests : IDisposable
         });
     }
 
+    // ###########################################################################################
+    // *** A WORKLOG SHOWN ON THE IMAGE IS SHOWN ON ITS THUMBNAIL TOO, WHATEVER ITS CAPITALS (code review, 2026-12-07). ***
+    // The image matches an entry's schematic name ignoring capitals, as every schematic name is keyed; the thumbnails
+    // grouped them exactly, so an entry saved under "board top" stood on the "Board top" image and not on its thumbnail.
+    // ###########################################################################################
+    [Fact]
+    public void An_entry_whose_schematic_differs_in_capitals_is_on_the_image_and_its_thumbnail()
+    {
+        UiTest.Run(() =>
+        {
+            var workbook = WorklogManager.CreateWorkbook("Commodore 64|250469", "Test", "");
+            Assert.NotNull(workbook);
+            Assert.NotNull(WorklogManager.AddEntry(
+                workbook!.Id, "board top", new Rect(10, 20, 100, 80), "Bad cap", "", "Issue", "Open", Array.Empty<string>()));
+
+            var tab = CreateTab();
+            tab.currentThumbnails.Add(tab.SelectedThumbnail!);
+            tab.SetShowWorklogEntriesList(true, workbook.Id);
+
+            Assert.Single(tab.SchematicsWorklogEntriesOverlay.Entries);
+            Assert.Single(tab.SelectedThumbnail!.WorklogPills);
+        });
+    }
+
     // With "Show worklogs" switched off the refresh must stay cheap and draw nothing - it is called
     // from RefreshWorklogBar on EVERY worklog change, including for users who never turn the
     // overlay on.

@@ -1608,7 +1608,7 @@ namespace Handlers.DataHandling
             // alternative would lose the user's typed work over attachments they can re-add.
             if (reservedId != nextEntryId)
             {
-                MoveEntryAttachmentsFolder(folder, reservedId, nextEntryId);
+                MoveEntryAttachmentsFolder(folder, reservedId, nextEntryId, AttachmentNamesOf(entry));
             }
 
             if (!SaveEntry(folder, entry))
@@ -1639,8 +1639,12 @@ namespace Handlers.DataHandling
         // AllocateAttachmentId already refuses an id whose file is sitting in the folder. A name
         // that collides anyway is left alone rather than overwritten - the file already there is the
         // one some record may still name.
+        //
+        // *** ONLY THE FILES THE DRAFT'S OWN ROWS NAME (`names`; code review, 2026-12-07). *** Two new worklogs open at once on one
+        // workbook reserve the same number and write their photos into the same folder; the first saved keeps the number, and
+        // the second, moved on, carried the first's photos away with its own - every file of the folder went.
         // ###########################################################################################
-        private static void MoveEntryAttachmentsFolder(string workbookFolder, int fromEntryId, int toEntryId)
+        private static void MoveEntryAttachmentsFolder(string workbookFolder, int fromEntryId, int toEntryId, IReadOnlyCollection<string> names)
         {
             string from = Path.Combine(workbookFolder, BuildEntryAttachmentsFolderName(fromEntryId));
             string to = Path.Combine(workbookFolder, BuildEntryAttachmentsFolderName(toEntryId));
@@ -1662,14 +1666,14 @@ namespace Handlers.DataHandling
                 // photos and delete it from the workbook. It did exactly that, and
                 // AddEntryRecord_reallocates_the_id_when_another_entry_claimed_the_reserved_one
                 // is the test that caught it.
-                foreach (string sourceFile in Directory.GetFiles(from))
+                foreach (string name in names)
                 {
-                    string name = Path.GetFileName(sourceFile);
+                    string sourceFile = Path.Combine(from, name);
 
                     // The record belongs to whichever worklog owns this folder, not to the draft's
                     // attachments - the draft's own record has not been written yet and is about to
                     // be saved into the destination by the caller.
-                    if (string.Equals(name, AppConfig.WorklogIndexFileName, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(name, AppConfig.WorklogIndexFileName, StringComparison.OrdinalIgnoreCase) || !File.Exists(sourceFile))
                     {
                         continue;
                     }
@@ -1700,6 +1704,49 @@ namespace Handlers.DataHandling
             {
                 Logger.Warning($"Failed to move worklog draft attachments from [{from}] to [{to}]: [{ex.Message}]");
             }
+        }
+
+        // ###########################################################################################
+        // The stored file names an entry's own photo and file rows name - each a plain name in its folder, never a path (a hand-edited
+        // index.json's "..\x" is no file of the folder's).
+        // ###########################################################################################
+        private static IReadOnlyCollection<string> AttachmentNamesOf(IEnumerable<WorklogAttachmentRecord> attachments) =>
+            attachments
+                .Select(attachment => attachment.FileName?.Trim() ?? string.Empty)
+                .Where(name => name.Length > 0 && string.Equals(name, Path.GetFileName(name), StringComparison.Ordinal))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        private static IReadOnlyCollection<string> AttachmentNamesOf(WorklogEntryRecord entry) =>
+            AttachmentNamesOf((entry.Photos ?? []).Concat(entry.Files ?? []));
+
+        // ###########################################################################################
+        // *** A CANCELLED DRAFT'S ATTACHMENTS: ONLY THE FILES ITS OWN ROWS NAME (code review, 2026-12-07). *** The editor deleted the
+        // folder its reserved number names whole - unless a saved worklog had that number, when it left everything. Two new
+        // worklogs open at once reserve the same number and write their photos into one folder, so a whole-folder delete took the
+        // other's photos (or, saved first, its record too) and leaving everything stranded the draft's. Now the draft's own files
+        // go - never one a saved worklog of that number names - and the folder only once nothing is left in it.
+        // ###########################################################################################
+        public static void DiscardDraftAttachments(int workbookId, int reservedId, IEnumerable<WorklogAttachmentRecord> attachments)
+        {
+            string? attachmentsFolder = GetEntryAttachmentsFolderPath(workbookId, reservedId);
+
+            if (attachmentsFolder is null || !Directory.Exists(attachmentsFolder))
+            {
+                return;
+            }
+
+            IReadOnlyCollection<string> savedNames = GetWorkbookFolder(workbookId) is { } workbookFolder &&
+                                                     ReadEntries(workbookFolder).FirstOrDefault(saved => saved.Id == reservedId) is { } savedEntry
+                ? AttachmentNamesOf(savedEntry)
+                : [];
+
+            foreach (string name in AttachmentNamesOf(attachments).Where(name =>
+                         !savedNames.Contains(name) && !string.Equals(name, AppConfig.WorklogIndexFileName, StringComparison.OrdinalIgnoreCase)))
+            {
+                WorklogAttachmentStorage.DeleteAttachmentFileAndFolderIfEmpty(attachmentsFolder, name);
+            }
+
+            Logger.Info($"Discarded the attachments of a cancelled draft worklog [#{reservedId}] of workbook [#{workbookId}]");
         }
 
         // ###########################################################################################
@@ -1977,25 +2024,6 @@ namespace Handlers.DataHandling
             }
 
             return Path.Combine(folder, BuildEntryAttachmentsFolderName(entryId));
-        }
-
-        // ###########################################################################################
-        // Whether the given entry id is currently used by a SAVED entry of the workbook.
-        //
-        // The editor's draft asks this before deleting the folder its reserved id names: a peeked
-        // id is not a reservation, so by the time a draft is cancelled that number can legitimately
-        // belong to a worklog saved meanwhile, whose record, photos and files all live in exactly
-        // that folder. Deleting it then destroys that whole saved worklog.
-        // ###########################################################################################
-        public static bool EntryExists(int workbookId, int entryId)
-        {
-            string? folder = GetWorkbookFolder(workbookId);
-            if (folder == null)
-            {
-                return false;
-            }
-
-            return ReadEntries(folder).Any(e => e.Id == entryId);
         }
 
         // ###########################################################################################

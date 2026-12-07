@@ -23,7 +23,7 @@ namespace CRT
     //     the collection as it is taken, and NO baseline beside the screen (owner request: "it should not show the current and active
     //     baseline at the right-side, as this is not relevant here"). Asked for again on the same image and collection, the open one comes
     //     to the front; on another, the open one goes and one for it opens. It goes with this window, and as another component is shown
-    //     here - it captures for this one's image - and while it is open this window does not close as it leaves the front.
+    //     here - another label, or the same label on another board (code review, 2026-12-07) - as it captures for this one's image.
     // ###########################################################################################
     public partial class ComponentInfoWindow
     {
@@ -66,9 +66,6 @@ namespace CRT
         // The image shown - a baseline or a picture - null with none.
         private ComponentImageEntry? ImageShown =>
             this.ThumbnailList.SelectedItem is ComponentImageItem { SourceEntry: { } entry } ? entry : null;
-
-        // A virtual oscilloscope capturing into a collection for this window is open.
-        internal bool HasCollectionCapture => this.thisCollectionCapture is not null;
 
         internal BaselineCaptureWindow? CollectionCaptureForTests => this.thisCollectionCapture;
 

@@ -103,13 +103,14 @@ namespace CRT.Server.Handlers.Feedback
         private const string ReferenceAlphabet = "23456789abcdefghkmnpqrstuwxyzABCDEFGHJKMNPQRSTUWXYZ";
 
         // ###########################################################################################
-        // Is there room to take an upload of `contentLength` bytes and still keep the disk reserve
-        // the blob store keeps (ServerOptions.MinimumFreeDiskBytes)? Asked before reading a byte -
-        // a 250 MB zip lands on the disk before it is unpacked. An unknown length or free space is
-        // room: the request limit still bounds it, and a probe error must not refuse everybody.
+        // What an upload may write to the disk before it is unpacked - a 250 MB zip lands there first - for the room asked for
+        // before a byte is read, held against the disk reserve the blob store keeps (ServerOptions.MinimumFreeDiskBytes) with
+        // every other upload still arriving (FeedbackEndpoints' ReservedDiskGate). What it declares, never more than the route
+        // takes; *** NOTHING DECLARED IS ALL THE ROUTE TAKES (code review, 2026-12-07 - Security). *** An unknown length was
+        // room - a body sent in chunks names none - so such uploads were never asked about, and each wrote up to the limit.
         // ###########################################################################################
-        public static bool HasRoomForUpload(long? contentLength, long? freeBytes, long minimumFreeBytes) =>
-            contentLength is not long length || freeBytes is not long free || free - length >= minimumFreeBytes;
+        public static long BytesToReserve(long? contentLength) =>
+            contentLength is long length and > 0 && length <= RequestBodyLimits.FeedbackBytes ? length : RequestBodyLimits.FeedbackBytes;
 
         public static string NewReference() =>
             FeedbackFlow.ReferencePrefix + RandomNumberGenerator.GetString(FeedbackFlow.ReferenceAlphabet, 16);
@@ -423,9 +424,17 @@ namespace CRT.Server.Handlers.Feedback
                     return (null, 0);
                 }
 
+                // *** HELD AGAINST THE RESERVE WITH THE UPLOADS STILL ARRIVING (code review, 2026-12-07). *** Asked against the
+                // free space alone, the unpack ignored every upload arriving at that moment (FeedbackEndpoints' UploadGate), and
+                // they ignored the unpack. Given the gate, the bytes about to be written are held there in place of the zip's
+                // (ReservedDiskGate.TryReserveInstead) until the request ends; without it (a test), the free space alone decides.
                 long? free = destination.FreeBytes();
 
-                if (free is long freeBytes && freeBytes - declared < destination.MinimumFreeBytes)
+                bool diskHasRoom = destination.ReserveForUnpack is { } reserve
+                    ? reserve(declared, free)
+                    : free is not long freeBytes || freeBytes - declared >= destination.MinimumFreeBytes;
+
+                if (!diskHasRoom)
                 {
                     notes.Add("SERVER ERROR: the server's disk is too full to save the attached files. None of them were saved.");
                     return (null, 0);
@@ -801,7 +810,10 @@ namespace CRT.Server.Handlers.Feedback
     // (lowered by a test). UnpackGate lets one unpack run at a time, Saved hears how many bytes an
     // unpack kept (before the gate opens) and Removed the same bytes again when no mail names them
     // and they are deleted - all FeedbackStorage's, the service's one copy. MaxMailBytes is how
-    // large the mail may be (lowered by a test).
+    // large the mail may be (lowered by a test). ReserveForUnpack, given the bytes an unpack is
+    // about to write and the free space read, holds them with the uploads still arriving (the
+    // request's place in FeedbackEndpoints' UploadGate) and says whether there is room; null, the
+    // free space alone decides (code review, 2026-12-07).
     // ###########################################################################################
     public sealed record FeedbackDestination(
         string Root,
@@ -815,7 +827,8 @@ namespace CRT.Server.Handlers.Feedback
         SemaphoreSlim? UnpackGate = null,
         Action<long>? Saved = null,
         Action<long>? Removed = null,
-        long MaxMailBytes = FeedbackFlow.MaxMailBytes);
+        long MaxMailBytes = FeedbackFlow.MaxMailBytes,
+        Func<long, long?, bool>? ReserveForUnpack = null);
 
     // What became of one feedback: the status and text CRT is answered with, and what was saved.
     public sealed record FeedbackOutcome(int StatusCode, string Answer, string? Reference, int FilesSaved)

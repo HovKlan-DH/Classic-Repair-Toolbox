@@ -110,6 +110,8 @@ namespace Handlers.DataHandling
                 thisFiles = files,
                 thisPublishedCredits = published is null ? PublishedCredits.None : PublishedCredits.Of(published.Credits),
                 thisHighlights = draft.ComponentHighlights.ToList(),
+                thisRegions = draft.Regions.ToList(),
+                thisRegionColors = draft.RegionColors.ToList(),
                 thisCreating = true,
             };
 
@@ -271,6 +273,12 @@ namespace Handlers.DataHandling
         private PublishedCredits thisPublishedCredits = PublishedCredits.None;
         private IReadOnlyList<ComponentHighlightEntry> thisHighlights = [];
 
+        // The board's own regions and their colors, which no sheet holds: the checks judge a row's "Applies to" by them
+        // (BoardRegions.Of) as Submit and the server do - without them a board of its own regions read as PAL and NTSC,
+        // and every row of its own regions was a warning (code review, 2026-12-07).
+        private IReadOnlyList<string> thisRegions = [];
+        private IReadOnlyList<RegionColorEntry> thisRegionColors = [];
+
         internal IReadOnlyList<ComponentHighlightEntry> HighlightsHeldForTests => this.thisHighlights;
         private bool thisCreating;
 
@@ -409,6 +417,8 @@ namespace Handlers.DataHandling
                 BoardTableDocument.EntriesOf<KiCadImportantSignalEntry>(entriesBySheet, BoardWorkbookSchema.SheetKiCadImportantSignals),
                 BoardTableDocument.EntriesOf<ComponentPinEntry>(entriesBySheet, BoardWorkbookSchema.SheetComponentPins),
                 BoardTableDocument.EntriesOf<ComponentReplacementEntry>(entriesBySheet, BoardWorkbookSchema.SheetComponentReplacements),
+                Regions: this.thisRegions,
+                RegionColors: this.thisRegionColors,
                 PublishedCredits: this.thisPublishedCredits);
 
             IReadOnlyList<BoardDataProblem> problems = BoardDataChecks.Check(checkRows, this.thisFiles, BoardCheckScope.Everything);

@@ -80,6 +80,61 @@ namespace Handlers.DataHandling
             }
         }
 
+        // ###########################################################################################
+        // *** THE ATTACHMENTS GO IN UNTIL THE ZIP HAS GROWN PAST WHAT THE SERVER TAKES (code review, 2026-12-07). *** Its size was
+        // looked at only once everything was packed, so a whole folder of gigabytes was read and deflated into the temporary
+        // file under the waiting overlay, to be refused. `zip` is the stream the archive writes to (a ZipArchive in Create mode
+        // writes each entry through as it goes); false once it is past `limit`, the rest never read. A file that has gone, or
+        // cannot be read, is left out, as before. `added` hears the bytes as they go in, for the progress.
+        // ###########################################################################################
+        public static bool AddFilesWithin(
+            ZipArchive archive, Stream zip, IEnumerable<(string Source, string ZipEntryName)> files, long limit, Action<int>? added = null)
+        {
+            ArgumentNullException.ThrowIfNull(archive);
+            ArgumentNullException.ThrowIfNull(zip);
+            ArgumentNullException.ThrowIfNull(files);
+
+            foreach ((string source, string entryName) in files)
+            {
+                FeedbackZip.AddFile(archive, source, entryName, added);
+
+                if (zip.Length > limit)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // A file into the zip, left out when it has gone or is held or cannot be read.
+        private static void AddFile(ZipArchive archive, string sourcePath, string entryName, Action<int>? added)
+        {
+            if (!File.Exists(sourcePath))
+            {
+                return;
+            }
+
+            try
+            {
+                using var file = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using Stream target = archive.CreateEntry(entryName, FeedbackZip.CompressionFor(entryName)).Open();
+
+                var buffer = new byte[81920];
+                int read;
+
+                while ((read = file.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    target.Write(buffer, 0, read);
+                    added?.Invoke(read);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+            {
+                // Held, not ours to read, or a path this system cannot open: left out, as a file that has gone is.
+            }
+        }
+
         // What a picture brings to the zip, in bytes, for the progress: a file's length as it is
         // now, 0 for one that has gone (its absence is the zip's to find).
         public static long SizeOf(FeedbackZipPicture picture)

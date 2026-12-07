@@ -397,13 +397,17 @@ namespace CRT
         // Runs work against the already established persistent SCPI client without reconnecting.
         // The supplied snapshot is captured on the UI thread so this method can safely run from the
         // background image-sync worker.
+        //
+        // ### `limit`, how long the work may take before the session is taken for gone - SessionLimit unless the work says otherwise
+        // (code review, 2026-12-07: "Test deep capture" waits for a memory to fill longer than that).
         // ###########################################################################################
         private async Task RunWithEstablishedOscilloscopeSessionAsync(
             OscilloscopeSelectionSnapshot selectionSnapshot,
             Func<IScopeClient, OscilloscopeEntry, CancellationToken, Task> runAsync,
             CancellationToken externalCancellationToken,
             bool writeWarnings,
-            bool holdAutomaticConnectOnFailure = false)
+            bool holdAutomaticConnectOnFailure = false,
+            TimeSpan? limit = null)
         {
             if (!this.TryValidateOscilloscopeSelectionSnapshot(selectionSnapshot, writeWarnings))
             {
@@ -431,7 +435,7 @@ namespace CRT
                     () => this.SetOscilloscopeButtonsEnabled(false),
                     DispatcherPriority.Background);
 
-                using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                using var timeoutCts = new CancellationTokenSource(limit ?? this.SessionLimit);
                 using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
                     timeoutCts.Token,
                     externalCancellationToken);
@@ -493,7 +497,8 @@ namespace CRT
         private async Task RunWithEstablishedOscilloscopeSessionAsync(
             Func<IScopeClient, OscilloscopeEntry, CancellationToken, Task> runAsync,
             CancellationToken externalCancellationToken,
-            bool holdAutomaticConnectOnFailure = false)
+            bool holdAutomaticConnectOnFailure = false,
+            TimeSpan? limit = null)
         {
             OscilloscopeSelectionSnapshot selectionSnapshot = this.CreateOscilloscopeSelectionSnapshot();
 
@@ -502,8 +507,14 @@ namespace CRT
                 runAsync,
                 externalCancellationToken,
                 writeWarnings: true,
-                holdAutomaticConnectOnFailure);
+                holdAutomaticConnectOnFailure,
+                limit);
         }
+
+        // How long work on the session may take before the session is taken for gone - shorter in a test (SessionLimitForTests).
+        private TimeSpan SessionLimit => this.SessionLimitForTests ?? TimeSpan.FromSeconds(30);
+
+        internal TimeSpan? SessionLimitForTests { get; set; }
 
         // ###########################################################################################
         // Connects to the selected oscilloscope and runs the Identify command palette over SCPI.
