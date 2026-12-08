@@ -2,18 +2,18 @@ using Handlers.Oscilloscope;
 
 namespace ClassicRepairToolbox.Tests;
 
-// The sounds of capturing with the eyes on the board (CaptureBeeps): three, told apart by how many beeps and how long (owner request,
-// 2026-12-02: "one short been ... when it recognizes the trigger ... two higher-pitched beeps when I can lift my probe, and then a
-// longer beep ... That's it"). Their pitches and lengths are the owner's to tweak, so no test holds them - only that the higher are
-// higher and the longer is longer.
+// The sounds of capturing with the eyes on the board (CaptureBeeps): told apart by how many beeps, how long and which way they go (owner
+// requests, 2026-12-02: "one short been ... when it recognizes the trigger ... two higher-pitched beeps when I can lift my probe, and then a
+// longer beep ... That's it", and 2026-12-08: "another distinct sound for that, so I know I need to repeat the same pin"). Their pitches and
+// lengths are the owner's to tweak, so no test holds them - only that the higher are higher, the longer is longer and the falling fall.
 public sealed class CaptureBeepsTests
 {
     private static List<(int Frequency, int Milliseconds)> Tones(CaptureBeep beep) => [.. CaptureBeeps.TonesOf(beep).Where(tone => tone.Frequency > 0)];
 
     [Fact]
-    public void There_are_three_sounds_one_short_two_higher_and_one_long()
+    public void There_are_four_sounds_one_short_two_higher_one_long_and_three_falling()
     {
-        Assert.Equal([CaptureBeep.Felt, CaptureBeep.Lift, CaptureBeep.Ready], Enum.GetValues<CaptureBeep>());
+        Assert.Equal([CaptureBeep.Felt, CaptureBeep.Lift, CaptureBeep.Ready, CaptureBeep.Again], Enum.GetValues<CaptureBeep>());
 
         (int Frequency, int Milliseconds) felt = Assert.Single(Tones(CaptureBeep.Felt));
         List<(int Frequency, int Milliseconds)> lift = Tones(CaptureBeep.Lift);
@@ -21,6 +21,12 @@ public sealed class CaptureBeepsTests
         Assert.Equal(2, lift.Count);
         Assert.All(lift, tone => Assert.True(tone.Frequency > felt.Frequency));
         Assert.True(Assert.Single(Tones(CaptureBeep.Ready)).Milliseconds > felt.Milliseconds);
+
+        // The same pin again: three, each lower than the one before - no other sound has three, nor goes down.
+        List<(int Frequency, int Milliseconds)> again = Tones(CaptureBeep.Again);
+
+        Assert.Equal(3, again.Count);
+        Assert.True(again[0].Frequency > again[1].Frequency && again[1].Frequency > again[2].Frequency);
     }
 
     // A deep capture's trigger is heard once, and its memory full - or a steady pin's screen kept - is the probe's to lift.

@@ -38,8 +38,8 @@ public sealed class ReplayViewTests
         Assert.Equal(1e-4, Turned(Captured, VirtualScopeControl.TimeDivShorter).SecondsPerDivision, 12);
         Assert.Equal(5, Turned(Captured, VirtualScopeControl.VoltsDivUp).VoltsPerDivision, 12);
         Assert.Equal(1, Turned(Captured, VirtualScopeControl.VoltsDivDown).VoltsPerDivision, 12);
-        Assert.Equal(2.0, Turned(Captured, VirtualScopeControl.TriggerLevelUp).TriggerLevel);
-        Assert.Equal(1.5, Turned(Captured, VirtualScopeControl.TriggerLevelDown).TriggerLevel);
+        Assert.Equal(1.8, Turned(Captured, VirtualScopeControl.TriggerLevelUp).TriggerLevel!.Value, 10);
+        Assert.Equal(1.7, Turned(Captured, VirtualScopeControl.TriggerLevelDown).TriggerLevel!.Value, 10);
         Assert.Equal(1, Turned(Captured, VirtualScopeControl.VoltsDivOne).VoltsPerDivision, 12);
     }
 
@@ -182,22 +182,23 @@ public sealed class ReplayViewTests
     }
 
     // ###########################################################################################
-    // A trigger level reaches five divisions from the middle of the screen, as an oscilloscope's does - by its 0.25 V, where its 0 V is. One
+    // A trigger level reaches five divisions from the middle of the screen, as an oscilloscope's does - by its 0.1 V (owner request,
+    // 2026-12-08; 0.25 V until then), where its 0 V is. One
     // captured beyond that stays until it is brought back.
     // ###########################################################################################
     [Fact]
     public void A_trigger_level_goes_no_further_than_an_oscilloscopes()
     {
-        Assert.Equal(10, Turned(Captured, VirtualScopeControl.TriggerLevelUp, 100).TriggerLevel);
-        Assert.Equal(-10, Turned(Captured, VirtualScopeControl.TriggerLevelDown, 100).TriggerLevel);
+        Assert.Equal(10, Turned(Captured, VirtualScopeControl.TriggerLevelUp, 300).TriggerLevel);
+        Assert.Equal(-10, Turned(Captured, VirtualScopeControl.TriggerLevelDown, 300).TriggerLevel);
 
         // Its 0 V three divisions down, -6 V: from -4 V to 16 V.
-        Assert.Equal(16, Turned(Captured, VirtualScopeControl.TriggerLevelUp, 100, ChannelAt(-6)).TriggerLevel);
-        Assert.Equal(-4, Turned(Captured, VirtualScopeControl.TriggerLevelDown, 100, ChannelAt(-6)).TriggerLevel);
+        Assert.Equal(16, Turned(Captured, VirtualScopeControl.TriggerLevelUp, 300, ChannelAt(-6)).TriggerLevel);
+        Assert.Equal(-4, Turned(Captured, VirtualScopeControl.TriggerLevelDown, 300, ChannelAt(-6)).TriggerLevel);
 
         ReplayView beyond = Captured with { TriggerLevel = 12 };
         Assert.Equal(12, Turned(beyond, VirtualScopeControl.TriggerLevelUp).TriggerLevel);
-        Assert.Equal(11.75, Turned(beyond, VirtualScopeControl.TriggerLevelDown).TriggerLevel);
+        Assert.Equal(11.9, Turned(beyond, VirtualScopeControl.TriggerLevelDown).TriggerLevel!.Value, 10);
         Assert.Null(Turned(Captured with { TriggerLevel = null }, VirtualScopeControl.TriggerLevelUp).TriggerLevel);
     }
 

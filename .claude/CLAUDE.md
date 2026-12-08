@@ -1325,7 +1325,9 @@ there, and `await` on a finished task looped for ever on the UI thread. A tool f
   "Deep capture", in that order - is the VIRTUAL OSCILLOSCOPE'S, at its top beside "Capture"** (owner requests, 2026-12-06: framed over the
   page's pins that morning, then "it needs to be selectable inside the virtual oscilloscope window, and then its output depends on that";
   asked, "Only in the virtual oscilloscope"; `UseCaptureMode`, kept by the pane as `CaptureDeep` for the run; a round going stops). **Framed
-  over the pins: "ENTER to start each capture", and "Capture baseline for pin 4" / "Capture baseline for 12 pins"**
+  over the pins: "ENTER to start each capture", and "Capture baseline for pin [4]" / "Capture baseline for [12] pins", the number bold**
+  (owner request, 2026-12-08 - `BoldRuns`, the button's words a TextBlock of their own, `RunButtonText`; "Capture as" in plain type the
+  same day: "Do not bold the text "Capture as"")
   (owner request, 2026-12-06: "If more than one pin is selected, then have the button name as "Capture baseline for [12] pins" ... If no
   pin is selected then disable this capture button"; `ComponentPaneWording.CaptureBaselineFor`, `RoundTargets`): the pins CHECKED, else
   the line SELECTED - a line or its thumbnail clicked, which checks nothing and opens nothing - greyed out with neither or with no
@@ -1415,9 +1417,53 @@ there, and `await` on a finished task looped for ever on the UI thread. A tool f
   possibility to capture both a new baseline and I want to be able to capture also a baseline into the web collection ... There must be a
   button for it, so it is possible to know what to do"; `ComponentInfoWindow.CaptureButtons.cs`, `Main.CaptureBaselineAsync` ->
   `TabDrafts.CaptureBaselineAsync` -> `ComponentPane.CaptureBaselineOfAsync`): beside "Edit component" and offered with it, while the
-  "Oscilloscope" tab is turned on, pressable while it has a session; the popup goes, the component opens on its "Oscilloscope baseline"
-  page and the baseline the popup showed is found among the pane's by its pin and its image (`ComponentImageKinds.ImageSourceOf`) - one the
-  draft does not have in the region shown is said (`RunBaselineNotFound`), and with no baseline shown the window opens alone. **The
+  "Oscilloscope" tab is turned on. **"Capture new baseline for pin [15]", the number bold, pressable only while a baseline of a pin is
+  shown and the oscilloscope has a session** (owner requests, 2026-12-08: the label, and "disable it, if this is not on a pin" - its words a
+  TextBlock of their own bound to the template presenter's Foreground, so they grey out with it; "Collect captures into", its words too,
+  greyed out off a pin the same way, `CaptureNeedsPinTip`). **THE POPUP STAYS AND THE VIRTUAL OSCILLOSCOPE OPENS ALONE OVER IT** (owner
+  request, 2026-12-08: "you should rather see the "virtual oscilloscope" as its own individual window, that can be called from multiple
+  places ... when I close the virtual oscilloscope, then it returns to the same places as from where it was called" - the popup went and
+  the "Contribute" tab's capture page opened until then): the component opened in the "Contribute" tab's pane behind, that tab NOT shown,
+  `ComponentPane.OpenVirtualScopeOn` -> `BaselineCaptureWindow.OpenAloneOver(popup)` (`IsVirtualScopeAlone` - its page never shown, its
+  Ended raised once by `LetGo`), on the baseline the popup showed (found by its pin and its image, `ComponentImageKinds.ImageSourceOf`; else
+  on its pin, `GoToPin(pin, pickIt: false)`), every capture into the draft at once as always; it goes with the popup. **Closed after a
+  capture, the popup shows the component as the draft now has it, on the same image of the pin** (`Main.ShowCapturedInPopupAsync` - the
+  pane saved, the board on screen read again, `FillComponentInfoPopup` once that load is in, `ImagePlaceShown`/`ShowImagePlaceNext`: the
+  pin and which of its images, by count). A label the draft does not have opens nothing (`TabDrafts.CaptureBaselineAsync` asks
+  `BoardForList` first), and what opens nothing says why on the "Something went wrong" card (`BaselineCaptureNotOpened`).
+  **THE POPUP SAYS WHETHER A PIN'S IMAGE IS A "Deep capture" OR AN "Image", AND REPLAYS A DEEP CAPTURE IN ITS PLACE** (owner request,
+  2026-12-08: "I want to clearly differentiate and see if the pin image I am viewing is a "Deep capture" or just a normal "Image" ...
+  I want to see the virtual scope where the large image is"; `ComponentInfoWindow.Replay.cs`): a badge first in the image's top right
+  corner (`ComponentPopupContent.KindOf` - a baseline with a recording is a deep capture whether or not the recording is here; none for a
+  picture of no pin), black and yellow for a deep capture, plain for an image (`ComponentPopup_DeepCapture_*`, `ComponentPopup_ImageKind_*`);
+  a deep capture whose recording is on this computer replayed in a `ScopeReplayPanel` where the image stood, from its thumbnail's view,
+  **STARTED PAUSED** (owner request, the same day: "always start paused - then the user can either click "Play" or with mouseclick in
+  image, to play it"; `ScopeReplayPanel.StartsPaused`), the T/DIV, V/DIV and trigger badges gone while it is (its screen says them).
+  **It changes nothing of the board** - no "Set view as thumbnail" (`OffersThumbnail`), the board is changed in the "Contribute" tab and the
+  virtual oscilloscope - **BUT IT SETS THE OSCILLOSCOPE AS IT IS TURNED, while "Synchronize oscilloscope" is checked** (owner requests, the
+  same day: "when I change a setting on the virtual scope, I want it to sync that change to my oscilloscope also, so it is aligned", "only
+  do sync the oscilloscope, for the "advanced deep capture" stuff, if it has passed the deep capture test", "for the simple SCPI commands,
+  then it should be synced - like T/DIV etc."; every rule `ScopeViewChange`): what changed since it last set it - T/DIV, V/DIV and an
+  edge's level always, through `IBaselineScope.ApplyAsync`, the model's own commands; what it triggers on (a pulse's level with it) and
+  the 0V position - in volts, so again with every V/DIV - only while `IBaselineScope.DeepCapture` is offered, "Test deep capture" passed;
+  a move in time nothing. Turned by the model's own steps (`ScopeReplayPanel.Model`), the latest view winning over one not sent yet, a
+  recording started sending nothing (`ViewChanged` is never raised by `Play`). A press on it is its own - the window's left press (the
+  first image) steps aside (`IsOnReplay`) - and Up, Down and numpad +/- are its keys; the digits, Left and Right stay the window's.
+  **THE WHEEL GOES TO ANOTHER IMAGE ANYWHERE IN THE LEFT PANEL BUT ON THE IMAGE ITSELF OR A DEEP CAPTURE'S SCREEN** (owner request, the
+  same day: "make the mousewheel scroll thumbnails, whenever the mouse cursor is not hovering the exact image or deep scan (only in the
+  left-side panel)"; `OnLeftPanelPointerWheelChanged`): the replay's screen zooms it (`IsPointerOnReplayScreen` - not its buttons or
+  line), and "Mousewheel will zoom image" zooms only with the pointer on the image as drawn (`IsPointerOnImage` - its frame, which fits
+  the picture, in its own coordinates so through zoom and move, inside the area that clips it); the room round them, the badges' corner
+  and the thumbnails go to the image before or after. The whole image area zoomed, and the replay's whole panel was its own, until then.
+  ("Mousewheel will zoom image" may go, its zoom always on - the owner is considering it.) **The replay's line has a row of its own, what the mouse does beside the buttons on two lines
+  at most** (owner report, the same day: the line was cut short beside the hint; wrapped word by word in a narrow popup, the hint then took
+  all the screen's height). ("Show larger", a window of its own, came and went the same day - owner request: "I think this is not
+  required".) **And on the "Contribute" tab, "Open in virtual oscilloscope"
+  on a baseline whose recording is here opens the virtual oscilloscope alone over CRT's window, replaying it, WITH OR WITHOUT AN
+  OSCILLOSCOPE** (owner request, the same day: "when the oscilloscope is not connected (powered off), then I want the possibility to see
+  the virtual oscilloscope and edit the baseline image, if the data is already deep capture"; `ComponentPane.OpenBaselineInVirtualScopeAsync`,
+  the row's `IsRecordingHere` set as its thumbnail is drawn): "Set view as baseline" there is a step of the draft; from the baseline
+  replayed, "Show capture" is offered only with something behind it to show. **The
   pane and the window reach the oscilloscope only through `IBaselineScope`** (the "Oscilloscope" tab implements it; a test hands
   `FakeBaselineScope`) - never a delegate of their own beside it; the popup's collection capture is handed the same
   (`CollectionContext.Scope`).
@@ -3122,7 +3168,22 @@ that happened (`DeletedUtc`) is said as it happened.
   (`CollectionReplay.js`, a second fixed script, only on a page with one, allowed by its hash, `connect-src 'self'` for the recording -
   a change to it is checked by eye in a browser, as no test runs one: the server's tests hold its hash, its line ends and the numbers it
   shares with CRT.Data). Its readings, triggers and steps are CRT's own, written a second time there - **a change to the recording's format, the
-  view's text or how a trigger is found goes into that script in the same change.**
+  view's text or how a trigger is found goes into that script in the same change.** **As CRT's virtual oscilloscope since 2026-12-08** (owner
+  requests: "drag the trigger level and the 0V position up and down with the mouse", "the +/- buttons ... vertically stacked like in CRT, as
+  up/down arrows"): the trigger level's marker - its arrow and its words - and 0V's are dragged, a step at a time as their controls turn
+  (`dragMark`, the trace held still meanwhile, its triggers looked for again as it is let go of), and each control is its name and value with
+  an arrow up over an arrow down at its right (`.scope-arrows`). **"COPY LINK" UNDER A DEEP CAPTURE BEING REPLAYED COPIES A SHORT LINK TO ITS
+  VIEW** (owner request, 2026-12-08: ""Copy link" on an opened deep scan should link directly to the view (zoom level, time, selection etc.)
+  ... save that as a short-link for the collection, so the URL does not get cramped"; asked, "Short link on server"; `CollectionViewLinks`,
+  migration 0037's `collection_view_links`, server 23.1.0): the script's capture-phase click on `[data-copy]` sends `{recording, view}` to
+  `POST /collections/{id}/views` - the view as `RecordingView` writes it, `selectFrom`/`selectTo` after it (`viewTextOf`) - and copies the
+  `{link}` answered, "<site>/collections/<id>/v/<code>", in the click's own gesture where a browser takes a promise (`ClipboardItem`); one
+  refused copies the capture's own link and says so under the screen. **Anybody reading the page makes one, so what is kept is bounded and
+  nothing typed**: read by `RecordingView` and written anew (`Canonical`, at most 400 characters), the same view one code, 500 a collection, 200
+  a day per connection and 5,000 from everybody (`CollectionViewLinkGate`, in memory), only of a collection everybody sees and a recording it
+  shows, a form from another website refused; the links go with their collection - deleted, swept, reset. `GET .../v/{code}` redirects to
+  "?v=<code>#view.<anchor>" (the page alone once the capture is off it), and the replay starts with the view `GET .../views/{code}` answers,
+  once - "?v" dropped at the next capture opened (`dropLink`).
 - **THE "Oscilloscope" TAB'S "Collections" LISTS THEM ALL, NO OSCILLOSCOPE NEEDED** (owner request, 2026-11-27: "where we now
   have the "debug window" ... can we then have two tabs - one for "Debug" (or name this better if you can) and one for
   "Collections" ... we will show all collections and have a management interface for them"; `TabOscilloscope.Collections.cs`,
@@ -4043,11 +4104,42 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
   that needs a file's bytes must not refuse for a recording's. **API REVISION 3 IS FOR THEM** (owner
   decision, 2026-12-02): CRT 4.0's rows carry none, and a submission is the board's whole intended state - so it is told to update rather
   than take every recording off a board it changes. Recordings are for EVERYBODY to download (owner decision, same day).
-- **A BASELINE'S PICTURE IS DRAWN FROM ITS RECORDING WHERE THAT IS ON THIS COMPUTER, ELSE ITS IMAGE IS SHOWN, IF ANY** (owner decision,
-  2026-12-01; `RecordingPicture`, the ONE rule - the pane's thumbnails, the component info window, the capture window; drawn into plain
-  pixels on any thread by `RecordingStill`, dark in both themes as a scope's screen is, `ScopeScreenColors`). A baseline is known by its
-  image's file, else its recording's (`ComponentImageKinds.ImageSourceOf`, in `BaselineRunPins` too) - code asking `File` alone takes a
-  baseline with only a recording for one with no image.
+- **A BASELINE'S PICTURE IS DRAWN FROM ITS RECORDING WHERE THAT IS ON THIS COMPUTER, ELSE FROM ITS SCREEN IN THE BOARD'S DEEP CAPTURE
+  SCREENS, ELSE ITS IMAGE IS SHOWN, IF ANY** (owner decision, 2026-12-01; `RecordingPicture`, the ONE rule - `PathOf`, `IsDrawn` - the pane's thumbnails, the component
+  info window, the capture window; drawn into plain pixels on any thread by `RecordingStill`, dark in both themes as a scope's screen is,
+  `ScopeScreenColors`). A baseline is known by its image's file, else its recording's (`ComponentImageKinds.ImageSourceOf`, in
+  `BaselineRunPins` too) - code asking `File` alone takes a baseline with only a recording for one with no image.
+- **A BOARD'S DEEP CAPTURES' SCREENS ARE ONE JSON FILE, DOWNLOADED BY EVERYBODY** (owner requests, 2026-12-08: "make the data used for the
+  baseline image as a hard requirement to download? ... it should not be possible to change T/DIV etc. in this case, as it does not have more
+  data to show. But it must be visuzlied also in the "Deep capture" badge"; asked, "Locked virtual scope" and "Deep capture - not
+  downloaded"; then "one JSON file per board for these deep captures without the full data" - a `.crtscreen` file per capture for a few
+  hours that day; CRT.Data's `RecordingScreen`, CRT.App's `RecordingScreens`): `Scope baseline/Deep capture screens.json`
+  (`RecordingScreen.FileName`), an entry a line - a capture's recording and view (a row's "Thumbnail view"), its screen's settings and
+  readings readable, and the trace in 1,600 columns (least and most code each) Deflate-packed as one line of base64url - some 3 KB a capture
+  where its recording is 200-350 KB (measured on the owner's 41 captures), which the manifest LISTS, as a recording it does not, so CRT 4.0
+  downloads it too. **The same screens are always the same bytes** (`RecordingScreen.Write`: sorted by `KeyOf`, "\n", no BOM). **An entry is
+  found by its recording and view** (`RecordingScreen.Find`, `KeyOf` - the name as a board compares names, the view trimmed), so a view
+  set since has none there until the file is made again: a baseline with a recording names the file in its `RecordingScreen` (kept by
+  `ComponentImageEntry.With` while the row has a recording, which keeps the file with the board as every file a row names is kept), and
+  `RecordingPicture.PathOf` takes the file only while it HOLDS the row's screen (`RecordingScreens.Holds` - the file read once while it
+  stays as it was, `ReadFile`), else the image. A cache of pictures keyed by a file keys the screens file by the capture too (`KeyOf`).
+  It is `[NoChangeOfItsOwn]`: `BoardDataDiffer`, the table's cells (`NoChangeOfItsOwnColumns`) and `ReviewSummary` pass it over, and the
+  file made anew is no work of the contributor's (`DraftChangeSummary`, `DraftStatusReader.ChangedListedFiles`) nor any component's
+  (`ComponentRevert.FilesOf` - "Undo changes to" never puts it back from under the others). **Made only before Submit**
+  (`TabDrafts.MakeRecordingScreensAsync`, after the credit): each recording and view of the draft's baselines once - the draft's file's
+  entry, else the published board's (a draft brought up to an update with captures of somebody else's), else drawn from its recording here,
+  off the UI thread, from `ReplayView.OfPicture`'s view - written, copied in under its name only when its bytes differ, and each baseline
+  naming it while it holds its screen, else nothing, as ONE step (`DraftStepWording.DeepCapturePictures`; a file changed under the name the
+  rows name already is taken in by a write of the draft as it is). **Read back as a capture of its own** - two points a column, the way
+  the trace runs - with the view that draws that very screen (`RecordingScreens.Of`), so `RecordingStill` and `VirtualScopeView` draw it as
+  they draw a recording (`RecordingScreensTests`: within 1% of the pixels). **In the component info window a deep capture whose recording is
+  not here reads "Deep capture - not downloaded"** (`ComponentPopupContent.DeepCaptureNotDownloadedKind`) and its screen stands LOCKED in
+  the image's place (`ScopeReplayPanel.ShowStill`, `VirtualScopeView.IsLocked`: controls greyed out with no arrows, nothing taking the
+  pointer, the wheel the window's, no buttons, nothing sent to the oscilloscope). The server takes that one `.json` by its name and reads
+  it WHOLE (`SubmissionContentRules.MatchesWholeFile`: at most 4 MiB, 2,000 entries, no capture twice, every trace unpacked to exactly its
+  columns), the error `recording.type` for another file in its column and `recording.elsewhere` for it in another, **never that a screen is
+  a picture of its recording** - it reads no recording; server 23.1.0. A published deep capture gets one only when somebody with its
+  recording submits the board again.
 - **DEEP CAPTURE IS EVERYBODY'S** (owner request, 2026-12-03: "please do enable this functionality for all" - the administrator's alone,
   with the padlock, for a day), there while the model connected has its "Deep capture" values AND "Test deep capture" has passed on it as it
   is (`IBaselineScope.DeepCapture`, `TabOscilloscope.MeasuredOn`, below), and proven on a
@@ -4209,6 +4301,33 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
   captured, the captured ones again. `RecordingPicture.Of`/`OfFile` ask for it so that no picture forgets it; server 21.1.0. **Its
   thumbnail - the line's and the pane's - changes AT ONCE** (owner request, 2026-12-04: "I want it to reflect instantly in the thumbnails"),
   drawn from the recording the replay holds (`ComponentPane.SetThumbnailView(..., trace)`) before the draft's copy is read again.
+  **IN A ROUND GOING BY THE PROBE ALONE CRT PICKS THAT VIEW ITSELF** (owner request, 2026-12-08, a try-out: "let us try your suggestion for
+  option 2"; CRT.App's `AutomaticView`, in `BaselineCaptureWindow.TakeDeepCaptureAsync`): ONE REPEAT OF THE SLOWEST PATTERN IN THE RECORDING
+  A DIVISION - a clock's period, else what its edges repeat in (a video line), else the middle time between two rising edges; and a slower
+  pattern of how much of the time the pin is high where that swings smoothly (AEC's bad lines - a data line's random bits swing too, but
+  no two windows alike, and get the edges' view, never the whole recording's solid block) - the model's step nearest
+  (`ScopeSteps.NearestTimeDiv`), between `ReplayView.LeastPointsAcross` and the whole recording. **AND THE V/DIV AND THE TRIGGER LEVEL, THE
+  0V POSITION LEFT AS IT IS** (owner request, the same day: "Do the automatic V/DIV and trigger level, but leave the 0V position as-is";
+  `AutomaticView.VoltsFor`, `TriggerLevelOf`): the fewest volts a division of the model's that keep the trace's levels (its 5th and 95th
+  percentiles) `EdgeRoom` inside the screen and its highest and lowest points on it, 0 V where it stands in divisions - no finer than
+  `MostVoltsZoom` (5) times the V/DIV it was captured at; the trigger in the middle of the swing, in its steps of 0.1 V (a pulse trigger's
+  level as captured). **A FEW SPIKES MAY GO OFF THE SCREEN** (owner request, 2026-12-08: "Your 2V V/DIV auto-adjustment seems to be used
+  too much ... 1V would be sufficient ... a few spikes going below -1V ... is okay ... as long as the overal graph is within normal view"):
+  at most `MostOffScreen` (0.1%) of the points - every point had to be on it until then, and an address line's ringing doubled the volts.
+  **A STEADY PIN - "High" or "Low" - keeps its view but its trigger level, set where its noise crosses it most** (owner request, the same
+  day: "ideally the trigger level is still set in a way so it will trigger something"; `AutomaticView.SteadyTriggerLevel` - the step it
+  sits at and the steps either side, on the captured edge; a pulse trigger as captured). Measured both ways on the owner's C64: by the points alone a clock's ringing below 0 V doubled the volts, by the
+  levels alone SYNC/LUM's brightest picture went off the top. Kept as "Set view as baseline" keeps a view, the row's settings that view's,
+  the capture replayed from it; a steady pin, or too few edges, as captured. With "ENTER to start each capture" checked what was set is
+  kept. Measured on the owner's ten DS2202A captures of a C64: the clocks at 1 us/div, AEC at 500 us/div, SYNC/LUM a raster line (50 us/div),
+  10-80 ms a recording off the UI thread. **A PATTERN LONGER THAN THE CAPTURE IS CAPTURED AGAIN, LONGER, ON THE SAME PIN** (owner request,
+  the same day: "Also do point 2, and then I probably need to get another distinct sound for that, so I know I need to repeat the same
+  pin"; `AutomaticCapture.CaptureAgainAt`, `BaselineCaptureWindow.CaptureAgainLonger`): where the slowest pattern is not seen `RepeatsLeast`
+  (3) times in the recording, nothing of it goes into the draft, the oscilloscope's T/DIV alone is set to `LongerBy` (10) times the one
+  captured at - the model's step, never past `LongestTimeDiv` (20 ms, Rigol's slow sweep beyond it) - `CaptureBeep.Again` sounds, the words
+  say to touch the same pin again at that T/DIV, and the probe is felt on it anew, back on it already or not, once the oscilloscope is set
+  and read again. At most `MostLongerCaptures` (2) times a pin, the next capture going in as it is. The T/DIV the round went by is put
+  back once that pin is captured, another pin shown or the round over (`PutTimeDivBack`).
   **WITH "Deep capture" THE OSCILLOSCOPE IS LEFT AS IT IS SET**, whatever pin is shown (owner decision, 2026-12-02: "leave it as I set it, as
   the new capturing will have it differently" - each pin set it as its old baseline was measured until then, as a screen's capture
   still does; `SetScopeFor`). **THE VALUE OF EVERY DIVISION STANDS ALONG THE AXES** (owner request, the same day; `ScopeAxes`), on
@@ -4226,7 +4345,9 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
   never CRT's): where the previous baseline of the pin it starts on puts 0 V, a recording on this computer (`ZeroPosition.OfRecording`, its
   thumbnail's view counted), else `ZeroPosition.RunDefaultVolts` - `IBaselineScope.SetZero`, steps asked before it dropped, those after it
   from there; once going the scope is left as it is set. **THE TRIGGER LEVEL IS MOVED ON THE GRAPH** (owner
-  request, the same day): its marker, and live anywhere along its line, dragged or by the wheel, 0.25 V a step - drawn where it is moved to
+  request, the same day): its marker, and live anywhere along its line, dragged or by the wheel, 0.1 V a step (owner request, 2026-12-08:
+  "adjustable to 0.1V... so, 0.1V, 0.2V, 0.3V etc." - a quarter of a volt until then; `ScopeFormatting.TriggerLevelStepVolts`, every
+  step written by `ScopeFormatting.TriggerSteps`, never 0.30000000000000004; the collection page's replay the same, `LEVEL_STEP`) - drawn where it is moved to
   until the oscilloscope says so (`DraggedMarker`). **Its line is a DISCREET DASHED LINE UNDER THE TRACE, always** (owner request, 2026-12-04:
   "a discrete dashed line for the trigger level (same color as the marker and text for trigger level)"; drawn only while pointed at until
   then): half the trigger's color (`ScopeScreenColors.LevelLineShare`, `LevelLineDash`), all of it while pointed at or dragged - on the screen,
@@ -4274,9 +4395,10 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
   **"CAPTURE BASELINE FOR 12 PINS" GOES ROUND THE CHECKED PINS WITH THE PROBE ALONE** ("Start automatic run" until 2026-12-06; phase 4,
   owner decisions of 2026-12-01 and, after the first try-out, requests of 2026-12-02; `BaselineCaptureWindow.AutomaticRun.cs`, what the
   probe does `ProbeWatch`): held for 0.25 s a pin is captured, into the draft AS SOON AS IT IS READ - a step each - and the next shown. **The probe is seen in the air before every
-  pin**, so none is captured as the next one. **THREE SOUNDS, no more** (owner request, 2026-12-02: "simplify the tones/beeps ... That's it"):
-  one short beep felt, two higher captured - lift, one long ready for the next; their Hz are constants at the top of `CaptureBeeps` for the
-  owner to tweak, and the window sounds them, never the tab. **A ROUND GOES ROUND EVERY PIN IT NAMES, CAPTURED BEFORE OR NOT** (owner
+  pin**, so none is captured as the next one. **FOUR SOUNDS, no more** (owner request, 2026-12-02: "simplify the tones/beeps ... That's it" -
+  three; the fourth 2026-12-08, owner request: "another distinct sound for that, so I know I need to repeat the same pin"): one short beep
+  felt, two higher captured - lift, one long ready for the next, and three FALLING the same pin again, captured longer (`CaptureBeep.Again`,
+  above); their Hz are constants at the top of `CaptureBeeps` for the owner to tweak, and the window sounds them, never the tab. **A ROUND GOES ROUND EVERY PIN IT NAMES, CAPTURED BEFORE OR NOT** (owner
   report, 2026-12-04: "I actually want to do the same again, then I click again the "Start automatic run", but it does not do anything"):
   from the pin shown when it is one of them, else the first, each capture over the one before; with nothing checked or selected it says
   so (`ComponentPaneWording.RunNothingPicked`). **The screen is LIVE all through a run**, a pin captured before too: in a

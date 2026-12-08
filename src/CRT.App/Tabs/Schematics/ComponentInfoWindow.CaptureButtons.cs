@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Handlers.DataHandling;
+using Handlers.Theming;
 
 namespace CRT
 {
@@ -12,11 +15,14 @@ namespace CRT
     // "virtual osciloscope" should be able to control the scope", "Clicking "Capture into collection" should call the "virtual
     // oscilloscope""). This window captures nothing itself any more.
     //
-    //   - "CAPTURE NEW BASELINE", beside "Edit component" and offered with it - the board shown, never on the Contribute tab's own preview -
-    //     while the "Oscilloscope" tab is turned on, and pressable while it has a session. The popup goes, as for "Edit component", and Main
-    //     opens the component's "Oscilloscope baseline" page and "Capture from oscilloscope pin-by-pin" on it: with a baseline shown here, on
-    //     that baseline's pin, captured there at once as its "Capture again" does - else the window alone, to pick the pins in. Its
-    //     virtual oscilloscope shows the pin's current and active baseline beside the screen.
+    //   - "CAPTURE NEW BASELINE FOR PIN [15]", beside "Edit component" and offered with it - the board shown, never on the Contribute
+    //     tab's own preview - while the "Oscilloscope" tab is turned on, and pressable while it has a session and a baseline is shown here.
+    //     THIS WINDOW STAYS (owner request, 2026-12-08: "you should rather see the "virtual oscilloscope" as its own individual window, that
+    //     can be called from multiple places ... when I close the virtual oscilloscope, then it returns to the same places as from where it
+    //     was called"): Main opens the virtual oscilloscope ALONE over it, on the baseline shown (ComponentPane.OpenVirtualScopeOn - the
+    //     component opened in the "Contribute" tab's pane behind, that tab not shown), its current and active baseline beside the screen,
+    //     each capture into the draft at once; closed, this window shows the component again as the draft now has it, on the same image
+    //     of the pin (Main.ShowCapturedInPopupAsync, ShowImagePlaceNext). It goes with this window.
     //   - "CAPTURE INTO COLLECTION", at the end of the "Collect captures into" line, pressable with a collection picked, an image shown
     //     and the oscilloscope connected: the virtual oscilloscope ALONE on the image shown (BaselineCaptureWindow, never shown, with a
     //     CollectionCaptureHost) - "Image capture" or "Deep capture" chosen there, the live screen before either, each capture added to
@@ -28,11 +34,8 @@ namespace CRT
     public partial class ComponentInfoWindow
     {
         internal const string CaptureBaselineOnPinTip =
-            "Opens \"Capture from oscilloscope pin-by-pin\" on the \"Contribute\" tab on this baseline's pin, and captures it - the new " +
-            "baseline is in your draft at once";
-
-        internal const string CaptureBaselineTip =
-            "Opens \"Capture from oscilloscope pin-by-pin\" on the \"Contribute\" tab, to capture the component's baselines into your draft";
+            "Opens the virtual oscilloscope on this baseline's pin - each capture there replaces the baseline in your draft at once, and " +
+            "closing it brings you back here";
 
         internal const string CaptureNeedsScopeTip = "Connect your oscilloscope on the \"Oscilloscope\" tab first";
 
@@ -41,17 +44,18 @@ namespace CRT
 
         internal const string CaptureNeedsCollectionTip = "Select the collection to capture into first";
 
-        internal const string CaptureNeedsImageTip = "Select an image of the component to capture it for";
+        // Neither button, nor "Collect captures into", while the image shown is of no pin (owner request, 2026-12-08).
+        internal const string CaptureNeedsPinTip = "Select a baseline of one of the component's pins to capture it";
 
-        // What "Capture new baseline" does - the component's label and the baseline shown, null for none - null on a popup that does not
+        // What "Capture new baseline" does - the component's label, the baseline shown and this window - null on a popup that does not
         // offer it (the Contribute tab's preview).
-        private Action<string, ComponentImageEntry?>? thisCaptureBaseline;
+        private Action<string, ComponentImageEntry, ComponentInfoWindow>? thisCaptureBaseline;
 
         // The virtual oscilloscope capturing into a collection, and what it captures for - null with none open.
         private BaselineCaptureWindow? thisCollectionCapture;
         private CollectionCaptureHost? thisCollectionCaptureHost;
 
-        internal void OfferBaselineCapture(Action<string, ComponentImageEntry?>? capture)
+        internal void OfferBaselineCapture(Action<string, ComponentImageEntry, ComponentInfoWindow>? capture)
         {
             this.thisCaptureBaseline = capture;
             this.ShowCaptureButtons();
@@ -67,6 +71,9 @@ namespace CRT
         private ComponentImageEntry? ImageShown =>
             this.ThumbnailList.SelectedItem is ComponentImageItem { SourceEntry: { } entry } ? entry : null;
 
+        // The pin of the image shown, trimmed - null for an image of no pin, or none shown.
+        private string? PinShown => this.ImageShown?.Pin?.Trim() is { Length: > 0 } pin ? pin : null;
+
         internal BaselineCaptureWindow? CollectionCaptureForTests => this.thisCollectionCapture;
 
         internal CollectionCaptureHost? CollectionCaptureHostForTests => this.thisCollectionCaptureHost;
@@ -78,40 +85,79 @@ namespace CRT
         {
             bool tabOn = UserSettings.EnableNetworkConnectedOscilloscopeTab;
             bool session = tabOn && this._hasActiveOscilloscopeSessionTitleState;
+            string? pin = this.PinShown;
 
+            // "Capture new baseline for pin [15]" - the pin of the baseline shown, greyed out with none (owner request, 2026-12-08).
+            BoldRuns.SetMarkedText(this.CaptureBaselineText, ComponentPaneWording.CaptureNewBaselineFor(pin));
             this.CaptureBaselineButton.IsVisible = this.thisCaptureBaseline is not null && this.EditComponentButton.IsVisible && tabOn;
-            this.CaptureBaselineButton.IsEnabled = session;
+            this.CaptureBaselineButton.IsEnabled = session && this.BaselineShown is not null;
             ToolTip.SetTip(
                 this.CaptureBaselineButton,
                 !session ? ComponentInfoWindow.CaptureNeedsScopeTip
-                : this.BaselineShown is not null ? ComponentInfoWindow.CaptureBaselineOnPinTip
-                : ComponentInfoWindow.CaptureBaselineTip);
+                : this.BaselineShown is null ? ComponentInfoWindow.CaptureNeedsPinTip
+                : ComponentInfoWindow.CaptureBaselineOnPinTip);
 
             bool picked = this.PickedCollection is not null;
-            bool imageShown = this.ImageShown is not null;
+            bool onPin = pin is not null;
 
-            this.CaptureIntoCollectionButton.IsEnabled = session && picked && imageShown;
+            // "Collect captures into" with its drop-down and buttons, greyed out off a pin (owner request, 2026-12-08).
+            this.CollectionRowGrid.IsEnabled = onPin;
+            this.CaptureIntoCollectionButton.IsEnabled = session && picked && onPin;
             ToolTip.SetTip(
                 this.CaptureIntoCollectionButton,
                 !session ? ComponentInfoWindow.CaptureNeedsScopeTip
+                : !onPin ? ComponentInfoWindow.CaptureNeedsPinTip
                 : !picked ? ComponentInfoWindow.CaptureNeedsCollectionTip
-                : !imageShown ? ComponentInfoWindow.CaptureNeedsImageTip
                 : ComponentInfoWindow.CaptureIntoCollectionTip);
 
             // The oscilloscope there or gone, for the virtual oscilloscope too.
             this.thisCollectionCapture?.ShowScopeConnected(session);
         }
 
-        // The popup goes first, as for "Edit component": it stands over CRT's window, and would hide the window opened.
+        // This window stays - the virtual oscilloscope opens over it, and closed comes back to it (above).
         private void OnCaptureBaselineClick(object? sender, RoutedEventArgs e)
         {
-            Action<string, ComponentImageEntry?>? capture = this.thisCaptureBaseline;
-            string label = this._boardLabel;
-            ComponentImageEntry? shown = this.BaselineShown;
-
-            this.Close();
-            capture?.Invoke(label, shown);
+            if (this.CaptureBaselineButton.IsEnabled && this.thisCaptureBaseline is { } capture && this.BaselineShown is { } shown)
+            {
+                capture(this._boardLabel, shown, this);
+            }
         }
+
+        // ###########################################################################################
+        // THE IMAGE SHOWN AS A PLACE: its pin and which of that pin's images it is - the n-th, counted from 0 - so the same image is shown
+        // again once the component is set anew from a board read again (a capture replaces a baseline where it stands). Null with no
+        // image of a pin shown.
+        // ###########################################################################################
+        internal (string Pin, int Ordinal)? ImagePlaceShown
+        {
+            get
+            {
+                if (this.ThumbnailList.SelectedItem is not ComponentImageItem { Pin: { Length: > 0 } pin } selected ||
+                    this.ThumbnailList.ItemsSource is not IEnumerable<ComponentImageItem> items)
+                {
+                    return null;
+                }
+
+                int ordinal = items
+                    .TakeWhile(item => !ReferenceEquals(item, selected))
+                    .Count(item => string.Equals(item.Pin, pin, StringComparison.OrdinalIgnoreCase));
+
+                return (pin, ordinal);
+            }
+        }
+
+        // The image to show when the component is next set - taken by that load, else the first image as ever.
+        internal void ShowImagePlaceNext((string Pin, int Ordinal)? place) => this.thisImagePlaceToShow = place;
+
+        private (string Pin, int Ordinal)? thisImagePlaceToShow;
+
+        // This window still shows `label` of `boardIdentity` - the component a capture was opened for.
+        internal bool ShowsComponent(string label, string boardIdentity) =>
+            string.Equals(this._boardLabel, label, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(this._boardIdentity, boardIdentity, StringComparison.OrdinalIgnoreCase);
+
+        // What the title says of the component shown - handed back to SetComponent when it is set anew.
+        internal string DisplayTextShown => this._displayTextFallback;
 
         private void OnCaptureIntoCollectionClick(object? sender, RoutedEventArgs e)
         {

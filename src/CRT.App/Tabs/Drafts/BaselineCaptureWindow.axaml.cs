@@ -290,8 +290,28 @@ namespace CRT
         // Capturing into a collection (CollectionCaptureHost): one pin, no page shown, no baseline beside the screen.
         internal bool IsForCollection => this.thisHost?.CollectionName is not null;
 
+        // ###########################################################################################
+        // THE VIRTUAL OSCILLOSCOPE ALONE, THIS PAGE NEVER SHOWN - a collection's capturing, and the component info window's "Capture new
+        // baseline for pin [15]" (owner request, 2026-12-08: "you should rather see the "virtual oscilloscope" as its own individual
+        // window, that can be called from multiple places ... when I close the virtual oscilloscope, then it returns to the same places as
+        // from where it was called"): over the window it was asked from (`thisAloneOver`, else the host's), and its capturing over as it
+        // closes (LetGo).
+        // ###########################################################################################
+        internal bool IsVirtualScopeAlone => this.IsForCollection || this.thisAloneOver is not null;
+
+        private Window? thisAloneOver;
+
+        // The virtual oscilloscope to open alone over `over` - set before it opens (OpenRunWindow).
+        internal void OpenAloneOver(Window over)
+        {
+            ArgumentNullException.ThrowIfNull(over);
+            this.thisAloneOver = over;
+        }
+
         // How many captures went in since it opened - a collection's are said over the screen.
         private int thisCapturesPut;
+
+        internal int CapturesPut => this.thisCapturesPut;
 
         // Where a wait the contributor watches is shown: the virtual oscilloscope while it is open - every capture is taken there - else here.
         private Window WaitHost => (Window?)this.thisRunWindow ?? this;
@@ -304,7 +324,7 @@ namespace CRT
                 return given;
             }
 
-            return host.OwnerWindow is { } owner && this.Screens.ScreenFromWindow(owner) is { Scaling: > 0 } screen
+            return (this.thisAloneOver ?? host.OwnerWindow) is { } owner && this.Screens.ScreenFromWindow(owner) is { Scaling: > 0 } screen
                 ? (screen.WorkingArea, screen.Scaling)
                 : null;
         }
@@ -463,9 +483,16 @@ namespace CRT
         // "Close capturing" (owner request, 2026-11-20) - as Escape. Every capture is in the draft already.
         private void OnCloseCaptureClick(object? sender, RoutedEventArgs e) => this.Close();
 
-        // Closed by the pane - another board, component or region shown, or the pane letting go. Nothing is lost: every capture is in the
-        // draft as it is taken.
-        internal void LetGo() => this.Close();
+        // ###########################################################################################
+        // Closed by the pane - another board, component or region shown, or the pane letting go - or, with the virtual oscilloscope alone,
+        // as that closes. Nothing is lost: every capture is in the draft as it is taken. Ended whether or not closing says so: a window never
+        // shown is not to be counted on to (OnClosed is its end, once) - the virtual oscilloscope with it (EndDeepCapture).
+        // ###########################################################################################
+        internal void LetGo()
+        {
+            this.Close();
+            this.OnClosed(this, EventArgs.Empty);
+        }
 
         // What a field holds into the draft, and where it was left kept.
         private void OnClosing(object? sender, WindowClosingEventArgs e)
@@ -488,20 +515,12 @@ namespace CRT
             this.Ended?.Invoke();
         }
 
-        // Its capturing over, once - for the component info window, whose collection's capturing it was (this page never shown there,
-        // so its Closed is not to be counted on).
+        // Its capturing over, once - for whoever opened it: the pane, or the component info window (this page never shown there, so its
+        // Closed is not to be counted on).
         internal event Action? Ended;
 
-        // ###########################################################################################
-        // A collection's capturing over - its virtual oscilloscope closed by hand, or the component info window letting go: this window,
-        // never shown, closed too, and ended whether or not closing a window that was never shown says so (OnClosed is its end, once) -
-        // the virtual oscilloscope with it (EndDeepCapture).
-        // ###########################################################################################
-        internal void EndForCollection()
-        {
-            this.Close();
-            this.OnClosed(this, EventArgs.Empty);
-        }
+        // A collection's capturing over - its virtual oscilloscope closed by hand, or the component info window letting go.
+        internal void EndForCollection() => this.LetGo();
 
         // The virtual oscilloscope brought to the front - a collection's, asked for again on the same image.
         internal void BringRunWindowToFront() => this.thisRunWindow?.Activate();
@@ -626,7 +645,13 @@ namespace CRT
             }
 
             this.GoTo(index, setScope: true);
-            this.Activate();
+
+            // A page never shown is never brought forward - activated, it would show itself.
+            if (!this.IsVirtualScopeAlone)
+            {
+                this.Activate();
+            }
+
             return true;
         }
 

@@ -167,6 +167,15 @@ namespace Handlers.DataHandling
         // The view its picture is drawn of the recording by (RecordingView, 2026-12-02) - "" as captured, and with no recording.
         public string ThumbnailView { get; init; } = string.Empty;
 
+        // ###########################################################################################
+        // ITS SCREEN AS DATA (2026-12-08; RecordingScreen): the board's file of its deep captures' screens (RecordingScreen.FileName),
+        // named here once that file holds this capture's - downloaded by everybody, where its recording may not be. Its entry is found by
+        // the recording and view, so another of either finds none until the file is made again. Made, so no change of its own; empty
+        // with no recording.
+        // ###########################################################################################
+        [NoChangeOfItsOwn]
+        public string RecordingScreen { get; init; } = string.Empty;
+
         // This row of a relabelled component, every other value as it was. BoardSchematicEntryTests
         // compares every property by reflection.
         public ComponentImageEntry WithBoardLabel(string boardLabel) => this.FiledAs(boardLabel, this.Region, this.File);
@@ -191,6 +200,10 @@ namespace Handlers.DataHandling
         public ComponentImageEntry WithThumbnailView(string thumbnailView) =>
             this.With(this.BoardLabel, this.Region, this.File, this.ExpectedOscilloscopeReading, thumbnailView: thumbnailView);
 
+        // This row naming the board's deep capture screens (RecordingScreen.FileName), or none, every other value as it was.
+        public ComponentImageEntry WithRecordingScreen(string recordingScreen) =>
+            this.With(this.BoardLabel, this.Region, this.File, this.ExpectedOscilloscopeReading, recordingScreen: recordingScreen);
+
         // The one copy of the row's every value - a new column is added here once (code review, 2026-11-17).
         private ComponentImageEntry With(
             string boardLabel,
@@ -201,22 +214,30 @@ namespace Handlers.DataHandling
             string? voltsDiv = null,
             string? triggerLevelVolts = null,
             string? recording = null,
-            string? thumbnailView = null) => new()
+            string? thumbnailView = null,
+            string? recordingScreen = null)
         {
-            BoardLabel = boardLabel,
-            Region = region,
-            Pin = this.Pin,
-            Name = this.Name,
-            ExpectedOscilloscopeReading = reading,
-            File = file,
-            Note = this.Note,
-            TimeDiv = timeDiv ?? this.TimeDiv,
-            VoltsDiv = voltsDiv ?? this.VoltsDiv,
-            TriggerLevelVolts = triggerLevelVolts ?? this.TriggerLevelVolts,
-            MachineState = this.MachineState,
-            Recording = recording ?? this.Recording,
-            ThumbnailView = string.IsNullOrWhiteSpace(recording ?? this.Recording) ? string.Empty : thumbnailView ?? this.ThumbnailView,
-        };
+            string recordingNow = recording ?? this.Recording;
+            string viewNow = string.IsNullOrWhiteSpace(recordingNow) ? string.Empty : thumbnailView ?? this.ThumbnailView;
+
+            return new()
+            {
+                BoardLabel = boardLabel,
+                Region = region,
+                Pin = this.Pin,
+                Name = this.Name,
+                ExpectedOscilloscopeReading = reading,
+                File = file,
+                Note = this.Note,
+                TimeDiv = timeDiv ?? this.TimeDiv,
+                VoltsDiv = voltsDiv ?? this.VoltsDiv,
+                TriggerLevelVolts = triggerLevelVolts ?? this.TriggerLevelVolts,
+                MachineState = this.MachineState,
+                Recording = recordingNow,
+                ThumbnailView = viewNow,
+                RecordingScreen = string.IsNullOrWhiteSpace(recordingNow) ? string.Empty : recordingScreen ?? this.RecordingScreen,
+            };
+        }
     }
 
     // ###########################################################################################

@@ -106,8 +106,9 @@ namespace Handlers.DataHandling
             // ###########################################################################################
             HashSet<string> ofOneComponent = DraftChangeSummary.FilesOfOneComponent(after);
 
+            // Never the board's deep capture screens: CRT makes them as the board is sent (RecordingScreen) - no work of anybody's.
             boardLines.AddRange(replaced
-                .Where(name => !ofOneComponent.Contains(name) && !SubmissionKiCadFiles.IsInKiCadFolder(name))
+                .Where(name => !ofOneComponent.Contains(name) && !SubmissionKiCadFiles.IsInKiCadFolder(name) && !RecordingScreen.IsScreensFile(name))
                 .Select(name => $"File [{name}] replaced"));
 
             if (boardLines.Count > 0)

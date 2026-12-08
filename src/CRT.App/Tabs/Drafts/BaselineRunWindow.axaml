@@ -88,8 +88,8 @@
 					<!-- "CAPTURE AS", HERE AND NOWHERE ELSE (owner request, 2026-12-06: "it can manage to capture both a static image, but also a
 					     deep capture, so it needs to be selectable inside the virtual oscilloscope window, and then its output depends on that";
 					     asked, "Only in the virtual oscilloscope"): "Image capture" first, "Deep capture" greyed out where the model offers none.
-					     Set apart from the buttons that capture. -->
-					<TextBlock x:Name="CaptureAsText" FontWeight="SemiBold" VerticalAlignment="Center" />
+					     Set apart from the buttons that capture. Not bold (owner request, 2026-12-08: "Do not bold the text "Capture as""). -->
+					<TextBlock x:Name="CaptureAsText" VerticalAlignment="Center" />
 					<StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
 						<Button x:Name="ImageModeButton"
 								Classes="Segment First"

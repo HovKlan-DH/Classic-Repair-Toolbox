@@ -1424,7 +1424,7 @@ namespace CRT.Server.Handlers.Collections
             "border-radius:16px;color:#ffe14a;background:rgba(0,0,0,.86);border:1px solid rgba(255,225,74,.55);font-weight:650;box-shadow:0 6px 22px rgba(0,0,0,.4)}" +
             ".replays .replay{display:block}" +
             ".close{z-index:5}.scope{position:absolute;inset:0;z-index:3;display:grid;grid-template:auto minmax(0,1fr) auto auto/minmax(0,1fr);color:#fff;background:#000}" +
-            ".scope-screen{width:100%;height:100%;min-width:0;min-height:0;display:block;touch-action:none;cursor:crosshair;outline:none}" +
+            ".scope-screen{width:100%;height:100%;min-width:0;min-height:0;display:block;touch-action:none;cursor:crosshair;outline:none}.scope-screen.grab{cursor:ns-resize}" +
             ".scope-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.45fr) minmax(0,1fr);gap:8px;padding:10px 60px 4px 12px}" +
             // "Trigger type": the word for the kind triggered on, and three kinds, each drawn as an oscilloscope draws it, the one triggered on
             // framed in the trigger's color - wider than the other controls, as on CRT's own screen (ScopePanelGeometry), and here so far that
@@ -1437,12 +1437,13 @@ namespace CRT.Server.Handlers.Collections
             ".scope-kind{display:inline-flex;align-items:center;justify-content:center;width:32px;height:26px;padding:0;background:transparent;border:1px solid transparent;border-radius:5px}" +
             ".scope-kind:hover{background:#333b43}.scope-kind.on{border-color:#ff9a3c}" +
             ".scope-kind canvas{width:18px;height:14px}" +
-            ".scope-ctl{display:grid;grid-template-columns:34px minmax(0,1fr) 34px;min-height:40px;border:1px solid #3d464e;border-radius:6px;overflow:hidden;background:#1c2126}" +
+            ".scope-ctl{display:grid;grid-template-columns:minmax(0,1fr) 30px;min-height:40px;border:1px solid #3d464e;border-radius:6px;overflow:hidden;background:#1c2126}" +
             ".scope-ctl-mid,.scope-read div{display:flex;justify-content:space-between;align-items:center;gap:0 8px;min-width:0;overflow:hidden;padding:2px 10px;line-height:1.2;white-space:nowrap}" +
             ".scope-ctl-mid{font-size:16px;font-variant-numeric:tabular-nums}" +
             ".scope-level b{color:#ff9a3c}.scope-volts b,.scope-zero b,.scope-read dd{color:#ffe14a}" +
             ".scope-name{font-size:13px;color:#c3cad0}.scope-btn{padding:5px 12px;color:#fff;background:#1c2126;border:1px solid #3d464e;border-radius:6px;font-size:14px}" +
-            ".scope-btn:hover{background:#333b43}.scope-ctl .scope-btn{padding:0;border:0;border-radius:0;background:#262c32;font-size:18px}.scope-ctl .scope-btn:hover{background:#3d464e}" +
+            ".scope-btn:hover{background:#333b43}.scope-ctl .scope-btn{padding:0;border:0;border-radius:0;background:#262c32;font-size:10px;line-height:1}.scope-ctl .scope-btn:hover{background:#3d464e}" +
+            ".scope-arrows{display:grid;grid-template-rows:1fr 1fr;border-left:1px solid #3d464e}.scope-arrows .scope-btn+.scope-btn{border-top:1px solid #3d464e}" +
             ".scope-read{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:0;padding:4px 12px 10px}" +
             ".scope-read div{min-height:38px;border:1px solid #3d464e;border-radius:6px;background:#1c2126}.scope-read.selected div{border-color:#5ab4ff}" +
             ".scope-read dt{font-size:13px;color:#c3cad0}.scope-read dd{margin:0;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}" +

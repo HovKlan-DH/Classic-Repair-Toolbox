@@ -337,7 +337,10 @@ namespace Handlers.DataHandling
                     row => Here(row.BoardLabel),
                     source.ComponentImages.Where(row => Taken(row.BoardLabel, row.Region) && ImageCame(row))
                         .Select(row => row.FiledAs(own, reading.Filed(row.Region), FileHere(row.File))
-                            .WithRecording(FileCame(row.Recording) ? FileHere(row.Recording) : string.Empty))
+                            .WithRecording(FileCame(row.Recording) ? FileHere(row.Recording) : string.Empty)
+
+                            // This board's deep capture screens hold none of the other board's: made here before it is sent (RecordingScreen).
+                            .WithRecordingScreen(string.Empty))
                         .ToList()),
                 componentLocalFiles: ComponentPaneEdits.ReplaceInScope(
                     target.ComponentLocalFiles,

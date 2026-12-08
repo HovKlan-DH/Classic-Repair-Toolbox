@@ -254,8 +254,11 @@ public sealed class OpenedFilesTests
     [Fact]
     public void Every_type_the_tab_opens_is_one_the_launcher_opens()
     {
-        // An oscilloscope recording is opened by no program, so the tab opens none.
+        // An oscilloscope recording is opened by no program, so the tab opens none. The board's deep capture screens (2026-12-08) open
+        // as the text they are, as a board file does.
         Assert.False(OpenedFiles.TryGetOpenName("Scope baseline/a" + Handlers.DataHandling.OscilloscopeRecording.Extension, out _));
+        Assert.True(OpenedFiles.TryGetOpenName(Handlers.DataHandling.RecordingScreen.FileName, out string screens));
+        Assert.Equal("Deep capture screens.json", screens);
 
         IEnumerable<string> types = Handlers.DataHandling.SubmissionFileRules.AllowedExtensions
             .Where(type => type != Handlers.DataHandling.OscilloscopeRecording.Extension)

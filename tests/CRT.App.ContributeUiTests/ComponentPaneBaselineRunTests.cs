@@ -247,13 +247,15 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
     }
 
     // ###########################################################################################
-    // "CAPTURE NEW BASELINE" ON THE COMPONENT INFO WINDOW (owner request, 2026-12-06: "I do want the possibility to capture both a new
-    // baseline and ... There must be a button for it"): the baseline the popup showed - its own object, as the popup reads the board, not
-    // the pane's - is found by its pin and image and captured there as "Capture again" does. With none shown the window opens for the
-    // pins to be picked, nothing captured; one the draft does not have is said, never a capture of another pin.
+    // "CAPTURE NEW BASELINE FOR PIN [3]" ON THE COMPONENT INFO WINDOW (owner requests, 2026-12-06, and 2026-12-08: "you should rather see
+    // the "virtual oscilloscope" as its own individual window ... when I close the virtual oscilloscope, then it returns to the same places
+    // as from where it was called"): the virtual oscilloscope ALONE over the popup - the page never shown - on the baseline the popup
+    // showed, its own object as the popup reads the board, found by its pin and image; on its pin where the draft has it otherwise;
+    // nothing opened for a pin the component does not have. Nothing captured until asked, and then into the draft. Closed by hand or
+    // with the popup, it says how many captures went in.
     // ###########################################################################################
     [Fact]
-    public async Task Capture_new_baseline_from_the_popup_captures_the_baseline_it_showed()
+    public async Task Capture_new_baseline_from_the_popup_opens_the_virtual_oscilloscope_alone_over_it()
     {
         DraftSession session = this.OpenDraft();
         var scope = new FakeBaselineScope();
@@ -262,29 +264,53 @@ public sealed class ComponentPaneBaselineRunTests : IDisposable
         {
             (ComponentPane pane, Window host) = Shown(session, scope);
             ComponentImageEntry pane3 = pane.BaselinesForTests[1].Committed;
+            var popup = new Window { Width = 400, Height = 300 };
+            popup.Show();
+            var ended = new List<int>();
 
-            // Nothing shown: the window alone.
-            await pane.CaptureBaselineOfAsync(null);
+            // A pin the component does not have: nothing opened, and nothing left open.
+            Assert.False(pane.OpenVirtualScopeOn(new ComponentImageEntry { BoardLabel = "U27", Pin = "99", File = "Scope baseline/x.png" }, popup, ended.Add));
+            Assert.Null(pane.CaptureWindowForTests);
+            Assert.Equal([0], ended);
+
+            // The popup's own copy of pin 3's baseline, the pin written otherwise: on its line, live, nothing captured yet.
+            Assert.True(pane.OpenVirtualScopeOn(new ComponentImageEntry { BoardLabel = "U27", Pin = " 3 ", File = pane3.File.ToUpperInvariant() }, popup, ended.Add));
             BaselineCaptureWindow window = pane.CaptureWindowForTests!;
             Assert.NotNull(window);
-            Assert.Equal(-1, window.CurrentIndexForTests);
-            Assert.Equal(0, scope.Captures);
-
-            // One the draft does not have: said, nothing captured.
-            await pane.CaptureBaselineOfAsync(new ComponentImageEntry { BoardLabel = "U27", Pin = "3", File = "Scope baseline/elsewhere.png" });
-            Assert.Equal(ComponentPaneWording.RunBaselineNotFound, Get<TextBlock>(pane, "PaneMessageText").Text);
-            Assert.Equal(0, scope.Captures);
-
-            // The popup's own copy of pin 3's baseline, the pin written otherwise: captured into it.
-            await pane.CaptureBaselineOfAsync(new ComponentImageEntry { BoardLabel = "U27", Pin = " 3 ", File = pane3.File.ToUpperInvariant() });
-            Assert.Same(window, pane.CaptureWindowForTests);
+            Assert.True(window.IsVirtualScopeAlone);
+            Assert.False(window.IsVisible);
             Assert.Equal(2, window.CurrentIndexForTests);
+            Assert.Equal(0, scope.Captures);
+
+            BaselineRunWindow virtualScope = window.RunWindowForTests!;
+            Assert.True(virtualScope.IsVisible);
+            Assert.Same(popup, virtualScope.Owner);
+
+            await window.CaptureCurrentAsync();
             Assert.Equal(1, scope.Captures);
             Assert.True(window.TargetsForTests[2].IsCaptured);
             Assert.StartsWith("Scope baseline/U27_3_1Y", Baselines(session)[1].File, StringComparison.Ordinal);
 
             await Settled(pane, window);
-            window.LetGo();
+
+            // Closed by hand: its capturing over, the one capture said.
+            virtualScope.Close();
+            Assert.True(window.IsClosedForTests);
+            Assert.Null(pane.CaptureWindowForTests);
+            Assert.Equal([0, 1], ended);
+
+            // A baseline the draft does not have as the popup showed it: on its pin.
+            Assert.True(pane.OpenVirtualScopeOn(new ComponentImageEntry { BoardLabel = "U27", Pin = "1", File = "Scope baseline/elsewhere.png" }, popup, ended.Add));
+            window = pane.CaptureWindowForTests!;
+            Assert.Equal(0, window.CurrentIndexForTests);
+
+            // It goes with the popup.
+            popup.Close();
+            Assert.True(window.IsClosedForTests);
+            Assert.False(window.RunWindowForTests?.IsVisible ?? false);
+            Assert.Null(pane.CaptureWindowForTests);
+            Assert.Equal([0, 1, 0], ended);
+
             host.Close();
         });
     }

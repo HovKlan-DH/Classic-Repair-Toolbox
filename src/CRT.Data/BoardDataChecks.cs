@@ -337,6 +337,27 @@ namespace Handlers.DataHandling
                     }
                 }
 
+                // The board's deep capture screens (2026-12-08, RecordingScreen), named the same way - and that file alone.
+                if (!string.IsNullOrWhiteSpace(image.RecordingScreen))
+                {
+                    if (!RecordingScreen.IsScreensFile(image.RecordingScreen))
+                    {
+                        context.Error(
+                            "recording.type",
+                            image.RecordingScreen.Trim(),
+                            $"The screen of the deep capture of [{image.BoardLabel}] is said to be in [{image.RecordingScreen.Trim()}] - " +
+                            $"the board keeps them in [{RecordingScreen.FileName}] alone.",
+                            sheet, i, BoardWorkbookSchema.ColRecordingScreen);
+                    }
+                    else
+                    {
+                        context.CheckFileReference(
+                            image.RecordingScreen,
+                            $"screen of the deep capture for [{image.BoardLabel}]",
+                            sheet, i, BoardWorkbookSchema.ColRecordingScreen, isScreen: true);
+                    }
+                }
+
                 if (!string.IsNullOrWhiteSpace(image.BoardLabel) &&
                     !componentLabels.Contains(image.BoardLabel))
                 {
@@ -1406,7 +1427,8 @@ namespace Handlers.DataHandling
             // type are separate classes; they are CALLED here, never restated. One problem per cell:
             // a path that is wrongly shaped is not also reported missing.
             // ###########################################################################################
-            public void CheckFileReference(string? reference, string description, string sheet, int index, string column, bool isRecording = false)
+            public void CheckFileReference(
+                string? reference, string description, string sheet, int index, string column, bool isRecording = false, bool isScreen = false)
             {
                 if (string.IsNullOrWhiteSpace(reference))
                 {
@@ -1420,6 +1442,17 @@ namespace Handlers.DataHandling
                         "recording.elsewhere",
                         reference,
                         $"The {description} names [{reference}], an oscilloscope recording. Only a baseline's Recording can name one.",
+                        sheet, index, column);
+                    return;
+                }
+
+                // The board's deep capture screens, the same (2026-12-08): only a baseline's own column names them.
+                if (!isScreen && RecordingScreen.IsScreensFile(reference))
+                {
+                    this.Error(
+                        "recording.elsewhere",
+                        reference,
+                        $"The {description} names [{reference}], the board's deep capture screens. Only a baseline's Recording screen can name it.",
                         sheet, index, column);
                     return;
                 }

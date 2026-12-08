@@ -258,14 +258,18 @@ namespace Handlers.DataHandling
                 : (DraftFiles.ListedIn(status.PublishedWorkbookPath) ?? new Dictionary<string, BoardDocument.StoredFileRow>())
                     .ToDictionary(pair => pair.Key, pair => pair.Value.Sha256, StringComparer.OrdinalIgnoreCase);
 
+            // The board's deep capture screens are no work of the draft's: CRT makes them as it is sent (RecordingScreen), and a
+            // draft holding nothing else has nothing to send.
             int changed = draft.Values.Count(file =>
-                !before.TryGetValue(file.Name, out string? sha) || !string.Equals(sha, file.Sha256, StringComparison.OrdinalIgnoreCase));
+                !RecordingScreen.IsScreensFile(file.Name) &&
+                (!before.TryGetValue(file.Name, out string? sha) || !string.Equals(sha, file.Sha256, StringComparison.OrdinalIgnoreCase)));
 
             foreach (string path in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
             {
                 string relative = Path.GetRelativePath(folder, path).Replace('\\', '/');
 
                 if ((DataTreeLayout.IsBoardFile(relative) && !relative.Contains('/')) ||
+                    RecordingScreen.IsScreensFile(relative) ||
                     relative.StartsWith(DataTreeLayout.FilesFolder + "/", StringComparison.OrdinalIgnoreCase) ||
                     DraftFingerprint.IsBookkeeping(Path.GetFileName(path)) ||
                     DraftFolderLayout.IsInBookkeepingFolder(relative))

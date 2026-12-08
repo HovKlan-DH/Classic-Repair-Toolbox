@@ -81,6 +81,29 @@ namespace CRT.Server.Tests
 
             foreach (string part in text.Split("; ").Select(part => part.Split('=')[0].ToLowerInvariant()))
                 Assert.Contains(part is "edge" or "pulse" ? $"values.{part}" : $"number(\"{part}\")", CollectionReplay.Script, StringComparison.Ordinal);
+
+            // And a link's part of its time selected (CollectionViewLinks).
+            Assert.Contains("number(\"selectfrom\")", CollectionReplay.Script, StringComparison.Ordinal);
+            Assert.Contains("number(\"selectto\")", CollectionReplay.Script, StringComparison.Ordinal);
+        }
+
+        // ###########################################################################################
+        // A LINK TO A VIEW IS WRITTEN AS RecordingView READS IT (2026-12-08): "Copy link" sends the view the script writes, and the
+        // server keeps only what RecordingView reads of it - every part by its very name, the edge in its words, a pulse in PulseTrigger's.
+        // ###########################################################################################
+        [Fact]
+        public void The_script_writes_a_view_as_RecordingView_reads_it()
+        {
+            string text = new RecordingView(5e-7, 1, 0.75, 2.6e-5, 0.4, "falling", new PulseTrigger(true, false, 5e-7), 1e-6).ToText();
+
+            foreach (string part in text.Split("; ").Select(part => part.Split('=')[0]))
+                Assert.Contains($"\"{part}=\"", CollectionReplay.Script, StringComparison.Ordinal);
+
+            foreach (string piece in new[] { "\"selectFrom=\"", "\"selectTo=\"", "\"falling\"", "\"either\"", "\"rising\"", "\"high\"", "\"low\"" })
+                Assert.Contains(piece, CollectionReplay.Script, StringComparison.Ordinal);
+
+            // As JavaScript writes its numbers: what the server reads back is the view.
+            Assert.NotNull(CollectionViewLinks.Canonical("timeDiv=5e-7; voltsDiv=0.5; trigger=0.3; edge=either; pulse=low>1.2e-7; triggerAt=-0.000026; offset=1e-6; zero=-0.5; selectFrom=-1e-7; selectTo=2e-7"));
         }
     }
 }

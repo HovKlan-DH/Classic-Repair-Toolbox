@@ -38,6 +38,15 @@ namespace CRT
     //     itself after AutomaticAtGroundSeconds, felt or not, as it reads as the air does.
     //   - THE 0V POSITION SET AS IT STARTS (owner request, 2026-12-04): where the previous baseline of the pin it starts on puts it, a
     //     recording - else ZeroPosition.RunDefaultVolts. Once going the oscilloscope is left as it is set.
+    //   - GOING BY THE PROBE ALONE, CRT PICKS THE VIEW A DEEP CAPTURE IS SHOWN BY (owner requests, 2026-12-08, a try-out): one repeat of
+    //     the slowest pattern in the recording a division, the volts filling the screen and the trigger in the middle of the swing
+    //     (AutomaticView), kept as "Set view as baseline" would keep it - the row's settings that view's. With "ENTER to start each capture"
+    //     what was set is kept, as it may just have been set by hand.
+    //   - AND A PIN WHOSE PATTERN IS LONGER THAN THE CAPTURE HELD IS CAPTURED AGAIN, LONGER (owner request, the same day: "do point 2, and
+    //     then I probably need to get another distinct sound for that, so I know I need to repeat the same pin"): nothing of it goes in, the
+    //     oscilloscope is set to a time per division AutomaticView.LongerBy times longer, the sound is CaptureBeep.Again, and the SAME pin is
+    //     felt anew - whether the probe is back on it already or not - at most MostLongerCaptures times a pin. The time per division the
+    //     round went by is put back once the pin is done with: captured, another pin shown, or the round over.
     //   - IN THE VIRTUAL OSCILLOSCOPE (BaselineRunWindow; owner request, 2026-12-02: "popout to its own window ... The live view should be
     //     largest"). It STAYS as the round ends (owner request, the same day: "I cannot finish processing the image before it closes"), the
     //     last capture on its screen - until closed by hand, which ends a round too, or this window closes.
@@ -57,6 +66,9 @@ namespace CRT
 
         // In a row, on one pin - a third capture is taken as it is.
         private const int MostSlips = 2;
+
+        // A pin captured again, longer, so many times at most - the next capture goes in as it is.
+        private const int MostLongerCaptures = 2;
 
         // ###########################################################################################
         // A round going: the lines it captures, in the list's order, those not captured yet, and the probe's watch - null where there is
@@ -91,6 +103,15 @@ namespace CRT
         private bool thisRunCaptured;
         private bool thisRunSlipped;
         private int thisRunSlips;
+
+        // The capture just taken held less than its pin's pattern: the time per division to capture it again at, and the one it was taken at -
+        // null with nothing to capture again.
+        private (double Longer, double Captured)? thisRunLonger;
+
+        // The pin captured again, longer - null with none - how many times, and the time per division the round went by before it.
+        private BaselineCaptureTarget? thisRunLongerTarget;
+        private int thisRunLongerCaptures;
+        private double thisRunTimeDivBefore;
 
         // The virtual oscilloscope, open - null while it is closed.
         private BaselineRunWindow? thisRunWindow;
@@ -257,8 +278,7 @@ namespace CRT
             window.FollowValue(window.IdleText, IsVisibleProperty, this.DeepNotice, IsVisibleProperty, shown => !shown);
             window.FollowValue(window.CancelDeepButton, IsVisibleProperty, this.CancelDeepButton, IsVisibleProperty);
 
-            // Its label and whether it can be pressed - shown only while a round goes (ShowButtons).
-            window.FollowValue(window.RunButton, ContentControl.ContentProperty, this.RunButton, ContentControl.ContentProperty);
+            // Whether it can be pressed - shown only while a round goes, "Stop capturing" (ShowButtons).
             window.FollowValue(window.RunButton, IsEnabledProperty, this.RunButton, IsEnabledProperty);
             window.Follow(window.SetThumbnailButton, this.SetThumbnailButton);
             window.Follow(window.AsCapturedButton, this.AsCapturedButton);
@@ -313,10 +333,11 @@ namespace CRT
                         this.ShowCurrent();
                     }
 
-                    // A collection's capturing is the virtual oscilloscope alone - it ends with it.
-                    if (this.IsForCollection)
+                    // The virtual oscilloscope alone - a collection's capturing, or the component info window's "Capture new baseline" -
+                    // ends with it.
+                    if (this.IsVirtualScopeAlone)
                     {
-                        this.EndForCollection();
+                        this.LetGo();
                     }
                 }
             };
@@ -328,13 +349,13 @@ namespace CRT
             this.thisReadingsSaidAt = 0;
             window.UsePlace(host.RunWindowPlace?.Invoke(), this.OwnerScreenOf(host));
 
-            // Over this page - or, into a collection, over the component info window it was asked from, this page never shown (by itself
-            // while that window is not on screen: Avalonia shows no window over one that is not).
-            if (!this.IsForCollection)
+            // Over this page - or, alone, over the component info window it was asked from, this page never shown (by itself while that
+            // window is not on screen: Avalonia shows no window over one that is not).
+            if (!this.IsVirtualScopeAlone)
             {
                 window.Show(this);
             }
-            else if (host.OwnerWindow is { IsVisible: true } owner)
+            else if ((this.thisAloneOver ?? host.OwnerWindow) is { IsVisible: true } owner)
             {
                 window.Show(owner);
             }
@@ -450,6 +471,7 @@ namespace CRT
                 return;
             }
 
+            this.PutTimeDivBack();
             this.thisRun = null;
             this.thisRunFelt = null;
             this.thisRunAwaitsEnter = false;
@@ -479,6 +501,12 @@ namespace CRT
         // ###########################################################################################
         private void OnRunPinShown()
         {
+            // Another pin than the one captured again, longer: the round's time per division back.
+            if (this.thisRunLongerTarget is not null && !ReferenceEquals(this.thisRunLongerTarget, this.CurrentForTests))
+            {
+                this.PutTimeDivBack();
+            }
+
             if (this.thisRun is { Probe: { } probe })
             {
                 this.thisRunSlips = 0;
@@ -709,6 +737,7 @@ namespace CRT
                 BaselineCaptureTarget? capturing = this.CurrentForTests;
 
                 this.thisRunSlipped = false;
+                this.thisRunLonger = null;
                 bool captured = await this.CaptureCurrentAsync();
 
                 if (this.thisRun is not { } run)
@@ -723,6 +752,12 @@ namespace CRT
                     this.thisRunSlips++;
                     run.Probe?.TouchAgain();
                     this.SaySlipped(slipped);
+                    return;
+                }
+
+                if (this.thisRunLonger is { } longer && this.CurrentForTests is { } again)
+                {
+                    this.CaptureAgainLonger(run, again, longer.Longer, longer.Captured);
                     return;
                 }
 
@@ -743,6 +778,7 @@ namespace CRT
 
                 run.Left.Remove(capturing);
                 this.thisRunCaptured = true;
+                this.PutTimeDivBack();
                 run.Probe?.SeeAirFirst();
 
                 if (this.NextInRound() is int next and >= 0)
@@ -763,6 +799,70 @@ namespace CRT
                 Logger.Critical($"Capturing a pin while going round the pins failed - [{ex}]");
                 this.StopRun(null);
             }
+        }
+
+        // ###########################################################################################
+        // THE PIN'S PATTERN LONGER THAN THE CAPTURE HELD (AutomaticView; owner request, 2026-12-08): nothing of it in the draft, the
+        // oscilloscope set to the `longer` time per division, the sound for the same pin again - and the probe felt on it anew, whether it is
+        // back on it already or not, once the oscilloscope is set and read again.
+        // ###########################################################################################
+        private void CaptureAgainLonger(Round run, BaselineCaptureTarget again, double longer, double captured)
+        {
+            if (!ReferenceEquals(this.thisRunLongerTarget, again))
+            {
+                this.PutTimeDivBack();
+                this.thisRunLongerTarget = again;
+                this.thisRunTimeDivBefore = captured;
+            }
+
+            this.thisRunLongerCaptures++;
+            this.SetRunTimeDiv(again, longer);
+            run.Probe?.TouchAgain();
+            this.thisHost?.Scope?.Beep(CaptureBeep.Again);
+            this.thisRunReadyAt = this.thisRunClock.Elapsed;
+            this.ShowRun(VirtualScopeWording.RunLonger(
+                ComponentPaneWording.RunPinMarked(again.Step), MicroSign.Shown(BaselineSettingWords.TimeDiv(longer))));
+        }
+
+        // Whether the pin shown may be captured again, longer - so many times a pin.
+        private bool MayCaptureLonger =>
+            (ReferenceEquals(this.thisRunLongerTarget, this.CurrentForTests) ? this.thisRunLongerCaptures : 0) < MostLongerCaptures;
+
+        // The pin captured again, longer, done with: the time per division the round went by before it, put back.
+        private void PutTimeDivBack()
+        {
+            if (this.thisRunLongerTarget is not { } target)
+            {
+                return;
+            }
+
+            this.thisRunLongerTarget = null;
+            this.thisRunLongerCaptures = 0;
+            this.SetRunTimeDiv(target, this.thisRunTimeDivBefore);
+        }
+
+        // ###########################################################################################
+        // The oscilloscope set to `seconds` a division and nothing else - after any setting under way, which a capture waits for
+        // (thisScopeSet) - and what it is set to read again then, as nothing is felt before.
+        // ###########################################################################################
+        private void SetRunTimeDiv(BaselineCaptureTarget pin, double seconds)
+        {
+            if (this.thisHost is not { Scope: { } scope } host || BaselineSettingWords.TimeDiv(seconds) is not { } words)
+            {
+                return;
+            }
+
+            var setting = new ComponentImageEntry { BoardLabel = host.ShownLabel, Pin = pin.Step.PinText, TimeDiv = words };
+
+            this.thisScopeSet = this.SetTimeDivAfterAsync(this.thisScopeSet, scope, setting);
+            this.WantSettings();
+        }
+
+        private async Task SetTimeDivAfterAsync(Task before, IBaselineScope scope, ComponentImageEntry setting)
+        {
+            await before;
+            await BaselineCaptureWindow.SetScopeAsync(scope, setting);
+            this.WantSettings();
         }
 
         // ###########################################################################################

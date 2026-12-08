@@ -166,8 +166,9 @@ public sealed class BoardDocumentMappingTests
             [typeof(BoardSchematicEntry)] = 11,
             // 9 since 2026-11-09: "Purpose or note" (8 since 2026-11-02: the repair notes went).
             [typeof(ComponentEntry)] = 9,
-            // 13 since 2026-12-02: a baseline's recording, and the view its picture is drawn of it by.
-            [typeof(ComponentImageEntry)] = 13,
+            // 13 since 2026-12-02: a baseline's recording, and the view its picture is drawn of it by; 14 since 2026-12-08: that
+            // picture as data (RecordingScreen).
+            [typeof(ComponentImageEntry)] = 14,
             [typeof(ComponentPinEntry)] = 5,
             // 5 since 2026-11-01: one Note in place of what to change and where the advice comes from.
             [typeof(ComponentReplacementEntry)] = 5,

@@ -50,6 +50,7 @@ namespace Handlers.DataHandling
             BoardWorkbookSchema.ColMachineState,
             BoardWorkbookSchema.ColRecording,
             BoardWorkbookSchema.ColThumbnailView,
+            BoardWorkbookSchema.ColRecordingScreen,
         };
 
         public static bool IsSplit(string? sheetName) =>

@@ -142,10 +142,14 @@
 							  MinHeight="0"
 							  VerticalAlignment="Center"
 							  ToolTip.Tip="Wait for Enter before each capture, so the oscilloscope can be set for the pin first, with the probe on it. Unchecked, a pin is captured as the probe is felt on it" />
-					<!-- Not green: it opens the virtual oscilloscope, where each capture is taken. -->
+					<!-- Not green: it opens the virtual oscilloscope, where each capture is taken. Its words in a TextBlock of their own,
+					     the pin number bold (ComponentPaneWording.CaptureBaselineFor) - greyed out with the button, as the template's
+					     presenter is: App.axaml's style for every TextBlock would keep it in the window's text color. -->
 					<Button x:Name="RunButton"
 							ToolTip.Tip="Capture the checked pins - or, with none checked, the pin selected - in the virtual oscilloscope, one after the other: each capture is the pin's baseline in your draft at once (Enter)"
-							Click="OnRunClick" />
+							Click="OnRunClick">
+						<TextBlock x:Name="RunButtonText" Foreground="{Binding $parent[ContentPresenter].Foreground}" />
+					</Button>
 				</WrapPanel>
 			</Border>
 			<!-- Where the model connected has no values for a deep capture (IBaselineScope.DeepCapture), why - feeling the probe needs them too. -->

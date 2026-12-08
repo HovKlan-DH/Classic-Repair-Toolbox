@@ -42,7 +42,8 @@ namespace CRT
     //     always only want to see ONE previous baseline") - "Previous baseline" until then, the old one kept beside the capture. POINTED AT,
     //     its recording replays in it; CLICKED, it is replayed on the screen, to be turned and set as the capture is (ShowBaselineBeside).
     //   - "SET VIEW AS BASELINE" (owner request, 2026-12-02): the baseline's picture is drawn by the view on the screen (RecordingView) and
-    //     its settings are that view's - a step of the draft.
+    //     its settings are that view's - a step of the draft. In a round going by the probe alone a capture comes with a view CRT picked
+    //     (AutomaticView; owner request, 2026-12-08), and is replayed from it.
     //   - THE OSCILLOSCOPE IS LEFT AS IT IS SET, whatever pin is shown (owner decision, 2026-12-02: "leave it as I set it, as the new
     //     capturing will have it differently").
     //   - ITS SETTINGS ARE CONTROLS IN THE SCREEN ITSELF, over its readings (owner request, 2026-12-03; VirtualScopeView): the replay's, or -
@@ -301,13 +302,20 @@ namespace CRT
             this.PauseReplayButton.IsVisible = replayed;
             this.SetThumbnailButton.IsVisible = replayed;
             this.ReplayHintText.IsVisible = replayed;
-            this.ShowLiveButton.IsVisible = screen == CaptureScreen.Baseline || (screen != CaptureScreen.None && this.IsLiveOffered && target.Step.IsCaptured);
+            // What the screen showed before the baseline was replayed on it - from the baseline, a press goes back there.
+            CaptureScreen behind = screen == CaptureScreen.Baseline ? this.ScreenFor(target, baselineToo: false) : screen;
+
+            // From the baseline only to something to see: no oscilloscope live and nothing captured here (the virtual oscilloscope opened on
+            // a deep capture with none connected - owner request, 2026-12-08), and nothing stands behind it but "not captured yet".
+            this.ShowLiveButton.IsVisible = screen == CaptureScreen.Baseline
+                ? behind != CaptureScreen.Picture || target.Step.IsCaptured
+                : screen != CaptureScreen.None && this.IsLiveOffered && target.Step.IsCaptured;
 
             // What a press goes to: the other of live and the capture - from the baseline, what the screen showed before it.
             this.ShowLiveButton.Content = screen switch
             {
                 CaptureScreen.Live => VirtualScopeWording.ShowCapture,
-                CaptureScreen.Baseline when this.ScreenFor(target, baselineToo: false) != CaptureScreen.Live => VirtualScopeWording.ShowCapture,
+                CaptureScreen.Baseline when behind != CaptureScreen.Live => VirtualScopeWording.ShowCapture,
                 _ => VirtualScopeWording.ShowLive,
             };
 
@@ -322,11 +330,12 @@ namespace CRT
 
             switch (screen)
             {
-                // A deep capture taken here, "Captured baseline" over it.
+                // A deep capture taken here, "Captured baseline" over it - started by the view its picture is drawn by, the one CRT
+                // picked in a round going by the probe alone.
                 case CaptureScreen.Replay:
                     BoldRuns.SetMarkedText(this.NewHeaderText, ComponentPaneWording.RunPictureHeader(this.CapturedWords, target.Settings));
                     BaselineCaptureWindow.ShowCaptureState(window.LiveFrame, window.LiveHeader, target.Step);
-                    this.thisReplay?.Start(target.Trace!);
+                    this.thisReplay?.Start(target.Trace!, target.Row?.Committed.ThumbnailView);
                     return;
 
                 // An image capture taken here, as the draft has it - or, with none, why there is nothing to see.
@@ -921,6 +930,9 @@ namespace CRT
             double bytesPerSecond = scope.DeepCapture?.ReadBytesPerSecond ?? 1;
             DeepCaptureInRun? inRun = this.CaptureInRun();
 
+            // Going by the probe alone, nobody sets the T/DIV before each pin: CRT picks the view its picture is shown by.
+            bool picksView = inRun is not null && !this.IsEnterToCapture;
+
             // Its trigger is heard once - the DS2202A says "TD" and takes it back - and not at all where the touch was.
             bool triggerHeard = inRun is not null && this.thisRunTouchHeard;
 
@@ -965,7 +977,24 @@ namespace CRT
                     return null;
                 }
 
+                // Going by the probe alone, what CRT makes of it: a pattern longer than it holds captured again, longer, nothing of this one
+                // kept - else the view it is shown by.
+                AutomaticCapture judged = picksView
+                    ? await Task.Run(() => AutomaticView.Judge(trace, scope.Model), CancellationToken.None)
+                    : AutomaticCapture.AsCaptured;
+
+                if (judged.CaptureAgainAt is double longer && this.MayCaptureLonger)
+                {
+                    this.thisRunLonger = (longer, trace.Settings.SecondsPerDivision);
+                    return null;
+                }
+
                 BaselineScopeCapture? kept = await host.KeepDeepCaptureAsync(trace, pin.Direction, this.SayProblem);
+
+                if (kept is not null && judged.Settings is { } settings)
+                {
+                    kept = kept with { ThumbnailView = judged.View, Settings = settings };
+                }
 
                 // In a run the long beep is the next pin's, once that may be touched.
                 if (kept is not null && inRun is null)

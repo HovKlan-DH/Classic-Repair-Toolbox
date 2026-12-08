@@ -464,14 +464,20 @@ public sealed class ComponentPaneWordingTests
     // ###########################################################################################
     // THE CAPTURE BUTTON NAMES WHAT IT CAPTURES (owner request, 2026-12-06: "rename the button "Start automatic run" to "Capture
     // baseline for pin [4]". If more than one pin is selected, then have the button name as "Capture baseline for [12] pins""): one pin
-    // by its name as written, several by their count, none the bare words (the button is greyed out then).
+    // by its name as written, several by their count, none the bare words (the button is greyed out then) - the name or count bold in
+    // its brackets (owner request, 2026-12-08: "Capture baseline for pin [<b>3</b>]"). The component info window's "Capture new baseline
+    // for pin [15]" the same way, the bare words with no pin.
     // ###########################################################################################
     [Fact]
     public void The_capture_button_names_the_one_pin_or_counts_the_pins_it_captures()
     {
-        Assert.Equal("Capture baseline for pin 4", ComponentPaneWording.CaptureBaselineFor([" 4 "]));
-        Assert.Equal("Capture baseline for pin 12V", ComponentPaneWording.CaptureBaselineFor(["12V"]));
-        Assert.Equal("Capture baseline for 12 pins", ComponentPaneWording.CaptureBaselineFor(Enumerable.Range(1, 12).Select(pin => pin.ToString()).ToList()));
+        Assert.Equal("Capture new baseline for pin [<b>15</b>]", ComponentPaneWording.CaptureNewBaselineFor(" 15 "));
+        Assert.Equal("Capture new baseline", ComponentPaneWording.CaptureNewBaselineFor(null));
+        Assert.Equal("Capture new baseline", ComponentPaneWording.CaptureNewBaselineFor(" "));
+
+        Assert.Equal("Capture baseline for pin [<b>4</b>]", ComponentPaneWording.CaptureBaselineFor([" 4 "]));
+        Assert.Equal("Capture baseline for pin [<b>12V</b>]", ComponentPaneWording.CaptureBaselineFor(["12V"]));
+        Assert.Equal("Capture baseline for [<b>12</b>] pins", ComponentPaneWording.CaptureBaselineFor(Enumerable.Range(1, 12).Select(pin => pin.ToString()).ToList()));
         Assert.Equal("Capture baseline", ComponentPaneWording.CaptureBaselineFor([]));
         Assert.Equal("Stop capturing", ComponentPaneWording.StopCapturing);
     }

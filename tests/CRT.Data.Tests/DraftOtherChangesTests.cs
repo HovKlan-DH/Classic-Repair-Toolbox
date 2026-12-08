@@ -91,6 +91,20 @@ public sealed class DraftOtherChangesTests : IDisposable
         Assert.Equal(1, this.Count().Files);
     }
 
+    // The board's deep capture screens (2026-12-08) are made by CRT as the draft is sent - no work of the contributor's, so a draft
+    // holding nothing else has nothing to send.
+    [Fact]
+    public void The_boards_deep_capture_screens_are_no_change()
+    {
+        this.PublishAndSeed();
+
+        string screens = Path.Combine(Path.GetDirectoryName(this.DraftWorkbook)!, RecordingScreen.FileName.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(screens)!);
+        File.WriteAllText(screens, "{\"formatVersion\":1,\"screens\":[]}\n");
+
+        Assert.False(this.Count().Any);
+    }
+
     [Fact]
     public void A_KiCad_calibration_is_a_change()
     {

@@ -17,7 +17,10 @@ namespace CRT
     // pin-by-pin" ... but if it is called via the "Capture into collection", then it should not show the current and active baseline"):
     //
     //   - THE COMPONENT PANE (ComponentPane.CaptureHost.cs): the component's pins and baselines in the draft, every capture the pin's
-    //     baseline there at once - its current and active baseline beside the screen.
+    //     baseline there at once - its current and active baseline beside the screen. From the page, or - the component info window's
+    //     "Capture new baseline for pin [15]" (owner request, 2026-12-08: "its own individual window, that can be called from multiple
+    //     places") - the virtual oscilloscope alone over that window, the page never shown (ComponentPane.OpenVirtualScopeOn,
+    //     BaselineCaptureWindow.OpenAloneOver).
     //   - A COLLECTION (CollectionCaptureHost): the component info window's image shown - ONE pin, captured as often as wanted, each
     //     capture added to the collection picked for the board (owner decision, asked: "Only the image shown"). No baseline beside the
     //     screen, no pins to go round - and the page is never shown: the virtual oscilloscope alone is (IsForCollection).

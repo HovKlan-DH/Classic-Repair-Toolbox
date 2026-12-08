@@ -178,6 +178,10 @@ namespace Handlers.DataHandling
             [JsonPropertyName("thumbnailView"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
             public string? ThumbnailView { get; set; }
 
+            // Its picture as data (2026-12-08; RecordingScreen) - written only when filled.
+            [JsonPropertyName("recordingScreen"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public string? RecordingScreen { get; set; }
+
             [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
         }
 
@@ -206,6 +210,10 @@ namespace Handlers.DataHandling
             // The view its picture is drawn of the recording by (2026-12-02; RecordingView) - written only when filled.
             [JsonPropertyName("thumbnailView"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
             public string? ThumbnailView { get; set; }
+
+            // Its picture as data (2026-12-08; RecordingScreen) - written only when filled.
+            [JsonPropertyName("recordingScreen"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public string? RecordingScreen { get; set; }
 
             [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
         }

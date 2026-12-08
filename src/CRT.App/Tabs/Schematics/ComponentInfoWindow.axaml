@@ -83,7 +83,24 @@
 			<Setter Property="FontSize" Value="12" />
 			<Setter Property="Foreground" Value="{DynamicResource Fg}" />
 		</Style>
-		
+
+		<!-- What kind of baseline the image is (ComponentInfoWindow.Replay.cs): a deep capture in the oscilloscope screen's own look, an
+		     image plain - told apart at a glance. -->
+		<Style Selector="Border#InfoKindBorder.DeepCapture">
+			<Setter Property="Background" Value="{DynamicResource ComponentPopup_DeepCapture_Bg}" />
+			<Setter Property="BorderBrush" Value="{DynamicResource ComponentPopup_DeepCapture_Border}" />
+		</Style>
+		<Style Selector="Border#InfoKindBorder.DeepCapture > TextBlock">
+			<Setter Property="Foreground" Value="{DynamicResource ComponentPopup_DeepCapture_Fg}" />
+		</Style>
+		<Style Selector="Border#InfoKindBorder.ImageKind">
+			<Setter Property="Background" Value="{DynamicResource ComponentPopup_ImageKind_Bg}" />
+			<Setter Property="BorderBrush" Value="{DynamicResource ComponentPopup_ImageKind_Border}" />
+		</Style>
+		<Style Selector="Border#InfoKindBorder.ImageKind > TextBlock">
+			<Setter Property="Foreground" Value="{DynamicResource ComponentPopup_ImageKind_Fg}" />
+		</Style>
+
 	</Window.Styles>
 
 	<Grid x:Name="RootGrid" ColumnDefinitions="*,4,*" Focusable="True">
@@ -170,12 +187,30 @@
 						</Border>
 					</StackPanel>
 
-					<!-- Top-right oscilloscope settings overlay -->
+					<!-- A DEEP CAPTURE REPLAYED IN THE IMAGE'S PLACE (owner request, 2026-12-08: "when this is a deep capture, I think I want
+					     to see the virtual scope where the large image is"; ComponentInfoWindow.Replay.cs) - under the badges at the top and
+					     over the counter at the foot, so neither covers it. -->
+					<local:ScopeReplayPanel x:Name="InfoReplay"
+											Margin="6,30,6,32"
+											IsVisible="False" />
+
+					<!-- Top-right: what kind of baseline the image is, then the oscilloscope settings overlay -->
 					<StackPanel VerticalAlignment="Top"
 								HorizontalAlignment="Right"
 								Orientation="Horizontal"
 								Margin="0,6,6,0"
 								Spacing="4">
+						<!-- "Deep capture" or "Image" (owner request, 2026-12-08: "I want to clearly differentiate and see if the pin image I
+						     am viewing is a "Deep capture" or just a normal "Image""; ComponentPopupContent.KindOf). -->
+						<Border x:Name="InfoKindBorder"
+								BorderThickness="1"
+								CornerRadius="2"
+								Padding="5,2"
+								IsVisible="False">
+							<TextBlock x:Name="InfoKindText"
+									   FontSize="11"
+									   FontWeight="Bold" />
+						</Border>
 						<Border x:Name="InfoScopeTimeDivBorder"
 								Background="{DynamicResource ComponentPopup_OscilloscopeSyncData_Bg}"
 								BorderBrush="{DynamicResource ComponentPopup_OscilloscopeSyncData_Border}"
@@ -383,18 +418,20 @@
 				<!-- The component on the "Contribute" tab (owner request, 2026-11-05 - on a menu a right-click on it
 				     opened until then, and a right-click is its highlight again). Not on the Contribute tab's own
 				     preview of the popup, nor once another board is shown (Main.ComponentPopup.cs). Beside it, while the
-				     "Oscilloscope" tab is turned on, "Capture new baseline" (owner request, 2026-12-06;
-				     ComponentInfoWindow.CaptureButtons.cs). -->
+				     "Oscilloscope" tab is turned on, "Capture new baseline for pin [15]" (owner requests, 2026-12-06 and 2026-12-08;
+				     ComponentInfoWindow.CaptureButtons.cs) - its words in a TextBlock of their own, the pin number bold, greyed out with
+				     the button as the template's presenter is. -->
 				<StackPanel Grid.Column="1"
 							Margin="8,0,0,0"
 							Orientation="Horizontal"
 							Spacing="6"
 							VerticalAlignment="Top">
 					<Button x:Name="CaptureBaselineButton"
-							Content="Capture new baseline"
 							IsVisible="False"
 							ToolTip.ShowOnDisabled="True"
-							Click="OnCaptureBaselineClick" />
+							Click="OnCaptureBaselineClick">
+						<TextBlock x:Name="CaptureBaselineText" Foreground="{Binding $parent[ContentPresenter].Foreground}" />
+					</Button>
 					<Button x:Name="EditComponentButton"
 							IsVisible="False"
 							Click="OnEditComponentClick" />
@@ -830,9 +867,17 @@
 					IsVisible="False">
 				<!-- ONE line (owner request, 2026-12-06: "Have the "Capture into collection" in same line as the "Manage collection",
 				     having then only one line for this") - "Capture into collection" opening the virtual oscilloscope on the image shown
-				     (ComponentInfoWindow.CaptureButtons.cs). Under it only what went wrong making a new collection. -->
-				<Grid ColumnDefinitions="Auto,6,*,6,Auto,6,Auto" RowDefinitions="Auto,Auto">
-					<TextBlock Text="Collect captures into"
+				     (ComponentInfoWindow.CaptureButtons.cs). Under it only what went wrong making a new collection. Greyed out, the words
+				     too, while the image shown is of no pin (owner request, 2026-12-08: "the "Collect captures into" text and options should
+				     likewise be disabled, if this is not on a pin"). -->
+				<Grid x:Name="CollectionRowGrid" ColumnDefinitions="Auto,6,*,6,Auto,6,Auto" RowDefinitions="Auto,Auto">
+					<Grid.Styles>
+						<Style Selector="TextBlock.CollectionLabel:disabled">
+							<Setter Property="Opacity" Value="0.5" />
+						</Style>
+					</Grid.Styles>
+					<TextBlock Classes="CollectionLabel"
+							   Text="Collect captures into"
 							   FontSize="11"
 							   VerticalAlignment="Center" />
 					<ComboBox x:Name="CollectionComboBox"
@@ -917,9 +962,12 @@
 							Click="OnNtscRegionClick" />
 					</Grid>
 
+					<!-- The two checkboxes in the footer's last two rows, beside "PAL" and "NTSC" (owner report, 2026-12-08: "the
+					     bottom-right checkboxes and the two region buttons are misaligned" - in its first two since "Numpad controls
+					     oscilloscope" went from the middle on 2026-12-06). -->
 					<Grid x:Name="SyncOscilloscopeRow"
 						  Grid.Column="2"
-						  Grid.Row="0"
+						  Grid.Row="2"
 						  Height="28"
 						  ColumnDefinitions="Auto,4,Auto"
 						  VerticalAlignment="Center">
@@ -942,7 +990,7 @@
 					</Grid>
 
 					<Grid Grid.Column="2"
-						  Grid.Row="2"
+						  Grid.Row="4"
 						  Height="28"
 						  ColumnDefinitions="Auto,4,Auto"
 						  VerticalAlignment="Center">

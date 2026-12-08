@@ -190,6 +190,7 @@ namespace Handlers.DataHandling
             {
                 SubmissionManifestBuilder.AddIfPresent(paths, image.File);
                 SubmissionManifestBuilder.AddIfPresent(paths, image.Recording);
+                SubmissionManifestBuilder.AddIfPresent(paths, image.RecordingScreen);
             }
 
             foreach (ComponentLocalFileEntry file in merged.ComponentLocalFiles)

@@ -163,8 +163,8 @@ namespace Handlers.Oscilloscope
             double next = ScopeFormatting.GetNextSnappedTriggerLevelVolts(level, direction);
 
             return direction > 0
-                ? Math.Max(level, Math.Min(next, Math.Floor((reach - offset) / Step) * Step))
-                : Math.Min(level, Math.Max(next, Math.Ceiling((-reach - offset) / Step) * Step));
+                ? Math.Max(level, Math.Min(next, ScopeFormatting.TriggerSteps(Math.Floor((reach - offset) / Step))))
+                : Math.Min(level, Math.Max(next, ScopeFormatting.TriggerSteps(Math.Ceiling((-reach - offset) / Step))));
         }
 
         // ###########################################################################################

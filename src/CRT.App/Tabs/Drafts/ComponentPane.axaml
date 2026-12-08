@@ -1109,6 +1109,15 @@
 														IsVisible="{Binding CaptureOffered}"
 														ToolTip.Tip="Open &quot;Capture from oscilloscope pin-by-pin&quot; on this pin and take its image again from the oscilloscope, to check it before you accept it"
 														Click="OnCaptureBaselineAgainClick" />
+												<!-- A deep capture whose recording is on this computer, replayed in the virtual oscilloscope - with or
+												     without an oscilloscope connected (owner request, 2026-12-08: "I know I cannot take a new capture,
+												     but I can work on the virtual data"; ComponentPane.BaselineRun.cs). Plain: only "Set view as
+												     baseline" there changes the draft. -->
+												<Button Content="Open in virtual oscilloscope"
+														Tag="{Binding}"
+														IsVisible="{Binding IsRecordingHere}"
+														ToolTip.Tip="Replay this deep capture in the virtual oscilloscope - no oscilloscope needed. Zoom and move it there, and &quot;Set view as baseline&quot; makes the view its picture."
+														Click="OnOpenBaselineInVirtualScopeClick" />
 												<!-- Owner request, 2026-11-07. -->
 												<Button Content="Reveal"
 														Tag="{Binding}"

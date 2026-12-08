@@ -613,6 +613,10 @@ namespace Handlers.DataHandling
                     MachineState = row.MachineState?.Trim() ?? string.Empty,
                     Recording = row.Recording?.Trim() ?? string.Empty,
                     ThumbnailView = string.IsNullOrWhiteSpace(row.Recording) ? string.Empty : row.ThumbnailView?.Trim() ?? string.Empty,
+
+                    // Carried as the row holds it, and no part of what tells two rows apart (KeyOf): it is made, never edited
+                    // (RecordingScreen) - another recording or view finds no entry there until the file is made again.
+                    RecordingScreen = string.IsNullOrWhiteSpace(row.Recording) ? string.Empty : row.RecordingScreen?.Trim() ?? string.Empty,
                 })
                 .Where(row => row.Name.Length > 0 || row.File.Length > 0 || row.Note.Length > 0 || row.Pin.Length > 0 || row.Recording.Length > 0)
                 .ToList();

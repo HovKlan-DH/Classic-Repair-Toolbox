@@ -370,6 +370,14 @@
 					<SolidColorBrush x:Key="ComponentPopup_KeyboardTyping_Fg">White</SolidColorBrush>
 					<SolidColorBrush x:Key="ComponentPopup_KeyboardTyping_Border">Black</SolidColorBrush>
 					<SolidColorBrush x:Key="ComponentPopup_ImageTransparent_Bg">White</SolidColorBrush>
+					<!-- What kind of baseline the image is (2026-12-08): a deep capture in the oscilloscope screen's look - its trace's
+					     yellow on its black, as in both themes - an image plain. -->
+					<SolidColorBrush x:Key="ComponentPopup_DeepCapture_Bg">#000000</SolidColorBrush>
+					<SolidColorBrush x:Key="ComponentPopup_DeepCapture_Fg">#FFE14A</SolidColorBrush>
+					<SolidColorBrush x:Key="ComponentPopup_DeepCapture_Border">#FFE14A</SolidColorBrush>
+					<SolidColorBrush x:Key="ComponentPopup_ImageKind_Bg">White</SolidColorBrush>
+					<SolidColorBrush x:Key="ComponentPopup_ImageKind_Fg">Black</SolidColorBrush>
+					<SolidColorBrush x:Key="ComponentPopup_ImageKind_Border">Black</SolidColorBrush>
 
 					<!-- Light, Feedback tab -->
 					<SolidColorBrush x:Key="Feedback_TrashIcon_Fg">#B53535</SolidColorBrush>
@@ -655,6 +663,12 @@
 				<SolidColorBrush x:Key="ComponentPopup_KeyboardTyping_Fg">DarkOliveGreen</SolidColorBrush>
 				<SolidColorBrush x:Key="ComponentPopup_KeyboardTyping_Border">Black</SolidColorBrush>
 				<SolidColorBrush x:Key="ComponentPopup_ImageTransparent_Bg">#A99F99</SolidColorBrush>
+				<SolidColorBrush x:Key="ComponentPopup_DeepCapture_Bg">#000000</SolidColorBrush>
+				<SolidColorBrush x:Key="ComponentPopup_DeepCapture_Fg">#FFE14A</SolidColorBrush>
+				<SolidColorBrush x:Key="ComponentPopup_DeepCapture_Border">#FFE14A</SolidColorBrush>
+				<SolidColorBrush x:Key="ComponentPopup_ImageKind_Bg">#2B2F33</SolidColorBrush>
+				<SolidColorBrush x:Key="ComponentPopup_ImageKind_Fg">#E8E8E8</SolidColorBrush>
+				<SolidColorBrush x:Key="ComponentPopup_ImageKind_Border">#8C959C</SolidColorBrush>
 
 				<!-- Dark, Feedback tab -->
 				<SolidColorBrush x:Key="Feedback_TrashIcon_Fg">#F26C6C</SolidColorBrush>

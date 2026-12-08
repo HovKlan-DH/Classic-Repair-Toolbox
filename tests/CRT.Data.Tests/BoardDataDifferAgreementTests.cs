@@ -94,7 +94,9 @@ public sealed class BoardDataDifferAgreementTests
     // The summary lists a row's fields BY HAND (it names them by their workbook columns); the
     // differ walks every property. A column added to an entry type is compared by the differ the
     // day it exists and was silently ignored by the summary until somebody edited its list. Every
-    // readable property of every row type is one of the summary's fields.
+    // readable property of every row type is one of the summary's fields - but one marked
+    // [NoChangeOfItsOwn] (a deep capture's picture as data, 2026-12-08), which the differ passes over
+    // too: what it is made from changing is the change.
     // ###########################################################################################
     [Theory]
     [InlineData(typeof(BoardSchematicEntry))]
@@ -113,7 +115,8 @@ public sealed class BoardDataDifferAgreementTests
     public void The_summary_compares_every_property_of_a_row(Type rowType)
     {
         object row = Activator.CreateInstance(rowType)!;
-        int properties = rowType.GetProperties(BindingFlags.Public | BindingFlags.Instance).Count(property => property.CanRead);
+        int properties = rowType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Count(property => property.CanRead && property.GetCustomAttribute<NoChangeOfItsOwnAttribute>() is null);
 
         Assert.Equal(properties, ReviewSummary.FieldsOf(row).Count);
     }

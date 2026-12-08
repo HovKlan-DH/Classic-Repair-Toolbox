@@ -239,11 +239,12 @@ public sealed class TabDraftsEntriesTests : IDisposable
     }
 
     // ###########################################################################################
-    // "Capture new baseline" on a popup (owner request, 2026-12-06) opens the component on its "Oscilloscope baseline" page, whichever
-    // page the pane was on, and "Capture from oscilloscope pin-by-pin" on it - here with no baseline shown, so nothing is captured.
+    // "Capture new baseline for pin [1]" on a popup (owner requests, 2026-12-06 and 2026-12-08) opens the component in the pane on its
+    // "Oscilloscope baseline" page, whichever page it was on, and the virtual oscilloscope ALONE over the popup on the baseline shown -
+    // nothing captured until asked. A component the draft does not have opens nothing.
     // ###########################################################################################
     [Fact]
-    public async Task Capture_new_baseline_opens_the_component_on_its_baselines_with_the_capture_window()
+    public async Task Capture_new_baseline_opens_the_virtual_oscilloscope_over_the_popup_on_the_baseline_shown()
     {
         WriteDraft();
 
@@ -252,19 +253,32 @@ public sealed class TabDraftsEntriesTests : IDisposable
             (TabDrafts tab, _) = Tab();
             var scope = new FakeBaselineScope();
             tab.UseScope(scope, connected: true);
+            var popup = new Window { Width = 400, Height = 300 };
+            popup.Show();
 
             await tab.ShowEntryAsync(ContributeEntry.ComponentPinout);
             await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => tab.IsComponentOpen, "The component never opened.");
 
-            await tab.CaptureBaselineAsync("U8", null);
+            var shown = new ComponentImageEntry { BoardLabel = "U8", Pin = "1", Name = "VSS", File = "Scope baseline/b.png" };
+
+            Assert.False(await tab.CaptureBaselineAsync(
+                "U99",
+                new ComponentImageEntry { BoardLabel = "U99", Pin = "1", File = "Scope baseline/b.png" },
+                popup,
+                null));
+
+            Assert.True(await tab.CaptureBaselineAsync("U8", shown, popup, null));
 
             ComponentPane pane = tab.ComponentPaneForTests;
             Assert.Equal(("U8", ComponentPage.Baselines), (pane.Label, pane.Page));
-            Assert.NotNull(pane.CaptureWindowForTests);
+            BaselineCaptureWindow window = pane.CaptureWindowForTests!;
+            Assert.True(window.IsVirtualScopeAlone);
+            Assert.Same(popup, window.RunWindowForTests!.Owner);
             Assert.Equal(0, scope.Captures);
 
-            pane.CaptureWindowForTests!.LetGo();
+            popup.Close();
+            Assert.True(window.IsClosedForTests);
         });
     }
 

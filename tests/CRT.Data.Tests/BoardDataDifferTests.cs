@@ -591,6 +591,15 @@ public sealed class BoardDataDifferTests
 
                 IReadOnlyList<string> differing = BoardDataDifferTests.DifferingFieldsOf(baseline, changed);
 
+                // ONE KIND IS PASSED OVER ON PURPOSE, AND SAYS SO ON ITSELF (2026-12-08): a value made from its row's others, a deep
+                // capture's picture as data - what it is made from changing is the change. Never an exclusion list here: the attribute
+                // is on the property, and asserted the other way round.
+                if (property.GetCustomAttribute<NoChangeOfItsOwnAttribute>() is not null)
+                {
+                    Assert.False(differing.Contains(property.Name), $"{rowType.Name}.{property.Name} is no change of its own, yet compared.");
+                    continue;
+                }
+
                 Assert.True(
                     differing.Contains(property.Name),
                     $"{rowType.Name}.{property.Name} is not compared, so a change to it would be " +

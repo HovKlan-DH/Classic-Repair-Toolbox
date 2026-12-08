@@ -98,6 +98,7 @@ namespace Handlers.DataHandling
                         MachineState = BoardDocumentMapping.WhenGiven(row.MachineState),
                         Recording = BoardDocumentMapping.WhenGiven(Name(row.Recording)),
                         ThumbnailView = BoardDocumentMapping.WhenGiven(row.ThumbnailView),
+                        RecordingScreen = BoardDocumentMapping.WhenGiven(Name(row.RecordingScreen)),
                     }).ToList(),
                 ScopeBaselines = board.ComponentImages
                     .Where(ComponentImageKinds.IsScopeBaseline)
@@ -116,6 +117,7 @@ namespace Handlers.DataHandling
                         MachineState = BoardDocumentMapping.WhenGiven(row.MachineState),
                         Recording = BoardDocumentMapping.WhenGiven(Name(row.Recording)),
                         ThumbnailView = BoardDocumentMapping.WhenGiven(row.ThumbnailView),
+                        RecordingScreen = BoardDocumentMapping.WhenGiven(Name(row.RecordingScreen)),
                     }).ToList(),
                 ComponentFiles = board.ComponentLocalFiles.Select(row => new BoardDocument.ComponentFileRow
                 {
@@ -266,6 +268,7 @@ namespace Handlers.DataHandling
                         MachineState = row.MachineState ?? string.Empty,
                         Recording = row.Recording ?? string.Empty,
                         ThumbnailView = row.ThumbnailView ?? string.Empty,
+                        RecordingScreen = row.RecordingScreen ?? string.Empty,
                     })
                     .Concat(document.ScopeBaselines.Select(row => new ComponentImageEntry
                     {
@@ -282,6 +285,7 @@ namespace Handlers.DataHandling
                         MachineState = row.MachineState ?? string.Empty,
                         Recording = row.Recording ?? string.Empty,
                         ThumbnailView = row.ThumbnailView ?? string.Empty,
+                        RecordingScreen = row.RecordingScreen ?? string.Empty,
                     }))
                     .ToList(),
                 ComponentHighlights = document.Highlights.Select(row => new ComponentHighlightEntry

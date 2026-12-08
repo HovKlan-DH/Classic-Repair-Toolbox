@@ -316,7 +316,8 @@ namespace Handlers.DataHandling
             return 0;
         }
 
-        // The files an image row cites: its picture, and a baseline's recording.
+        // The files an image row cites: its picture, and a baseline's recording. Never the board's deep capture screens a baseline names
+        // too (RecordingScreen): every component's deep captures are in that one file, which no component's undo may put back.
         private static IEnumerable<string> FilesOf(ComponentImageEntry row) => [row.File, row.Recording];
     }
 }

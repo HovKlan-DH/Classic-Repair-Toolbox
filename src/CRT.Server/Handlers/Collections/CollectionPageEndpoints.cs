@@ -24,6 +24,10 @@ namespace CRT.Server.Handlers.Collections
     //                                                      not to be shared again (20.0.0)
     //   POST /collections/{id}/report                      "Report content": anybody reports the page to the administrators
     //                                                      (CollectionReports, 20.0.0)
+    //   POST /collections/{id}/views                       "Copy link" under a deep capture being replayed: a short link to its
+    //                                                      view, made by anybody reading the page (CollectionViewLinks, 23.1.0)
+    //   GET  /collections/{id}/v/{code}                    that link followed: on to the page with its capture open
+    //   GET  /collections/{id}/views/{code}                the link's capture and view, which the page's replay starts with
     //
     // Read by anybody with the link. The website's ONE signed-in reader is the administrator (WebSessions - the cookie, and the
     // token every form carries; owner decision, 2026-11-28, as the accounts for everybody went - the comments and the account
@@ -60,7 +64,122 @@ namespace CRT.Server.Handlers.Collections
             pages.MapPost("/{id}/delete", CollectionPageEndpoints.DeleteCollectionAsync).WithBodyLimit(RequestBodyLimits.FormBytes);
             pages.MapPost("/{id}/report", CollectionPageEndpoints.ReportAsync).WithBodyLimit(RequestBodyLimits.FormBytes);
             pages.MapGet("/{id}/download", CollectionPageEndpoints.DownloadAsync);
+            pages.MapPost("/{id}/views", CollectionPageEndpoints.MakeViewLinkAsync).WithBodyLimit(RequestBodyLimits.FormBytes);
+            pages.MapGet("/{id}/views/{code}", CollectionPageEndpoints.ViewLinkAsync);
+            pages.MapGet("/{id}/v/{code}", CollectionPageEndpoints.FollowViewLinkAsync);
             pages.MapGet("/{id}/{file}", CollectionPageEndpoints.ImageAsync);
+        }
+
+        // ###########################################################################################
+        // POST /collections/{id}/views - "Copy link" under a deep capture being replayed (CollectionViewLinks): the link to its view.
+        // Refused from another website first, as every form here is; answered in JSON, as the page's script asks.
+        // ###########################################################################################
+        private static readonly CollectionViewLinkGate ViewLinkGate = new();
+
+        private static async Task<IResult> MakeViewLinkAsync(
+            string id,
+            HttpContext context,
+            ICollectionStore store,
+            ServerOptions options,
+            CancellationToken cancellationToken)
+        {
+            if (AccountPageEndpoints.RefuseFromAnotherSite(context, options) is IResult refused)
+                return refused;
+
+            context.Response.Headers["X-Robots-Tag"] = CollectionPageEndpoints.RobotsTag;
+            context.Response.Headers.CacheControl = "no-store";
+
+            if (!options.IsCollectionSharingConfigured)
+                return Results.Json(new { message = CollectionPageEndpoints.ViewLinkNotMade }, ReviewApiContract.WireSettings, statusCode: StatusCodes.Status503ServiceUnavailable);
+
+            CollectionViewLinkRequest? request;
+
+            try
+            {
+                request = await context.Request.ReadFromJsonAsync<CollectionViewLinkRequest>(ReviewApiContract.WireSettings, cancellationToken);
+            }
+            catch (Exception exception) when (exception is System.Text.Json.JsonException or InvalidOperationException or BadHttpRequestException)
+            {
+                request = null;
+            }
+
+            CollectionViewLinkOutcome outcome = await CollectionViewLinks.MakeAsync(
+                id,
+                request,
+                CollectionFlows.ConnectionOf(context.Connection.RemoteIpAddress?.ToString()),
+                CollectionPageEndpoints.ViewLinkGate,
+                store,
+                DateTimeOffset.UtcNow,
+                cancellationToken);
+
+            return outcome.Verdict switch
+            {
+                CollectionViewLinkVerdict.Made => Results.Json(
+                    new CollectionViewLinkAnswer(CollectionViewLinks.LinkOf(AccountPages.BaseUrl(options.PublicApiBaseUrl), id, outcome.Code!)),
+                    ReviewApiContract.WireSettings),
+                CollectionViewLinkVerdict.NotFound => Results.Json(new { message = CollectionPageEndpoints.ViewLinkNotMade }, ReviewApiContract.WireSettings, statusCode: StatusCodes.Status404NotFound),
+                CollectionViewLinkVerdict.Full => Results.Json(new { message = CollectionPageEndpoints.ViewLinkNotMade }, ReviewApiContract.WireSettings, statusCode: StatusCodes.Status409Conflict),
+                CollectionViewLinkVerdict.NoMoreToday => Results.Json(new { message = CollectionPageEndpoints.ViewLinkNotMade }, ReviewApiContract.WireSettings, statusCode: StatusCodes.Status429TooManyRequests),
+                _ => Results.Json(new { message = CollectionPageEndpoints.ViewLinkNotMade }, ReviewApiContract.WireSettings, statusCode: StatusCodes.Status400BadRequest)
+            };
+        }
+
+        // Why no link of the view was made - the script then copies the capture's own address, as "Copy link" always did.
+        public const string ViewLinkNotMade = "No link to this view could be made - the link to the capture was copied instead.";
+
+        // ###########################################################################################
+        // GET /collections/{id}/views/{code} - a view link's capture and view, which the page's script replays it by.
+        // ###########################################################################################
+        private static async Task<IResult> ViewLinkAsync(
+            string id,
+            string code,
+            HttpContext context,
+            ICollectionStore store,
+            ServerOptions options,
+            CancellationToken cancellationToken)
+        {
+            context.Response.Headers["X-Robots-Tag"] = CollectionPageEndpoints.RobotsTag;
+
+            if (!options.IsCollectionSharingConfigured ||
+                await CollectionViewLinks.FindAsync(id, code, store, DateTimeOffset.UtcNow, cancellationToken) is not { } found)
+            {
+                return Results.NotFound();
+            }
+
+            // Asked again at every view, as a picture is: its collection may be taken down meanwhile.
+            context.Response.Headers.CacheControl = "no-cache";
+
+            return Results.Json(found.Target, ReviewApiContract.WireSettings);
+        }
+
+        // ###########################################################################################
+        // GET /collections/{id}/v/{code} - a view link followed: on to the page with its capture open, its code with it for the script -
+        // or the page alone once its capture is gone from it. One no longer there, or of a collection nobody sees, is the page's own
+        // answer: it says why.
+        // ###########################################################################################
+        private static async Task<IResult> FollowViewLinkAsync(
+            string id,
+            string code,
+            HttpContext context,
+            ICollectionStore store,
+            IAccountStore accounts,
+            ServerOptions options,
+            CancellationToken cancellationToken)
+        {
+            if (!options.IsCollectionSharingConfigured)
+                return CollectionPageEndpoints.Page(context, CollectionPages.NotSetUp(), signedIn: false, StatusCodes.Status503ServiceUnavailable);
+
+            string siteBaseUrl = AccountPages.BaseUrl(options.PublicApiBaseUrl);
+
+            if (await CollectionViewLinks.FindAsync(id, code, store, DateTimeOffset.UtcNow, cancellationToken) is { } found)
+            {
+                context.Response.Headers["X-Robots-Tag"] = CollectionPageEndpoints.RobotsTag;
+                context.Response.Headers.CacheControl = "no-cache";
+
+                return Results.Redirect(CollectionViewLinks.TargetOf(siteBaseUrl, id, code, found.Anchor));
+            }
+
+            return await CollectionPageEndpoints.RenderAsync(id, context, store, accounts, options, cancellationToken);
         }
 
         private static async Task<IResult> PageAsync(

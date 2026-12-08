@@ -149,6 +149,10 @@ internal static class BaselineCaptureTesting
         return window;
     }
 
+    // What the page's capture button says - "Capture baseline for pin [5]", "Capture baseline for [2] pins" or "Stop capturing" - its
+    // number bold, so in a block of its own (owner request, 2026-12-08), read whole.
+    internal static string RunLabel(BaselineCaptureWindow window) => BoldRuns.TextOf(In<TextBlock>(window, "RunButtonText"));
+
     // "Capture baseline for ..." pressed - a round of captures begun in the virtual oscilloscope.
     internal static BaselineRunWindow StartCapturing(BaselineCaptureWindow window)
     {

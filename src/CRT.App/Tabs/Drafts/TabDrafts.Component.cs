@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Handlers.DataHandling;
 using Handlers.Geometry;
 using System;
@@ -309,19 +310,24 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // "Capture new baseline" on a popup (owner request, 2026-12-06): the component on its "Oscilloscope baseline" page, and
-        // "Capture from oscilloscope pin-by-pin" opened on it - on `baseline`'s pin and captured there, as its "Capture again" does.
+        // "Capture new baseline for pin [15]" on a popup (owner requests, 2026-12-06 and 2026-12-08): the component opened in the pane on
+        // its "Oscilloscope baseline" page, THIS TAB NOT SHOWN, and the virtual oscilloscope alone over `over` - the popup - on `baseline`
+        // (ComponentPane.OpenVirtualScopeOn). `ended` told, with how many captures went in, as it closes. False when nothing opened.
         // ###########################################################################################
-        internal async Task CaptureBaselineAsync(string label, ComponentImageEntry? baseline)
+        internal async Task<bool> CaptureBaselineAsync(string label, ComponentImageEntry baseline, Window over, Action<int>? ended)
         {
+            // A component the board shown does not have - renamed in the draft, say - is never opened as a new, empty one.
+            if (this.BoardForList()?.Components.Any(row => string.Equals(row.BoardLabel?.Trim(), label.Trim(), StringComparison.OrdinalIgnoreCase)) != true)
+            {
+                return false;
+            }
+
             this.ComponentPane.ShowPage(ComponentPage.Baselines);
             await this.OpenComponentAsync(label);
             this.ShowNavSelection();
 
-            if (string.Equals(this.ComponentPane.ShownLabel, label, StringComparison.OrdinalIgnoreCase))
-            {
-                await this.ComponentPane.CaptureBaselineOfAsync(baseline);
-            }
+            return string.Equals(this.ComponentPane.ShownLabel, label, StringComparison.OrdinalIgnoreCase) &&
+                this.ComponentPane.OpenVirtualScopeOn(baseline, over, ended);
         }
 
         // ###########################################################################################

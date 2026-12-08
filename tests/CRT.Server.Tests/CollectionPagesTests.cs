@@ -1005,10 +1005,16 @@ namespace CRT.Server.Tests
         {
             string script = CollectionReplay.Script;
 
-            Assert.Contains("window.addEventListener(\"hashchange\", replayShown);", script, StringComparison.Ordinal);
+            Assert.Contains("window.addEventListener(\"hashchange\", function () { dropLink(); replayShown(); });", script, StringComparison.Ordinal);
             Assert.EndsWith("document.documentElement.classList.add(\"replays\");\n  replayShown();\n})();\n", script, StringComparison.Ordinal);
-            Assert.DoesNotContain("document.addEventListener(\"click\"", script, StringComparison.Ordinal);
             Assert.DoesNotContain("Stop replay", script, StringComparison.Ordinal);
+
+            // Its one click of the page's own is "Copy link"'s, which copies a link to the view replayed (2026-12-08) - nothing it
+            // replays waits for a click.
+            int at = script.IndexOf("document.addEventListener(\"click\"", StringComparison.Ordinal);
+            Assert.True(at >= 0);
+            Assert.Equal(at, script.LastIndexOf("document.addEventListener(\"click\"", StringComparison.Ordinal));
+            Assert.Contains("e.target.closest(\"[data-copy]\")", script.Substring(at, 200), StringComparison.Ordinal);
 
             foreach (string way in new[] { "[\".zone-left\", \"Previous image\"]", "[\".zone-right\", \"Next image\"]" })
                 Assert.Contains(way, script, StringComparison.Ordinal);

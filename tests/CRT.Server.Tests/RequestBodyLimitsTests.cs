@@ -164,6 +164,9 @@ namespace CRT.Server.Tests
             // "Report content" on a collection's page (20.0.0): a form with nothing in it.
             { "POST", "/collections/{id}/report", RequestBodyLimits.FormBytes },
 
+            // "Copy link" under a deep capture being replayed (23.1.0): a checksum and a view of at most 400 characters.
+            { "POST", "/collections/{id}/views", RequestBodyLimits.FormBytes },
+
             // Signing in and out on the website (step 3) - the administrator's: an address and a password, or a token.
             { "POST", "/account/sign-in", RequestBodyLimits.FormBytes },
             { "POST", "/account/sign-out", RequestBodyLimits.FormBytes },

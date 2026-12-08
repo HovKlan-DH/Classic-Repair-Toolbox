@@ -52,8 +52,20 @@ namespace CRT.Server.Handlers.Collections
         Task<bool> RemoveImageAsync(string id, string sha256, DateTimeOffset whenUtc, CancellationToken cancellationToken = default);
 
         // Deletes a collection: its captures' rows go, its words are emptied, and the row stays so the page can say when it
-        // went. False when it was deleted already.
+        // went - its view links go too (migration 0037). False when it was deleted already.
         Task<bool> MarkDeletedAsync(string id, string reason, DateTimeOffset whenUtc, CancellationToken cancellationToken = default);
+
+        // ###########################################################################################
+        // A LINK TO A DEEP CAPTURE'S VIEW (CollectionViewLinks, migration 0037): the code of the link of collection `id`'s recording
+        // `recordingSha256` shown by `view` (canonical, `viewHash` its checksum) - the one it has, else a new one, `newCode`, kept at
+        // `whenUtc`. No code when `newCode` is another link's (drawn again), when the collection keeps as many as it may (Full) or
+        // when it is deleted (Gone).
+        // ###########################################################################################
+        Task<CollectionViewLinkSave> SaveViewLinkAsync(
+            string id, string recordingSha256, string view, string viewHash, string newCode, DateTimeOffset whenUtc, CancellationToken cancellationToken = default);
+
+        // The link `code` of collection `id` - null for none.
+        Task<CollectionViewLinkTarget?> FindViewLinkAsync(string id, string code, CancellationToken cancellationToken = default);
 
         // ###########################################################################################
         // The administrator deletes a collection FOR GOOD (migration 0035; owner request, 2026-11-30): deleted as MarkDeletedAsync

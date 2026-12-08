@@ -52,6 +52,10 @@ namespace Handlers.DataHandling
         // An oscilloscope recording (2026-12-02) is one only a baseline's "Recording" may name - the rows'
         // own rule (BoardDataChecks, recording.elsewhere).
         //
+        // *** ONE .json IS TAKEN, BY ITS NAME ALONE: the board's deep capture screens (2026-12-08, RecordingScreen.FileName) ***
+        // - checked whole as one (SubmissionContentRules), and named only by a baseline's "Recording screen". Every other .json
+        // stays refused.
+        //
         // SubmissionContentRules must know the signature of every entry here - see its default arm.
         // ###########################################################################################
         public static readonly IReadOnlySet<string> AllowedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -143,7 +147,7 @@ namespace Handlers.DataHandling
                 return false;
             }
 
-            if (kiCadProjectFile)
+            if (kiCadProjectFile || RecordingScreen.IsScreensFile(path))
                 return true;
 
             if (!SubmissionFileRules.AllowedExtensions.Contains(extension))

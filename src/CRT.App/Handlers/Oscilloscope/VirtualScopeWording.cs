@@ -87,6 +87,13 @@ namespace Handlers.Oscilloscope
         // "The probe slipped - touch pin <b>3</b> - <b>1Y</b> again"
         public static string RunSlipped(string pin) => $"The probe slipped - touch {pin} again";
 
+        // ###########################################################################################
+        // A pin's pattern longer than its capture held, captured again at a longer time per division (AutomaticView, CaptureBeep.Again):
+        // "Its pattern is longer than the capture - touch pin <b>3</b> - <b>1Y</b> again, captured at <b>5ms</b> a division"
+        // ###########################################################################################
+        public static string RunLonger(string pin, string timeDiv) =>
+            $"Its pattern is longer than the capture - touch {pin} again, captured at <b>{timeDiv}</b> a division";
+
         public const string DeepTriggered = "Triggered - filling the memory, keep the probe on the pin";
 
         public const string DeepSteady = "Nothing triggers on this pin - keeping its screen";
@@ -184,6 +191,16 @@ namespace Handlers.Oscilloscope
 
         // What the mouse does on a replay - Shift and a drag select a part of its time (owner request, 2026-12-04).
         public const string ReplayHint = "Scroll to zoom, drag to move, Shift+drag to select, click to pause or play";
+
+        // ###########################################################################################
+        // A deep capture whose recording is not on this computer, shown as its picture as data has it, locked (owner request, 2026-12-08:
+        // "it should not be possible to change T/DIV etc. in this case, as it does not have more data to show"; RecordingScreen): the line
+        // under its screen, and why nothing turns.
+        // ###########################################################################################
+        public const string StillLine = "Its recording is not on this computer - this is its screen as its picture shows it";
+
+        public const string StillHint =
+            "Nothing can be turned or replayed without the recording - \"Download oscilloscope recordings\" on the \"Configuration\" tab downloads it";
 
         // Where 0 V stands, in volts from the middle of the screen, as an oscilloscope says its position: "-2.5V", "0V" - "-" where that is
         // not known.

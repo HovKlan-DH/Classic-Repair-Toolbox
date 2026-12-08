@@ -12,9 +12,10 @@ have. It opens from three places:
   click a component), beside **Manage collection**: captures of the image shown, each added to the
   collection picked under **Collect captures into** - see
   [Capturing into a collection](#capturing-into-a-collection).
-* **Capture new baseline**, in the component information window, beside **Edit component**: a new
-  baseline for the board's data - see
-  [Capturing a whole baseline pin by pin](#capturing-a-whole-baseline-pin-by-pin).
+* **Capture new baseline for pin [15]**, in the component information window, beside **Edit component**:
+  a new baseline of the pin shown for the board's data - see
+  [Capturing a whole baseline pin by pin](#capturing-a-whole-baseline-pin-by-pin). Greyed out while the
+  image shown is of no pin.
 * **Capture from oscilloscope pin-by-pin**, on a component's "Oscilloscope baseline" page on the
   "Contribute" tab - the same.
 
@@ -33,7 +34,7 @@ To use it:
 ## The keys
 
 * `Enter` captures.
-* `Up` and `Down` adjust the trigger level, in steps of 0.25 V.
+* `Up` and `Down` adjust the trigger level, in steps of 0.1 V.
 * Numpad `+` and `-` step the time per division (T/DIV) to the next of your scope model's steps.
 * Numpad `1` and `2` set 1V or 2V per division (V/DIV) - only when those are among its volts per
   division steps.
@@ -99,7 +100,7 @@ of all of them. It works in two windows, which each remember their size and posi
   **Signal name**, **Expected reading**, **Machine state**, **Note** and **Region** (on a board with
   regions), and for an image its **T/DIV**, **V/DIV** and **Trigger level** - a deep capture's are those of
   the view it is shown in. A change goes into your draft as you leave the box or press `Enter`.
-* **Capture baseline for pin 4** - or **Capture baseline for 12 pins** - captures the pins you checked,
+* **Capture baseline for pin [4]** - or **Capture baseline for [12] pins** - captures the pins you checked,
   or, with none checked, the pin selected. It opens the virtual oscilloscope, headed **Live view from
   oscilloscope**, or **Captured baseline** once the pin is captured, and beside it the pin's current and
   active baseline. `Enter` on the first window does what that button does.
@@ -109,20 +110,59 @@ are captured, and the capture is the pin's baseline in your draft at once - one 
 takes back. It stays on the screen so you can check it; any setting that changed says what it was.
 Press `Enter` again to capture the pin once more. **Close capturing** or `Escape` closes the window.
 
-**Capture again** on one baseline opens the windows on that pin and captures it there, and so does
-**Capture new baseline** in the component information window for the baseline it shows.
+**Capture again** on one baseline opens the windows on that pin and captures it there.
+
+**Capture new baseline for pin [15]** in the component information window opens the virtual oscilloscope
+by itself, over the component information window, on the baseline it shows - beside the screen the
+pin's current and active baseline, each capture going into your draft at once as above. Close it and you
+are back in the component information window, which then shows the pin's new baseline.
 
 Point at the baseline beside the screen to replay it there, or click it to replay it on the screen, where
 you can zoom and move it like a capture and press **Set view as baseline** to have its picture show that
 view; **Show live** goes back to your scope.
 
+**With no scope connected** - switched off, say - a deep capture can still be worked on: **Open in
+virtual oscilloscope** on its baseline on the "Contribute" tab replays it in the virtual oscilloscope by
+itself. Zoom and move it there and press **Set view as baseline**; only a new capture needs the scope.
+
+In the component information window, the badge in the top right corner of a pin's picture says whether
+it is a **Deep capture** or an **Image**. A deep capture whose recording is on your computer is replayed
+where its picture stands. It starts paused, on the trace its picture shows: press **Play**, or click its
+screen, to play it. Zoom and move it there; `Up` and `Down` set its trigger level, numpad `+` and `-`
+its time per division. The mouse wheel zooms only on its screen - anywhere else on the left side of the
+window it goes to the image before or after. Nothing there changes the board.
+
+Every deep capture also comes with a small picture of its screen, which is always downloaded with the
+board. So a deep capture whose recording is not on your computer - **Download oscilloscope recordings**
+unchecked on the "Configuration" tab, or not downloaded yet - is still shown as it looks: its badge reads
+**Deep capture - not downloaded**, and its screen stands where its picture is, with its settings and
+readings, but nothing on it can be turned or replayed, as there is no more of it to show. Download its
+recording to replay it.
+
+With `Synchronize oscilloscope` checked, your scope follows the replay as you turn it: the time per
+division, the volts per division and the trigger level always. What it triggers on and the **0V
+position** follow only once **Test deep capture** has passed on your scope's model, as those are
+commands of a deep capture. Moving the replay in time sets nothing - a scope has no such setting to
+send.
+
 When you capture more than one pin, the probe alone is enough where the live screen is shown (a scope
 with deep capture values): hold it on a pin until you hear two beeps, lift it, and the long beep says the
 next pin is ready (the beeps are on Windows only - the window says the same in words). Each pin goes into
 your draft as it is captured. It starts with the scope's **0V position** where the pin's previous baseline
-had it, or at -3V. With **ENTER to start each capture** checked it waits for `Enter` on every pin, and
-beeps only once the scope triggers. Without a live screen every pin waits for `Enter`. **Stop capturing**
-stops it. However it ends, your scope's memory depth and the other settings a deep capture changes are put
+had it, or at -3V.
+
+Going by the probe alone, you do not set the scope for each pin: CRT picks how each capture is shown -
+one repeat of the slowest pattern on the pin per division (a clock's period, a raster line, a bad line),
+the volts per division that fill the screen, with 0V left where you put it, and the trigger level in the
+middle of the signal. You can change the view afterwards and press **Set view as baseline**. When a pin's
+pattern is longer than the capture holds, nothing of it goes into your draft: you hear three falling
+beeps, the window asks you to touch the **same pin again**, and the scope is set to ten times the time per
+division (at most 20ms) for that one capture - at most twice a pin. Your own time per division is put
+back once the pin is captured.
+
+With **ENTER to start each capture** checked it waits for `Enter` on every pin, keeps the scope and the
+view as you set them, and beeps only once the scope triggers. Without a live screen every pin waits for
+`Enter`. **Stop capturing** stops it. However it ends, your scope's memory depth and the other settings a deep capture changes are put
 back as they were found - also when the window or CRT is closed.
 
 If your scope is not in the list, or does not work properly, make a model of your own: **My scope

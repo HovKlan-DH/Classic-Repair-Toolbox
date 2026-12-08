@@ -178,7 +178,48 @@ namespace CRT.Server.Tests.Fakes
                 ImageCount = 0
             };
 
+            // Its view links go with it (migration 0037).
+            this.ViewLinks.RemoveAll(link => string.Equals(link.CollectionId, id, StringComparison.Ordinal));
+
             return Task.FromResult(true);
+        }
+
+        // ###########################################################################################
+        // The links to deep captures' views (migration 0037's collection_view_links), as MySqlCollectionStore keeps them.
+        // ###########################################################################################
+        public List<(string Code, string CollectionId, string Recording, string View, string ViewHash, DateTimeOffset CreatedUtc)> ViewLinks { get; } = [];
+
+        public Task<CollectionViewLinkSave> SaveViewLinkAsync(
+            string id, string recordingSha256, string view, string viewHash, string newCode, DateTimeOffset whenUtc, CancellationToken cancellationToken = default)
+        {
+            if (!this.Collections.TryGetValue(id, out CollectionRecord? existing) || existing.IsDeleted)
+                return Task.FromResult(new CollectionViewLinkSave(null, Gone: true));
+
+            foreach (var link in this.ViewLinks)
+            {
+                if (link.CollectionId == id && link.Recording == recordingSha256 && link.ViewHash == viewHash)
+                    return Task.FromResult(new CollectionViewLinkSave(link.Code));
+            }
+
+            if (this.ViewLinks.Count(link => link.CollectionId == id) >= CollectionViewLinks.MaximumPerCollection)
+                return Task.FromResult(new CollectionViewLinkSave(null, Full: true));
+
+            if (this.ViewLinks.Any(link => link.Code == newCode))
+                return Task.FromResult(new CollectionViewLinkSave(null));
+
+            this.ViewLinks.Add((newCode, id, recordingSha256, view, viewHash, whenUtc));
+            return Task.FromResult(new CollectionViewLinkSave(newCode));
+        }
+
+        public Task<CollectionViewLinkTarget?> FindViewLinkAsync(string id, string code, CancellationToken cancellationToken = default)
+        {
+            foreach (var link in this.ViewLinks)
+            {
+                if (link.Code == code && link.CollectionId == id)
+                    return Task.FromResult<CollectionViewLinkTarget?>(new CollectionViewLinkTarget(link.Recording, link.View));
+            }
+
+            return Task.FromResult<CollectionViewLinkTarget?>(null);
         }
 
         // The captures collections deleted for good showed, by checksum (migration 0035's collection_blocked_captures).

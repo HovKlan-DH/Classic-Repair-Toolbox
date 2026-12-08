@@ -71,6 +71,8 @@ namespace CRT
     //                         them, added as its button adds them
     //   TabDrafts.KiCad.cs  - "KiCad data" on the right of the tab (KiCadDataPanel - a window until
     //                         2026-10-30): opening it, closing it, and catching up with each change
+    //   TabDrafts.RecordingScreens.cs - before Submit, the picture every deep capture is downloaded with
+    //                         (RecordingScreen), made from its recording
     // ###########################################################################################
     public partial class TabDrafts : UserControl
     {
@@ -657,6 +659,9 @@ namespace CRT
             // still needs.
             this.OfferNewBoardCredits(entry);
             await this.EnsureCreditForChangesAsync(entry);
+
+            // Every deep capture goes with the picture everybody downloads of it (TabDrafts.RecordingScreens.cs).
+            await this.MakeRecordingScreensAsync(entry);
 
             // What is sent is the draft FILE, so edits still sitting unsaved in the table would
             // silently be left out of the submission.

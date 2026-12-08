@@ -145,7 +145,7 @@ namespace CRT
             this.NoDeepCaptureText.Text = ComponentPaneWording.RunNoDeepCapture;
             this.NoDeepCaptureText.IsVisible = this.thisConnected && !this.IsDeepOffered;
             this.EnterToCaptureCheckBox.IsEnabled = this.IsLiveOffered;
-            this.RunButton.Content = this.thisRun is null ? ComponentPaneWording.CaptureBaselineFor(pins) : ComponentPaneWording.StopCapturing;
+            BoldRuns.SetMarkedText(this.RunButtonText, this.thisRun is null ? ComponentPaneWording.CaptureBaselineFor(pins) : ComponentPaneWording.StopCapturing);
             this.RunButton.IsEnabled = this.thisRun is not null || (this.thisConnected && pins.Count > 0);
 
             if (this.thisRunWindow is { } window)
@@ -160,6 +160,7 @@ namespace CRT
                 window.NextButton.IsVisible = morePins;
                 window.PreviousButton.IsEnabled = any;
                 window.NextButton.IsEnabled = any;
+                window.RunButton.Content = ComponentPaneWording.StopCapturing;
                 window.RunButton.IsVisible = this.thisRun is not null;
                 window.IdleText.Text = this.IsForCollection ? VirtualScopeWording.CollectionIdle : VirtualScopeWording.RunIdle;
                 window.ShowKeys(imageCapture: !this.IsDeepWanted, pins: morePins);
@@ -211,7 +212,7 @@ namespace CRT
         private static string PictureKeyOf(ComponentImageEntry baseline) =>
             ComponentImageKinds.ImageSourceOf(baseline).Trim().Length == 0
                 ? string.Empty
-                : $"{baseline.File?.Trim()}|{baseline.Recording?.Trim()}|{baseline.ThumbnailView?.Trim()}";
+                : $"{baseline.File?.Trim()}|{baseline.Recording?.Trim()}|{baseline.ThumbnailView?.Trim()}|{baseline.RecordingScreen?.Trim()}";
 
         // `baseline`'s big picture read, kept as `file`, and shown wherever it is still wanted.
         private async Task ReadImageAsync(string file, ComponentImageEntry baseline)
@@ -219,7 +220,7 @@ namespace CRT
             try
             {
                 string? path = this.thisHost?.ResolvePictureOf(baseline);
-                Bitmap? bitmap = await Task.Run(() => BaselineCaptureWindow.Decode(path, baseline.ThumbnailView), CancellationToken.None);
+                Bitmap? bitmap = await Task.Run(() => BaselineCaptureWindow.Decode(path, baseline.ThumbnailView, baseline.Recording), CancellationToken.None);
 
                 if (!this.thisImages.ContainsKey(file))
                 {
@@ -249,11 +250,11 @@ namespace CRT
         // How wide a baseline's recording is drawn large.
         private const int RecordingDrawnWidth = 1400;
 
-        private static Bitmap? Decode(string? path, string? thumbnailView)
+        private static Bitmap? Decode(string? path, string? thumbnailView, string? recording)
         {
-            if (OscilloscopeRecording.IsRecording(path))
+            if (RecordingPicture.IsDrawn(path))
             {
-                return RecordingPicture.OfFile(path!, RecordingDrawnWidth, thumbnailView);
+                return RecordingPicture.OfFile(path!, RecordingDrawnWidth, thumbnailView, recording);
             }
 
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || !ContributionPackaging.IsDisplayableImageFile(path))
@@ -392,8 +393,11 @@ namespace CRT
         {
             ArgumentNullException.ThrowIfNull(target);
 
-            // Over the window it was asked from - the virtual oscilloscope's current and active baseline over that one.
-            Window over = baselineOnly && this.thisRunWindow is { } runWindow ? runWindow : this;
+            // Over the window it was asked from - the virtual oscilloscope's current and active baseline over that one; this page never
+            // shown (the virtual oscilloscope alone, its recording not read yet), over the window that was opened over.
+            Window over = baselineOnly && this.thisRunWindow is { } runWindow ? runWindow
+                : this.IsVisible ? this
+                : this.thisAloneOver ?? this.thisHost?.OwnerWindow ?? this;
             ComponentPaneBaselineRow? row = target.Row;
 
             if (row is null || BaselineCaptureWindow.PictureKeyOf(row.Committed).Length == 0)
@@ -407,9 +411,9 @@ namespace CRT
             string? path = this.thisHost?.ResolvePictureOf(row.Committed);
             string named = ComponentPaneWording.RunSettingsNamed(row.Committed);
 
-            if (OscilloscopeRecording.IsRecording(path))
+            if (RecordingPicture.IsDrawn(path))
             {
-                this.thisPictureReads.Add(this.OpenRecordingPictureAsync(title, named, path!, row.Committed.ThumbnailView, over));
+                this.thisPictureReads.Add(this.OpenRecordingPictureAsync(title, named, path!, row.Committed.ThumbnailView, row.Committed.Recording, over));
                 return;
             }
 
@@ -423,11 +427,11 @@ namespace CRT
         // inside the click, the window frozen meanwhile. The viewer opens once the picture is drawn - a picture of its own, never one the
         // window keeps - and not at all once the window has closed.
         // ###########################################################################################
-        private async Task OpenRecordingPictureAsync(string title, string named, string path, string? thumbnailView, Window over)
+        private async Task OpenRecordingPictureAsync(string title, string named, string path, string? thumbnailView, string? recording, Window over)
         {
             try
             {
-                Bitmap? drawn = await Task.Run(() => RecordingPicture.OfFile(path, RecordingDrawnWidth, thumbnailView), CancellationToken.None);
+                Bitmap? drawn = await Task.Run(() => RecordingPicture.OfFile(path, RecordingDrawnWidth, thumbnailView, recording), CancellationToken.None);
 
                 if (this.thisClosed)
                 {

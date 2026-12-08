@@ -3,15 +3,18 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using CRT;
 using Handlers.DataHandling;
+using Handlers.Theming;
 
 namespace ClassicRepairToolbox.Tests.Ui;
 
 // ###########################################################################################
-// "CAPTURE NEW BASELINE" ON THE COMPONENT INFO WINDOW (ComponentInfoWindow.CaptureButtons.cs; owner request, 2026-12-06: "I do want the
-// possibility to capture both a new baseline and I want to be able to capture also a baseline into the web collection ... There must be
-// a button for it, so it is possible to know what to do"): beside "Edit component" and offered with it, while the "Oscilloscope" tab is
-// turned on, pressable while it has a session - and pressed, the popup goes and the baseline shown is handed over. "Capture into
-// collection" is ComponentInfoWindowCollectionsTests', where the collections are.
+// "CAPTURE NEW BASELINE FOR PIN [12]" ON THE COMPONENT INFO WINDOW (ComponentInfoWindow.CaptureButtons.cs; owner requests, 2026-12-06: "I do
+// want the possibility to capture both a new baseline and I want to be able to capture also a baseline into the web collection ... There
+// must be a button for it, so it is possible to know what to do", and 2026-12-08: "Rename "Capture new baseline" to "Capture new baseline
+// for pin [15]" ... disabled if the image is not a pin", the virtual oscilloscope "its own individual window ... when I close the virtual
+// oscilloscope, then it returns to the same places as from where it was called"): beside "Edit component" and offered with it, while the
+// "Oscilloscope" tab is turned on, pressable while it has a session and a baseline is shown - and pressed, the popup STAYS and hands over
+// the baseline shown and itself. "Capture into collection" is ComponentInfoWindowCollectionsTests', where the collections are.
 // ###########################################################################################
 [Collection("HeadlessUi")]
 public sealed class ComponentInfoWindowCaptureButtonsTests : IDisposable
@@ -33,37 +36,79 @@ public sealed class ComponentInfoWindowCaptureButtonsTests : IDisposable
 
     private static readonly ComponentImageEntry Pin12 = new() { BoardLabel = "U8", Pin = "12", Name = "/RAS", File = "Scope baseline/U8_12_RAS.png" };
 
+    private static readonly ComponentImageEntry Pin12Again = new() { BoardLabel = "U8", Pin = "12", Name = "/RAS", File = "Scope baseline/U8_12_RAS_2.png" };
+
+    private static readonly ComponentImageEntry Pin3 = new() { BoardLabel = "U8", Pin = "3", Name = "D0", File = "Scope baseline/U8_3_D0.png" };
+
+    private static readonly ComponentImageEntry Picture = new() { BoardLabel = "U8", Name = "Top", File = "Component images/U8_top.png" };
+
     private static Button Button(ComponentInfoWindow window) => window.FindControl<Button>("CaptureBaselineButton")!;
+
+    private static string Label(ComponentInfoWindow window) => BoldRuns.TextOf(window.FindControl<TextBlock>("CaptureBaselineText")!);
+
+    private static ListBox Thumbnails(ComponentInfoWindow window) => window.FindControl<ListBox>("ThumbnailList")!;
+
+    // The data folder of the last popup made.
+    private string thisRoot = string.Empty;
+
+    // The component set again on `window` with `images`, from the last popup's data folder - waited for until its images are read anew.
+    private async Task SetAgainAsync(ComponentInfoWindow window, List<ComponentImageEntry> images)
+    {
+        ListBox thumbnails = Thumbnails(window);
+        object? before = thumbnails.ItemsSource;
+
+        window.SetComponent("U8", "U8", [new ComponentEntry { BoardLabel = "U8", Category = "IC" }], images, [], [], "PAL", this.thisRoot, [], string.Empty, string.Empty);
+
+        for (int attempt = 0; attempt < 300 && (ReferenceEquals(thumbnails.ItemsSource, before) || thumbnails.SelectedItem is null); attempt++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(10);
+        }
+
+        Assert.False(ReferenceEquals(thumbnails.ItemsSource, before), "The images are never read anew.");
+    }
 
     // A popup of U8 showing `images`, read from a data folder of its own, its oscilloscope session seen and active when `session`.
     private async Task<ComponentInfoWindow> PopupAsync(IReadOnlyList<ComponentImageEntry> images, bool session)
     {
         string root = this.thisWorkspace.Path_("Data-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Path.Combine(root, "Scope baseline"));
-        File.WriteAllBytes(
-            Path.Combine(root, "Scope baseline", "U8_12_RAS.png"),
-            Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="));
+        this.thisRoot = root;
+
+        foreach (ComponentImageEntry image in images)
+        {
+            string path = Path.Combine(root, image.File.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(
+                path,
+                Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="));
+        }
 
         var window = new ComponentInfoWindow();
 
         window.SetComponent("U8", "U8", [new ComponentEntry { BoardLabel = "U8", Category = "IC" }], [.. images], [], [], "PAL", root, [], string.Empty, string.Empty);
         window.UpdateOscilloscopeSessionTitleState(true, session);
 
-        ListBox thumbnails = window.FindControl<ListBox>("ThumbnailList")!;
+        await ShownAsync(window, images.Count > 0 ? 0 : -1);
+        return window;
+    }
 
-        for (int attempt = 0; attempt < 300 && images.Count > 0 && thumbnails.SelectedItem is null; attempt++)
+    // Waits for the images to be read and the one at `index` selected (-1: none at all).
+    private static async Task ShownAsync(ComponentInfoWindow window, int index)
+    {
+        ListBox thumbnails = Thumbnails(window);
+
+        for (int attempt = 0; attempt < 300 && index >= 0 && thumbnails.SelectedIndex != index; attempt++)
         {
             Dispatcher.UIThread.RunJobs();
             await Task.Delay(10);
         }
 
-        Assert.True(images.Count == 0 || thumbnails.SelectedItem is not null, "The baseline is never shown.");
-        return window;
+        Assert.True(index < 0 || thumbnails.SelectedIndex == index, $"Image {index} is never shown.");
     }
 
     // ###########################################################################################
     // Offered where "Edit component" is - the board shown, never on the Contribute tab's own preview, which offers neither - while the
-    // "Oscilloscope" tab is turned on; greyed out until the oscilloscope is connected, the tooltip saying why, then saying what it does.
+    // "Oscilloscope" tab is turned on; greyed out until the oscilloscope is connected AND a baseline is shown, the tooltip saying why.
     // ###########################################################################################
     [Fact]
     public async Task Capture_new_baseline_is_offered_with_Edit_component_while_the_Oscilloscope_tab_is_on()
@@ -79,14 +124,16 @@ public sealed class ComponentInfoWindowCaptureButtonsTests : IDisposable
             Assert.False(capture.IsVisible);
 
             window.OfferEdit(_ => { }, string.Empty);
-            window.OfferBaselineCapture((_, _) => { });
+            window.OfferBaselineCapture((_, _, _) => { });
             Assert.True(capture.IsVisible);
             Assert.False(capture.IsEnabled);
             Assert.Equal(ComponentInfoWindow.CaptureNeedsScopeTip, ToolTip.GetTip(capture));
 
+            // No baseline shown: no pin to name, and nothing to capture.
             window.UpdateOscilloscopeSessionTitleState(true, true);
-            Assert.True(capture.IsEnabled);
-            Assert.Equal(ComponentInfoWindow.CaptureBaselineTip, ToolTip.GetTip(capture));
+            Assert.False(capture.IsEnabled);
+            Assert.Equal(ComponentInfoWindow.CaptureNeedsPinTip, ToolTip.GetTip(capture));
+            Assert.Equal("Capture new baseline", Label(window));
 
             // Another board shown: not this board's component, as "Edit component" is not.
             window.FollowBoardShown("Commodore/C64/250425/board.json");
@@ -101,17 +148,50 @@ public sealed class ComponentInfoWindowCaptureButtonsTests : IDisposable
         });
     }
 
-    // Pressed, the popup goes - it stands over CRT's window - and the baseline shown goes with the component's label.
+    // ###########################################################################################
+    // Its label names the pin of the baseline shown, bold; a picture of no pin greys it out - and "Collect captures into" with it, its
+    // label, drop-down and buttons (owner request, 2026-12-08).
+    // ###########################################################################################
     [Fact]
-    public async Task Capture_new_baseline_closes_the_popup_and_hands_over_the_baseline_shown()
+    public async Task The_button_names_the_pin_shown_and_a_picture_of_no_pin_greys_out_both_ways_to_capture()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            ComponentInfoWindow window = await this.PopupAsync([Pin12, Picture], session: true);
+            window.OfferEdit(_ => { }, string.Empty);
+            window.OfferBaselineCapture((_, _, _) => { });
+
+            Button capture = Button(window);
+            Grid collectionRow = window.FindControl<Grid>("CollectionRowGrid")!;
+
+            Assert.Equal("Capture new baseline for pin [12]", Label(window));
+            Assert.Contains(
+                window.FindControl<TextBlock>("CaptureBaselineText")!.Inlines!.OfType<Avalonia.Controls.Documents.Run>(),
+                run => run.Text == "12" && run.FontWeight == Avalonia.Media.FontWeight.Bold);
+            Assert.True(capture.IsEnabled);
+            Assert.True(collectionRow.IsEnabled);
+
+            Thumbnails(window).SelectedIndex = 1;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal("Capture new baseline", Label(window));
+            Assert.False(capture.IsEnabled);
+            Assert.Equal(ComponentInfoWindow.CaptureNeedsPinTip, ToolTip.GetTip(capture));
+            Assert.False(collectionRow.IsEnabled);
+        });
+    }
+
+    // Pressed, the popup STAYS - the virtual oscilloscope opens over it - and hands over the component's label, the baseline shown and itself.
+    [Fact]
+    public async Task Capture_new_baseline_keeps_the_popup_and_hands_over_the_baseline_shown()
     {
         await UiTest.RunAsync(async () =>
         {
             ComponentInfoWindow window = await this.PopupAsync([Pin12], session: true);
-            (string Label, ComponentImageEntry? Baseline)? asked = null;
+            (string Label, ComponentImageEntry Baseline, ComponentInfoWindow Popup)? asked = null;
 
             window.OfferEdit(_ => { }, string.Empty);
-            window.OfferBaselineCapture((label, baseline) => asked = (label, baseline));
+            window.OfferBaselineCapture((label, baseline, popup) => asked = (label, baseline, popup));
             window.Show();
 
             Button capture = Button(window);
@@ -121,9 +201,40 @@ public sealed class ComponentInfoWindowCaptureButtonsTests : IDisposable
             capture.RaiseEvent(new RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
 
-            Assert.False(window.IsVisible);
+            Assert.True(window.IsVisible);
             Assert.Equal("U8", asked?.Label);
-            Assert.Equal(("12", "Scope baseline/U8_12_RAS.png"), (asked?.Baseline?.Pin, asked?.Baseline?.File));
+            Assert.Equal(("12", "Scope baseline/U8_12_RAS.png"), (asked?.Baseline.Pin, asked?.Baseline.File));
+            Assert.Same(window, asked?.Popup);
+
+            window.Close();
+        });
+    }
+
+    // ###########################################################################################
+    // SET ANEW, THE SAME IMAGE OF THE PIN (Main.ShowCapturedInPopupAsync): the image shown is a place - its pin and which of that pin's
+    // images it is - and the component set again with that place asked for shows it, though other images stand before it; asked for
+    // once only, as the next component set starts at its first image again.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_component_set_anew_shows_the_same_image_of_the_pin()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            ComponentInfoWindow window = await this.PopupAsync([Pin3, Pin12, Pin12Again], session: true);
+            ListBox thumbnails = Thumbnails(window);
+
+            thumbnails.SelectedIndex = 2;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(("12", 1), window.ImagePlaceShown);
+
+            window.ShowImagePlaceNext(window.ImagePlaceShown);
+            await this.SetAgainAsync(window, [Pin3, Pin12, Pin12Again]);
+            Assert.Equal(2, thumbnails.SelectedIndex);
+
+            // Once only.
+            await this.SetAgainAsync(window, [Pin3, Pin12, Pin12Again]);
+            Assert.Equal(0, thumbnails.SelectedIndex);
+            Assert.Equal(("3", 0), window.ImagePlaceShown);
         });
     }
 }

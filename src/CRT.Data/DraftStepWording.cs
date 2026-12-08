@@ -95,6 +95,12 @@ namespace Handlers.DataHandling
         // The credit for the draft's work, put back before Submit when it was taken away (SubmissionCredit.Ensure, 2026-11-15).
         public const string CreditForYourChanges = "Credit for your changes";
 
+        // The pictures of the deep captures made before Submit (RecordingScreen, 2026-12-08) - how many.
+        public static string DeepCapturePictures(int count) =>
+            count == 1
+                ? "Picture of 1 deep capture made"
+                : $"Pictures of {count.ToString(System.Globalization.CultureInfo.InvariantCulture)} deep captures made";
+
         // The credit for the draft's work taken away from "Board: Credits"'s "No credit for my changes" (2026-11-24): none is
         // wanted, and none is added again (SubmissionCredit.NoCreditAfter).
         public const string NoCreditForYourChanges = "No credit for your changes";

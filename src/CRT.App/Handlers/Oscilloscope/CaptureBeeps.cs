@@ -7,17 +7,20 @@ using Handlers.DataHandling;
 namespace Handlers.Oscilloscope
 {
     // ###########################################################################################
-    // THE SOUNDS OF CAPTURING WITH THE EYES ON THE BOARD - three, and no more (owner request, 2026-12-02: "simplify the tones/beeps ...
-    // That's it"; seven until then):
+    // THE SOUNDS OF CAPTURING WITH THE EYES ON THE BOARD - three (owner request, 2026-12-02: "simplify the tones/beeps ... That's it";
+    // seven until then), and a fourth for a pin to be captured again (owner request, 2026-12-08: "I probably need to get another distinct
+    // sound for that, so I know I need to repeat the same pin"):
     //   - Felt: ONE SHORT beep - the probe is felt on the pin, hold it there; of a capture Enter asked for, as it triggers;
     //   - Lift: TWO HIGHER beeps - captured, the probe may be lifted;
-    //   - Ready: ONE LONG beep - processed, and ready for the next pin.
+    //   - Ready: ONE LONG beep - processed, and ready for the next pin;
+    //   - Again: THREE FALLING tones - the pin's pattern is longer than the capture held: touch the SAME pin again, captured longer.
     // ###########################################################################################
     public enum CaptureBeep
     {
         Felt,
         Lift,
         Ready,
+        Again,
     }
 
     // ###########################################################################################
@@ -36,6 +39,12 @@ namespace Handlers.Oscilloscope
 
         private const int ReadyHz = 1000;
         private const int ReadyMilliseconds = 1000;
+
+        private const int AgainFirstHz = 1600;
+        private const int AgainSecondHz = 1200;
+        private const int AgainThirdHz = 800;
+        private const int AgainMilliseconds = 150;
+        private const int AgainPauseMilliseconds = 50;
 
         private static readonly Lock InTurn = new();
 
@@ -57,6 +66,12 @@ namespace Handlers.Oscilloscope
         {
             CaptureBeep.Felt => [(FeltHz, FeltMilliseconds)],
             CaptureBeep.Lift => [(LiftHz, LiftMilliseconds), (0, LiftPauseMilliseconds), (LiftHz, LiftMilliseconds)],
+            CaptureBeep.Again =>
+            [
+                (AgainFirstHz, AgainMilliseconds), (0, AgainPauseMilliseconds),
+                (AgainSecondHz, AgainMilliseconds), (0, AgainPauseMilliseconds),
+                (AgainThirdHz, AgainMilliseconds),
+            ],
             _ => [(ReadyHz, ReadyMilliseconds)],
         };
 

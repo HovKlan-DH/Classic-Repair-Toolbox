@@ -51,6 +51,31 @@ public sealed class ScopeStepsTests
         Assert.Equal(next, ScopeSteps.NextTimeDiv(new OscilloscopeEntry(), from, longer)!.Value, 15);
     }
 
+    // The step nearest in proportion, as the steps go (AutomaticView).
+    [Theory]
+    [InlineData(1.015e-6, 1e-6)]
+    [InlineData(63e-6, 5e-5)]
+    [InlineData(80e-6, 1e-4)]
+    [InlineData(507.5e-6, 5e-4)]
+    public void The_nearest_step_is_nearest_in_proportion(double seconds, double step) =>
+        Assert.Equal(step, ScopeSteps.NearestTimeDiv(null, seconds, 1e-9, 1)!.Value, 15);
+
+    [Fact]
+    public void The_nearest_step_stays_within_what_a_screen_can_show()
+    {
+        // Closer than the points allow: the first step there is - further than the recording: the first that shows it whole.
+        Assert.Equal(1e-6, ScopeSteps.NearestTimeDiv(null, 1e-9, 0.9e-6, 1)!.Value, 15);
+        Assert.Equal(1e-4, ScopeSteps.NearestTimeDiv(null, 1, 1e-9, 71e-6)!.Value, 15);
+
+        // The model's own.
+        Assert.Equal(2e-3, ScopeSteps.NearestTimeDiv(Model, 3e-3, 1e-9, 1)!.Value, 12);
+        Assert.Equal(2e-3, ScopeSteps.NearestTimeDiv(Model, 1e-6, 1.5e-3, 1)!.Value, 12);
+
+        // None close enough, or nothing to be near.
+        Assert.Null(ScopeSteps.NearestTimeDiv(Model, 1e-3, 6e-3, 1));
+        Assert.Null(ScopeSteps.NearestTimeDiv(null, 0, 1e-9, 1));
+    }
+
     [Fact]
     public void The_1_2_5_steps_end_too()
     {

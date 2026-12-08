@@ -146,6 +146,9 @@ namespace CRT.Server.Handlers.Submissions
                 "WHERE deleted_utc IS NULL AND (account_id IS NULL OR account_id NOT IN (SELECT id FROM accounts));",
                 "DELETE FROM collection_images WHERE collection_id IN (SELECT id FROM collections WHERE deleted_utc IS NOT NULL);",
 
+                // And the links to their deep captures' views (migration 0037), as MarkDeletedAsync takes them.
+                "DELETE FROM collection_view_links WHERE collection_id IN (SELECT id FROM collections WHERE deleted_utc IS NOT NULL);",
+
                 // The connections the uploads came from too - every one, as the collections' (second code review, 2026-11-28:
                 // the uploads' were left, and the day's limit of captures still counted people the reset removed).
                 "UPDATE collection_uploads SET connection = NULL WHERE connection IS NOT NULL;",

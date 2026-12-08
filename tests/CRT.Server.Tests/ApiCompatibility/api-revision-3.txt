@@ -319,6 +319,7 @@ answer BoardTableAnswer | .rows.componentImages[].name string
 answer BoardTableAnswer | .rows.componentImages[].note string
 answer BoardTableAnswer | .rows.componentImages[].pin string
 answer BoardTableAnswer | .rows.componentImages[].recording string
+answer BoardTableAnswer | .rows.componentImages[].recordingScreen string
 answer BoardTableAnswer | .rows.componentImages[].region string
 answer BoardTableAnswer | .rows.componentImages[].thumbnailView string
 answer BoardTableAnswer | .rows.componentImages[].timeDiv string
@@ -639,6 +640,7 @@ answer ReviewTableData | .published.componentImages[].name string
 answer ReviewTableData | .published.componentImages[].note string
 answer ReviewTableData | .published.componentImages[].pin string
 answer ReviewTableData | .published.componentImages[].recording string
+answer ReviewTableData | .published.componentImages[].recordingScreen string
 answer ReviewTableData | .published.componentImages[].region string
 answer ReviewTableData | .published.componentImages[].thumbnailView string
 answer ReviewTableData | .published.componentImages[].timeDiv string
@@ -742,6 +744,7 @@ answer ReviewTableData | .submitted.componentImages[].name string
 answer ReviewTableData | .submitted.componentImages[].note string
 answer ReviewTableData | .submitted.componentImages[].pin string
 answer ReviewTableData | .submitted.componentImages[].recording string
+answer ReviewTableData | .submitted.componentImages[].recordingScreen string
 answer ReviewTableData | .submitted.componentImages[].region string
 answer ReviewTableData | .submitted.componentImages[].thumbnailView string
 answer ReviewTableData | .submitted.componentImages[].timeDiv string
@@ -1005,6 +1008,7 @@ answer SubmissionDetailAnswer | .manifest.rows.componentImages[].name string
 answer SubmissionDetailAnswer | .manifest.rows.componentImages[].note string
 answer SubmissionDetailAnswer | .manifest.rows.componentImages[].pin string
 answer SubmissionDetailAnswer | .manifest.rows.componentImages[].recording string
+answer SubmissionDetailAnswer | .manifest.rows.componentImages[].recordingScreen string
 answer SubmissionDetailAnswer | .manifest.rows.componentImages[].region string
 answer SubmissionDetailAnswer | .manifest.rows.componentImages[].thumbnailView string
 answer SubmissionDetailAnswer | .manifest.rows.componentImages[].timeDiv string
@@ -1307,6 +1311,7 @@ body POST /api/review/boards/edit | .rows.componentImages[].name string
 body POST /api/review/boards/edit | .rows.componentImages[].note string
 body POST /api/review/boards/edit | .rows.componentImages[].pin string
 body POST /api/review/boards/edit | .rows.componentImages[].recording string
+body POST /api/review/boards/edit | .rows.componentImages[].recordingScreen string
 body POST /api/review/boards/edit | .rows.componentImages[].region string
 body POST /api/review/boards/edit | .rows.componentImages[].thumbnailView string
 body POST /api/review/boards/edit | .rows.componentImages[].timeDiv string
@@ -1415,6 +1420,7 @@ body POST /api/review/boards/edit/check | .rows.componentImages[].name string
 body POST /api/review/boards/edit/check | .rows.componentImages[].note string
 body POST /api/review/boards/edit/check | .rows.componentImages[].pin string
 body POST /api/review/boards/edit/check | .rows.componentImages[].recording string
+body POST /api/review/boards/edit/check | .rows.componentImages[].recordingScreen string
 body POST /api/review/boards/edit/check | .rows.componentImages[].region string
 body POST /api/review/boards/edit/check | .rows.componentImages[].thumbnailView string
 body POST /api/review/boards/edit/check | .rows.componentImages[].timeDiv string
@@ -1546,6 +1552,7 @@ body POST /api/review/submissions/{submissionId:long}/amend | .rows.componentIma
 body POST /api/review/submissions/{submissionId:long}/amend | .rows.componentImages[].note string
 body POST /api/review/submissions/{submissionId:long}/amend | .rows.componentImages[].pin string
 body POST /api/review/submissions/{submissionId:long}/amend | .rows.componentImages[].recording string
+body POST /api/review/submissions/{submissionId:long}/amend | .rows.componentImages[].recordingScreen string
 body POST /api/review/submissions/{submissionId:long}/amend | .rows.componentImages[].region string
 body POST /api/review/submissions/{submissionId:long}/amend | .rows.componentImages[].thumbnailView string
 body POST /api/review/submissions/{submissionId:long}/amend | .rows.componentImages[].timeDiv string
@@ -1680,6 +1687,7 @@ body POST /api/submissions | .rows.componentImages[].name string
 body POST /api/submissions | .rows.componentImages[].note string
 body POST /api/submissions | .rows.componentImages[].pin string
 body POST /api/submissions | .rows.componentImages[].recording string
+body POST /api/submissions | .rows.componentImages[].recordingScreen string
 body POST /api/submissions | .rows.componentImages[].region string
 body POST /api/submissions | .rows.componentImages[].thumbnailView string
 body POST /api/submissions | .rows.componentImages[].timeDiv string

@@ -429,11 +429,13 @@ namespace CRT.Server.Handlers.Collections
             }
 
             // Its captures go with it - and the comments written before server 17.0.0, which nothing reads any more (migration
-            // 0031), so a collection deleted leaves none behind.
+            // 0031), and the links to its deep captures' views (migration 0037), so a collection deleted leaves none behind.
             await using (MySqlCommand delete = connection.CreateCommand())
             {
                 delete.Transaction = transaction;
-                delete.CommandText = "DELETE FROM collection_images WHERE collection_id = @id; DELETE FROM collection_comments WHERE collection_id = @id;";
+                delete.CommandText =
+                    "DELETE FROM collection_images WHERE collection_id = @id; DELETE FROM collection_comments WHERE collection_id = @id; " +
+                    "DELETE FROM collection_view_links WHERE collection_id = @id;";
                 delete.Parameters.AddWithValue("@id", id);
                 await delete.ExecuteNonQueryAsync(cancellationToken);
             }
@@ -441,6 +443,84 @@ namespace CRT.Server.Handlers.Collections
             await transaction.CommitAsync(cancellationToken);
 
             return true;
+        }
+
+        public async Task<CollectionViewLinkSave> SaveViewLinkAsync(
+            string id, string recordingSha256, string view, string viewHash, string newCode, DateTimeOffset whenUtc, CancellationToken cancellationToken = default)
+        {
+            await using MySqlConnection connection = await this.OpenAsync(cancellationToken);
+            await using MySqlTransaction transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+            // The collection's row held while its links are counted and one is added - two "Copy link"s at once count each other.
+            await using (MySqlCommand held = connection.CreateCommand())
+            {
+                held.Transaction = transaction;
+                held.CommandText = "SELECT 1 FROM collections WHERE id = @id AND deleted_utc IS NULL FOR UPDATE;";
+                held.Parameters.AddWithValue("@id", id);
+
+                if (await held.ExecuteScalarAsync(cancellationToken) is null)
+                    return new CollectionViewLinkSave(null, Gone: true);
+            }
+
+            await using (MySqlCommand existing = connection.CreateCommand())
+            {
+                existing.Transaction = transaction;
+                existing.CommandText =
+                    "SELECT code FROM collection_view_links WHERE collection_id = @id AND recording_sha256 = @sha AND view_hash = @hash;";
+                existing.Parameters.AddWithValue("@id", id);
+                existing.Parameters.AddWithValue("@sha", recordingSha256);
+                existing.Parameters.AddWithValue("@hash", viewHash);
+
+                if (await existing.ExecuteScalarAsync(cancellationToken) is string code)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                    return new CollectionViewLinkSave(code);
+                }
+            }
+
+            await using (MySqlCommand count = connection.CreateCommand())
+            {
+                count.Transaction = transaction;
+                count.CommandText = "SELECT COUNT(*) FROM collection_view_links WHERE collection_id = @id;";
+                count.Parameters.AddWithValue("@id", id);
+
+                if (Convert.ToInt64(await count.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture) >= CollectionViewLinks.MaximumPerCollection)
+                    return new CollectionViewLinkSave(null, Full: true);
+            }
+
+            await using (MySqlCommand insert = connection.CreateCommand())
+            {
+                insert.Transaction = transaction;
+                insert.CommandText =
+                    "INSERT IGNORE INTO collection_view_links (code, collection_id, recording_sha256, view_text, view_hash, created_utc) " +
+                    "VALUES (@code, @id, @sha, @view, @hash, @when);";
+                insert.Parameters.AddWithValue("@code", newCode);
+                insert.Parameters.AddWithValue("@id", id);
+                insert.Parameters.AddWithValue("@sha", recordingSha256);
+                insert.Parameters.AddWithValue("@view", view);
+                insert.Parameters.AddWithValue("@hash", viewHash);
+                insert.Parameters.AddWithValue("@when", whenUtc.UtcDateTime);
+
+                if (await insert.ExecuteNonQueryAsync(cancellationToken) == 0)
+                    return new CollectionViewLinkSave(null);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return new CollectionViewLinkSave(newCode);
+        }
+
+        public async Task<CollectionViewLinkTarget?> FindViewLinkAsync(string id, string code, CancellationToken cancellationToken = default)
+        {
+            await using MySqlConnection connection = await this.OpenAsync(cancellationToken);
+            await using MySqlCommand select = connection.CreateCommand();
+
+            select.CommandText = "SELECT recording_sha256, view_text FROM collection_view_links WHERE code = @code AND collection_id = @id;";
+            select.Parameters.AddWithValue("@code", code);
+            select.Parameters.AddWithValue("@id", id);
+
+            await using MySqlDataReader reader = await select.ExecuteReaderAsync(cancellationToken);
+
+            return await reader.ReadAsync(cancellationToken) ? new CollectionViewLinkTarget(reader.GetString(0), reader.GetString(1)) : null;
         }
 
         public async Task<IReadOnlyList<string>> ListExpiredAsync(DateTimeOffset nowUtc, CancellationToken cancellationToken = default)

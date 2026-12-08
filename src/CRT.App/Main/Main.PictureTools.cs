@@ -284,27 +284,43 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // "Capture new baseline" (owner request, 2026-12-06: "I do want the possibility to capture both a new baseline and ... into the
-        // web collection ... There must be a button for it"): the Contribute tab, the component on its "Oscilloscope baseline" page, and
-        // "Capture from oscilloscope pin-by-pin" on it - capturing on `baseline`'s pin, the baseline the popup showed, else to pick pins
-        // in. As "Edit component", a picture tool on is shown instead.
+        // "Capture new baseline for pin [15]" on `popup` (owner requests, 2026-12-06: "I do want the possibility to capture both a new
+        // baseline and ... into the web collection ... There must be a button for it", and 2026-12-08: "you should rather see the
+        // "virtual oscilloscope" as its own individual window, that can be called from multiple places ... when I close the virtual
+        // oscilloscope, then it returns to the same places as from where it was called"): the virtual oscilloscope ALONE over the popup,
+        // on `baseline` - the component opened in the "Contribute" tab's pane behind, that tab NOT shown, CRT's window left as it is
+        // (TabDrafts.CaptureBaselineAsync). Closed after a capture, the popup shows the component as the draft now has it
+        // (ShowCapturedInPopupAsync). As "Edit component", a picture tool on is shown instead; what could not be opened is said.
         // ###########################################################################################
-        internal async Task CaptureBaselineAsync(string boardLabel, ComponentImageEntry? baseline)
+        internal async Task CaptureBaselineAsync(string boardLabel, ComponentImageEntry baseline, ComponentInfoWindow popup)
         {
             if (this.IsPictureToolOn)
             {
                 this.SwitchToSchematicsTab();
+                this.Activate();
                 return;
             }
 
             try
             {
-                this.SwitchToContributeTab();
-                await this.TabDrafts.CaptureBaselineAsync(boardLabel, baseline);
+                string boardIdentity = this.GetCurrentBoardEntry()?.ExcelDataFile ?? string.Empty;
+
+                bool opened = await this.TabDrafts.CaptureBaselineAsync(boardLabel, baseline, popup, captured =>
+                {
+                    if (captured > 0)
+                    {
+                        _ = this.ShowCapturedInPopupAsync(popup, boardLabel, boardIdentity);
+                    }
+                });
+
+                if (!opened)
+                {
+                    Logger.Critical(ComponentPaneWording.BaselineCaptureNotOpened(boardLabel, baseline.Pin));
+                }
             }
             catch (Exception ex)
             {
-                Logger.Critical($"Capturing a baseline of [{boardLabel}] on the Contribute tab failed - [{ex}]");
+                Logger.Critical($"Capturing a baseline of [{boardLabel}] failed - [{ex}]");
             }
         }
     }

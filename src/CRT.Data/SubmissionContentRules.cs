@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text;
 
 namespace Handlers.DataHandling
 {
@@ -59,6 +60,15 @@ namespace Handlers.DataHandling
             reason = string.Empty;
 
             string extension = Path.GetExtension(path ?? string.Empty).ToLowerInvariant();
+
+            // The board's deep capture screens (2026-12-08), the one .json taken - by its name. From its opening bytes only that it is
+            // a JSON object of text; MatchesWholeFile reads the whole of it.
+            if (RecordingScreen.IsScreensFile(path))
+            {
+                bool opens = SubmissionContentRules.LooksLikeText(head) && SubmissionContentRules.OpensWith(head, (byte)'{');
+                reason = opens ? string.Empty : "Its contents are not the board's deep capture screens, although its name says they are.";
+                return opens;
+            }
 
             // ###########################################################################################
             // *** AN IMAGE NAME ACCEPTS ANY REAL IMAGE, not only the format the extension names. ***
@@ -153,12 +163,47 @@ namespace Handlers.DataHandling
             if (!SubmissionContentRules.Matches(path, head, out reason))
                 return false;
 
+            // ###########################################################################################
+            // *** THE BOARD'S DEEP CAPTURE SCREENS ARE READ WHOLE (2026-12-08; RecordingScreen) *** - every entry, its numbers and its
+            // trace unpacked - and none larger than RecordingScreen.MaximumBytes is read past it. That each trace is a picture of the
+            // recording its entry names is not asked: the server reads no recording.
+            // ###########################################################################################
+            if (RecordingScreen.IsScreensFile(path))
+            {
+                using TextReader? screens = openText();
+                return screens is null || SubmissionContentRules.AreScreens(screens, out reason);
+            }
+
             if (!KiCadSheetReferences.AppliesTo(path))
                 return true;
 
             using TextReader? text = openText();
 
             return text is null || KiCadSheetReferences.Check(path!, text, out reason);
+        }
+
+        // A text read whole as the board's deep capture screens - never more of it than any can be.
+        private static bool AreScreens(TextReader text, out string reason)
+        {
+            var buffer = new char[RecordingScreen.MaximumBytes + 1];
+            int read = 0;
+
+            while (read < buffer.Length && text.Read(buffer, read, buffer.Length - read) is int got and > 0)
+            {
+                read += got;
+            }
+
+            if (read > RecordingScreen.MaximumBytes)
+            {
+                reason = "It is larger than any file of deep capture screens.";
+                return false;
+            }
+
+            if (RecordingScreen.TryRead(Encoding.UTF8.GetBytes(buffer, 0, read), out _, out reason))
+                return true;
+
+            reason = $"It is not the board's deep capture screens: {reason}";
+            return false;
         }
 
         // The opening bytes of any of the five image formats board data carries.

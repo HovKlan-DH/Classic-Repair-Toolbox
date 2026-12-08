@@ -129,6 +129,13 @@ public sealed class BoardWorkbookSchemaTests
                 Assert.True(
                     setWhenPublished == sheet.IsSetWhenPublished(column),
                     $"[{sheet.SheetName}] [{column}]: set when published is [{setWhenPublished}], a set-when-published column [{sheet.IsSetWhenPublished(column)}]");
+
+                // And a value made from its row's others (a deep capture's picture as data, 2026-12-08) is no change of its own in the
+                // table either, as the differ passes it over.
+                bool noChangeOfItsOwn = from?.IsDefined(typeof(NoChangeOfItsOwnAttribute), inherit: false) == true;
+                Assert.True(
+                    noChangeOfItsOwn == sheet.IsNoChangeOfItsOwn(column),
+                    $"[{sheet.SheetName}] [{column}]: made from its row's others is [{noChangeOfItsOwn}], such a column [{sheet.IsNoChangeOfItsOwn(column)}]");
             }
         }
 

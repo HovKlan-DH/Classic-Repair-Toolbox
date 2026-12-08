@@ -64,6 +64,7 @@ src/CRT.App/Controls/RichNote/|src/CRT.App/Handlers/Data/RichNoteEditing|src/CRT
 src/CRT.App/Main/Main\.DeviceList=Workbooks-Devices
 src/CRT.App/Handlers/Data/SimulationOptions|src/CRT.App/Handlers/Data/DataManager|src/CRT.App/Handlers/Data/DraftManager=Commandline-parameters Explanation-of-data-files
 src/CRT.Data/BoardDocument|src/CRT.Data/DataTreeLayout|src/CRT.Data/DataTreeJson=Board-JSON Explanation-of-data-files
+src/CRT.Data/RecordingScreen|src/CRT.App/Tabs/Drafts/TabDrafts\.RecordingScreens=Board-JSON Explanation-of-data-files Controlling-oscilloscope-with-keyboard
 src/CRT.Data/MasterListing|src/CRT.Data/MainFileListing|src/CRT.Data/MainDocument=Explanation-of-data-files
 src/CRT.App/Handlers/MiniPro/=MiniPro-programmer
 src/CRT.App/Handlers/Oscilloscope/|src/CRT.App/Tabs/Oscilloscope/=Synchronize-oscilloscope Controlling-oscilloscope-with-keyboard

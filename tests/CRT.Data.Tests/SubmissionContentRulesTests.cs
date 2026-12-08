@@ -163,6 +163,71 @@ namespace CRT.Data.Tests
             },
             new byte[points]);
 
+        private static byte[] Screens(int columns = 400)
+        {
+            var least = new byte[columns];
+            var most = new byte[columns];
+
+            for (int i = 0; i < columns; i++)
+            {
+                least[i] = (byte)(i % 200);
+                most[i] = (byte)((i % 200) + 20);
+            }
+
+            var header = new RecordingScreenHeader
+            {
+                Columns = columns, ScreenDivisions = 14, SecondsPerDivision = 5e-5, VoltsPerDivision = 1, VoltsPerCode = 0.04, ZeroCode = 51,
+                TriggerSlope = "POS", TriggerLevel = 1.5, Measured = true, Maximum = 5, Minimum = 0, Average = 2.5, Top = 5, Base = 0, Frequency = 1e6,
+                Duty = 50,
+            };
+
+            return RecordingScreen.Write([RecordingScreen.Entry("Scope baseline/U8_12.crtrec", string.Empty, header, least, most)]);
+        }
+
+        private static bool WholeFileMatches(string path, byte[] file, out string reason) =>
+            SubmissionContentRules.MatchesWholeFile(
+                path, file.AsSpan(0, Math.Min(file.Length, SubmissionContentRules.SampleBytes)), () => new StreamReader(new MemoryStream(file)), out reason);
+
+        private static string TraceOf(byte[] screens)
+        {
+            string text = Encoding.UTF8.GetString(screens);
+            int from = text.IndexOf("\"trace\":\"", StringComparison.Ordinal) + "\"trace\":\"".Length;
+            return text[from..text.IndexOf('"', from)];
+        }
+
+        // ###########################################################################################
+        // THE BOARD'S DEEP CAPTURE SCREENS (2026-12-08) - the one .json a submission may carry, by its name - are checked WHOLE: their head
+        // says only that they are text opening a JSON object; every screen is then read, its trace unpacked, so a trace not as long as its
+        // screen says, a file cut short or one that is no screens is refused. Any other .json is no type a submission carries.
+        // ###########################################################################################
+        [Fact]
+        public void The_boards_deep_capture_screens_are_checked_to_their_last_byte()
+        {
+            byte[] screens = SubmissionContentRulesTests.Screens();
+
+            Assert.True(SubmissionContentRulesTests.Matches(RecordingScreen.FileName, screens));
+            Assert.True(SubmissionContentRulesTests.WholeFileMatches(RecordingScreen.FileName, screens, out string reason), reason);
+
+            // A screen of 400 columns holding a trace of 200: its head as good as any, the whole file not.
+            byte[] changed = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(screens).Replace(
+                SubmissionContentRulesTests.TraceOf(screens), SubmissionContentRulesTests.TraceOf(SubmissionContentRulesTests.Screens(200)), StringComparison.Ordinal));
+
+            Assert.True(SubmissionContentRulesTests.Matches(RecordingScreen.FileName, changed));
+            Assert.False(SubmissionContentRulesTests.WholeFileMatches(RecordingScreen.FileName, changed, out _));
+            Assert.False(SubmissionContentRulesTests.WholeFileMatches(RecordingScreen.FileName, screens[..^10], out _));
+            Assert.False(SubmissionContentRulesTests.WholeFileMatches(RecordingScreen.FileName, Encoding.UTF8.GetBytes("{\"something\":\"else\"}"), out _));
+            Assert.False(SubmissionContentRulesTests.Matches(RecordingScreen.FileName, SubmissionContentRulesTests.Png));
+            Assert.False(SubmissionContentRulesTests.Matches(RecordingScreen.FileName, SubmissionContentRulesTests.Recording()));
+
+            // A file of no bytes, before anything is read.
+            Assert.False(SubmissionContentRules.MatchesWholeFile(RecordingScreen.FileName, [], () => null, out _));
+
+            // Another JSON file is no type a submission may carry, whatever it holds.
+            Assert.False(SubmissionContentRulesTests.Matches("Scope baseline/other.json", screens));
+            Assert.False(SubmissionFileRules.TryCheckName("Scope baseline/other.json", out _, out _));
+            Assert.True(SubmissionFileRules.TryCheckName(RecordingScreen.FileName, out _, out _));
+        }
+
         // A recording is told by its own head, from the bytes asked for - never a program or a picture by its name (2026-12-02).
         [Fact]
         public void A_recording_is_one_by_its_contents()

@@ -915,6 +915,7 @@ namespace CRT
                 // Another picture is another capture: the recording was of the one before, and the view of that.
                 row.Recording = string.Empty;
                 row.ThumbnailView = string.Empty;
+                row.RecordingScreen = string.Empty;
                 row.Thumbnail = null;
                 this.CommitBaselines();
             });
@@ -1063,7 +1064,7 @@ namespace CRT
 
         private async Task LoadNewBaselineThumbnailAsync(string path)
         {
-            Bitmap? bitmap = await Task.Run(() => ComponentPane.DecodeThumbnail(path, string.Empty));
+            Bitmap? bitmap = await Task.Run(() => ComponentPane.DecodeThumbnail(path, string.Empty, string.Empty));
 
             if (string.Equals(this.thisNewBaselineSource, path, StringComparison.Ordinal))
             {
@@ -1149,7 +1150,7 @@ namespace CRT
 
             IEnumerable<IComponentPaneThumbnailRow> rows = this.thisBaselines.Cast<IComponentPaneThumbnailRow>().Concat(this.thisPictures);
 
-            foreach (IComponentPaneThumbnailRow row in rows.Where(row => row.Thumbnail is null && (row.File.Length > 0 || row.Recording.Length > 0)))
+            foreach (IComponentPaneThumbnailRow row in rows.Where(row => row.Thumbnail is null && (row.File.Length > 0 || row.Recording.Length > 0 || row.RecordingScreen.Length > 0)))
             {
                 this.TrackPreviewLoad(this.LoadThumbnailAsync(row, dataRoot, draftFolder, identity));
             }
@@ -1160,20 +1161,28 @@ namespace CRT
             string file = row.File;
             string recording = row.Recording;
             string view = row.ThumbnailView;
+            string screen = row.RecordingScreen;
             int generation = this.thisImages.Generation;
             Func<string, Task>? decoded = this.ImageDecodedForTests;
 
-            (string? path, string? key) = await Task.Run(() =>
+            (string? path, string? key, bool recordingHere) = await Task.Run(() =>
             {
-                string? found = RecordingPicture.PathOf(file, recording, name => DraftFileResolver.Resolve(dataRoot, draftFolder, name, identity));
+                string? found = RecordingPicture.PathOf(file, recording, name => DraftFileResolver.Resolve(dataRoot, draftFolder, name, identity), screen, view);
                 string? kept = PaneImageCache.KeyOf(found, ComponentPane.ThumbnailWidth);
+                bool isRecording = OscilloscopeRecording.IsRecording(found);
 
-                return (found, kept is not null && view.Length > 0 && OscilloscopeRecording.IsRecording(found) ? $"{kept}\u001F{view}" : kept);
+                // The board's deep capture screens hold every capture's: kept by the capture's too.
+                string? keyed = kept is null ? null
+                    : RecordingScreen.IsScreensFilePath(found) ? $"{kept}\u001F{RecordingScreen.KeyOf(recording, view)}"
+                    : view.Length > 0 && isRecording ? $"{kept}\u001F{view}"
+                    : kept;
+
+                return (found, keyed, isRecording);
             });
 
             if (key is null || !this.thisImages.TryGet(key, out PaneImage image))
             {
-                Bitmap? bitmap = await Task.Run(() => ComponentPane.DecodeThumbnail(path, view));
+                Bitmap? bitmap = await Task.Run(() => ComponentPane.DecodeThumbnail(path, view, recording));
 
                 if (decoded is not null)
                 {
@@ -1195,15 +1204,22 @@ namespace CRT
                 string.Equals(row.ThumbnailView, view, StringComparison.Ordinal))
             {
                 row.Thumbnail = image.Bitmap;
+
+                // A deep capture whose recording is on this computer: "Open in virtual oscilloscope" replays it (ComponentPane.BaselineRun.cs).
+                if (row is ComponentPaneBaselineRow baseline)
+                {
+                    baseline.IsRecordingHere = recordingHere;
+                }
             }
         }
 
-        // A picture decoded small - a recording drawn small, by its `view` - null for one that is not there or cannot be read.
-        private static Bitmap? DecodeThumbnail(string? path, string view)
+        // A picture decoded small - a recording drawn small, by its `view`, or its screen in the board's deep capture screens - null for
+        // one that is not there or cannot be read.
+        private static Bitmap? DecodeThumbnail(string? path, string view, string recording)
         {
-            if (OscilloscopeRecording.IsRecording(path))
+            if (RecordingPicture.IsDrawn(path))
             {
-                return RecordingPicture.OfFile(path!, ComponentPane.ThumbnailWidth, view);
+                return RecordingPicture.OfFile(path!, ComponentPane.ThumbnailWidth, view, recording);
             }
 
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || !ContributionPackaging.IsDisplayableImageFile(path))
@@ -1236,6 +1252,10 @@ namespace CRT
         // The view that picture is drawn by (RecordingView) - "" as captured.
         string ThumbnailView { get; }
 
+        // The board's deep capture screens it names (RecordingScreen), its screen there drawn where its recording is not on this computer -
+        // "" without.
+        string RecordingScreen { get; }
+
         Bitmap? Thumbnail { get; set; }
     }
 
@@ -1267,6 +1287,10 @@ namespace CRT
         // The view its picture is drawn by (RecordingView), "" as captured - set by "Set view as baseline" (ComponentPane.BaselineRun.cs).
         public string ThumbnailView { get; set; } = string.Empty;
 
+        // The board's deep capture screens it names (RecordingScreen), kept as it was read - named by CRT before a submission, never
+        // edited here.
+        public string RecordingScreen { get; set; } = string.Empty;
+
         // "Capture again" offered - while the "Oscilloscope" tab has a session (ComponentPane.ShowCaptureOffer).
         public bool CaptureOffered
         {
@@ -1280,6 +1304,23 @@ namespace CRT
                 }
             }
         }
+
+        // Its recording found on this computer as its picture was drawn - "Open in virtual oscilloscope" offered, with or without an
+        // oscilloscope connected (owner request, 2026-12-08: "I know I cannot take a new capture, but I can work on the virtual data").
+        public bool IsRecordingHere
+        {
+            get => this.thisRecordingHere;
+            set
+            {
+                if (this.thisRecordingHere != value)
+                {
+                    this.thisRecordingHere = value;
+                    this.Raise(nameof(this.IsRecordingHere));
+                }
+            }
+        }
+
+        private bool thisRecordingHere;
 
         // Held back, the draft still has it where it was - whatever its "Applies to" says by now.
         public override string RegionInDraft => this.Committed.Region ?? string.Empty;
@@ -1361,6 +1402,7 @@ namespace CRT
             File = row.File ?? string.Empty,
             Recording = row.Recording ?? string.Empty,
             ThumbnailView = row.ThumbnailView ?? string.Empty,
+            RecordingScreen = row.RecordingScreen ?? string.Empty,
 
             // Said as it is shown, not only once a commit holds an edit back: its tab is marked already.
             Problem = ComponentPaneWording.BaselineProblem(row.Pin, row.Name, ComponentImageKinds.ImageSourceOf(row)) is { } problem
@@ -1382,6 +1424,7 @@ namespace CRT
             MachineState = this.thisMachineState,
             Recording = this.Recording,
             ThumbnailView = this.ThumbnailView,
+            RecordingScreen = this.RecordingScreen,
         };
     }
 
@@ -1435,6 +1478,8 @@ namespace CRT
 
         public string ThumbnailView => this.thisRead.ThumbnailView;
 
+        public string RecordingScreen => this.thisRead.RecordingScreen;
+
         public Bitmap? Thumbnail
         {
             get => this.thisThumbnail;
@@ -1471,6 +1516,7 @@ namespace CRT
             MachineState = this.thisRead.MachineState,
             Recording = this.thisRead.Recording,
             ThumbnailView = this.thisRead.ThumbnailView,
+            RecordingScreen = this.thisRead.RecordingScreen,
         };
     }
 

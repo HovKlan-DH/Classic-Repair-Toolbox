@@ -175,6 +175,25 @@ namespace Handlers.DataHandling
         }
 
         // ###########################################################################################
+        // WHAT KIND OF BASELINE THE IMAGE SHOWN IS (owner request, 2026-12-08: "I want to clearly differentiate and see if the pin image
+        // I am viewing is a "Deep capture" or just a normal "Image""): a baseline with a recording is a deep capture, any other an image.
+        // Null for a picture of the component, which is of no pin. A DEEP CAPTURE WHOSE RECORDING IS NOT ON THIS COMPUTER SAYS SO (owner
+        // request, 2026-12-08: "it must be visuzlied also in the "Deep capture" badge, that this is without deep data"; asked, "Deep
+        // capture - not downloaded"): its screen is shown as its picture as data has it, locked (RecordingScreen).
+        // ###########################################################################################
+        public const string DeepCaptureKind = "Deep capture";
+
+        public const string DeepCaptureNotDownloadedKind = "Deep capture - not downloaded";
+
+        public const string ImageKind = "Image";
+
+        public static string? KindOf(ComponentImageEntry? image, bool recordingHere = true) =>
+            !ComponentImageKinds.IsScopeBaseline(image) ? null
+            : string.IsNullOrWhiteSpace(image!.Recording) ? ImageKind
+            : recordingHere ? DeepCaptureKind
+            : DeepCaptureNotDownloadedKind;
+
+        // ###########################################################################################
         // What a scope baseline was measured under, for the popup's line under the picture - its machine
         // state - or null when it does not say (every baseline converted from the Excel data, and every
         // picture).

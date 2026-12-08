@@ -72,6 +72,10 @@ VOLTS/DIV). The trigger level is sent as written.
   time base or trigger level from the keyboard there - see
   [Controlling oscilloscope with keyboard](Controlling-oscilloscope-with-keyboard). The component
   information window itself takes no keys for your scope.
+* A pin's deep capture, replayed in the component information window in place of its picture, sets your
+  scope as you turn it while `Synchronize oscilloscope` is checked: the time base, the volts per
+  division and the trigger level - and what it triggers on and where 0V stands only once **Test deep
+  capture** has passed on your scope's model (see [Deep capture](#deep-capture) below).
 
 ## My scope is not listed
 
@@ -111,10 +115,12 @@ that only works with the scope maker's own PC software, or a scope with only USB
 ## Deep capture
 
 A **deep capture** reads the scope's whole memory - a million points or more - instead of its screen. It
-can be replayed, zoomed in on and triggered differently afterwards, with no scope connected. It is
-offered in the virtual oscilloscope, under **Capture as** - for a new baseline, from **Capture from
-oscilloscope pin-by-pin** on the "Contribute" tab, and for a collection of captures, from **Capture into
-collection** in the component information window.
+can be replayed, zoomed in on and triggered differently afterwards, with no scope connected - in the
+component information window, where a pin's deep capture is replayed in place of its picture, and with
+**Open in virtual oscilloscope** on its baseline on the "Contribute" tab. It is offered in the virtual
+oscilloscope, under **Capture as** - for a new baseline, from **Capture from oscilloscope pin-by-pin** on
+the "Contribute" tab, and for a collection of captures, from **Capture into collection** in the component
+information window.
 
 CRT has to know a few things of your scope for it - its memory depths, how many points it sends at a
 time, how fast it samples - and every command a deep capture sends, from reading the memory to setting

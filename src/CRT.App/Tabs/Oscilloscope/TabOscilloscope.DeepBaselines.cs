@@ -426,13 +426,8 @@ namespace CRT
         // ###########################################################################################
         internal async Task PutBackDeepRunAsync()
         {
-            CancellationTokenSource leaving = this.thisLeaving;
+            TabOscilloscope.CallOff(this.thisLeaving);
             this.thisLeaving = new CancellationTokenSource();
-
-            using (leaving)
-            {
-                await leaving.CancelAsync();
-            }
 
             if (this.thisDeepRun.Found is not null && this.thisDeepRunEnding.IsCompleted)
             {
@@ -442,6 +437,20 @@ namespace CRT
             await Task.WhenAny(
                 Task.WhenAll(this.thisDeepRunEnding, this.thisDeepCapturing, this.thisDeepTestRun),
                 Task.Delay(PutBackOnLeavingWithin));
+        }
+
+        // ###########################################################################################
+        // The captures under way called off AT ONCE - each capture's own token, linked to `leaving`, cancelled before this returns, so
+        // none reads another block of the memory once CRT has begun to go (flake hunt, 2026-12-08: with CancelAsync the linked tokens
+        // were cancelled later, on the pool, and a capture let go of in that moment read the rest of the memory and came back whole).
+        // Synchronous on purpose, so not in an async method.
+        // ###########################################################################################
+        private static void CallOff(CancellationTokenSource leaving)
+        {
+            using (leaving)
+            {
+                leaving.Cancel();
+            }
         }
 
         // What a deep capture found the oscilloscope as, and whether it went back so - in the output, as every exchange is.

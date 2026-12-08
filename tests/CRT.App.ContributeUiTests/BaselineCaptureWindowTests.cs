@@ -77,7 +77,7 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             Assert.Equal(string.Empty, Said(window, "CurrentText"));
             Assert.Equal(ComponentPaneWording.RunSelectAPin, In<TextBlock>(window, "CurrentDetails").Text);
             Assert.Equal(ComponentPaneWording.RunNothingPicked, Said(window, "ProgressText"));
-            Assert.Equal(("Capture baseline", false), (capture.Content, capture.IsEnabled));
+            Assert.Equal(("Capture baseline", false), (RunLabel(window), capture.IsEnabled));
             Assert.False(In<Grid>(window, "EditGrid").IsVisible);
 
             PinoutDrawing drawing = In<PinoutDrawing>(window, "CasePinout");
@@ -99,7 +99,7 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             Assert.Equal("Pin 1 - 1A", Said(window, "CurrentText"));
             Assert.Equal("0 of 2 checked baselines captured", Said(window, "ProgressText"));
             Assert.False(In<Border>(window, "NextBorder").IsVisible);
-            Assert.Equal(("Capture baseline for 2 pins", true), (capture.Content, capture.IsEnabled));
+            Assert.Equal(("Capture baseline for [2] pins", true), (RunLabel(window), capture.IsEnabled));
             Assert.Empty(scope.Applied);
 
             // The virtual oscilloscope open: on pin 1, the oscilloscope set as it was measured, its title saying the connection too, the
@@ -123,7 +123,7 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             Assert.DoesNotContain("1", Picked(window));
             Assert.Equal(1, window.CurrentIndexForTests);
             Assert.Equal(2, drawing.MarkedPinForTests);
-            Assert.Equal("Capture baseline for 12 pins", capture.Content);
+            Assert.Equal("Capture baseline for [12] pins", RunLabel(window));
 
             // Back to the pins with a baseline: pin 1 shown, the oscilloscope set for it.
             Click(In<Button>(window, "PickWithBaselineButton"));
@@ -141,13 +141,13 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             Assert.Equal(5, window.CurrentIndexForTests);
             Assert.Empty(drawing.ChosenPinsForTests);
             Assert.Equal(ComponentPaneWording.RunNothingPicked, Said(window, "ProgressText"));
-            Assert.Equal(("Capture baseline for pin 6", true), (capture.Content, capture.IsEnabled));
+            Assert.Equal(("Capture baseline for pin [6]", true), (RunLabel(window), capture.IsEnabled));
 
             // A checkbox in the list checks its pin - which the button captures, not the pin shown.
             window.TargetsForTests[6].IsPicked = true;
             Assert.Equal([7], drawing.ChosenPinsForTests);
             Assert.Equal("0 of 1 checked baseline captured", Said(window, "ProgressText"));
-            Assert.Equal("Capture baseline for pin 7", capture.Content);
+            Assert.Equal("Capture baseline for pin [7]", RunLabel(window));
 
             // A pin clicked on the case is shown and checked - with no baseline, the oscilloscope is left as it is.
             int applied = scope.Applied.Count;
@@ -214,14 +214,14 @@ public sealed class BaselineCaptureWindowTests : IDisposable
             Assert.True(virtualScope.CaptureButton.IsEnabled);
             Assert.True(window.IsRunningForTests);
             Assert.Equal((ComponentPaneWording.StopCapturing, true), (virtualScope.RunButton.Content, virtualScope.RunButton.IsVisible));
-            Assert.Equal(ComponentPaneWording.StopCapturing, In<Button>(window, "RunButton").Content);
+            Assert.Equal(ComponentPaneWording.StopCapturing, RunLabel(window));
 
             // Closed: the round over, and a pin shown sends nothing any more.
             virtualScope.Close();
             Dispatcher.UIThread.RunJobs();
             Assert.Null(window.RunWindowForTests);
             Assert.False(window.IsRunningForTests);
-            Assert.Equal("Capture baseline for pin 3", In<Button>(window, "RunButton").Content);
+            Assert.Equal("Capture baseline for pin [3]", RunLabel(window));
 
             int applied = scope.Applied.Count;
             window.GoTo(0, setScope: true);

@@ -486,6 +486,72 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
     }
 
     // ###########################################################################################
+    // "When the oscilloscope is not connected (powered off), then I want the possibility to see the virtual oscilloscope and edit the
+    // baseline image, if the data is already deep capture. I know I cannot take a new capture, but I can work on the virtual data" (owner
+    // request, 2026-12-08): "Open in virtual oscilloscope" on a deep capture whose recording is here - an image has none - replays it
+    // in the virtual oscilloscope alone, the page never shown, with no oscilloscope connected: turned there, "Set view as baseline" one
+    // step of the draft, and no "Show capture" to a screen with nothing on it. Closed, the pane lets go of it.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_deep_capture_is_opened_in_the_virtual_oscilloscope_with_no_oscilloscope_connected()
+    {
+        DraftSession session = this.thisDraft.Open();
+        FakeBaselineScope scope = DeepScope();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (ComponentPane pane, Window host) = Shown(session, scope);
+            BaselineCaptureWindow first = Open(pane);
+            Assert.True(await first.CaptureCurrentAsync());
+            await Settled(pane, first);
+            pane.CloseBaselineCaptureWindow();
+            await first.LiveLoopForTests;
+
+            // The oscilloscope gone: pin 1's baseline is a recording on this computer, pin 3's an image.
+            pane.ShowScopeConnected(false);
+            await pane.ThumbnailsLoadedForTests;
+            Dispatcher.UIThread.RunJobs();
+
+            ComponentPaneBaselineRow deep = pane.BaselineRows.Single(row => row.Pin == "1");
+            ComponentPaneBaselineRow image = pane.BaselineRows.Single(row => row.Pin == "3");
+            Assert.True(deep.IsRecordingHere);
+            Assert.False(image.IsRecordingHere);
+            Assert.False(deep.CaptureOffered);
+
+            int capturesBefore = scope.DeepCaptures;
+            Assert.True(await pane.OpenBaselineInVirtualScopeAsync(deep));
+            BaselineCaptureWindow window = pane.CaptureWindowForTests!;
+            Assert.NotNull(window);
+            Assert.True(window.IsVirtualScopeAlone);
+            Assert.False(window.IsVisible);
+            Assert.True(window.IsBaselineOnScreenForTests);
+            Assert.Equal("1", window.CurrentForTests!.Step.PinText);
+            Assert.True(OnScope<Button>(window, "SetThumbnailButton").IsVisible);
+            Assert.False(OnScope<Button>(window, "ShowLiveButton").IsVisible);
+
+            // Turned in the replay and set as the baseline's view - the oscilloscope sent nothing, as there is none.
+            VirtualScope(window).KeyPress(Key.Subtract, RawInputModifiers.None, PhysicalKey.NumPadSubtract, null);
+            Assert.Equal(5e-6, window.ReplayViewForTests!.SecondsPerDivision);
+            Click(OnScope<Button>(window, "SetThumbnailButton"));
+            Dispatcher.UIThread.RunJobs();
+
+            ComponentImageEntry set = Baselines(session).Single(baseline => baseline.Pin == "1");
+            Assert.NotEmpty(set.ThumbnailView);
+            Assert.Equal("5us", set.TimeDiv);
+            Assert.Empty(scope.TimeDivSteps);
+            Assert.Equal(capturesBefore, scope.DeepCaptures);
+
+            // Closed, nothing is left open for it.
+            await Settled(pane, window);
+            VirtualScope(window).Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(pane.CaptureWindowForTests);
+            await window.LiveLoopForTests;
+            host.Close();
+        });
+    }
+
+    // ###########################################################################################
     // In the replay the dials and keys turn the REPLAY, never the oscilloscope - "As captured" takes it back - and "Show live"
     // shows the oscilloscope, where they turn that again.
     // ###########################################################################################
@@ -506,8 +572,8 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
             VirtualScope(window).KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
             VirtualScope(window).KeyPress(Key.NumPad2, RawInputModifiers.None, PhysicalKey.NumPad2, null);
 
-            Assert.Equal((5e-6, 2.0, 1.75), (window.ReplayViewForTests!.SecondsPerDivision, window.ReplayViewForTests.VoltsPerDivision, window.ReplayViewForTests.TriggerLevel!.Value));
-            Assert.Equal(["5µs", "2V", "1.75V"], Values(window).Take(3));
+            Assert.Equal((5e-6, 2.0, 1.6), (window.ReplayViewForTests!.SecondsPerDivision, window.ReplayViewForTests.VoltsPerDivision, window.ReplayViewForTests.TriggerLevel!.Value));
+            Assert.Equal(["5µs", "2V", "1.6V"], Values(window).Take(3));
             Assert.Empty(scope.TriggerSteps);
             Assert.Empty(scope.TimeDivSteps);
             Assert.Empty(scope.VoltsDivSet);
@@ -744,8 +810,9 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
             Click(OnScope<Button>(window, "PauseReplayButton"));
             VirtualScope(window).KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
             Click(set);
-            Assert.Contains("trigger=1.75", Baselines(session)[0].ThumbnailView, StringComparison.Ordinal);
-            Assert.Equal("1.75V", Baselines(session)[0].TriggerLevelVolts);
+            Assert.Contains("trigger=1.6", Baselines(session)[0].ThumbnailView, StringComparison.Ordinal);
+            Assert.DoesNotContain("trigger=1.60", Baselines(session)[0].ThumbnailView, StringComparison.Ordinal);
+            Assert.Equal("1.6V", Baselines(session)[0].TriggerLevelVolts);
 
             await CloseAsync(pane, window, host);
         });
@@ -1269,16 +1336,17 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
             VirtualScope(window).MouseMove(along);
             Assert.True(screen.IsLevelLinePointedForTests);
 
-            // Dragged along its line, half a division up: two steps, drawn there though the oscilloscope still says 0.75 V.
+            // Dragged along its line, half a division up: five 0.1 V steps (owner request, 2026-12-08), drawn there though the
+            // oscilloscope still says 0.75 V - from 0.75 V to the step above it, 0.8 V, then on to 1.2 V.
             Drag(VirtualScope(window), screen, along, up: 0.52);
-            Assert.Equal(2, scope.TriggerSteps.Sum());
-            Assert.Equal(1.25, screen.LevelDrawnForTests);
+            Assert.Equal(5, scope.TriggerSteps.Sum());
+            Assert.Equal(1.2, screen.LevelDrawnForTests);
             Assert.True(window.IsLiveForTests);
 
             // By the wheel, over its marker.
             VirtualScope(window).MouseWheel(OnWindow(VirtualScope(window), screen, screen.LevelMarkerForTests!.Value), new Vector(0, -1));
-            Assert.Equal(1, scope.TriggerSteps.Sum());
-            Assert.Equal(1, screen.LevelDrawnForTests);
+            Assert.Equal(4, scope.TriggerSteps.Sum());
+            Assert.Equal(1.1, screen.LevelDrawnForTests);
 
             // A replay's, at 0.5 V a division from 1.5 V: along its line a drag moves through time, its marker the level.
             await window.CaptureCurrentAsync();
@@ -1287,9 +1355,9 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
             Point inReplay = new(At(VirtualScope(window), screen, 3).X, OnWindow(VirtualScope(window), screen, screen.LevelMarkerForTests!.Value).Y);
             Drag(VirtualScope(window), screen, inReplay, up: 0.6);
             Assert.Equal(1.5, window.ReplayViewForTests!.TriggerLevel);
-            Drag(VirtualScope(window), screen, OnWindow(VirtualScope(window), screen, screen.LevelMarkerForTests!.Value), up: -0.51);
-            Assert.Equal(1.25, window.ReplayViewForTests!.TriggerLevel);
-            Assert.Equal(1.25, screen.LevelDrawnForTests);
+            Drag(VirtualScope(window), screen, OnWindow(VirtualScope(window), screen, screen.LevelMarkerForTests!.Value), up: -0.45);
+            Assert.Equal(1.3, window.ReplayViewForTests!.TriggerLevel);
+            Assert.Equal(1.3, screen.LevelDrawnForTests);
             Assert.Equal(sent, scope.TriggerSteps.Count);
 
             await CloseAsync(pane, window, host);
@@ -1363,7 +1431,7 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
 
             Point marker = OnWindow(VirtualScope(window), screen, screen.LevelMarkerForTests!.Value);
             Assert.InRange(marker.Y, OnWindow(VirtualScope(window), screen, default).Y, OnWindow(VirtualScope(window), screen, screen.PlaceForTests(0)).Y);
-            Drag(VirtualScope(window), screen, marker, up: -0.26);
+            Drag(VirtualScope(window), screen, marker, up: -0.15);
             Assert.Equal(-1, scope.TriggerSteps.Sum());
 
             await CloseAsync(pane, window, host);

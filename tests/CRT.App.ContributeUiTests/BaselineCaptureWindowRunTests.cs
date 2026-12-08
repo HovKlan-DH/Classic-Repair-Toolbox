@@ -91,7 +91,7 @@ public sealed class BaselineCaptureWindowRunTests : IDisposable
 
     // ###########################################################################################
     // The whole of it: pins 1 and 3 - the ones with a baseline, checked - captured by a touch, each into the draft as it is read, one
-    // step each; the baselines given the reading they had none of; and done, said and heard. "Capture baseline for 2 pins" begins it
+    // step each; the baselines given the reading they had none of; and done, said and heard. "Capture baseline for [2] pins" begins it
     // and "Stop capturing" ends it (owner request, 2026-12-06: "If more than one pin is selected, then have the button name as "Capture
     // baseline for [12] pins"" - "Start automatic run" until then).
     // ###########################################################################################
@@ -107,14 +107,14 @@ public sealed class BaselineCaptureWindowRunTests : IDisposable
             (ComponentPane pane, Window host) = Shown(session, scope);
             BaselineCaptureWindow window = Open(pane);
             Button run = In<Button>(window, "RunButton");
-            Assert.Equal("Capture baseline for 2 pins", run.Content);
+            Assert.Equal("Capture baseline for [2] pins", RunLabel(window));
             Assert.Equal(["1", "3"], Picked(window));
             await Until(() => scope.LiveReads >= 2, "The live screen is not read.");
             Assert.Equal(0, scope.StatusReads);
 
             Click(run);
             Assert.True(window.IsRunningForTests);
-            Assert.Equal(ComponentPaneWording.StopCapturing, run.Content);
+            Assert.Equal(ComponentPaneWording.StopCapturing, RunLabel(window));
             Assert.Equal(VirtualScopeWording.RunAirFirst, window.RunSaidForTests);
             Assert.False(OnScope<Button>(window, "CancelDeepButton").IsVisible);
 
@@ -130,7 +130,7 @@ public sealed class BaselineCaptureWindowRunTests : IDisposable
             await TouchAndLift(window, scope);
 
             Assert.False(window.IsRunningForTests);
-            Assert.Equal("Capture baseline for 2 pins", run.Content);
+            Assert.Equal("Capture baseline for [2] pins", RunLabel(window));
             Assert.Equal(VirtualScopeWording.RunDone, window.RunSaidForTests);
             Assert.Equal(
                 [CaptureBeep.Ready, CaptureBeep.Felt, CaptureBeep.Lift, CaptureBeep.Ready, CaptureBeep.Felt, CaptureBeep.Lift, CaptureBeep.Ready],
@@ -344,6 +344,198 @@ public sealed class BaselineCaptureWindowRunTests : IDisposable
             Assert.Equal(3, scope.DeepCaptures);
             Assert.Equal(3, scope.Beeps.Count(beep => beep == CaptureBeep.Felt));
             Assert.True(window.IsRunningForTests);
+
+            await CloseAsync(pane, window, host);
+        });
+    }
+
+    // A clock of 1 MHz, 0 to 3 V, captured at 2 us/div - and one that stops halfway, captured at 1 us/div: a pattern longer than the capture.
+    private static DeepTrace Clock(int count = 100_000, double secondsPerDivision = 2e-6, int stopsAt = int.MaxValue)
+    {
+        var preamble = new WaveformPreamble(count, 1e-9, -count / 2 * 1e-9, 0, 0.04, 100, 0);
+        var channel = new VirtualScopeChannelSettings(1, 1, 0, "DC", preamble);
+        var settings = new VirtualScopeSettings(secondsPerDivision, 0, 1e9, "EDGE", "CHAN1", 1.5, "POS", "AUTO", [channel]);
+        byte[] codes = [.. Enumerable.Range(0, count).Select(i => (byte)(i < stopsAt && i % 1000 < 500 ? 175 : 100))];
+        return new DeepTrace(codes, preamble, settings, channel, count, 14);
+    }
+
+    private static DeepTrace StopsHalfway() => Clock(200_000, 1e-6, stopsAt: 100_000);
+
+    private static List<string> TimeDivsSet(FakeBaselineScope scope) => [.. scope.Applied.Select(setting => setting.TimeDiv)];
+
+    // ###########################################################################################
+    // GOING BY THE PROBE ALONE, CRT PICKS THE VIEW (AutomaticView; owner requests, 2026-12-08): a clock of 1 MHz captured at 2 us/div goes
+    // into the draft shown a period a division - its picture's view and the row's settings that view's - the oscilloscope left as it is set.
+    // ###########################################################################################
+    [Fact]
+    public async Task Going_by_the_probe_alone_the_view_is_picked()
+    {
+        DraftSession session = this.thisDraft.Open();
+        FakeBaselineScope scope = InTheAir();
+        scope.DeepResult = new DeepCaptureResult(Clock(), null);
+
+        await UiTest.RunAsync(async () =>
+        {
+            (ComponentPane pane, Window host) = Shown(session, scope);
+            BaselineCaptureWindow window = Open(pane);
+            window.StartRun();
+            await SaidUntil(window, "touch pin 1");
+            await TouchAndLift(window, scope);
+
+            ComponentImageEntry first = Baselines(session)[0];
+            Assert.NotEqual(string.Empty, first.ThumbnailView);
+            Assert.Equal(1e-6, RecordingView.TryRead(first.ThumbnailView)!.SecondsPerDivision, 15);
+            Assert.Equal("1us", first.TimeDiv);
+            Assert.Empty(scope.Applied);
+            Assert.DoesNotContain(CaptureBeep.Again, scope.Beeps);
+
+            await CloseAsync(pane, window, host);
+        });
+    }
+
+    // ###########################################################################################
+    // A PATTERN LONGER THAN THE CAPTURE (owner request, 2026-12-08: "do point 2, and then I probably need to get another distinct sound for
+    // that, so I know I need to repeat the same pin"): nothing of it goes in, the oscilloscope is set to ten times the time per division -
+    // that alone - its own sound and words say to touch the same pin again, and once that pin is in, the time per division the round went
+    // by is put back.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_pattern_longer_than_the_capture_is_captured_again_longer_on_the_same_pin()
+    {
+        DraftSession session = this.thisDraft.Open();
+        FakeBaselineScope scope = InTheAir();
+        scope.DeepResults.Enqueue(new DeepCaptureResult(StopsHalfway(), null));
+        scope.DeepGate = new TaskCompletionSource();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (ComponentPane pane, Window host) = Shown(session, scope);
+            BaselineCaptureWindow window = Open(pane);
+            window.StartRun();
+            await SaidUntil(window, "touch pin 1");
+
+            // Touched, and lifted while it is read.
+            scope.Now = OnPin;
+            await Until(() => scope.DeepCaptures == 1, "Pin 1 is not captured.");
+            scope.Now = Air;
+            scope.DeepGate.SetResult();
+
+            await SaidUntil(window, $"Its pattern is longer than the capture - touch pin 1 - 1A again, captured at {MicroSign.Shown("10us")} a division");
+            Assert.False(window.TargetsForTests[0].IsCaptured);
+            Assert.Equal("1", window.CurrentForTests!.Step.PinText);
+            Assert.Equal("Scope baseline/U27_1.png", Baselines(session)[0].File);
+            Assert.Equal(1, scope.Beeps.Count(beep => beep == CaptureBeep.Again));
+            Assert.True(window.IsRunningForTests);
+
+            ComponentImageEntry set = Assert.Single(scope.Applied);
+            Assert.Equal(("1", "10us", string.Empty, string.Empty), (set.Pin, set.TimeDiv, set.VoltsDiv, set.TriggerLevelVolts));
+
+            // In the air it stays said - and touched again, the same pin is captured, and the round's time per division put back.
+            int reads = scope.LiveReads;
+            await Until(() => scope.LiveReads > reads + 12, "The live screen is not read on.");
+            Assert.Contains("touch pin 1 - 1A again", window.RunSaidForTests, StringComparison.Ordinal);
+
+            await TouchAndLift(window, scope);
+            Assert.Equal(2, scope.DeepCaptures);
+            Assert.Equal("3", window.CurrentForTests!.Step.PinText);
+            await Until(() => TimeDivsSet(scope).Count == 2, "The time per division is not put back.");
+            Assert.Equal(["10us", "1us"], TimeDivsSet(scope));
+
+            await CloseAsync(pane, window, host);
+        });
+    }
+
+    // At most twice a pin: the third capture goes in as it is - and the round's time per division is put back once.
+    [Fact]
+    public async Task A_pin_is_captured_again_longer_twice_at_most()
+    {
+        DraftSession session = this.thisDraft.Open();
+        FakeBaselineScope scope = InTheAir();
+
+        for (int i = 0; i < 3; i++)
+        {
+            scope.DeepResults.Enqueue(new DeepCaptureResult(StopsHalfway(), null));
+        }
+
+        await UiTest.RunAsync(async () =>
+        {
+            (ComponentPane pane, Window host) = Shown(session, scope);
+            BaselineCaptureWindow window = Open(pane);
+            window.StartRun();
+            await SaidUntil(window, "touch pin 1");
+
+            // Held on all through.
+            scope.Now = OnPin;
+            await Until(() => window.TargetsForTests[0].IsCaptured, "Pin 1 is not captured in the end.");
+            await window.RunWorkForTests;
+
+            Assert.Equal(3, scope.DeepCaptures);
+            Assert.Equal(2, scope.Beeps.Count(beep => beep == CaptureBeep.Again));
+            await Until(() => TimeDivsSet(scope).Count == 3, "The time per division is not put back.");
+            Assert.Equal(["10us", "10us", "1us"], TimeDivsSet(scope));
+
+            await CloseAsync(pane, window, host);
+        });
+    }
+
+    // Another pin shown before the same one was touched again: the round's time per division back.
+    [Fact]
+    public async Task Another_pin_shown_puts_the_rounds_time_per_division_back()
+    {
+        DraftSession session = this.thisDraft.Open();
+        FakeBaselineScope scope = InTheAir();
+        scope.DeepResults.Enqueue(new DeepCaptureResult(StopsHalfway(), null));
+        scope.DeepGate = new TaskCompletionSource();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (ComponentPane pane, Window host) = Shown(session, scope);
+            BaselineCaptureWindow window = Open(pane);
+            window.StartRun();
+            await SaidUntil(window, "touch pin 1");
+
+            scope.Now = OnPin;
+            await Until(() => scope.DeepCaptures == 1, "Pin 1 is not captured.");
+            scope.Now = Air;
+            scope.DeepGate.SetResult();
+            await SaidUntil(window, "touch pin 1 - 1A again");
+
+            window.GoTo(2, setScope: false);
+            await Until(() => TimeDivsSet(scope).Count == 2, "The time per division is not put back.");
+            Assert.Equal(["10us", "1us"], TimeDivsSet(scope));
+            Assert.False(window.TargetsForTests[0].IsCaptured);
+
+            await CloseAsync(pane, window, host);
+        });
+    }
+
+    // With "ENTER to start each capture" what was set is kept: no view picked, nothing captured again - it may just have been set by hand.
+    [Fact]
+    public async Task With_ENTER_to_start_each_capture_the_capture_is_kept_as_it_was_set()
+    {
+        DraftSession session = this.thisDraft.Open();
+        FakeBaselineScope scope = InTheAir();
+        scope.DeepResult = new DeepCaptureResult(StopsHalfway(), null);
+
+        await UiTest.RunAsync(async () =>
+        {
+            (ComponentPane pane, Window host) = Shown(session, scope);
+            BaselineCaptureWindow window = Open(pane);
+            In<CheckBox>(window, "EnterToCaptureCheckBox").IsChecked = true;
+
+            window.StartRun();
+            await SaidUntil(window, "touch pin 1 - 1A - Enter captures it");
+            scope.Now = OnPin;
+            await SaidUntil(window, "On pin 1 - 1A");
+
+            VirtualScope(window).KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            await Until(() => window.TargetsForTests[0].IsCaptured, "Enter does not capture.");
+            await window.RunWorkForTests;
+
+            Assert.Equal(1, scope.DeepCaptures);
+            Assert.DoesNotContain(CaptureBeep.Again, scope.Beeps);
+            Assert.Empty(scope.Applied);
+            Assert.Equal(string.Empty, Baselines(session)[0].ThumbnailView);
 
             await CloseAsync(pane, window, host);
         });
@@ -1464,12 +1656,12 @@ public sealed class BaselineCaptureWindowRunTests : IDisposable
             window.PickPins(_ => []);
             Assert.True(window.GoToPin("5", pickIt: false));
             Button run = In<Button>(window, "RunButton");
-            Assert.Equal("Capture baseline for pin 5", run.Content);
+            Assert.Equal("Capture baseline for pin [5]", RunLabel(window));
             Click(run);
             Assert.True(window.IsRunningForTests);
             Assert.Equal("5", window.CurrentForTests!.Step.PinText);
             Assert.Equal(ComponentPaneWording.RunShownIsLast, BoldRuns.TextOf(In<TextBlock>(window, "NextText")));
-            Assert.Equal(ComponentPaneWording.StopCapturing, run.Content);
+            Assert.Equal(ComponentPaneWording.StopCapturing, RunLabel(window));
             Click(run);
             Assert.False(window.IsRunningForTests);
 

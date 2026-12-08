@@ -10,34 +10,46 @@
 			<local:VirtualScopeView x:Name="ScreenView" />
 		</Border>
 
-		<!-- As high whatever it says, so the screen over it keeps its size. -->
-		<Grid Grid.Row="1" ColumnDefinitions="*,12,Auto" Height="20" Margin="0,6,0,0">
-			<TextBlock x:Name="LineText"
-					   FontSize="12"
-					   Opacity="0.8"
-					   TextWrapping="NoWrap"
-					   TextTrimming="CharacterEllipsis"
-					   VerticalAlignment="Center" />
-			<TextBlock Grid.Column="2"
+		<!-- How it is replayed, on a line of its own - as high whatever it says, so the screen over it keeps its size; beside the hint it
+		     was cut short in the component info window (owner report, 2026-12-08: "how can we improve here, so this text can be fully
+		     visible?"). -->
+		<TextBlock x:Name="LineText"
+				   Grid.Row="1"
+				   Height="20"
+				   Margin="0,6,0,0"
+				   FontSize="12"
+				   Opacity="0.8"
+				   TextWrapping="NoWrap"
+				   TextTrimming="CharacterEllipsis"
+				   VerticalAlignment="Center" />
+
+		<!-- The buttons, and what the mouse does at the right of them - on two lines at most, cut short where even those have no room: in a
+		     narrow component info window, wrapped word by word, it took all the screen's height. -->
+		<Grid Grid.Row="2" ColumnDefinitions="Auto,12,*" Margin="0,6,0,0">
+			<WrapPanel x:Name="ButtonsPanel" ItemSpacing="6" LineSpacing="6" VerticalAlignment="Center">
+				<Button x:Name="SetThumbnailButton"
+						Classes="Accept"
+						Content="Set view as thumbnail"
+						Click="OnSetThumbnailClick" />
+				<Button Content="As captured" Click="OnAsCapturedClick" />
+				<Button x:Name="PauseButton"
+						Content="Pause"
+						MinWidth="70"
+						HorizontalContentAlignment="Center"
+						Click="OnPauseClick" />
+				<local:PulsePicker x:Name="PulsePicker" />
+			</WrapPanel>
+			<TextBlock x:Name="HintText"
+					   Grid.Column="2"
 					   FontSize="12"
 					   Opacity="0.8"
 					   Text="{x:Static osc:VirtualScopeWording.ReplayHint}"
-					   TextWrapping="NoWrap"
+					   TextWrapping="Wrap"
+					   MaxLines="2"
+					   TextTrimming="CharacterEllipsis"
+					   TextAlignment="Right"
+					   HorizontalAlignment="Right"
 					   VerticalAlignment="Center" />
 		</Grid>
-
-		<WrapPanel Grid.Row="2" Margin="0,6,0,0" ItemSpacing="6" LineSpacing="6">
-			<Button x:Name="SetThumbnailButton"
-					Classes="Accept"
-					Content="Set view as thumbnail"
-					Click="OnSetThumbnailClick" />
-			<Button Content="As captured" Click="OnAsCapturedClick" />
-			<Button x:Name="PauseButton"
-					Content="Pause"
-					MinWidth="70"
-					HorizontalContentAlignment="Center"
-					Click="OnPauseClick" />
-			<local:PulsePicker x:Name="PulsePicker" />
-		</WrapPanel>
 	</Grid>
 </UserControl>

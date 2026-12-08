@@ -89,6 +89,21 @@ public sealed class ComponentPopupContentTests
         Assert.Null(ComponentPopupContent.BaselineConditions(null));
     }
 
+    // The image shown says what kind of baseline it is (owner request, 2026-12-08: "a "Deep capture" or just a normal "Image""): a
+    // baseline with a recording a deep capture, its recording on this computer or not - and a picture of the component, of no pin, none.
+    [Fact]
+    public void A_baseline_says_whether_it_is_a_deep_capture_or_an_image()
+    {
+        Assert.Equal("Deep capture", ComponentPopupContent.KindOf(new ComponentImageEntry { Pin = "15", Recording = "Scope baseline/U19_15.crtrec" }));
+        Assert.Equal("Deep capture", ComponentPopupContent.KindOf(new ComponentImageEntry { Pin = "15", File = "a.png", Recording = "b.crtrec" }));
+        Assert.Equal("Image", ComponentPopupContent.KindOf(new ComponentImageEntry { Pin = "15", File = "Scope baseline/U19_15.png" }));
+        Assert.Equal("Image", ComponentPopupContent.KindOf(new ComponentImageEntry { Pin = "15", File = "a.png", Recording = " " }));
+
+        Assert.Null(ComponentPopupContent.KindOf(new ComponentImageEntry { Name = "Top", File = "Component images/U19_top.png" }));
+        Assert.Null(ComponentPopupContent.KindOf(new ComponentImageEntry { Pin = " ", Recording = "b.crtrec" }));
+        Assert.Null(ComponentPopupContent.KindOf(null));
+    }
+
     // A pin clicked goes to its first image - "2 [64K]" is pin 2, as the checks read it (owner request,
     // 2026-11-01: "go to that pin and see what images are available for that pin").
     [Theory]

@@ -115,6 +115,17 @@ public sealed class ScopeScreenColorsTests
         Assert.Contains("Math.min(ZERO_STEP, view.volts)", Script(), StringComparison.Ordinal);
     }
 
+    // And its trigger level steps as CRT's does (owner request, 2026-12-08: "adjustable to 0.1V... so, 0.1V, 0.2V, 0.3V etc.") - a step
+    // changed on one side alone fails here, and so does a step written as a number again.
+    [Fact]
+    public void The_replays_trigger_level_steps_as_crts()
+    {
+        Assert.Contains(
+            string.Create(CultureInfo.InvariantCulture, $"var LEVEL_STEP = {ScopeFormatting.TriggerLevelStepVolts};"),
+            Script(), StringComparison.Ordinal);
+        Assert.Contains("var at = view.level / LEVEL_STEP,", Script(), StringComparison.Ordinal);
+    }
+
     private static string Script()
     {
         string? folder = AppContext.BaseDirectory;

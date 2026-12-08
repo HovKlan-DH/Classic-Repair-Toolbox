@@ -671,6 +671,12 @@ namespace Handlers.DataHandling
 
             foreach (PropertyInfo property in BoardDataDiffer.ComparableProperties(drafted.GetType()))
             {
+                // A value made from its row's others is no change of its own ([NoChangeOfItsOwn] - a deep capture's picture as data).
+                if (BoardDataDiffer.IsNoChangeOfItsOwn(property))
+                {
+                    continue;
+                }
+
                 string publishedValue = BoardDataDiffer.ReadValue(property, published);
                 string draftedValue = BoardDataDiffer.ReadValue(property, drafted);
 
@@ -693,6 +699,11 @@ namespace Handlers.DataHandling
             BoardDataDiffer.SetWhenPublishedProperties.GetOrAdd(property, each => each.IsDefined(typeof(SetWhenPublishedAttribute), inherit: false));
 
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<PropertyInfo, bool> SetWhenPublishedProperties = new();
+
+        private static bool IsNoChangeOfItsOwn(PropertyInfo property) =>
+            BoardDataDiffer.NoChangeOfItsOwnProperties.GetOrAdd(property, each => each.IsDefined(typeof(NoChangeOfItsOwnAttribute), inherit: false));
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<PropertyInfo, bool> NoChangeOfItsOwnProperties = new();
 
         // ###########################################################################################
         // The properties worth comparing on a row type: every readable public one.

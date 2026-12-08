@@ -357,11 +357,44 @@ namespace CRT
             _ = this.EditComponentAsync(boardLabel);
         }
 
-        // "Capture new baseline" on a popup (owner request, 2026-12-06), as "Edit component": the popup has closed itself.
-        private void CaptureBaselineFromPopup(string boardLabel, ComponentImageEntry? baseline)
+        // "Capture new baseline for pin [15]" on a popup (owner requests, 2026-12-06 and 2026-12-08): the popup stays, the virtual
+        // oscilloscope opens over it (Main.PictureTools.cs).
+        private void CaptureBaselineFromPopup(string boardLabel, ComponentImageEntry baseline, ComponentInfoWindow popup) =>
+            _ = this.CaptureBaselineAsync(boardLabel, baseline, popup);
+
+        // ###########################################################################################
+        // The virtual oscilloscope opened from `popup` closed after `captured` captures went into the draft: the popup shows its component
+        // again as the draft now has it, on the same image of the pin (ComponentInfoWindow.ImagePlaceShown) - once what the pane holds is
+        // saved and the board on screen read again, which a hidden "Contribute" tab's saves start by themselves (TabDrafts.OnComponentPaneSaved),
+        // but the last perhaps not yet. Nothing when the popup has gone, or shows another component by now.
+        // ###########################################################################################
+        private async Task ShowCapturedInPopupAsync(ComponentInfoWindow popup, string boardLabel, string boardIdentity)
         {
-            this.Activate();
-            _ = this.CaptureBaselineAsync(boardLabel, baseline);
+            try
+            {
+                if (!await this.TabDrafts.SaveComponentNowAsync())
+                {
+                    return;
+                }
+
+                this.OnBoardShownUpToDate(readBoardFirst: true, this.TabSchematicsControl.GetCurrentSchematicName(), () =>
+                {
+                    if (!popup.IsVisible || !popup.ShowsComponent(boardLabel, boardIdentity) ||
+                        !string.Equals(this.GetCurrentBoardEntry()?.ExcelDataFile, boardIdentity, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+
+                    string draftBoardFolder = DraftManager.GetViewedBoardFolder(boardIdentity);
+
+                    popup.ShowImagePlaceNext(popup.ImagePlaceShown);
+                    this.FillComponentInfoPopup(popup, this._currentBoardData, boardLabel, popup.DisplayTextShown, draftBoardFolder, boardIdentity, offersEdit: true);
+                });
+            }
+            catch (Exception ex)
+            {
+                Logger.Critical($"Showing the captures of [{boardLabel}] in its component info window failed - [{ex}]");
+            }
         }
 
         // Another board chosen: a popup still open is of the board before, and offers no editing of this one.
@@ -406,29 +439,7 @@ namespace CRT
         // ###########################################################################################
         private void ShowComponentInfoPopup(BoardData? boardData, string boardLabel, string displayText, string draftBoardFolder, string boardIdentity, bool offersEdit)
         {
-            Action<string>? edit = offersEdit ? this.EditComponentFromPopup : null;
-            Action<string, ComponentImageEntry?>? captureBaseline = offersEdit ? this.CaptureBaselineFromPopup : null;
-            string boardShown = this.GetCurrentBoardEntry()?.ExcelDataFile ?? string.Empty;
-
             string componentKey = $"{boardLabel}\u001F{displayText}";
-            IReadOnlyList<string> regions = BoardRegions.Of(boardData);
-            var images = boardData?.ComponentImages ?? new List<ComponentImageEntry>();
-            var localFiles = boardData?.ComponentLocalFiles ?? new List<ComponentLocalFileEntry>();
-            var links = boardData?.ComponentLinks ?? new List<ComponentLinkEntry>();
-            var pins = boardData?.ComponentPins ?? new List<ComponentPinEntry>();
-            var replacements = boardData?.ComponentReplacements ?? new List<ComponentReplacementEntry>();
-            var boardFiles = boardData?.BoardLocalFiles ?? new List<BoardLocalFileEntry>();
-
-            // Each pin's net on the board shown, from the KiCad data the Schematics tab has loaded for
-            // it - the board every popup and the Contribute tab's preview are of.
-            var pinNets = this.TabSchematicsControl.KiCadPinNetsOf(boardLabel);
-
-            var componentEntries = boardData?.Components
-                .Where(c => string.Equals(c.BoardLabel, boardLabel, StringComparison.OrdinalIgnoreCase))
-                .ToList() ?? new List<ComponentEntry>();
-
-            // The board's own region colors (RegionColors, 2026-11-11), handed over before the buttons are laid out.
-            IReadOnlyList<RegionColorEntry> regionColors = boardData?.RegionColors ?? [];
 
             if (UserSettings.MultipleInstancesForComponentPopup)
             {
@@ -444,31 +455,7 @@ namespace CRT
                     };
                 }
 
-                popup.RegionColorRows = regionColors;
-                popup.SetComponent(
-                    boardLabel,
-                    displayText,
-                    componentEntries,
-                    images,
-                    localFiles,
-                    links,
-                    this._localRegion,
-                    DataManager.DataRoot,
-                    regions,
-                    draftBoardFolder,
-                    boardIdentity,
-                    pins,
-                    replacements,
-                    boardFiles,
-                    pinNets);
-
-                popup.OfferEdit(edit, boardShown);
-                popup.OfferBaselineCapture(captureBaseline);
-                popup.UseCollections(this.CollectionContextForPopup(regions));
-
-                popup.UpdateOscilloscopeSessionTitleState(
-                    this.TabOscilloscopeControl.HasSeenEstablishedOscilloscopeSessionForTitleState(),
-                    this.TabOscilloscopeControl.HasActiveEstablishedOscilloscopeSessionForTitleState());
+                this.FillComponentInfoPopup(popup, boardData, boardLabel, displayText, draftBoardFolder, boardIdentity, offersEdit);
 
                 if (!popup.IsVisible)
                 {
@@ -491,31 +478,7 @@ namespace CRT
                 this._singleComponentInfoWindow.Closed += (_, _) => this._singleComponentInfoWindow = null;
             }
 
-            this._singleComponentInfoWindow.RegionColorRows = regionColors;
-            this._singleComponentInfoWindow.SetComponent(
-                boardLabel,
-                displayText,
-                componentEntries,
-                images,
-                localFiles,
-                links,
-                this._localRegion,
-                DataManager.DataRoot,
-                regions,
-                draftBoardFolder,
-                boardIdentity,
-                pins,
-                replacements,
-                boardFiles,
-                pinNets);
-
-            this._singleComponentInfoWindow.OfferEdit(edit, boardShown);
-            this._singleComponentInfoWindow.OfferBaselineCapture(captureBaseline);
-            this._singleComponentInfoWindow.UseCollections(this.CollectionContextForPopup(regions));
-
-            this._singleComponentInfoWindow.UpdateOscilloscopeSessionTitleState(
-                this.TabOscilloscopeControl.HasSeenEstablishedOscilloscopeSessionForTitleState(),
-                this.TabOscilloscopeControl.HasActiveEstablishedOscilloscopeSessionForTitleState());
+            this.FillComponentInfoPopup(this._singleComponentInfoWindow, boardData, boardLabel, displayText, draftBoardFolder, boardIdentity, offersEdit);
 
             if (!this._singleComponentInfoWindow.IsVisible)
             {
@@ -544,6 +507,70 @@ namespace CRT
                 this._singleComponentInfoWindow.Activate();
                 this._singleComponentInfoWindow.Focus();
             }
+        }
+
+        // ###########################################################################################
+        // `popup` showing `boardLabel` of `boardData` - what it shows, and what it offers: editing and capturing on the board shown,
+        // `offersEdit` (never the Contribute tab's own preview), its collections, the oscilloscope's state. The one way a popup is
+        // filled - opened, or set anew once a capture from it went in (ShowCapturedInPopupAsync).
+        // ###########################################################################################
+        private void FillComponentInfoPopup(
+            ComponentInfoWindow popup,
+            BoardData? boardData,
+            string boardLabel,
+            string displayText,
+            string draftBoardFolder,
+            string boardIdentity,
+            bool offersEdit)
+        {
+            Action<string>? edit = offersEdit ? this.EditComponentFromPopup : null;
+            Action<string, ComponentImageEntry, ComponentInfoWindow>? captureBaseline = offersEdit ? this.CaptureBaselineFromPopup : null;
+            string boardShown = this.GetCurrentBoardEntry()?.ExcelDataFile ?? string.Empty;
+
+            IReadOnlyList<string> regions = BoardRegions.Of(boardData);
+            var images = boardData?.ComponentImages ?? new List<ComponentImageEntry>();
+            var localFiles = boardData?.ComponentLocalFiles ?? new List<ComponentLocalFileEntry>();
+            var links = boardData?.ComponentLinks ?? new List<ComponentLinkEntry>();
+            var pins = boardData?.ComponentPins ?? new List<ComponentPinEntry>();
+            var replacements = boardData?.ComponentReplacements ?? new List<ComponentReplacementEntry>();
+            var boardFiles = boardData?.BoardLocalFiles ?? new List<BoardLocalFileEntry>();
+
+            // Each pin's net on the board shown, from the KiCad data the Schematics tab has loaded for
+            // it - the board every popup and the Contribute tab's preview are of.
+            var pinNets = this.TabSchematicsControl.KiCadPinNetsOf(boardLabel);
+
+            var componentEntries = boardData?.Components
+                .Where(c => string.Equals(c.BoardLabel, boardLabel, StringComparison.OrdinalIgnoreCase))
+                .ToList() ?? new List<ComponentEntry>();
+
+            // The board's own region colors (RegionColors, 2026-11-11), handed over before the buttons are laid out.
+            IReadOnlyList<RegionColorEntry> regionColors = boardData?.RegionColors ?? [];
+
+            popup.RegionColorRows = regionColors;
+            popup.SetComponent(
+                boardLabel,
+                displayText,
+                componentEntries,
+                images,
+                localFiles,
+                links,
+                this._localRegion,
+                DataManager.DataRoot,
+                regions,
+                draftBoardFolder,
+                boardIdentity,
+                pins,
+                replacements,
+                boardFiles,
+                pinNets);
+
+            popup.OfferEdit(edit, boardShown);
+            popup.OfferBaselineCapture(captureBaseline);
+            popup.UseCollections(this.CollectionContextForPopup(regions));
+
+            popup.UpdateOscilloscopeSessionTitleState(
+                this.TabOscilloscopeControl.HasSeenEstablishedOscilloscopeSessionForTitleState(),
+                this.TabOscilloscopeControl.HasActiveEstablishedOscilloscopeSessionForTitleState());
         }
 
         // ###########################################################################################

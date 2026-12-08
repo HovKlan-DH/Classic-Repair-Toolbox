@@ -523,6 +523,8 @@ namespace Handlers.DataHandling
         // THE CAPTURE BUTTON OVER THE PINS (owner request, 2026-12-06: "rename the button "Start automatic run" to "Capture baseline for
         // pin [4]". If more than one pin is selected, then have the button name as "Capture baseline for [12] pins" ... If no pin is
         // selected then disable this capture button"): `pins` the pins it captures, each once - those checked, else the one selected.
+        // THE NUMBER IN BRACKETS AND BOLD (owner request, 2026-12-08: "I want the number in hard-brackets, and if possible then the
+        // number should be bold ... "Capture baseline for [<b>3</b>] pins"") - marked for BoldRuns, the button's TextBlock showing it.
         // ###########################################################################################
         public static string CaptureBaselineFor(IReadOnlyList<string> pins)
         {
@@ -531,10 +533,20 @@ namespace Handlers.DataHandling
             return pins.Count switch
             {
                 0 => CaptureBaseline,
-                1 => $"{CaptureBaseline} for pin {pins[0].Trim()}",
-                _ => $"{CaptureBaseline} for {pins.Count.ToString(CultureInfo.InvariantCulture)} pins",
+                1 => $"{CaptureBaseline} for pin [<b>{pins[0].Trim()}</b>]",
+                _ => $"{CaptureBaseline} for [<b>{pins.Count.ToString(CultureInfo.InvariantCulture)}</b>] pins",
             };
         }
+
+        // ###########################################################################################
+        // THE COMPONENT INFO WINDOW'S "CAPTURE NEW BASELINE FOR PIN [15]" (owner request, 2026-12-08: "Rename the button "Capture new
+        // baseline" to "Capture new baseline for pin [15]", if I have selected pin 15. If I have selected an image not having a pin, then
+        // this button should be disabled"): `pin` the pin of the image shown, null or blank for none - marked, the number bold, as above.
+        // ###########################################################################################
+        public static string CaptureNewBaselineFor(string? pin) =>
+            string.IsNullOrWhiteSpace(pin) ? CaptureNewBaseline : $"{CaptureNewBaseline} for pin [<b>{pin.Trim()}</b>]";
+
+        public const string CaptureNewBaseline = "Capture new baseline";
 
         public const string CaptureBaseline = "Capture baseline";
 
@@ -568,6 +580,18 @@ namespace Handlers.DataHandling
         // "Capture again" on a baseline the window cannot find - it changed meanwhile.
         public const string RunBaselineNotFound =
             "That baseline changed meanwhile - pick its pin in the \"Capture from oscilloscope pin-by-pin\" window.";
+
+        // "Open in virtual oscilloscope" on a baseline the pane has let go of since it was pressed, or whose recording cannot be read
+        // after all (ComponentPane.OpenBaselineInVirtualScopeAsync).
+        public const string ReplayBaselineGone = "That baseline changed meanwhile - press \"Open in virtual oscilloscope\" on it again.";
+
+        public const string ReplayRecordingNotRead = "This baseline's recording could not be read, so it cannot be replayed.";
+
+        // "Capture new baseline for pin [15]" on the component info window, when the virtual oscilloscope could not be opened on it - the
+        // oscilloscope gone meanwhile, or the draft holding the component or that pin otherwise than the window shows (Main.CaptureBaselineAsync).
+        public static string BaselineCaptureNotOpened(string label, string? pin) =>
+            $"The virtual oscilloscope could not be opened on pin {pin?.Trim()} of {label} - check that the oscilloscope is connected, " +
+            "and that the component and the pin are in your draft on the \"Contribute\" tab.";
 
         // "Capture again" while the window is taking a capture or putting one into the draft - it moves to no other pin meanwhile
         // (code review, 2026-11-22: it came to the front, and nothing was captured or said).

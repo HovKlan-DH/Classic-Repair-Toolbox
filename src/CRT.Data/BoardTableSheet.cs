@@ -1033,8 +1033,9 @@ namespace Handlers.DataHandling
                 // value the server sets as it publishes (a credit's date), empty here, no change.
                 bool isNote = i < this.Columns.Count && this.Definition.IsNoteColumn(this.Columns[i]);
                 bool setWhenPublished = i < this.Columns.Count && this.Definition.IsSetWhenPublished(this.Columns[i]);
+                bool noChangeOfItsOwn = i < this.Columns.Count && this.Definition.IsNoChangeOfItsOwn(this.Columns[i]);
                 string text = BoardDataDiffer.ComparableText(cell.Text, isNote);
-                bool modified = !(setWhenPublished && text.Length == 0) && !string.Equals(
+                bool modified = !noChangeOfItsOwn && !(setWhenPublished && text.Length == 0) && !string.Equals(
                     text,
                     BoardDataDiffer.ComparableText(publishedText, isNote),
                     StringComparison.Ordinal);

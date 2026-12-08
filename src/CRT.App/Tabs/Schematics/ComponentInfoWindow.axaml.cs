@@ -39,6 +39,14 @@ namespace CRT
 
         // Where the image was read from - its checksum names a baseline in a shared collection (ComponentInfoWindow.Collections.cs).
         public string? FullPath { get; set; }
+
+        // The recording its picture was drawn from, on this computer - replayed in its place (ComponentInfoWindow.Replay.cs); null
+        // for an image, and for a deep capture whose recording is not here.
+        public string? RecordingPath { get; set; }
+
+        // The board's deep capture screens it was drawn from where its recording is not here (RecordingScreen) - its screen there shown,
+        // locked, in its place; null for anything else.
+        public string? ScreenPath { get; set; }
         public bool LabelVisible => !string.IsNullOrEmpty(this.Label);
     }
 
@@ -81,6 +89,8 @@ namespace CRT
     //                                    "Capture into collection" captures into, to be shared for a forum's help (2026-11-26)
     //   ComponentInfoWindow.CaptureButtons.cs - "Capture new baseline" and "Capture into collection", the two ways to capture
     //                                    from here, each in the virtual oscilloscope (2026-12-06)
+    //   ComponentInfoWindow.Replay.cs  - whether the baseline shown is a "Deep capture" or an "Image", and a deep capture replayed
+    //                                    in the image's place, the oscilloscope set as it is turned (2026-12-08)
     //
     // *** THIS WINDOW NEVER SETS THE OSCILLOSCOPE BY A KEY AND CAPTURES NOTHING ITSELF (owner request, 2026-12-06: "I do no longer
     // want this window to control the oscilloscope with the keyboard - only the "virtual osciloscope" should be able to control the
@@ -311,10 +321,14 @@ namespace CRT
             };
 
             this.WirePinoutWindow();
+            this.WireReplay();
 
             this.Closed += (_, _) =>
             {
                 this.LetGoOfPinoutWindow();
+
+                // A deep capture replayed stops, and nothing more of it is sent to the oscilloscope (ComponentInfoWindow.Replay.cs).
+                this.LetGoOfReplay();
 
                 // Its virtual oscilloscope goes with it - it captures for the image shown here (ComponentInfoWindow.CaptureButtons.cs).
                 this.CloseCollectionCapture();
@@ -361,6 +375,13 @@ namespace CRT
             if (e.Key == Key.Escape)
             {
                 this.Close();
+                e.Handled = true;
+                return;
+            }
+
+            // A deep capture replayed in the image's place: Up and Down its trigger level, numpad + and - its time (ComponentInfoWindow.Replay.cs).
+            if (this.TakeReplayKey(e))
+            {
                 e.Handled = true;
                 return;
             }
@@ -482,15 +503,22 @@ namespace CRT
         // ###########################################################################################
         // Intercepts scroll wheel events at the tunnel phase on the left panel and maps them to
         // thumbnail navigation. Scroll up → next (right), scroll down → previous (left).
+        //
+        // ANYWHERE IN THE LEFT PANEL BUT ON THE IMAGE ITSELF OR A DEEP CAPTURE'S SCREEN (owner request, 2026-12-08: "make the
+        // mousewheel scroll thumbnails, whenever the mouse cursor is not hovering the exact image or deep scan (only in the left-side
+        // panel)"): "Mousewheel will zoom image" zooms only with the pointer on the image as it is drawn - zoomed and moved too - and a
+        // deep capture's screen zooms its replay; the room round them, the replay's buttons and line, the thumbnails all go to the
+        // image before or after. Anywhere in the image's area until then, and the replay's whole panel.
         // ###########################################################################################
         private void OnLeftPanelPointerWheelChanged(object? sender, PointerWheelEventArgs e)
         {
-            var posInContainer = e.GetPosition(this.MainImageClickArea);
-            bool isPointerOverImage = posInContainer.X >= 0 && posInContainer.Y >= 0 &&
-                                      posInContainer.X <= this.MainImageClickArea.Bounds.Width &&
-                                      posInContainer.Y <= this.MainImageClickArea.Bounds.Height;
+            // Over a deep capture's screen, the wheel is the replay's - it zooms where the pointer is (ComponentInfoWindow.Replay.cs).
+            if (this.IsPointerOnReplayScreen(e))
+            {
+                return;
+            }
 
-            if (string.Equals(UserSettings.ComponentInfoScrollAction, "Image zoom", StringComparison.OrdinalIgnoreCase) && isPointerOverImage)
+            if (string.Equals(UserSettings.ComponentInfoScrollAction, "Image zoom", StringComparison.OrdinalIgnoreCase) && this.IsPointerOnImage(e))
             {
                 // A sideways scroll has no zoom in it (ViewportMath.ComputeWheelZoomFactor) - nor did its factor of 1 reset the zoom.
                 if (e.Delta.Y == 0)
@@ -542,12 +570,36 @@ namespace CRT
         }
 
         // ###########################################################################################
+        // Whether the pointer is on the image as it is drawn: inside its frame, which fits the picture (Stretch Uniform, centred) - in
+        // the frame's own coordinates, so through its zoom and move - and inside the area showing it, which clips what is zoomed past it.
+        // ###########################################################################################
+        private bool IsPointerOnImage(PointerEventArgs e)
+        {
+            if (!this.MainImageContainer.IsVisible || this.MainComponentImage.Source is null)
+            {
+                return false;
+            }
+
+            Point inArea = e.GetPosition(this.MainImageClickArea);
+            Point inImage = e.GetPosition(this.MainImageContainer);
+
+            return inArea.X >= 0 && inArea.Y >= 0 && inArea.X <= this.MainImageClickArea.Bounds.Width && inArea.Y <= this.MainImageClickArea.Bounds.Height &&
+                   inImage.X >= 0 && inImage.Y >= 0 && inImage.X <= this.MainImageContainer.Bounds.Width && inImage.Y <= this.MainImageContainer.Bounds.Height;
+        }
+
+        // ###########################################################################################
         // Handles panning setup with the right or the middle button - the Schematics tab's way, CRT's one way (owner
         // request, 2026-11-06: "the same pan functionality as present in the 'Schematics' tab"; PanGesture - the right
         // button alone until then). Left clicks clear zoom and jump to first thumbnail.
         // ###########################################################################################
         private void OnMainImageClickAreaPointerPressed(object? sender, PointerPressedEventArgs e)
         {
+            // A press on a deep capture replayed is the replay's (ComponentInfoWindow.Replay.cs).
+            if (this.IsOnReplay(e.Source))
+            {
+                return;
+            }
+
             var pointer = e.GetCurrentPoint(this.MainImageClickArea);
 
             if (PanGesture.IsPanPress(pointer.Properties))
@@ -784,6 +836,7 @@ namespace CRT
             this.ShowViewedPin(selected);
             this.ScheduleSelectedOscilloscopeImageSync(selected);
             this.ShowCaptureButtons();
+            this.ShowKindAndReplay(selected);
         }
 
         // ###########################################################################################
@@ -854,27 +907,30 @@ namespace CRT
             SetInfoLabel(this.InfoNameBorder, this.InfoNameText, name);
             SetInfoLabel(this.InfoOscBorder, this.InfoOscText, selected?.ExpectedOscilloscopeReading);
 
+            // A deep capture replayed says its settings on its screen, as it is turned - none of the badges (ComponentInfoWindow.Replay.cs).
+            bool replayed = this.InfoReplay.IsVisible;
+
             SetInfoLabelPair(
                 this.InfoScopeTimeDivBorder,
                 this.InfoScopeTimeDivPrefixText,
                 this.InfoScopeTimeDivValueText,
                 "T/DIV:",
-                Handlers.DataHandling.MicroSign.Shown(selected?.TimeDiv));
+                replayed ? null : Handlers.DataHandling.MicroSign.Shown(selected?.TimeDiv));
 
             SetInfoLabelPair(
                 this.InfoScopeVoltsDivBorder,
                 this.InfoScopeVoltsDivPrefixText,
                 this.InfoScopeVoltsDivValueText,
                 "V/DIV:",
-                selected?.VoltsDiv);
+                replayed ? null : selected?.VoltsDiv);
 
             SetInfoLabelPair(
                 this.InfoScopeTriggerBorder,
                 this.InfoScopeTriggerPrefixText,
                 this.InfoScopeTriggerValueText,
                 "T:",
-                selected?.TriggerLevelVolts);
-        }                
+                replayed ? null : selected?.TriggerLevelVolts);
+        }
 
         // ###########################################################################################
         // Shows or hides the "Image note" section based on the selected thumbnail's note text.
@@ -974,7 +1030,7 @@ namespace CRT
         // Entries with neither a File nor a recording are excluded so no empty thumbnail placeholders are shown; a baseline
         // with a recording on this computer is drawn from it (RecordingPicture).
         // ###########################################################################################
-        private async void LoadImagesAsync(List<ComponentImageEntry> entries, string dataRoot, string? preservePin = null)
+        private async void LoadImagesAsync(List<ComponentImageEntry> entries, string dataRoot, string? preservePin = null, int pinOrdinal = 0)
         {
             // Guarded as a whole (code review, 2026-10-13): an "async void" handler has no caller,
             // so an exception after an await reached App's handler and ended CRT. Logged, and CRT goes on.
@@ -1004,6 +1060,8 @@ namespace CRT
                 {
                     var bitmaps = new Bitmap?[displayableEntries.Count];
                     var paths = new string?[displayableEntries.Count];
+                    var recordings = new string?[displayableEntries.Count];
+                    var screens = new string?[displayableEntries.Count];
 
                     try
                     {
@@ -1022,9 +1080,11 @@ namespace CRT
                                     // BoardData File value now uses - see DraftFileResolver.
                                     var fullPath = RecordingPicture.PathOf(entry, name => DraftFileResolver.Resolve(dataRoot, draftBoardFolder, name, boardIdentity)) ??
                                         DraftFileResolver.PathUnderDataRoot(dataRoot, entry.File);
-                                    if (OscilloscopeRecording.IsRecording(fullPath))
+                                    if (RecordingPicture.IsDrawn(fullPath))
                                     {
-                                        bitmaps[at] = RecordingPicture.OfFile(fullPath!, ComponentInfoWindow.RecordingDrawnWidth, entry.ThumbnailView);
+                                        bitmaps[at] = RecordingPicture.OfFile(fullPath!, ComponentInfoWindow.RecordingDrawnWidth, entry.ThumbnailView, entry.Recording);
+                                        recordings[at] = bitmaps[at] is null || !OscilloscopeRecording.IsRecording(fullPath) ? null : fullPath;
+                                        screens[at] = bitmaps[at] is null || !RecordingScreen.IsScreensFilePath(fullPath) ? null : fullPath;
                                     }
                                     else if (File.Exists(fullPath))
                                     {
@@ -1045,12 +1105,12 @@ namespace CRT
                         // Overtaken: what was decoded is let go of below, as an overtaken load's always was.
                     }
 
-                    return displayableEntries.Select((entry, at) => (Entry: entry, Bitmap: bitmaps[at], Path: paths[at])).ToList();
+                    return displayableEntries.Select((entry, at) => (Entry: entry, Bitmap: bitmaps[at], Path: paths[at], Recording: recordings[at], Screen: screens[at])).ToList();
                 });
 
                 if (cts.Token.IsCancellationRequested)
                 {
-                    foreach (var (_, bmp, _) in loaded)
+                    foreach (var (_, bmp, _, _, _) in loaded)
                         bmp?.Dispose();
                     return;
                 }
@@ -1059,7 +1119,7 @@ namespace CRT
                 var oldBitmaps = new List<Bitmap>(this._loadedBitmaps);
                 this._loadedBitmaps.Clear();
 
-                foreach (var (_, bmp, _) in loaded)
+                foreach (var (_, bmp, _, _, _) in loaded)
                 {
                     if (bmp != null)
                         this._loadedBitmaps.Add(bmp);
@@ -1078,18 +1138,24 @@ namespace CRT
                         TriggerLevelVolts = x.Entry.TriggerLevelVolts,
                         Note = x.Entry.Note,
                         SourceEntry = x.Entry,
-                        FullPath = x.Path
+                        FullPath = x.Path,
+                        RecordingPath = x.Recording,
+                        ScreenPath = x.Screen
                     })
                     .ToList();
 
-                // Resolve target index: restore same pin if found in the new set, otherwise first item
+                // Resolve target index: restore same pin if found in the new set - its `pinOrdinal`-th image where it has that many,
+                // else its first - otherwise first item
                 int targetIndex = 0;
                 if (!string.IsNullOrEmpty(preservePin))
                 {
-                    int pinIndex = items.FindIndex(item =>
-                        string.Equals(item.Pin, preservePin, StringComparison.OrdinalIgnoreCase));
-                    if (pinIndex >= 0)
-                        targetIndex = pinIndex;
+                    List<int> pinIndexes = items
+                        .Select((item, index) => (item, index))
+                        .Where(x => string.Equals(x.item.Pin, preservePin, StringComparison.OrdinalIgnoreCase))
+                        .Select(x => x.index)
+                        .ToList();
+                    if (pinIndexes.Count > 0)
+                        targetIndex = pinIndexes[Math.Clamp(pinOrdinal, 0, pinIndexes.Count - 1)];
                 }
 
                 // Suppress selection events during the atomic ItemsSource + SelectedIndex swap.
@@ -1113,6 +1179,7 @@ namespace CRT
                 this.ShowViewedPin(selected);
                 this.ScheduleSelectedOscilloscopeImageSync(selected);
                 this.ShowCaptureButtons();
+                this.ShowKindAndReplay(selected);
 
                 // Dispose the previous bitmaps only after the UI has fully transitioned to the new set
                 foreach (var bmp in oldBitmaps)
@@ -1133,6 +1200,9 @@ namespace CRT
             this.ThumbnailList.ItemsSource = null;
             this.ImageNoteSection.IsVisible = false;
 
+            // No image: no kind to say, nothing replayed.
+            this.ShowKindAndReplay(null);
+
             foreach (var bmp in this._loadedBitmaps)
                 bmp.Dispose();
 
@@ -1150,8 +1220,12 @@ namespace CRT
             this.RefreshFilesAndLinks();
 
             // Capture the current pin so the same gallery position can be restored after the reload,
-            // unless this is a full component reset where selection should always start at index 0.
-            var currentPin = resetSelection ? null : (this.ThumbnailList.SelectedItem as ComponentImageItem)?.Pin;
+            // unless this is a full component reset where selection should always start at index 0 - or at the image asked for
+            // (ShowImagePlaceNext - the same image again once a capture went in, Main.ShowCapturedInPopupAsync).
+            var currentPin = resetSelection ? this.thisImagePlaceToShow?.Pin : (this.ThumbnailList.SelectedItem as ComponentImageItem)?.Pin;
+            int pinOrdinal = resetSelection ? this.thisImagePlaceToShow?.Ordinal ?? 0 : 0;
+
+            this.thisImagePlaceToShow = null;
 
             List<ComponentImageEntry> matchingEntries = this.ImageEntriesShown();
 
@@ -1159,7 +1233,7 @@ namespace CRT
             // notes of the images it is about to show, once what Main does after this is done (ComponentInfoWindow.Pinout.cs).
             this.FollowPinoutDetachmentSoon();
 
-            this.LoadImagesAsync(matchingEntries, this._dataRoot, currentPin);
+            this.LoadImagesAsync(matchingEntries, this._dataRoot, currentPin, pinOrdinal);
         }
 
         // The images of the component shown, in the region shown, that have a picture to show.

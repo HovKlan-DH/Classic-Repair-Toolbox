@@ -220,7 +220,7 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
         });
     }
 
-    // Pressable only with the oscilloscope connected, a collection picked and an image shown - why not said on it.
+    // Pressable only with the oscilloscope connected, a collection picked and an image of a pin shown - why not said on it.
     [Fact]
     public async Task Capture_into_collection_waits_for_an_oscilloscope_a_collection_and_an_image()
     {
@@ -235,7 +235,7 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
 
             Button noImage = Find(this.Popup(), "CaptureIntoCollectionButton");
             Assert.False(noImage.IsEnabled);
-            Assert.Equal(ComponentInfoWindow.CaptureNeedsImageTip, ToolTip.GetTip(noImage));
+            Assert.Equal(ComponentInfoWindow.CaptureNeedsPinTip, ToolTip.GetTip(noImage));
 
             ComponentInfoWindow window = await this.PopupShowingBaselinesAsync(session: false);
             Button button = Find(window, "CaptureIntoCollectionButton");
@@ -570,16 +570,15 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
     }
 
     // A pick is made from the open list: the arrow keys on the closed drop-down step nothing - each pass over "New collection"
-    // made an empty collection, picked for the board (code review, 2026-11-27).
+    // made an empty collection, picked for the board (code review, 2026-11-27). A baseline shown: off a pin the drop-down is greyed
+    // out (owner request, 2026-12-08), and takes no keyboard at all.
     [Fact]
-    public void The_arrow_keys_on_the_closed_list_make_no_collection()
+    public async Task The_arrow_keys_on_the_closed_list_make_no_collection()
     {
-        UiTest.Run(() =>
+        await UiTest.RunAsync(async () =>
         {
-            ComponentInfoWindow window = this.Popup();
+            ComponentInfoWindow window = await this.PopupShowingBaselinesAsync();
             var box = window.FindControl<ComboBox>("CollectionComboBox")!;
-
-            window.Show();
 
             try
             {

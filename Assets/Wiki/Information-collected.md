@@ -111,6 +111,8 @@ The server keeps your captures' pictures and recordings, each with the scrambled
 
 Anybody reading a collection's page can press **Report content** at its foot, if something on the page should not be there. The administrator is then mailed the page's link - nothing about who pressed it. To keep the button from being used to flood the administrator with mail, the server notes the internet connection the press came from, only in its memory, and forgets it a day later.
 
+Anybody reading a deep capture on a collection's page can press **Copy link** to copy a short link to it as it is shown - its zoom, time, trigger and the part of its time selected. The server keeps that view with the collection, and nothing about who pressed it; it goes when the collection does. To keep the button from being used to fill the server, the server notes the internet connection the press came from, only in its memory, and forgets it a day later.
+
 ## Signing in on the website
 
 Only the site's administrator signs in on the website - to see every shared collection, and take one down. The sign-in is then kept by a cookie in the browser, which holds nothing but the sign-in, is sent only to the collection pages, the sign-in and the sign-out of `classic-repair-toolbox.dk` and cannot be read by scripts, and ends at sign-out - or by itself when it has not been used for 30 days. The account and collection pages set no other cookie. The account pages run no scripts; a collection's page runs one small script of its own - for its viewer's keys and mouse wheel, copying a link, finding a pin in "Component info" and opening its capture, and tidying the page's address when the viewer closes - which sends nothing anywhere and keeps nothing.

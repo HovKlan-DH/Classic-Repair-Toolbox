@@ -23,6 +23,35 @@ namespace Handlers.Oscilloscope
         public static double? NextVoltsDiv(OscilloscopeEntry? model, double volts, bool more) =>
             ScopeSteps.Next(ScopeValueMapper.VoltsDivsOf(model), VoltsDivs, volts, more);
 
+        // ###########################################################################################
+        // The time per division the model has nearest `seconds` - in proportion, as the steps go - among those from the first at or over
+        // `least` to the first at or over `most`, so that a screen of it can hold `most`'s worth; the last there is where none reaches
+        // `most`. Null where none reaches `least`.
+        // ###########################################################################################
+        public static double? NearestTimeDiv(OscilloscopeEntry? model, double seconds, double least, double most)
+        {
+            double[] steps = ScopeSteps.TimeSteps(model);
+            int from = Array.FindIndex(steps, step => step >= least * (1 - 1e-9));
+
+            if (from < 0 || !(seconds > 0))
+            {
+                return null;
+            }
+
+            int to = Array.FindIndex(steps, step => step >= most * (1 - 1e-9));
+            to = to < 0 ? steps.Length - 1 : Math.Max(to, from);
+
+            return steps[from..(to + 1)].MinBy(step => Math.Abs(Math.Log(step / seconds)));
+        }
+
+        // Every time and volts per division there is, shortest or fewest first.
+        internal static double[] TimeSteps(OscilloscopeEntry? model) => ScopeSteps.Sorted(ScopeValueMapper.TimeDivsOf(model), TimeDivs);
+
+        internal static double[] VoltsSteps(OscilloscopeEntry? model) => ScopeSteps.Sorted(ScopeValueMapper.VoltsDivsOf(model), VoltsDivs);
+
+        private static double[] Sorted(IReadOnlyList<double> models, IReadOnlyList<double> usual) =>
+            (models.Count > 0 ? models : usual).Where(step => step > 0).Order().ToArray();
+
         // From between two of them - a scale set fine on the oscilloscope - the next one that way.
         private static double? Next(IReadOnlyList<double> models, IReadOnlyList<double> usual, double from, bool up)
         {

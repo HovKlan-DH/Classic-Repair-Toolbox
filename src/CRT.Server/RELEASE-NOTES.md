@@ -15,6 +15,17 @@ next push. The sections from 10.4.1 down to 1.0.0 were written from VERSION.md's
 - Plain ASCII punctuation.
 -->
 
+# 23.1.0, 2026-December-8
+-------------------------
+- "Copy link" under a deep capture being replayed on a collection's page copies a short link that opens the capture as it was shown - its zoom, its time, its trigger and the part of its time selected
+- Where no such link can be made, the capture's own link is copied and the page says so
+- A deep capture's trigger level moves a tenth of a volt a step on the page, as in CRT
+- The trigger level's and 0V's markers can be dragged up and down with the mouse on the page
+- Each control of a replay on the page has an arrow up over an arrow down, as in CRT
+- A board may carry one small file holding the screen of each of its deep captures, which everybody downloads with the board, so a deep capture is still seen as it looks where its recording is not downloaded
+- That file is accepted only under its own name and only when the whole of it is such screens
+- The file alone is no change of a board: it is not counted, shown or listed among a submission's changes
+
 # 23.0.0, 2026-December-7
 -------------------------
 - A submission with very long notes or links is checked in time proportional to its length, so no request can keep the server busy for long

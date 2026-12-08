@@ -138,6 +138,9 @@ namespace Handlers.DataHandling
 
         // The view its picture is drawn of the recording by (2026-12-02; RecordingView).
         public const string ColThumbnailView = "Thumbnail view";
+
+        // Its picture as data, made from the two above (2026-12-08; RecordingScreen).
+        public const string ColRecordingScreen = "Recording screen";
         public const string ColDirection = "Direction";
         public const string ColKind = "Kind";
 
@@ -171,8 +174,13 @@ namespace Handlers.DataHandling
             IReadOnlyList<string> ColumnOrder,
             IReadOnlyList<string> RequiredHeaders,
             IReadOnlyList<string>? NoteColumns = null,
-            IReadOnlyList<string>? SetWhenPublishedColumns = null)
+            IReadOnlyList<string>? SetWhenPublishedColumns = null,
+            IReadOnlyList<string>? NoChangeOfItsOwnColumns = null)
         {
+            // Whether `column` is made from its row's others - its row's property is [NoChangeOfItsOwn] (2026-12-08, a deep capture's
+            // picture as data) - so a cell of it is never a change in the table, as in BoardDataDiffer.
+            public bool IsNoChangeOfItsOwn(string column) => this.NoChangeOfItsOwnColumns?.Contains(column) == true;
+
             // ###########################################################################################
             // Whether `column` holds a note with formatting - its row's property is [RichNoteMarkup] (owner decision,
             // 2026-11-08) - so the table compares its cells as BoardDataDiffer compares the property
@@ -250,7 +258,8 @@ namespace Handlers.DataHandling
                 BoardWorkbookSchema.ColTriggerLevelVolts,
                 BoardWorkbookSchema.ColMachineState,
                 BoardWorkbookSchema.ColRecording,
-                BoardWorkbookSchema.ColThumbnailView
+                BoardWorkbookSchema.ColThumbnailView,
+                BoardWorkbookSchema.ColRecordingScreen
             ],
             [
                 BoardWorkbookSchema.ColBoardLabel,
@@ -258,7 +267,8 @@ namespace Handlers.DataHandling
                 BoardWorkbookSchema.ColName,
                 BoardWorkbookSchema.ColFile
             ],
-            [BoardWorkbookSchema.ColNote]);
+            [BoardWorkbookSchema.ColNote],
+            NoChangeOfItsOwnColumns: [BoardWorkbookSchema.ColRecordingScreen]);
 
         public static readonly SheetDefinition ComponentPins = new(
             BoardWorkbookSchema.SheetComponentPins,
@@ -431,7 +441,8 @@ namespace Handlers.DataHandling
                     (BoardWorkbookSchema.ColTriggerLevelVolts, entry.TriggerLevelVolts),
                     (BoardWorkbookSchema.ColMachineState, entry.MachineState),
                     (BoardWorkbookSchema.ColRecording, entry.Recording),
-                    (BoardWorkbookSchema.ColThumbnailView, entry.ThumbnailView)))];
+                    (BoardWorkbookSchema.ColThumbnailView, entry.ThumbnailView),
+                    (BoardWorkbookSchema.ColRecordingScreen, entry.RecordingScreen)))];
             }
 
             if (sheet.SheetName == BoardWorkbookSchema.SheetComponentPins)
@@ -598,7 +609,8 @@ namespace Handlers.DataHandling
                 TriggerLevelVolts = Val(r, BoardWorkbookSchema.ColTriggerLevelVolts),
                 MachineState = Val(r, BoardWorkbookSchema.ColMachineState),
                 Recording = Val(r, BoardWorkbookSchema.ColRecording),
-                ThumbnailView = Val(r, BoardWorkbookSchema.ColThumbnailView)
+                ThumbnailView = Val(r, BoardWorkbookSchema.ColThumbnailView),
+                RecordingScreen = Val(r, BoardWorkbookSchema.ColRecordingScreen)
             }).ToList();
 
         public static List<ComponentPinEntry> MapComponentPins(IEnumerable<IReadOnlyDictionary<string, string>> rows)

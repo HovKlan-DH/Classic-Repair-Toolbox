@@ -129,13 +129,16 @@ namespace Handlers.Oscilloscope
         }
 
         // ###########################################################################################
-        // Returns the next trigger level when stepping up or down by a fixed 0.25V grid.
+        // Returns the next trigger level when stepping up or down by a fixed 0.1V grid (owner request, 2026-12-08: "I think the
+        // trigger level should be adjustable to 0.1V... so, 0.1V, 0.2V, 0.3V etc." - 0.25V until then) - the keys, the wheel and a
+        // drag on the screen, live and replayed, CRT's pick of a capture's trigger (AutomaticView) and a collection page's replay
+        // (CollectionReplay.js's LEVEL_STEP) alike.
         //
         // A level already sitting on the grid moves a whole step; one between grid lines snaps
         // outwards to the next line in the direction of travel, so the first keypress from an
         // arbitrary scope-reported level always lands on the grid rather than jumping past it.
         // ###########################################################################################
-        public const double TriggerLevelStepVolts = 0.25;
+        public const double TriggerLevelStepVolts = 0.1;
 
         public static double GetNextSnappedTriggerLevelVolts(double currentTriggerLevelVolts, int direction)
         {
@@ -152,15 +155,19 @@ namespace Handlers.Oscilloscope
                     ? nearestWholeStep + 1.0
                     : Math.Ceiling(scaledValue);
 
-                return targetStep * triggerLevelStepVolts;
+                return ScopeFormatting.TriggerSteps(targetStep);
             }
 
             double downTargetStep = isNearWholeStep
                 ? nearestWholeStep - 1.0
                 : Math.Floor(scaledValue);
 
-            return downTargetStep * triggerLevelStepVolts;
+            return ScopeFormatting.TriggerSteps(downTargetStep);
         }
+
+        // `steps` of the trigger level in volts, without the binary fraction a tenth leaves - 12 steps are 1.2 V, never
+        // 1.2000000000000002, which a view kept as text would write so ("trigger=1.2000000000000002").
+        public static double TriggerSteps(double steps) => Math.Round(steps * TriggerLevelStepVolts, 6);
 
         // The two windows that carry a connection suffix - the main window and the component info
         // popup - both build and strip it from here, so the strings cannot drift apart.

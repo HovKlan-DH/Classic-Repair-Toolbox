@@ -14,7 +14,7 @@
 (function () {
   "use strict";
 
-  var MICRO = String.fromCharCode(0xb5);
+  var MICRO = String.fromCharCode(0xb5), UP_ARROW = String.fromCharCode(0x25b2), DOWN_ARROW = String.fromCharCode(0x25bc);
 
   // The screen's colors (the look "Bench", picked 2026-12-03 - its grid solid lines since 2026-12-04).
   var LEVEL_LINE_SHARE = 0.5, LEVEL_LINE_DASH = 4;
@@ -31,6 +31,9 @@
   // 0 V moved half a volt a step - a division where that is less - and no further than so many divisions from the middle, as CRT's own
   // (ZeroPosition).
   var ZERO_STEP = 0.5, ZERO_MOST_DIVISIONS = 16;
+
+  // The trigger level moved a tenth of a volt a step, as CRT's own (ScopeFormatting.TriggerLevelStepVolts).
+  var LEVEL_STEP = 0.1;
 
   // "Trigger type"'s kinds in words, as CRT's own (VirtualScopeWording.TriggerTypes).
   var KIND_WORDS = ["Rising", "Falling", "Pulse"];
@@ -398,7 +401,24 @@
       pulse = pulseOf(values.pulse);
       if (!pulse) return null;
     }
-    return { view: { time: time, volts: volts, level: level, edge: values.edge ? edgeOf(values.edge) : trace.h.edge, zero: zero, pulse: pulse, timeOffset: shift }, moment: moment };
+
+    // A link to a view (CollectionViewLinks) carries the part of its time selected too.
+    var from = number("selectfrom"), to = number("selectto"), selection = null;
+    if (from !== null && to !== null && isNumber(from) && isNumber(to) && from < to && Math.abs(from) <= 1e5 && Math.abs(to) <= 1e5) selection = { from: from, to: to };
+    return { view: { time: time, volts: volts, level: level, edge: values.edge ? edgeOf(values.edge) : trace.h.edge, zero: zero, pulse: pulse, timeOffset: shift }, moment: moment, selection: selection };
+  }
+
+  // The view as RecordingView writes it - and the part of its time selected - for a link to it (CollectionViewLinks.Canonical reads it).
+  function viewTextOf(view, moment, selection) {
+    var parts = ["timeDiv=" + view.time, "voltsDiv=" + view.volts];
+    if (view.level !== null) parts.push("trigger=" + view.level);
+    parts.push("edge=" + (view.edge === "NEG" ? "falling" : view.edge === "RFAL" ? "either" : "rising"));
+    if (view.pulse) parts.push("pulse=" + (view.pulse.high ? "high" : "low") + (view.pulse.longer ? ">" : "<") + view.pulse.seconds);
+    parts.push("triggerAt=" + moment);
+    if (view.timeOffset) parts.push("offset=" + view.timeOffset);
+    parts.push("zero=" + view.zero);
+    if (selection) parts.push("selectFrom=" + selection.from, "selectTo=" + selection.to);
+    return parts.join("; ");
   }
 
   // The 1-2-5 steps every oscilloscope has.
@@ -433,10 +453,12 @@
     else if (what === "volts") v.volts = next(VOLTS, view.volts, up);
     else if (what === "width" && view.pulse) v.pulse = Object.assign({}, view.pulse, { seconds: next(WIDTHS, view.pulse.seconds, up) });
     else if (what === "level" && view.level !== null) {
-      var at = view.level / 0.25, near = Math.abs(at - Math.round(at)) <= 1e-6 ? Math.round(at) + (up ? 1 : -1) : up ? Math.ceil(at) : Math.floor(at), reach = 5 * view.volts;
+      // In whole steps, written as 0.3 and never 0.30000000000000004 (ScopeFormatting.TriggerSteps).
+      var at = view.level / LEVEL_STEP, near = Math.abs(at - Math.round(at)) <= 1e-6 ? Math.round(at) + (up ? 1 : -1) : up ? Math.ceil(at) : Math.floor(at), reach = 5 * view.volts;
+      var inSteps = function (n) { return Number((n * LEVEL_STEP).toFixed(6)); };
       v.level = up
-        ? Math.max(view.level, Math.min(near * 0.25, Math.floor((reach - offset) / 0.25) * 0.25))
-        : Math.min(view.level, Math.max(near * 0.25, Math.ceil((-reach - offset) / 0.25) * 0.25));
+        ? Math.max(view.level, Math.min(inSteps(near), inSteps(Math.floor((reach - offset) / LEVEL_STEP))))
+        : Math.min(view.level, Math.max(inSteps(near), inSteps(Math.ceil((-reach - offset) / LEVEL_STEP))));
     } else if (what === "zero") {
       var step = Math.min(ZERO_STEP, view.volts), of = offset / step;
       var begin = Math.abs(of - Math.round(of)) < 1e-6 ? Math.round(of) : up ? Math.floor(of) : Math.ceil(of), most = ZERO_MOST_DIVISIONS * view.volts;
@@ -569,7 +591,13 @@
     this.readAt = 0;
     this.start = readView(viewText, trace);
     this.build(host);
-    if (this.start) { this.view = this.start.view; this.held = this.start.moment; this.frames = { moments: [] }; this.follow(true); } else this.asCaptured();
+    if (this.start) {
+      this.view = this.start.view;
+      this.held = this.start.moment;
+      this.selection = this.start.selection;
+      this.frames = { moments: [] };
+      this.follow(true);
+    } else this.asCaptured();
 
     var player = this;
     this.timer = setInterval(function () { player.tick(); }, FRAME_MS);
@@ -658,6 +686,43 @@
       this.follow(false);
     },
 
+    // The view as a link to it keeps it (CollectionViewLinks): the moment shown and the part of its time selected with it.
+    viewText: function () { return viewTextOf(this.view, this.moment(), this.selection); },
+
+    // The trigger level's or 0V's marker dragged `pixels` up from where the drag began, on the view `from` it began with - a step at a
+    // time, as its control turns it, so it goes no further than the control can (owner request, 2026-12-08: "drag the trigger level and
+    // the 0V position up and down with the mouse, like in CRT's virtual oscilloscope"). Its triggers are looked for again once let go of.
+    dragMark: function (mark, from, pixels) {
+      var step = mark === "level" ? LEVEL_STEP : Math.min(ZERO_STEP, from.volts), per = Math.max(0.5, this.grid.high * step / from.volts);
+      var count = Math.min(2000, Math.round(Math.abs(pixels) / per)), view = from;
+      for (var i = 0; i < count; i++) {
+        var once = turned(this.trace, view, mark, pixels > 0);
+        if (isSame(once, view)) break;
+        view = once;
+      }
+      if (isSame(view, this.view)) return;
+      this.view = view;
+      this.say();
+      this.draw();
+    },
+
+    // The marker at `x`, `y` on the canvas - "level" (its arrow at the grid's right edge, and its words), "zero" (at the left), or null.
+    markAt: function (x, y) {
+      var m = this.marks;
+      if (!m) return null;
+      if (m.level !== null && x >= m.levelFrom && Math.abs(y - m.level) <= m.reach) return "level";
+      if (x >= m.zeroFrom && x <= m.zeroTo && Math.abs(y - m.zero) <= m.reach) return "zero";
+      return null;
+    },
+
+    // A few words in place of what the line under the screen says, for a moment.
+    note: function (words) {
+      var player = this;
+      this.line.textContent = words;
+      clearTimeout(this.noteTimer);
+      this.noteTimer = setTimeout(function () { player.say(); }, 5000);
+    },
+
     pause: function (pause) { this.isPaused = pause; this.say(); },
 
     tick: function () {
@@ -669,6 +734,7 @@
 
     end: function () {
       clearInterval(this.timer);
+      clearTimeout(this.noteTimer);
       this.resized.disconnect();
       this.root.remove();
     },
@@ -713,7 +779,7 @@
       var panel = make("div", "scope-controls", "", this.root);
       this.canvas = make("canvas", "scope-screen", "", this.root);
       this.canvas.tabIndex = 0;
-      this.canvas.title = "Scroll to zoom, drag to move, Shift+drag to select, click to pause or play";
+      this.canvas.title = "Scroll to zoom, drag to move, drag the trigger level or 0V marker up or down, Shift+drag to select, click to pause or play";
       this.halo = document.createElement("canvas");
       this.values = {};
       this.kinds = [];
@@ -739,12 +805,16 @@
           }, { passive: false });
           return;
         }
+        // Its name and value, and an arrow up over an arrow down at its right, as CRT's (owner request, 2026-12-08: "vertically stacked
+        // like in CRT, as up/down arrows" - a "-" and a "+" either side until then).
         var box = make("div", "scope-ctl scope-" + control[0], "", panel);
-        button("-", box, function () { player.turn(control[0], false); }, control[1] + " down");
         var middle = make("div", "scope-ctl-mid", "", box);
         make("span", "scope-name", control[1], middle);
         player.values[control[0]] = make("b", "", "", middle);
-        button("+", box, function () { player.turn(control[0], true); }, control[1] + " up");
+        var arrows = make("div", "scope-arrows", "", box);
+        [[UP_ARROW, true, " up"], [DOWN_ARROW, false, " down"]].forEach(function (way) {
+          button(way[0], arrows, function () { player.turn(control[0], way[1]); }, control[1] + way[2]).setAttribute("aria-label", control[1] + way[2]);
+        });
         box.addEventListener("wheel", function (e) { player.wheel(e, function (up) { player.turn(control[0], up); }); }, { passive: false });
       });
 
@@ -828,6 +898,16 @@
       canvas.addEventListener("pointerdown", function (e) {
         if (e.button !== 0 && e.button !== 2 && e.button !== 1) return;
         var box = canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top, grid = player.grid;
+
+        // A marker taken, its trace held still while it moves.
+        var mark = e.button === 0 && !e.shiftKey ? player.markAt(x, y) : null;
+        if (mark) {
+          down = { mark: mark, y: e.clientY, view: player.view, moved: false, button: 0, from: null };
+          player.held = player.moment();
+          player.isDragged = true;
+          canvas.setPointerCapture(e.pointerId);
+          return;
+        }
         var selects = e.button === 0 && e.shiftKey && grid && x >= grid.x && x <= grid.x + grid.w && y >= grid.y && y <= grid.y + grid.h;
         down = { x: e.clientX, shift: player.view.timeOffset, moved: false, button: e.button, from: selects ? player.secondsAt(x) : null };
         canvas.setPointerCapture(e.pointerId);
@@ -835,6 +915,13 @@
       canvas.addEventListener("pointermove", function (e) {
         var box = canvas.getBoundingClientRect();
         player.cursor = { x: e.clientX - box.left, y: e.clientY - box.top };
+        if (down && down.mark) {
+          if (!down.moved && Math.abs(e.clientY - down.y) < 3) return;
+          down.moved = true;
+          player.dragMark(down.mark, down.view, down.y - e.clientY);
+          return;
+        }
+        canvas.classList.toggle("grab", !down && !!player.markAt(player.cursor.x, player.cursor.y));
         if (down && down.from !== null) {
           if (!down.moved && Math.abs(e.clientX - down.x) < 4) { player.draw(); return; }
           down.moved = true;
@@ -854,6 +941,13 @@
         var was = down;
         down = null;
         player.isDragged = false;
+
+        // A marker let go of: its replay goes on from where it stood - held, paused, while the trigger level is as it was.
+        if (was.mark) {
+          player.clicks = 0;
+          if (was.moved) player.follow(player.isPaused && player.view.level === was.view.level);
+          return;
+        }
 
         // A double-click is two plain clicks - a browser counts a drag as one too, and a second drag would put it back as captured.
         player.clicks = was.moved || was.from !== null ? 0 : (player.clicks || 0) + 1;
@@ -992,6 +1086,13 @@
         c.textAlign = "left";
         c.fillText(levelText(v.level), grid.x + grid.w + 13 * unit, levelY);
       }
+
+      // Where the two markers are taken by the pointer: the level's arrow and its words, 0V's arrow.
+      this.marks = {
+        level: v.level !== null ? levelY : null, levelFrom: grid.x + grid.w - 4,
+        zero: Math.max(grid.y, Math.min(grid.y + grid.h, zeroY)), zeroFrom: grid.x - 1 - size - 6, zeroTo: grid.x + 4,
+        reach: Math.max(8, size)
+      };
       // The trigger where it is - off the screen, a marker at the edge it is past pointing out to it (VirtualScopeGeometry.TriggerMoment).
       if (triggerX < grid.x) arrow(grid.x, grid.y - 8 * unit, -1, 0, TRIGGER);
       else if (triggerX > grid.x + grid.w) arrow(grid.x + grid.w, grid.y - 8 * unit, 1, 0, TRIGGER);
@@ -1258,18 +1359,97 @@
     if (now) { now.end(); now = null; }
   }
 
-  // `status` is the line over the picture that says the recording is being read - or that it could not be.
+  // `status` is the line over the picture that says the recording is being read - or that it could not be. A link to a view of it
+  // followed, the replay starts with that view.
   async function replay(status) {
     stop();
-    var ask = asked, words = status.querySelector("span"), was = status.getAttribute("data-words") || words.textContent, trace = null;
+    var ask = asked, words = status.querySelector("span"), was = status.getAttribute("data-words") || words.textContent, trace = null, view = null;
+    var recording = status.getAttribute("data-recording"), viewAsked = linkedView(recording);
     status.setAttribute("data-words", was);
     words.textContent = was;
-    try { trace = await traceAt(status.getAttribute("data-recording")); } catch (x) { trace = null; }
+    try { trace = await traceAt(recording); } catch (x) { trace = null; }
+    try { view = await viewAsked; } catch (x) { view = null; }
     if (ask !== asked) return;
     if (!trace) { words.textContent = "The recording could not be read - its picture is shown"; return; }
-    now = new Player(status.parentElement, trace, status.getAttribute("data-view"));
+    if (view) linkUsed = true;
+    now = new Player(status.parentElement, trace, view || status.getAttribute("data-view"));
+    now.recording = recording;
     now.canvas.focus({ preventScroll: true });
   }
+
+  // ###########################################################################################
+  // "COPY LINK" UNDER A DEEP CAPTURE BEING REPLAYED COPIES A SHORT LINK TO ITS VIEW (owner request, 2026-12-08: ""Copy link" on an
+  // opened deep scan should link directly to the view (zoom level, time, selection etc.) ... save that as a short-link for the
+  // collection, so the URL does not get cramped"; asked, "Short link on server"; CollectionViewLinks): the view sent to the collection's
+  // "views", the link it answers copied - the capture's own where none could be made, and said so. That link followed opens the page on
+  // "?v=<code>#view.<anchor>", and the replay starts with the view the code names, once.
+  // ###########################################################################################
+
+  // A recording's checksum, and its collection's page, by the address it is read from: "<page>/<sha256>.crtrec".
+  function sha256Of(recording) { var match = /([0-9a-f]{64})\.[a-z]+$/i.exec(recording || ""); return match ? match[1].toLowerCase() : null; }
+  function pageOf(recording) { return String(recording || "").replace(/\/[^\/]*$/, ""); }
+
+  var linkCode = new URLSearchParams(location.search).get("v"), linked = null, linkUsed = false;
+
+  // The view the link followed names for this recording - null for none, or for another capture's.
+  function linkedView(recording) {
+    if (linkUsed || !/^[a-z2-9]{8}$/.test(linkCode || "") || !sha256Of(recording)) return Promise.resolve(null);
+    if (!linked) {
+      linked = fetch(pageOf(recording) + "/views/" + linkCode, { credentials: "same-origin" })
+        .then(function (answer) { return answer.ok ? answer.json() : null; })
+        .catch(function () { return null; });
+    }
+    return linked.then(function (link) { return link && link.recording === sha256Of(recording) && typeof link.view === "string" ? link.view : null; });
+  }
+
+  // The link let go of as another capture is opened, or none: it was of the one it opened.
+  function dropLink() {
+    if (linkCode === null) return;
+    linkCode = null;
+    linkUsed = true;
+    var rest = new URLSearchParams(location.search);
+    rest.delete("v");
+    var query = rest.toString();
+    history.replaceState(history.state, "", location.pathname + (query ? "?" + query : "") + location.hash);
+  }
+
+  // `text` - a promise of it - on the clipboard: while the click still counts as one where a browser takes a promise (ClipboardItem),
+  // else once it is there.
+  function copy(text) {
+    if (window.ClipboardItem && navigator.clipboard.write) {
+      try {
+        return navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then(function (t) { return new Blob([t], { type: "text/plain" }); }) })])
+          .catch(function () { return text.then(function (t) { return navigator.clipboard.writeText(t); }); });
+      } catch (x) { /* a browser taking no promise in it */ }
+    }
+    return text.then(function (t) { return navigator.clipboard.writeText(t); });
+  }
+
+  // Before the page's own "Copy link", which copies the capture's address.
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-copy]");
+    if (!b || !now || !now.recording || !navigator.clipboard || b.closest(".modal") !== now.root.closest(".modal")) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    var player = now, words = b.textContent, fallback = b.getAttribute("data-copy"), why = null;
+    var link = fetch(pageOf(player.recording) + "/views", {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ recording: sha256Of(player.recording), view: player.viewText() })
+    })
+      .then(function (answer) { return answer.json().catch(function () { return null; }).then(function (body) { return answer.ok ? body : { message: body && body.message }; }); })
+      .catch(function () { return null; })
+      .then(function (answer) {
+        if (answer && typeof answer.link === "string") return answer.link;
+        why = answer && typeof answer.message === "string" ? answer.message : "No link to this view could be made - the link to the capture was copied instead.";
+        return fallback;
+      });
+    copy(link).then(function () {
+      b.textContent = "Copied";
+      setTimeout(function () { b.textContent = words; }, 1500);
+      if (why && now === player) player.note(why);
+    }, function () { /* nothing copied: the button says nothing */ });
+  }, true);
 
   // The capture the address opens - by its id, as ":target" is not yet set while the page is still being read.
   function viewer() {
@@ -1295,7 +1475,7 @@
   }, true);
 
   // Another capture opened - or none - and the page opened on one.
-  window.addEventListener("hashchange", replayShown);
+  window.addEventListener("hashchange", function () { dropLink(); replayShown(); });
 
   document.documentElement.classList.add("replays");
   replayShown();

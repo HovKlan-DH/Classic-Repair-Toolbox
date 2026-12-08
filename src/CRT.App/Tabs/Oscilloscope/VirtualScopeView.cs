@@ -62,6 +62,10 @@ namespace CRT
     // moved to (DraggedMarker). Live, where the screen itself is not dragged, the level is taken hold of anywhere along its line - a
     // discreet dashed line under the trace, all of its color while pointed at (owner request, 2026-12-04). Off the screen, a marker stands
     // at its edge. Beside the trigger's moment: which way it triggers.
+    //
+    // LOCKED (IsLocked; owner request, 2026-12-08: "it should not be possible to change T/DIV etc. in this case, as it does not have more
+    // data to show"), it shows a deep capture as its picture as data has it, its recording not on this computer: its controls greyed out
+    // with no arrows, and nothing on it takes the pointer - no crosshair, drag, marker or wheel, which the window then has.
     // ###########################################################################################
     public sealed class VirtualScopeView : Control
     {
@@ -171,6 +175,35 @@ namespace CRT
         }
 
         private bool thisCanMove;
+
+        // ###########################################################################################
+        // NOTHING ON IT TURNS (owner request, 2026-12-08: "it should not be possible to change T/DIV etc. in this case, as it does not have
+        // more data to show"): a deep capture shown as its picture as data has it, its recording not on this computer (RecordingScreen) - its
+        // controls greyed out with no arrows, no crosshair, no marker or control taking the pointer, and the wheel left to the window.
+        // ###########################################################################################
+        public bool IsLocked
+        {
+            get => this.thisIsLocked;
+            set
+            {
+                if (value == this.thisIsLocked)
+                {
+                    return;
+                }
+
+                this.PointAt(null);
+                this.PointAtMarker(Marker.None);
+                this.LetGo();
+                this.thisIsLocked = value;
+                this.Cursor = null;
+                this.InvalidateVisual();
+            }
+        }
+
+        private bool thisIsLocked;
+
+        // How much of their ink its controls keep while it is locked.
+        private const double LockedControlsOpacity = 0.4;
 
         // What its controls say, in the order of VirtualScopeWording.ControlNames - none, no controls.
         public IReadOnlyList<string> ControlValues
@@ -374,6 +407,12 @@ namespace CRT
         protected override void OnPointerPressed(Avalonia.Input.PointerPressedEventArgs e)
         {
             base.OnPointerPressed(e);
+
+            if (this.thisIsLocked)
+            {
+                return;
+            }
+
             bool isLeft = e.GetCurrentPoint(this).Properties.IsLeftButtonPressed;
 
             if (isLeft && this.ControlAt(e.GetPosition(this)) is { } control)
@@ -426,6 +465,12 @@ namespace CRT
         protected override void OnPointerMoved(Avalonia.Input.PointerEventArgs e)
         {
             base.OnPointerMoved(e);
+
+            if (this.thisIsLocked)
+            {
+                return;
+            }
+
             Point at = e.GetPosition(this);
             Rect grid = this.GridNow(out int across);
 
@@ -496,6 +541,12 @@ namespace CRT
         protected override void OnPointerReleased(Avalonia.Input.PointerReleasedEventArgs e)
         {
             base.OnPointerReleased(e);
+
+            if (this.thisIsLocked)
+            {
+                return;
+            }
+
             bool isClick = this.thisPressedAt is not null && !this.thisDragging;
             bool lettingGoOfSelection = this.thisSelectingFrom is not null && !this.thisSelectDragged;
             (int Index, bool Up)? pressed = this.thisControlDragged ? null : this.thisPressedControl;
@@ -552,6 +603,12 @@ namespace CRT
         protected override void OnPointerWheelChanged(Avalonia.Input.PointerWheelEventArgs e)
         {
             base.OnPointerWheelChanged(e);
+
+            if (this.thisIsLocked)
+            {
+                return;
+            }
+
             Rect grid = this.GridNow(out int across);
 
             if (this.ControlAt(e.GetPosition(this)) is { } control)
@@ -1046,6 +1103,34 @@ namespace CRT
         {
             ScopePanelLayout layout = this.PanelNow();
 
+            // Locked, its controls greyed out - nothing on them turns (IsLocked).
+            if (this.thisIsLocked)
+            {
+                using (context.PushOpacity(LockedControlsOpacity))
+                {
+                    this.DrawControls(context, layout, palette);
+                }
+            }
+            else
+            {
+                this.DrawControls(context, layout, palette);
+            }
+
+            for (int i = 0; i < layout.Readings.Count; i++)
+            {
+                Rect place = layout.Readings[i];
+                context.DrawRectangle(
+                    palette.Control, this.thisSelection is null ? palette.ControlPen : palette.SelectionPen, place, CellRadius * this.Unit, CellRadius * this.Unit);
+                double inset = (layout.IsTwoLines ? 6 : 9) * this.Unit;
+                this.DrawNamed(
+                    context, this.thisReadings[i].Name, this.thisReadings[i].Value, palette.Trace,
+                    new Rect(place.X + inset, place.Y, Math.Max(0, place.Width - inset - (layout.IsTwoLines ? 2 * this.Unit : inset)), place.Height),
+                    layout.IsTwoLines, palette);
+            }
+        }
+
+        private void DrawControls(DrawingContext context, ScopePanelLayout layout, Palette palette)
+        {
             for (int i = 0; i < layout.Controls.Count; i++)
             {
                 Rect place = layout.Controls[i];
@@ -1072,8 +1157,8 @@ namespace CRT
                     }
                 }
 
-                // A control too narrow for both keeps its value: its halves are pressed all the same.
-                bool hasArrows = place.Width >= 84 * this.Unit;
+                // A control too narrow for both keeps its value: its halves are pressed all the same. A locked one has none.
+                bool hasArrows = !this.thisIsLocked && place.Width >= 84 * this.Unit;
 
                 if (hasArrows)
                 {
@@ -1092,18 +1177,6 @@ namespace CRT
                 this.DrawNamed(
                     context, VirtualScopeWording.ControlNames[i], this.thisControlValues[i], ink,
                     new Rect(place.X + inset, place.Y, Math.Max(0, place.Width - inset - (hasArrows ? 25 : 2) * this.Unit), place.Height),
-                    layout.IsTwoLines, palette);
-            }
-
-            for (int i = 0; i < layout.Readings.Count; i++)
-            {
-                Rect place = layout.Readings[i];
-                context.DrawRectangle(
-                    palette.Control, this.thisSelection is null ? palette.ControlPen : palette.SelectionPen, place, CellRadius * this.Unit, CellRadius * this.Unit);
-                double inset = (layout.IsTwoLines ? 6 : 9) * this.Unit;
-                this.DrawNamed(
-                    context, this.thisReadings[i].Name, this.thisReadings[i].Value, palette.Trace,
-                    new Rect(place.X + inset, place.Y, Math.Max(0, place.Width - inset - (layout.IsTwoLines ? 2 * this.Unit : inset)), place.Height),
                     layout.IsTwoLines, palette);
             }
         }

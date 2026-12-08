@@ -83,6 +83,9 @@ files the online data no longer has.
 From CRT 4.1 the **oscilloscope recordings** of the boards - the points an oscilloscope measured, in `.crtrec` files -
 are not in that list. CRT finds them by each board's own `files` list and downloads them last, unless **Download
 oscilloscope recordings** is unchecked on the "Configuration" tab; what is on your computer already stays.
+The **screens** of a board's recordings - each recording's picture as its baseline shows it, a few KB each - are
+in one small file of the board, `Scope baseline/Deep capture screens.json`, which is in the list, so it is always
+downloaded, and a deep capture is shown as it looks without its recording.
 
 "Online data" is the stable source, or the BETA source when **Download data from the BETA source
 instead of the stable source** is checked - the BETA source carries what maintainers have accepted,

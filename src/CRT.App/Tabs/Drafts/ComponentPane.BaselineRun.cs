@@ -32,6 +32,11 @@ namespace CRT
     //     manually"): bound to the very row the pane holds, and into the draft as a box there is left (CommitBaselineEdits).
     //   - "CAPTURE AGAIN" on a baseline opens the window on its pin and captures there (owner request, 2026-11-20: "better than just do
     //     an instant-capture, without having good possibility to review") - in the draft at once, its fields to be changed there.
+    //   - THE COMPONENT INFO WINDOW'S "CAPTURE NEW BASELINE FOR PIN [15]" opens the same window's virtual oscilloscope ALONE over that
+    //     window (OpenVirtualScopeOn; owner request, 2026-12-08) - the page never shown, closing it going back there.
+    //   - "OPEN IN VIRTUAL OSCILLOSCOPE" on a deep capture whose recording is on this computer replays it there, alone over CRT's window,
+    //     WITH OR WITHOUT AN OSCILLOSCOPE (OpenBaselineInVirtualScopeAsync; owner request, 2026-12-08: "I know I cannot take a new capture,
+    //     but I can work on the virtual data") - "Set view as baseline" there one step of the draft.
     // ###########################################################################################
     public partial class ComponentPane
     {
@@ -135,11 +140,14 @@ namespace CRT
                 return null;
             }
 
-            if (this.thisCaptureWindow is { } open)
+            if (this.thisCaptureWindow is { IsVirtualScopeAlone: false } open)
             {
                 open.Activate();
                 return open;
             }
+
+            // The virtual oscilloscope opened alone from the component info window (OpenVirtualScopeOn) goes - the page in its place.
+            this.CloseBaselineCaptureWindow();
 
             // A new baseline half filled in stays as it is (code review, 2026-11-21: "Capture again" threw it away): added, it is
             // a line of the window's like any other (FollowRowsInBaselineRun).
@@ -156,7 +164,7 @@ namespace CRT
 
             var window = new BaselineCaptureWindow();
 
-            window.Closed += (_, _) =>
+            window.Ended += () =>
             {
                 if (ReferenceEquals(this.thisCaptureWindow, window))
                 {
@@ -296,36 +304,172 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // "CAPTURE NEW BASELINE" on the component info window (owner request, 2026-12-06; TabDrafts.CaptureBaselineAsync): the baseline
-        // the popup showed is found among the component's - by its pin and its image, else its recording (ComponentImageKinds) - and
-        // captured again there; with none shown the window opens to pick the pins in. One the draft does not have in the region shown -
-        // changed since, or of another region - is said, never a capture of another pin.
+        // "CAPTURE NEW BASELINE FOR PIN [15]" ON THE COMPONENT INFO WINDOW (owner requests, 2026-12-06, and 2026-12-08: "When clicking
+        // "Capture new baseline" then it should not go into the "Contribute" tab and the "Capture from oscilloscope pin-by-pin" - you should
+        // rather see the "virtual oscilloscope" as its own individual window, that can be called from multiple places ... when I close the
+        // virtual oscilloscope, then it returns to the same places as from where it was called"; TabDrafts.CaptureBaselineAsync): the
+        // virtual oscilloscope ALONE over `over`, "Capture from oscilloscope pin-by-pin" never shown - on the baseline the popup showed,
+        // found among the component's by its pin and its image (else its recording, ComponentImageKinds), else on its pin (the draft has
+        // it otherwise: changed since, or the published board shown). Live, nothing captured until asked: each capture there replaces the
+        // baseline in the draft at once, as on the page. `ended` told, with how many captures went in, as it closes. False when nothing
+        // could be opened - no oscilloscope, no pin of that name.
         // ###########################################################################################
-        internal async Task CaptureBaselineOfAsync(ComponentImageEntry? baseline)
+        internal bool OpenVirtualScopeOn(ComponentImageEntry baseline, Window over, Action<int>? ended)
         {
-            if (baseline is null)
+            ArgumentNullException.ThrowIfNull(baseline);
+            ArgumentNullException.ThrowIfNull(over);
+
+            if (this.Scope is null || this.IsSeveral || this.thisLabel.Length == 0)
             {
-                this.OpenBaselineCaptureWindow();
-                return;
+                return false;
             }
 
+            // One window of the pane's at a time - the page asked for before goes, every capture of it in the draft.
+            this.CloseBaselineCaptureWindow();
+            this.CommitHeld();
+            this.ShowMessage(null);
+
+            IReadOnlyList<BaselineRunPin> pins = this.RunPins();
+
+            if (pins.Count == 0)
+            {
+                return false;
+            }
+
+            var window = new BaselineCaptureWindow();
+
+            // It goes with the window it was opened over - the popup closed, nothing stands for it to come back to.
+            void OverClosed(object? sender, EventArgs e) => window.LetGo();
+
+            window.Ended += () =>
+            {
+                over.Closed -= OverClosed;
+
+                if (ReferenceEquals(this.thisCaptureWindow, window))
+                {
+                    this.thisCaptureWindow = null;
+                }
+
+                ended?.Invoke(window.CapturesPut);
+            };
+
+            over.Closed += OverClosed;
+            this.thisCaptureWindow = window;
+            window.OpenAloneOver(over);
+            window.Begin(this, pins, this.IsCaptureOffered, null, null);
+
             ComponentPaneBaselineRow? row = this.thisBaselines.FirstOrDefault(candidate =>
-                string.Equals(candidate.Committed.Pin.Trim(), baseline.Pin.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                ComponentVocabulary.IsSamePin(candidate.Committed.Pin, baseline.Pin) &&
                 string.Equals(
                     ComponentImageKinds.ImageSourceOf(candidate.Committed).Trim(),
                     ComponentImageKinds.ImageSourceOf(baseline).Trim(),
                     StringComparison.OrdinalIgnoreCase));
 
-            if (row is not null)
+            if (!(row is not null && window.GoToBaseline(row)) && !window.GoToPin(baseline.Pin, pickIt: false))
             {
-                await this.CaptureAgainInWindowAsync(row);
-                return;
+                window.LetGo();
+                return false;
             }
 
-            if (this.OpenBaselineCaptureWindow() is not null)
+            window.OpenRunWindow();
+            return true;
+        }
+
+        private async void OnOpenBaselineInVirtualScopeClick(object? sender, RoutedEventArgs e)
+        {
+            try
             {
-                this.ShowMessage(ComponentPaneWording.RunBaselineNotFound);
+                if (sender is Control { Tag: ComponentPaneBaselineRow row })
+                {
+                    await this.OpenBaselineInVirtualScopeAsync(row);
+                }
             }
+            catch (Exception ex)
+            {
+                // Nothing may leave an async void handler: App lets such an exception end CRT.
+                Logger.Critical($"Opening an oscilloscope baseline in the virtual oscilloscope failed - [{ex}]");
+            }
+        }
+
+        // ###########################################################################################
+        // "OPEN IN VIRTUAL OSCILLOSCOPE" on a deep capture whose recording is on this computer (owner request, 2026-12-08: "when the
+        // oscilloscope is not connected (powered off), then I want the possibility to see the virtual oscilloscope and edit the baseline
+        // image, if the data is already deep capture. I know I cannot take a new capture, but I can work on the virtual data"): the virtual
+        // oscilloscope ALONE over CRT's window, "Capture from oscilloscope pin-by-pin" never shown, the baseline replayed on its screen
+        // (BaselineCaptureWindow.ReplayBaselineOnScreenAsync) - zoomed and moved there, "Set view as baseline" one step of the draft. With
+        // or without an oscilloscope: one connected captures there as always. False when nothing opened - the row let go of since, or its
+        // recording not to be read (said in the log).
+        // ###########################################################################################
+        internal async Task<bool> OpenBaselineInVirtualScopeAsync(ComponentPaneBaselineRow row)
+        {
+            ArgumentNullException.ThrowIfNull(row);
+
+            if (this.IsSeveral || this.thisLabel.Length == 0 || TopLevel.GetTopLevel(this) is not Window owner)
+            {
+                return false;
+            }
+
+            this.CommitHeld();
+            this.ShowMessage(null);
+
+            // A row held back by that commit, or gone with it, is replayed as the draft has it no more.
+            if (!this.thisBaselines.Contains(row))
+            {
+                this.ShowMessage(ComponentPaneWording.ReplayBaselineGone);
+                return false;
+            }
+
+            // One window of the pane's at a time - the page asked for before goes, every capture of it in the draft.
+            this.CloseBaselineCaptureWindow();
+
+            IReadOnlyList<BaselineRunPin> pins = this.RunPins();
+
+            if (pins.Count == 0)
+            {
+                this.ShowMessage(ComponentPaneWording.RunNoPins);
+                return false;
+            }
+
+            var window = new BaselineCaptureWindow();
+
+            window.Ended += () =>
+            {
+                if (ReferenceEquals(this.thisCaptureWindow, window))
+                {
+                    this.thisCaptureWindow = null;
+                }
+            };
+
+            this.thisCaptureWindow = window;
+            window.OpenAloneOver(owner);
+            window.Begin(this, pins, this.IsCaptureOffered, null, null);
+
+            if (!window.GoToBaseline(row) || window.CurrentForTests is not { } target)
+            {
+                window.LetGo();
+                this.ShowMessage(ComponentPaneWording.ReplayBaselineGone);
+                return false;
+            }
+
+            await window.ReplayBaselineOnScreenAsync(target);
+
+            // Its recording not read after all (gone, or damaged - said in the log), or the window let go of meanwhile: nothing stays open
+            // for it, and why is said.
+            if (window.RunWindowForTests is null)
+            {
+                bool wasOurs = ReferenceEquals(this.thisCaptureWindow, window);
+
+                window.LetGo();
+
+                if (wasOurs)
+                {
+                    this.ShowMessage(ComponentPaneWording.ReplayRecordingNotRead);
+                }
+
+                return false;
+            }
+
+            return true;
         }
 
         // ###########################################################################################

@@ -122,12 +122,21 @@ public class ScopeFormattingTests
 
     // -------------------------------------------------------------- GetNextSnappedTriggerLevelVolts
 
-    // A level already sitting exactly on the 0.25V grid moves one whole step.
+    // The trigger level steps by 0.1V (owner request, 2026-12-08: "I think the trigger level should be adjustable to 0.1V... so,
+    // 0.1V, 0.2V, 0.3V etc." - 0.25V until then).
+    [Fact]
+    public void The_trigger_level_steps_by_a_tenth_of_a_volt()
+    {
+        Assert.Equal(0.1, ScopeFormatting.TriggerLevelStepVolts);
+    }
+
+    // A level already sitting exactly on the 0.1V grid moves one whole step.
     [Theory]
-    [InlineData(0.0, 1, 0.25)]
-    [InlineData(0.25, 1, 0.5)]
-    [InlineData(0.0, -1, -0.25)]
-    [InlineData(-0.5, -1, -0.75)]
+    [InlineData(0.0, 1, 0.1)]
+    [InlineData(0.1, 1, 0.2)]
+    [InlineData(0.0, -1, -0.1)]
+    [InlineData(-0.5, -1, -0.6)]
+    [InlineData(2.3, 1, 2.4)]
     public void A_trigger_level_on_the_grid_steps_a_whole_division(
         double current, int direction, double expected)
     {
@@ -136,12 +145,14 @@ public class ScopeFormattingTests
 
     // A level BETWEEN grid lines snaps outward to the next line rather than jumping a full step
     // past it - so the first keypress after reading an arbitrary level from the scope lands on
-    // the grid instead of overshooting.
+    // the grid instead of overshooting: 2.25V, as an earlier step left it, goes to 2.3V or 2.2V.
     [Theory]
-    [InlineData(0.30, 1, 0.50)]
-    [InlineData(0.30, -1, 0.25)]
-    [InlineData(-0.30, 1, -0.25)]
-    [InlineData(-0.30, -1, -0.50)]
+    [InlineData(0.33, 1, 0.40)]
+    [InlineData(0.33, -1, 0.30)]
+    [InlineData(-0.33, 1, -0.30)]
+    [InlineData(-0.33, -1, -0.40)]
+    [InlineData(2.25, 1, 2.30)]
+    [InlineData(2.25, -1, 2.20)]
     public void A_trigger_level_between_grid_lines_snaps_outward_to_the_next_line(
         double current, int direction, double expected)
     {
@@ -149,18 +160,19 @@ public class ScopeFormattingTests
     }
 
     // A level a hair off the grid (floating-point noise from the scope) counts as ON the grid,
-    // otherwise a reported 0.2499999 would only creep back to 0.25 instead of advancing.
+    // otherwise a reported 0.0999999 would only creep back to 0.1 instead of advancing.
     [Fact]
     public void A_trigger_level_within_tolerance_of_the_grid_is_treated_as_on_it()
     {
-        Assert.Equal(0.5, ScopeFormatting.GetNextSnappedTriggerLevelVolts(0.25 + 1e-9, 1), precision: 10);
+        Assert.Equal(0.2, ScopeFormatting.GetNextSnappedTriggerLevelVolts(0.1 + 1e-9, 1), precision: 10);
+        Assert.Equal(0.2, ScopeFormatting.GetNextSnappedTriggerLevelVolts(0.1 - 1e-9, 1), precision: 10);
     }
 
     // Direction 0 is not "no change": only > 0 steps up, so zero falls into the down branch.
     [Fact]
     public void A_zero_direction_steps_down_rather_than_holding()
     {
-        Assert.Equal(0.0, ScopeFormatting.GetNextSnappedTriggerLevelVolts(0.25, 0), precision: 10);
+        Assert.Equal(0.0, ScopeFormatting.GetNextSnappedTriggerLevelVolts(0.1, 0), precision: 10);
     }
 
     // -------------------------------------------------------------- GetMainWindowTitleBase

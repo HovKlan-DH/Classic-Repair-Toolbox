@@ -554,18 +554,22 @@ public sealed class MainPictureToolsTests : IDisposable
         });
     }
 
-    // "Capture new baseline" on the popup (owner request, 2026-12-06) goes the same way: the Contribute tab, where the component's
-    // baselines are captured (ComponentPaneBaselineRunTests has the capture itself).
+    // "Capture new baseline for pin [1]" on the popup does NOT (owner request, 2026-12-08: the virtual oscilloscope "its own individual
+    // window ... when I close the virtual oscilloscope, then it returns to the same places as from where it was called"): CRT's window stays
+    // on the tab it was on (ComponentPaneBaselineRunTests and TabDraftsEntriesTests have the virtual oscilloscope itself).
     [Fact]
-    public async Task Capture_new_baseline_opens_the_Contribute_tab()
+    public async Task Capture_new_baseline_leaves_CRTs_window_on_the_tab_it_was_on()
     {
         await UiTest.RunAsync(async () =>
         {
             var window = new CRT.Main();
+            var popup = new ComponentInfoWindow();
+            object? shown = window.MainTabControl.SelectedItem;
 
-            await window.CaptureBaselineAsync("U8", null);
+            await window.CaptureBaselineAsync("U8", new ComponentImageEntry { BoardLabel = "U8", Pin = "1", File = "Scope baseline/b.png" }, popup);
 
-            Assert.Same(window.ContributeTabItem, window.MainTabControl.SelectedItem);
+            Assert.Same(shown, window.MainTabControl.SelectedItem);
+            Assert.NotSame(window.ContributeTabItem, window.MainTabControl.SelectedItem);
         });
     }
 

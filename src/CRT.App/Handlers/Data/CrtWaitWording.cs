@@ -44,6 +44,9 @@ namespace Handlers.DataHandling
         // A capture of the virtual oscilloscope added to an oscilloscope collection (CollectionCaptureHost).
         public const string AddingToCollection = "Adding the capture to the collection...";
 
+        // Before Submit, the pictures of the draft's deep captures made (TabDrafts.RecordingScreens.cs).
+        public const string DrawingDeepCaptures = "Drawing the pictures of your deep captures...";
+
         // A worklog opened from the "Workbooks" tab, its schematic image not read yet (code review, 2026-11-16).
         public const string ReadingSchematicImage = "Reading the schematic image...";
 

@@ -94,8 +94,11 @@ internal sealed class FakeBaselineScope : IBaselineScope
         return Task.CompletedTask;
     }
 
-    // What a deep capture brings, and its steps first. A gate set, it waits for that - or for being called off.
+    // What a deep capture brings - the next of DeepResults while there are any - and its steps first. A gate set, it waits for that - or
+    // for being called off.
     public DeepCaptureResult DeepResult { get; set; } = new(null, "nothing set");
+
+    public Queue<DeepCaptureResult> DeepResults { get; } = new();
 
     public List<DeepCaptureProgress> DeepSteps { get; } = [];
 
@@ -134,7 +137,9 @@ internal sealed class FakeBaselineScope : IBaselineScope
             await Task.WhenAny(gate.Task, Task.Delay(Timeout.Infinite, cancellationToken));
         }
 
-        return cancellationToken.IsCancellationRequested ? new DeepCaptureResult(null, null) : this.DeepResult;
+        return cancellationToken.IsCancellationRequested ? new DeepCaptureResult(null, null)
+            : this.DeepResults.TryDequeue(out DeepCaptureResult? next) ? next
+            : this.DeepResult;
     }
 
     public List<double> VoltsDivSet { get; } = [];
