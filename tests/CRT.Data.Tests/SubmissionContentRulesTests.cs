@@ -186,7 +186,7 @@ namespace CRT.Data.Tests
 
         private static bool WholeFileMatches(string path, byte[] file, out string reason) =>
             SubmissionContentRules.MatchesWholeFile(
-                path, file.AsSpan(0, Math.Min(file.Length, SubmissionContentRules.SampleBytes)), () => new StreamReader(new MemoryStream(file)), out reason);
+                path, file.AsSpan(0, Math.Min(file.Length, SubmissionContentRules.SampleBytes)), () => new MemoryStream(file), out reason);
 
         private static string TraceOf(byte[] screens)
         {
@@ -226,6 +226,27 @@ namespace CRT.Data.Tests
             Assert.False(SubmissionContentRulesTests.Matches("Scope baseline/other.json", screens));
             Assert.False(SubmissionFileRules.TryCheckName("Scope baseline/other.json", out _, out _));
             Assert.True(SubmissionFileRules.TryCheckName(RecordingScreen.FileName, out _, out _));
+        }
+
+        // ###########################################################################################
+        // *** THE SCREENS ARE JUDGED BY THE VERY BYTES EVERY CRT READS (code review loop, 2026-12-09, Security). *** Read as text first, a
+        // byte order mark was dropped and a byte no UTF-8 has was replaced, so a file every CRT refuses passed and was published - and
+        // every deep capture of the board was then shown with no screen. The server now takes what CRT's own reader takes, no more.
+        // ###########################################################################################
+        [Fact]
+        public void The_screens_are_judged_by_the_bytes_every_CRT_reads()
+        {
+            byte[] screens = SubmissionContentRulesTests.Screens();
+            byte[] withBom = [0xEF, 0xBB, 0xBF, .. screens];
+            byte[] notUtf8 = (byte[])screens.Clone();
+            notUtf8[Encoding.UTF8.GetString(screens).IndexOf("U8_12", StringComparison.Ordinal)] = 0xFF;
+
+            Assert.False(RecordingScreen.TryRead(notUtf8, out _, out _));
+
+            foreach (byte[] file in new[] { screens, withBom, notUtf8 })
+            {
+                Assert.Equal(RecordingScreen.TryRead(file, out _, out _), SubmissionContentRulesTests.WholeFileMatches(RecordingScreen.FileName, file, out _));
+            }
         }
 
         // A recording is told by its own head, from the bytes asked for - never a program or a picture by its name (2026-12-02).
@@ -286,13 +307,13 @@ namespace CRT.Data.Tests
             int opened = 0;
 
             Assert.False(SubmissionContentRules.MatchesWholeFile(
-                Schematic, head, () => { opened++; return new StringReader(naming); }, out string reason));
+                Schematic, head, () => { opened++; return new MemoryStream(Encoding.UTF8.GetBytes(naming)); }, out string reason));
 
             Assert.Equal(1, opened);
             Assert.Contains("//attacker.example/share/x.kicad_sch", reason, StringComparison.Ordinal);
 
             Assert.True(SubmissionContentRules.MatchesWholeFile(
-                Schematic, head, () => new StringReader("(kicad_sch (sheet (property \"Sheetfile\" \"Pages/cpu.kicad_sch\")))"), out reason));
+                Schematic, head, () => new MemoryStream(Encoding.UTF8.GetBytes("(kicad_sch (sheet (property \"Sheetfile\" \"Pages/cpu.kicad_sch\")))")), out reason));
             Assert.Empty(reason);
         }
 
@@ -323,7 +344,7 @@ namespace CRT.Data.Tests
         public void The_whole_file_check_opens_nothing_when_the_bytes_fail_or_no_rule_reads_further()
         {
             int opened = 0;
-            Func<TextReader?> open = () => { opened++; return new StringReader(string.Empty); };
+            Func<Stream?> open = () => { opened++; return new MemoryStream(); };
 
             Assert.False(SubmissionContentRules.MatchesWholeFile(
                 "Commodore/C64/250407/KiCad data/root.kicad_sch", SubmissionContentRulesTests.WindowsExecutable, open, out string reason));

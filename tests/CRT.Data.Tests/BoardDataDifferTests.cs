@@ -944,6 +944,19 @@ public sealed class BoardDataDifferTests
         Assert.Equal(0, pair.Removed);
     }
 
+    // A value made from its row's others ([NoChangeOfItsOwn] - a deep capture's screen, named as Submit makes the file) is
+    // no change, so it cannot stop a relabelled row pairing as ONE row renamed either (code review loop, 2026-12-09: the
+    // published row had no screen and the draft's got one at Submit, and the rename read as a row added and one deleted).
+    [Fact]
+    public void A_relabelled_row_whose_screen_was_made_since_still_pairs_as_one_rename()
+    {
+        var published = new ComponentImageEntry { BoardLabel = "U7", Pin = "4", Name = "CAS", Recording = "Scope baseline/U7_4.crtrec" };
+        var drafted = new ComponentImageEntry { BoardLabel = "U7A", Pin = "4", Name = "CAS", Recording = "Scope baseline/U7_4.crtrec", RecordingScreen = RecordingScreen.FileName };
+
+        BoardRowRename pair = Assert.Single(BoardDataDiffer.PairRenamedRows([published], [drafted]));
+        Assert.Equal(0, pair.Added);
+    }
+
     // ###########################################################################################
     // ONE SECTION BY THE REPORT'S OWN RULE (code review, 2026-10-30): the component pane marks a board
     // part "Changed" by it, so the mark agrees with the count Submit goes by - rows only MOVED are no

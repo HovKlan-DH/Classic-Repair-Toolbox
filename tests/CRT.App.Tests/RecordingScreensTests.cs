@@ -138,12 +138,14 @@ public sealed class RecordingScreensTests : IDisposable
         Assert.Null(RecordingScreens.ReadFile(null, out _));
     }
 
-    // Read once while it stays as it was - and again once it is another file there.
+    // Read once while it stays as it was - its stamp settled (StampSettling: a stamp a moment old tells no files apart) - and again
+    // once it is another file there.
     [Fact]
     public void The_boards_file_is_read_again_once_it_changed()
     {
         string zoomed = new RecordingView(5e-7, 1, 1.5, 0, 0).ToText();
         string screens = this.ScreensFile("again.json", string.Empty);
+        File.SetLastWriteTimeUtc(screens, DateTime.UtcNow.AddMinutes(-1));
 
         IReadOnlyList<RecordingScreenEntry> first = RecordingScreens.ReadFile(screens, out _)!;
         Assert.Same(first, RecordingScreens.ReadFile(screens, out _));
@@ -218,5 +220,29 @@ public sealed class RecordingScreensTests : IDisposable
 
         Assert.Same(named, TabDrafts.WithScreens(named, holds.Contains));
         Assert.Same(board.ComponentImages[4], named.ComponentImages[4]);
+    }
+
+    // ###########################################################################################
+    // The board's file read is kept only by a stamp that tells files apart - a SETTLED one (StampSettling; code review loop, 2026-12-09):
+    // written again with the same length inside one clock tick, as the draft's copy can be before Submit, it was answered from the read
+    // before, and held a screen it no longer had.
+    // ###########################################################################################
+    [Fact]
+    public void A_file_written_again_under_the_same_stamp_is_read_again()
+    {
+        DeepTrace trace = RecordingStillTests.Square();
+        string path = Path.Combine(this.thisWorkspace.Root, "Deep capture screens.json");
+        File.WriteAllBytes(path, RecordingScreen.Write([RecordingScreens.Make(trace, "Scope baseline/U8_12.crtrec", string.Empty)]));
+        DateTime stamp = File.GetLastWriteTimeUtc(path);
+
+        Assert.True(RecordingScreens.Holds(path, "Scope baseline/U8_12.crtrec", string.Empty));
+
+        byte[] other = RecordingScreen.Write([RecordingScreens.Make(trace, "Scope baseline/U8_13.crtrec", string.Empty)]);
+        Assert.Equal(new FileInfo(path).Length, other.Length);
+        File.WriteAllBytes(path, other);
+        File.SetLastWriteTimeUtc(path, stamp);
+
+        Assert.True(RecordingScreens.Holds(path, "Scope baseline/U8_13.crtrec", string.Empty));
+        Assert.False(RecordingScreens.Holds(path, "Scope baseline/U8_12.crtrec", string.Empty));
     }
 }

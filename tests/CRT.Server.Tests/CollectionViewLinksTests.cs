@@ -184,6 +184,36 @@ namespace CRT.Server.Tests
             Assert.Equal(CollectionViewLinkVerdict.Made, (await this.MakeAsync(when: Now.AddDays(1).AddMinutes(10))).Verdict);
         }
 
+        // The very view asked for again is the link it has - nothing new is stored, so none of the day's allowance is spent (code
+        // review loop, 2026-12-09: "Copy link" pressed on one view 200 times left the reader no new link that day, and a view many
+        // readers copy spent everybody's) - and it is answered once the allowance is spent too (round 2, Security: refused, every
+        // reader lost the links that were there).
+        [Fact]
+        public async Task The_same_view_asked_again_spends_none_of_the_days_links_and_is_answered_once_they_are_spent()
+        {
+            this.Shared();
+
+            CollectionViewLinkOutcome first = await this.MakeAsync(when: Now);
+
+            for (int i = 0; i <= CollectionViewLinks.MaximumPerConnectionPerDay; i++)
+            {
+                Assert.Equal(first.Code, (await this.MakeAsync(when: Now.AddSeconds(i))).Code);
+            }
+
+            for (int i = 1; i < CollectionViewLinks.MaximumPerConnectionPerDay; i++)
+            {
+                CollectionViewLinkOutcome made = await this.MakeAsync(view: $"timeDiv=5e-7; voltsDiv=1; triggerAt={i}e-9; zero=0", when: Now.AddMinutes(1));
+                Assert.Equal(CollectionViewLinkVerdict.Made, made.Verdict);
+            }
+
+            Assert.Equal(
+                CollectionViewLinkVerdict.NoMoreToday,
+                (await this.MakeAsync(view: "timeDiv=1e-6; voltsDiv=1; trigger=0.3; triggerAt=0; zero=0", when: Now.AddMinutes(10))).Verdict);
+
+            CollectionViewLinkOutcome again = await this.MakeAsync(when: Now.AddMinutes(10));
+            Assert.Equal((CollectionViewLinkVerdict.Made, first.Code), (again.Verdict, again.Code));
+        }
+
         [Fact]
         public void Everybody_together_makes_at_most_so_many_links_a_day()
         {

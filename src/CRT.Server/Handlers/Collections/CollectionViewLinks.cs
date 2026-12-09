@@ -137,6 +137,13 @@ namespace CRT.Server.Handlers.Collections
                 return new CollectionViewLinkOutcome(CollectionViewLinkVerdict.NotFound);
             }
 
+            // The link the very view has already stores nothing: it is answered whatever is left of the day's allowance (code review
+            // loop, round 2, Security - once everybody's was spent, every reader was refused the links that were there).
+            string viewHash = CollectionViewLinks.HashOf(view);
+
+            if (await store.FindViewLinkCodeAsync(shown.Collection.Id, recording, viewHash, cancellationToken) is { } existing)
+                return new CollectionViewLinkOutcome(CollectionViewLinkVerdict.Made, existing);
+
             if (!gate.TryTake(connection, now))
                 return new CollectionViewLinkOutcome(CollectionViewLinkVerdict.NoMoreToday);
 
@@ -144,10 +151,17 @@ namespace CRT.Server.Handlers.Collections
             for (int attempt = 0; attempt < 5; attempt++)
             {
                 CollectionViewLinkSave saved = await store.SaveViewLinkAsync(
-                    shown.Collection.Id, recording, view, CollectionViewLinks.HashOf(view), CollectionViewLinks.NewCode(), now, cancellationToken);
+                    shown.Collection.Id, recording, view, viewHash, CollectionViewLinks.NewCode(), now, cancellationToken);
 
                 if (saved.Code is { } code)
+                {
+                    // Made by another reader since it was looked for: it stores nothing new, so none of the day's allowance is spent
+                    // (code review loop, 2026-12-09 - the allowance bounds what is stored).
+                    if (saved.Existing)
+                        gate.GiveBack(connection, now);
+
                     return new CollectionViewLinkOutcome(CollectionViewLinkVerdict.Made, code);
+                }
 
                 if (saved.Full)
                 {
@@ -207,9 +221,9 @@ namespace CRT.Server.Handlers.Collections
     // A link's capture, by its recording's checksum, and its view - what the page's script replays it by.
     public sealed record CollectionViewLinkTarget(string Recording, string View);
 
-    // What saving a link came to: its code; or none, the collection keeping as many as it may (Full), deleted (Gone), or the code drawn
-    // taken (neither - draw another).
-    public readonly record struct CollectionViewLinkSave(string? Code, bool Full = false, bool Gone = false);
+    // What saving a link came to: its code - the one the very view had already, `Existing`, so nothing was stored; or none, the
+    // collection keeping as many as it may (Full), deleted (Gone), or the code drawn taken (neither - draw another).
+    public readonly record struct CollectionViewLinkSave(string? Code, bool Full = false, bool Gone = false, bool Existing = false);
 
     public enum CollectionViewLinkVerdict
     {

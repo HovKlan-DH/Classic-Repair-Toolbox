@@ -190,6 +190,14 @@
         <EmbeddedResource Include="../../CHANGELOG.md" Link="CHANGELOG.md" LogicalName="CRT.CHANGELOG.md" />
     </ItemGroup>
 
+    <!--
+    The pins "Capture from oscilloscope pin-by-pin" says out loud (Handlers/Oscilloscope/CaptureVoice.cs): clips spoken once by
+    Kokoro-82M, made by Assets/Voice/make-capture-voice.py. The LogicalName is what CaptureVoice.ResourceName reads.
+    -->
+    <ItemGroup>
+        <EmbeddedResource Include="../../Assets/Voice/Capture voice.zip" Link="Capture voice.zip" LogicalName="CRT.CaptureVoice.zip" />
+    </ItemGroup>
+
 	<!--
 	Bundled MiniPro, per-RID, flattened next to the EXE (so "MiniproProcessRunner.ResolveBinary" finds
 	it via "AppContext.BaseDirectory"). A RID-targeted publish uses the RID as-is; a plain dev build

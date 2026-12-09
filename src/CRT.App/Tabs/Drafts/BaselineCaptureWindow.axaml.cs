@@ -193,6 +193,7 @@ namespace CRT
             this.thisHost = host;
             this.thisRememberPlace = rememberPlace;
             this.EnterToCaptureCheckBox.IsChecked = host.EnterToCapture;
+            this.SaysPinsCheckBox.IsChecked = host.SaysPins;
             this.thisDeepChosen = host.CaptureDeep;
             this.thisRunRegion = host.ShownRegion;
             this.EditReadingBox.ItemsSource = host.ExpectedReadingChoices;

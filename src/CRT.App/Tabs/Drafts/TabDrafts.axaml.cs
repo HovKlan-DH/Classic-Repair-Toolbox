@@ -167,6 +167,10 @@ namespace CRT
             this.ComponentPane.RunWindowPlace = () => UserSettings.BaselineRunWindowPlace;
             this.ComponentPane.RememberRunWindowPlace = UserSettings.SaveBaselineRunWindowPlace;
 
+            // "Say the pins out loud" (owner request, 2026-12-08).
+            this.ComponentPane.SaysPinsSetting = () => UserSettings.CaptureSaysPins;
+            this.ComponentPane.RememberSaysPins = value => UserSettings.CaptureSaysPins = value;
+
             // The widths dragged on the tab, kept per board (TabDrafts.Splitters.cs, 2026-10-29).
             this.NavWidthFor = UserSettings.ContributeNavWidthFor;
             this.RememberNavWidth = UserSettings.RememberContributeNavWidth;
@@ -660,15 +664,16 @@ namespace CRT
             this.OfferNewBoardCredits(entry);
             await this.EnsureCreditForChangesAsync(entry);
 
-            // Every deep capture goes with the picture everybody downloads of it (TabDrafts.RecordingScreens.cs).
-            await this.MakeRecordingScreensAsync(entry);
-
             // What is sent is the draft FILE, so edits still sitting unsaved in the table would
             // silently be left out of the submission.
             if (!await this.SettleTableEditsAsync(entry))
             {
                 return;
             }
+
+            // Every deep capture goes with the picture everybody downloads of it (TabDrafts.RecordingScreens.cs) - made of the draft
+            // as settled, so a view typed in the table has its picture (code review loop, 2026-12-09).
+            await this.MakeRecordingScreensAsync(entry);
 
             // ###########################################################################################
             // *** THE SAME DRAFT IS NOT SENT TWICE (owner request, 2026-10-03). *** The row greys

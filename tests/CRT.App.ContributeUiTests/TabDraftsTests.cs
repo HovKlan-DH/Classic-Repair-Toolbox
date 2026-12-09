@@ -1158,6 +1158,99 @@ public sealed class TabDraftsTests : IDisposable
         });
     }
 
+    // ###########################################################################################
+    // *** SUBMIT MAKES THE DEEP CAPTURES' SCREENS OF THE DRAFT AS ITS EDITORS HOLD IT (code review loop, 2026-12-09). *** A view still in
+    // the table's cell editor - the grid commits nothing as Submit is pressed - was handed over only by the very step naming the screens,
+    // which found no screen made of it and named none: the capture went out with nothing everybody downloads.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_deep_capture_screens_are_made_of_a_view_still_typed_in_the_table()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            TabDrafts tab = TabWithTwoDrafts();
+            var window = new Window { Content = tab, Width = 1300, Height = 800 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            const string Recording = "Scope baseline/U0_1.crtrec";
+            string lying = Path.Combine(DraftFolderLayout.GetBoardFolder(DraftManager.DraftsRoot, TabDraftsTests.TableBoardA), "Scope baseline", "U0_1.crtrec");
+            Directory.CreateDirectory(Path.GetDirectoryName(lying)!);
+            byte[] points = [.. Enumerable.Range(0, 5_000).Select(index => (byte)(index / 250 % 2 == 0 ? 50 : 175))];
+            File.WriteAllBytes(lying, OscilloscopeRecording.Write(
+                new OscilloscopeRecordingHeader
+                {
+                    Points = 5_000, MemoryPoints = 5_000, SecondsPerPoint = 1e-8, VoltsPerCode = 0.04, ZeroCode = 100,
+                    SecondsPerDivision = 1e-6, VoltsPerDivision = 1, ScreenDivisions = 14, Coupling = "DC", TriggerSlope = "POS",
+                },
+                points));
+
+            DraftSession session = DraftManager.Sessions.Get(DraftManager.DraftsRoot, TabDraftsTests.TableBoardA)!;
+            session.Apply("Recorded", content => content with
+            {
+                Board = content.Board.WithComponentSections(componentImages:
+                    [new ComponentImageEntry { BoardLabel = "U0", Pin = "1", Name = "CLK", Recording = Recording, TimeDiv = "1us", VoltsDiv = "1V", TriggerLevelVolts = "1V" }]),
+            });
+            Assert.Equal(DraftWorkbookEditOutcome.Saved, await session.SaveAsync());
+
+            await tab.OpenTableAsync(EntryA(tab));
+            Dispatcher.UIThread.RunJobs();
+
+            BoardTableEditor editor = tab.GetControl<BoardTableEditor>("TableEditor");
+            DataGrid grid = editor.GetControl<DataGrid>("TableGrid");
+            Assert.True(editor.ShowSheetPart(BoardWorkbookSchema.SheetComponentImages, BoardTableSheetPart.Baselines));
+            Dispatcher.UIThread.RunJobs();
+
+            BoardTableSheet sheet = editor.CommitAndGetDocument()!.Sheets.Single(candidate => candidate.Name == BoardWorkbookSchema.SheetComponentImages);
+            editor.SelectCell(sheet.Rows.Single(row => !row.IsDeleted), sheet.Columns.ToList().IndexOf(BoardWorkbookSchema.ColThumbnailView));
+            grid.Focus();
+            Assert.True(grid.BeginEdit());
+            Dispatcher.UIThread.RunJobs();
+
+            string view = new RecordingView(5e-7, 1, 2.5, 0, 0).ToText();
+            grid.GetVisualDescendants().OfType<TextBox>().Single(box => box.IsFocused).Text = view;
+
+            await tab.MakeRecordingScreensAsync(EntryA(tab));
+
+            ComponentImageEntry named = Assert.Single(session.Content.Board.ComponentImages);
+            Assert.Equal((view, RecordingScreen.FileName), (named.ThumbnailView, named.RecordingScreen));
+
+            window.Close();
+        });
+    }
+
+    // ###########################################################################################
+    // A SCREENS FILE THERE THAT CANNOT BE READ IS NO FILE OF NONE (code review loop, round 2): read as no screens, every capture whose
+    // recording is not here - somebody else's - lost its screen in the step, and was published so. It holds screens nothing here can make
+    // again (a later CRT's format, a file held for a moment): the board's go as they are, and no step is taken.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_screens_file_that_cannot_be_read_takes_no_screen_away()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            TabDrafts tab = TabWithTwoDrafts();
+
+            string lying = Path.Combine(
+                DraftFolderLayout.GetBoardFolder(DraftManager.DraftsRoot, TabDraftsTests.TableBoardA),
+                RecordingScreen.FileName.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(lying)!);
+            File.WriteAllText(lying, "{ \"formatVersion\": 99 }");
+
+            DraftSession session = DraftManager.Sessions.Get(DraftManager.DraftsRoot, TabDraftsTests.TableBoardA)!;
+            session.Apply("Somebody else's", content => content with
+            {
+                Board = content.Board.WithComponentSections(componentImages:
+                    [new ComponentImageEntry { BoardLabel = "U0", Pin = "1", Name = "CLK", Recording = "Scope baseline/U0_1.crtrec", RecordingScreen = RecordingScreen.FileName }]),
+            });
+
+            await tab.MakeRecordingScreensAsync(EntryA(tab));
+
+            Assert.Equal(RecordingScreen.FileName, Assert.Single(session.Content.Board.ComponentImages).RecordingScreen);
+            Assert.Equal("Somebody else's", session.UndoDescription);
+        });
+    }
+
     [Fact]
     public async Task Opening_the_table_shows_that_drafts_header_and_the_table_on_the_right()
     {

@@ -292,7 +292,7 @@ namespace CRT.Data.Tests
 
                     checkedFiles++;
 
-                    if (!SubmissionContentRules.MatchesWholeFile(name, head.AsSpan(0, length), () => new StreamReader(full), out string reason))
+                    if (!SubmissionContentRules.MatchesWholeFile(name, head.AsSpan(0, length), () => File.OpenRead(full), out string reason))
                         refusals.Add($"{converted.BoardId}: [{name}] {reason}");
                 }
             }

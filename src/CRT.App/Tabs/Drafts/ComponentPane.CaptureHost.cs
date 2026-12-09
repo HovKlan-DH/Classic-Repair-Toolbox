@@ -33,6 +33,8 @@ namespace CRT
 
         bool IBaselineCaptureHost.EnterToCapture { get => this.EnterToCapture; set => this.EnterToCapture = value; }
 
+        bool IBaselineCaptureHost.SaysPins { get => this.SaysPins; set => this.SaysPins = value; }
+
         bool IBaselineCaptureHost.CaptureDeep { get => this.CaptureDeep; set => this.CaptureDeep = value; }
 
         Func<WindowPlace?>? IBaselineCaptureHost.RunWindowPlace => this.RunWindowPlace;

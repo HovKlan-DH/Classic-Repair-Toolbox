@@ -57,7 +57,7 @@ public sealed class ComponentInfoWindowReplayTests : IDisposable
 
         if (recordingHere)
         {
-            File.WriteAllBytes(Path.Combine(root, "Scope baseline", "U8_12_RAS.crtrec"), CRT.Data.Tests.TestRecording.Of());
+            File.WriteAllBytes(Path.Combine(root, "Scope baseline", "U8_12_RAS.crtrec"), this.thisRecordingBytes ?? CRT.Data.Tests.TestRecording.Of());
         }
 
         if (screenHere)
@@ -78,9 +78,9 @@ public sealed class ComponentInfoWindowReplayTests : IDisposable
             [], [], "PAL", root, [], string.Empty, string.Empty);
         window.Show();
 
-        ListBox thumbnails = Thumbnails(window);
-
-        await Until(() => thumbnails.SelectedItem is not null, "The baselines are never shown.");
+        // The load to its end, however long a loaded machine takes to draw the deep capture's thumbnail - then its selection set.
+        await window.ImagesLoadedForTests.WaitAsync(TimeSpan.FromSeconds(30));
+        await Until(() => Thumbnails(window).SelectedItem is not null, "The baselines are never shown.");
         return window;
     }
 
@@ -151,6 +151,31 @@ public sealed class ComponentInfoWindowReplayTests : IDisposable
             Assert.True(IsVisible(window, "MainImageContainer"));
             Assert.True(IsVisible(window, "InfoScopeTimeDivBorder"));
             Assert.Equal(ComponentPopupContent.ImageKind, KindShown(window));
+
+            window.Close();
+        });
+    }
+
+    // The recording's bytes PopupAsync writes - a good one's, unless a test says otherwise.
+    private byte[]? thisRecordingBytes;
+
+    // A deep capture whose recording IS here, but damaged, is no "not downloaded" one (code review loop, 2026-12-09: whether it was here
+    // was taken from whether it could be drawn): it says it is a deep capture, and nothing is replayed of it.
+    [Fact]
+    public async Task A_damaged_recording_here_is_no_deep_capture_not_downloaded()
+    {
+        this.thisRecordingBytes = [.. CRT.Data.Tests.TestRecording.Of().Take(40)];
+
+        await UiTest.RunAsync(async () =>
+        {
+            ComponentInfoWindow window = await this.PopupAsync();
+
+            Thumbnails(window).SelectedIndex = 1;
+            await window.ReplayShownForTests;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(ComponentPopupContent.DeepCaptureKind, KindShown(window));
+            Assert.False(window.IsReplayShownForTests);
 
             window.Close();
         });

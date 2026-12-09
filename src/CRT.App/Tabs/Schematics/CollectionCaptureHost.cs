@@ -87,8 +87,10 @@ namespace CRT
 
         public IEnumerable<string> ExpectedReadingChoices => [];
 
-        // No round of pins to go round - nothing waits for Enter.
+        // No round of pins to go round - nothing waits for Enter, and no pin is said.
         public bool EnterToCapture { get => false; set { } }
+
+        public bool SaysPins { get => false; set { } }
 
         // "Capture as", remembered for every collection's capturing.
         public bool CaptureDeep { get => UserSettings.CollectionDeepCapture; set => UserSettings.SetCollectionDeepCapture(value); }

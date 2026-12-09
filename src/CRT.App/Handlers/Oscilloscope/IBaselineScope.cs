@@ -74,6 +74,9 @@ namespace Handlers.Oscilloscope
 
         // A sound for whoever has their eyes on the board.
         void Beep(CaptureBeep beep);
+
+        // Said out loud for them, in turn with the sounds (CaptureVoice).
+        void Say(CaptureSaying saying);
     }
 
     // The live screen, and the trigger's status ("" when it was not asked).

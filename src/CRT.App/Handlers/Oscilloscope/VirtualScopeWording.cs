@@ -17,6 +17,9 @@ namespace Handlers.Oscilloscope
         // What is so little under a unit is that unit.
         private const double AHair = 1 - 1e-9;
 
+        // What the 0 V flag left of the screen says (VirtualScopeGeometry.ZeroFlag) - and the collection page's replay (CollectionReplay.js).
+        public const string ZeroFlag = "0V";
+
         // Why no deep capture came.
         public const string DeepNotOffered = "The oscilloscope's model has no deep capture values CRT can read.";
 

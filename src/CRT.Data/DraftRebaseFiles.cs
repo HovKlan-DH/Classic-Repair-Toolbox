@@ -43,6 +43,14 @@ namespace Handlers.DataHandling
 
             foreach (BoardDocument.StoredFileRow file in based)
             {
+                // The board's deep capture screens are MADE as it is sent, no work of the contributor's (RecordingScreen): the update's
+                // follow (code review loop, 2026-12-09 - kept, they held none of the update's captures the rows then named). The draft's
+                // own captures draw from their recordings here meanwhile, and the next Submit makes the file again.
+                if (RecordingScreen.IsScreensFile(file.Name))
+                {
+                    continue;
+                }
+
                 if (arrivedInDraft(file.Name) ||
                     (draftByName.TryGetValue(file.Name, out BoardDocument.StoredFileRow? mine) && !DraftRebaseFiles.SameBytes(mine, file)))
                 {
@@ -130,8 +138,9 @@ namespace Handlers.DataHandling
 
                 if (merged.TryGetValue(theirs.Name, out BoardDocument.StoredFileRow? mine))
                 {
-                    // Added on both sides: the contributor's, as for a row both changed.
-                    if (!baseByName.ContainsKey(theirs.Name))
+                    // Added on both sides: the contributor's, as for a row both changed - but the board's deep capture screens, which
+                    // are made (Replaced), the update's.
+                    if (!baseByName.ContainsKey(theirs.Name) && !RecordingScreen.IsScreensFile(theirs.Name))
                         continue;
 
                     // Left as copied, and replaced by the update: the update's.
@@ -141,9 +150,10 @@ namespace Handlers.DataHandling
                         followed++;
                     }
                 }
-                else if (!baseByName.ContainsKey(theirs.Name))
+                else if (!baseByName.ContainsKey(theirs.Name) || RecordingScreen.IsScreensFile(theirs.Name))
                 {
-                    // Added by the update. (In the base and not in the draft: the contributor removed it.)
+                    // Added by the update. (In the base and not in the draft: the contributor removed it - but the board's deep
+                    // capture screens are made, never removed by anybody: the update's, for the rows following it.)
                     merged[theirs.Name] = theirs;
                     followed++;
                 }

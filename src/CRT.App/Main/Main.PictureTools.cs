@@ -305,7 +305,7 @@ namespace CRT
             {
                 string boardIdentity = this.GetCurrentBoardEntry()?.ExcelDataFile ?? string.Empty;
 
-                bool opened = await this.TabDrafts.CaptureBaselineAsync(boardLabel, baseline, popup, captured =>
+                TabDrafts.BaselineCaptureOpening opened = await this.TabDrafts.CaptureBaselineAsync(boardLabel, popup.RegionShown, baseline, popup, captured =>
                 {
                     if (captured > 0)
                     {
@@ -313,7 +313,8 @@ namespace CRT
                     }
                 });
 
-                if (!opened)
+                // An open another pick overtook is nobody's failure (code review loop, 2026-12-09: the card blamed the oscilloscope).
+                if (opened == TabDrafts.BaselineCaptureOpening.NotOpened)
                 {
                     Logger.Critical(ComponentPaneWording.BaselineCaptureNotOpened(boardLabel, baseline.Pin));
                 }

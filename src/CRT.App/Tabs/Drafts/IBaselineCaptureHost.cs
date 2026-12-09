@@ -53,6 +53,9 @@ namespace CRT
         // "ENTER to start each capture" and "Capture as" as last left - kept from one opening to the next.
         bool EnterToCapture { get; set; }
 
+        // "Say the pins out loud" - the round's pins said, not the long beep (CaptureVoice).
+        bool SaysPins { get; set; }
+
         bool CaptureDeep { get; set; }
 
         // Where the virtual oscilloscope was left, and how to remember it - none in a test.

@@ -32,6 +32,19 @@
   // (ZeroPosition).
   var ZERO_STEP = 0.5, ZERO_MOST_DIVISIONS = 16;
 
+  // The 0 V marker: a flag saying "0V", in multiples of the volt labels' size - its back from the grid, its point, half its height - the
+  // volt labels giving way within so many of it, as CRT's own (VirtualScopeGeometry.ZeroFlag).
+  var ZERO_FLAG_BACK = 3.2, ZERO_FLAG_POINT = 0.8, ZERO_FLAG_HALF = 0.8, ZERO_FLAG_CLEAR = 1.4, ZERO_FLAG_TEXT = "0V";
+
+  // The 0 V flag's shapes, its point on the grid's left edge `left` at `y` - with 0 V off the screen, an arrow up (`off` 1) or down (-1)
+  // to it in its point's place - in multiples of `size` (VirtualScopeGeometry.ZeroFlag).
+  function zeroFlag(y, left, size, off) {
+    var back = left - ZERO_FLAG_BACK * size, shoulder = left - 1 - ZERO_FLAG_POINT * size, half = ZERO_FLAG_HALF * size;
+    if (!off) return [[[back, y - half], [shoulder, y - half], [left - 1, y], [shoulder, y + half], [back, y + half]]];
+    var from = shoulder + 0.12 * size, to = left - 1, tip = off > 0 ? y - 0.5 * size : y + 0.5 * size, foot = off > 0 ? y + 0.35 * size : y - 0.35 * size;
+    return [[[back, y - half], [shoulder, y - half], [shoulder, y + half], [back, y + half]], [[from, foot], [(from + to) / 2, tip], [to, foot]]];
+  }
+
   // The trigger level moved a tenth of a volt a step, as CRT's own (ScopeFormatting.TriggerLevelStepVolts).
   var LEVEL_STEP = 0.1;
 
@@ -706,12 +719,13 @@
       this.draw();
     },
 
-    // The marker at `x`, `y` on the canvas - "level" (its arrow at the grid's right edge, and its words), "zero" (at the left), or null.
+    // The marker at `x`, `y` on the canvas - "level" (its arrow at the grid's right edge, and its words), "zero" (its flag at the left), or
+    // null.
     markAt: function (x, y) {
       var m = this.marks;
       if (!m) return null;
       if (m.level !== null && x >= m.levelFrom && Math.abs(y - m.level) <= m.reach) return "level";
-      if (x >= m.zeroFrom && x <= m.zeroTo && Math.abs(y - m.zero) <= m.reach) return "zero";
+      if (x >= m.zeroFrom && x <= m.zeroTo && Math.abs(y - m.zero) <= m.zeroReach) return "zero";
       return null;
     },
 
@@ -1071,15 +1085,31 @@
       c.textAlign = "center";
       c.textBaseline = "top";
       for (i = 0; i <= h.across; i++) if ((i - Math.floor((h.across + 1) / 2)) % every === 0) c.fillText(times[i], grid.x + i * division, grid.y + grid.h + 8 * unit);
+      // The volts where the 0 V flag does not stand: it says that one - and stands at the edge 0 V is past, off the screen.
+      var flagY = Math.max(grid.y, Math.min(grid.y + grid.h, zeroY)), zeroOff = zeroY < grid.y - 0.5 ? 1 : zeroY > grid.y + grid.h + 0.5 ? -1 : 0;
       every = Math.max(1, Math.ceil(text * 1.2 / high));
       c.textAlign = "right";
       c.textBaseline = "middle";
-      for (i = 0; i <= h.down; i++) if ((i - Math.floor((h.down + 1) / 2)) % every === 0) c.fillText(volts[i], grid.x - 14 * unit, grid.y + i * high);
+      for (i = 0; i <= h.down; i++) {
+        if ((i - Math.floor((h.down + 1) / 2)) % every === 0 && !(Math.abs(grid.y + i * high - flagY) < ZERO_FLAG_CLEAR * text)) c.fillText(volts[i], grid.x - 14 * unit, grid.y + i * high);
+      }
 
-      // 0 V, the trigger's level and its moment.
+      // 0 V's flag, its "0V" the volt labels' size - the trigger's level and its moment.
+      zeroFlag(flagY, grid.x, text, zeroOff).forEach(function (shape) {
+        c.fillStyle = TRACE;
+        c.beginPath();
+        c.moveTo(shape[0][0], shape[0][1]);
+        for (var k = 1; k < shape.length; k++) c.lineTo(shape[k][0], shape[k][1]);
+        c.closePath();
+        c.fill();
+      });
+      c.font = "700 " + text + "px ui-sans-serif,system-ui,\"Segoe UI\",Roboto,Arial,sans-serif";
+      c.fillStyle = BACKGROUND;
+      c.textAlign = "center";
+      c.fillText(ZERO_FLAG_TEXT, grid.x - (ZERO_FLAG_BACK + ZERO_FLAG_POINT) / 2 * text - 0.5, flagY);
+      c.font = text + "px ui-sans-serif,system-ui,\"Segoe UI\",Roboto,Arial,sans-serif";
       var size = 8 * unit;
       function arrow(x, y, dx, dy, color) { c.fillStyle = color; c.beginPath(); c.moveTo(x, y); c.lineTo(x - dx * size - dy * size * 0.7, y - dy * size - dx * size * 0.7); c.lineTo(x - dx * size + dy * size * 0.7, y - dy * size + dx * size * 0.7); c.fill(); }
-      arrow(grid.x - 1, Math.max(grid.y, Math.min(grid.y + grid.h, zeroY)), 1, 0, TRACE);
       if (v.level !== null) {
         var levelY = Math.max(grid.y, Math.min(grid.y + grid.h, yOf(v.level)));
         arrow(grid.x + grid.w + 1, levelY, -1, 0, TRIGGER);
@@ -1087,10 +1117,10 @@
         c.fillText(levelText(v.level), grid.x + grid.w + 13 * unit, levelY);
       }
 
-      // Where the two markers are taken by the pointer: the level's arrow and its words, 0V's arrow.
+      // Where the two markers are taken by the pointer: the level's arrow and its words, 0V's flag and a little round it.
       this.marks = {
         level: v.level !== null ? levelY : null, levelFrom: grid.x + grid.w - 4,
-        zero: Math.max(grid.y, Math.min(grid.y + grid.h, zeroY)), zeroFrom: grid.x - 1 - size - 6, zeroTo: grid.x + 4,
+        zero: flagY, zeroFrom: grid.x - (ZERO_FLAG_BACK + 0.2) * text, zeroTo: grid.x + 4, zeroReach: (ZERO_FLAG_HALF + 0.3) * text,
         reach: Math.max(8, size)
       };
       // The trigger where it is - off the screen, a marker at the edge it is past pointing out to it (VirtualScopeGeometry.TriggerMoment).
@@ -1432,7 +1462,9 @@
     e.preventDefault();
     e.stopPropagation();
 
-    var player = now, words = b.textContent, fallback = b.getAttribute("data-copy"), why = null;
+    // The button's own words kept once - a second click while it said "Copied" kept that, and it said so for good.
+    if (!b.hasAttribute("data-label")) b.setAttribute("data-label", b.textContent);
+    var player = now, words = b.getAttribute("data-label"), fallback = b.getAttribute("data-copy"), why = null;
     var link = fetch(pageOf(player.recording) + "/views", {
       method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ recording: sha256Of(player.recording), view: player.viewText() })
@@ -1448,7 +1480,10 @@
       b.textContent = "Copied";
       setTimeout(function () { b.textContent = words; }, 1500);
       if (why && now === player) player.note(why);
-    }, function () { /* nothing copied: the button says nothing */ });
+    }, function () {
+      // Nothing copied - the page's own copy was held back above, so it is said here.
+      if (now === player) player.note("The link could not be copied - select the address in the browser's address bar and copy it from there.");
+    });
   }, true);
 
   // The capture the address opens - by its id, as ":target" is not yet set while the page is still being read.

@@ -262,13 +262,14 @@ public sealed class TabDraftsEntriesTests : IDisposable
 
             var shown = new ComponentImageEntry { BoardLabel = "U8", Pin = "1", Name = "VSS", File = "Scope baseline/b.png" };
 
-            Assert.False(await tab.CaptureBaselineAsync(
+            Assert.Equal(TabDrafts.BaselineCaptureOpening.NotOpened, await tab.CaptureBaselineAsync(
                 "U99",
+                "PAL",
                 new ComponentImageEntry { BoardLabel = "U99", Pin = "1", File = "Scope baseline/b.png" },
                 popup,
                 null));
 
-            Assert.True(await tab.CaptureBaselineAsync("U8", shown, popup, null));
+            Assert.Equal(TabDrafts.BaselineCaptureOpening.Opened, await tab.CaptureBaselineAsync("U8", "PAL", shown, popup, null));
 
             ComponentPane pane = tab.ComponentPaneForTests;
             Assert.Equal(("U8", ComponentPage.Baselines), (pane.Label, pane.Page));
@@ -279,6 +280,38 @@ public sealed class TabDraftsEntriesTests : IDisposable
 
             popup.Close();
             Assert.True(window.IsClosedForTests);
+        });
+    }
+
+    // ###########################################################################################
+    // IN THE POPUP'S OWN REGION (code review loop, 2026-12-09): its region buttons switch it without CRT's, so a popup on NTSC while CRT
+    // shows PAL opens the virtual oscilloscope on the NTSC baseline it shows - opened in CRT's region, the pane had only PAL's baselines,
+    // and the capture went over PAL's of the pin.
+    // ###########################################################################################
+    [Fact]
+    public async Task Capture_new_baseline_opens_on_the_baseline_of_the_popups_own_region()
+    {
+        BoardData board = Board();
+        board.ComponentImages.Clear();
+        board.ComponentImages.Add(new ComponentImageEntry { BoardLabel = "U8", Pin = "1", Name = "VSS", File = "Scope baseline/pal.png", Region = "PAL" });
+        board.ComponentImages.Add(new ComponentImageEntry { BoardLabel = "U8", Pin = "1", Name = "VSS", File = "Scope baseline/ntsc.png", Region = "NTSC" });
+        WriteDraft(board: board);
+
+        await UiTest.RunAsync(async () =>
+        {
+            (TabDrafts tab, _) = Tab();
+            tab.UseScope(new FakeBaselineScope(), connected: true);
+            var popup = new Window { Width = 400, Height = 300 };
+            popup.Show();
+
+            var shown = new ComponentImageEntry { BoardLabel = "U8", Pin = "1", Name = "VSS", File = "Scope baseline/ntsc.png", Region = "NTSC" };
+            Assert.Equal(TabDrafts.BaselineCaptureOpening.Opened, await tab.CaptureBaselineAsync("U8", "NTSC", shown, popup, null));
+
+            ComponentPane pane = tab.ComponentPaneForTests;
+            Assert.Equal("NTSC", pane.RegionShownForTests);
+            Assert.Equal("Scope baseline/ntsc.png", pane.CaptureWindowForTests!.CurrentForTests!.Row!.Committed.File);
+
+            popup.Close();
         });
     }
 

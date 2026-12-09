@@ -26,6 +26,9 @@ namespace Handlers.Oscilloscope
         private const int LeastWidthWithAxes = 500;
         private const double AxisTextSize = 15;
 
+        // The 0 V flag's words, bold - one for every picture, on any thread (a typeface is read only), never let go of.
+        private static readonly SKTypeface Bold = SKTypeface.FromFamilyName(null, SKFontStyle.Bold) ?? SKTypeface.Default;
+
         // As wide as asked, within what a picture is drawn at.
         public static PixelSize SizeFor(int width)
         {
@@ -93,8 +96,13 @@ namespace Handlers.Oscilloscope
             canvas.Glow(new TraceGlow().Of(spans, rows, thick, columns / TraceGlow.GraphWidth), left, top, columns);
             canvas.Trace(spans, left, top, rows, thick);
 
+            // 0 V: on a picture with its values written, the live screen's flag saying "0V" (DrawAxes); on a smaller one, which writes no
+            // value, a small arrow.
             int marker = Math.Max(2, (int)Math.Round(8 * unit));
-            canvas.Arrow(left - 1, top + (int)Math.Round(RowOfVolts(0)), marker, ScopeScreenColors.Channel1, pointsRight: true);
+            if (!hasAxes)
+            {
+                canvas.Arrow(left - 1, top + (int)Math.Round(RowOfVolts(0)), marker, ScopeScreenColors.Channel1, pointsRight: true);
+            }
 
             if (view.TriggerLevel is double level)
             {
@@ -119,19 +127,20 @@ namespace Handlers.Oscilloscope
             if (hasAxes)
             {
                 RecordingStill.DrawAxes(pixels, size, grid, ScopeAxes.Times(view.SecondsPerDivision, across, view.TimeOffset), ScopeAxes.Volts(offset, view.VoltsPerDivision, down),
-                    BaselineSettingWords.TriggerLevel(view.TriggerLevel), RowOfVolts(view.TriggerLevel ?? 0), view, triggerX, unit);
+                    BaselineSettingWords.TriggerLevel(view.TriggerLevel), RowOfVolts(view.TriggerLevel ?? 0), RowOfVolts(0), view, triggerX, unit);
             }
 
             return pixels;
         }
 
         // ###########################################################################################
-        // The values along the axes, written by Skia - Avalonia's own drawing is the UI thread's - the volts left of the small 0 V marker, the
-        // trigger's level right of its own, and which way it triggers beside its moment.
+        // The values along the axes, written by Skia - Avalonia's own drawing is the UI thread's - the volts left of the grid, the 0 V flag
+        // among them as the live screen's (VirtualScopeGeometry.ZeroFlag), the trigger's level right of its own marker, and which way it
+        // triggers beside its moment.
         // ###########################################################################################
         private static void DrawAxes(
             int[] pixels, PixelSize size, Rect grid, IReadOnlyList<ScopeAxisLabel> times, IReadOnlyList<ScopeAxisLabel> volts, string? level, double levelRow,
-            ReplayView view, double triggerX, double unit)
+            double zeroRow, ReplayView view, double triggerX, double unit)
         {
             GCHandle pinned = GCHandle.Alloc(pixels, GCHandleType.Pinned);
 
@@ -155,11 +164,20 @@ namespace Handlers.Oscilloscope
                         label.Text, (float)(grid.Left + label.At * grid.Width), (float)(grid.Bottom + 8 * unit) + height * 0.8f, SKTextAlign.Center, font, paint);
                 }
 
+                double zeroY = grid.Top + zeroRow;
+                double flagY = Math.Clamp(zeroY, grid.Top, grid.Bottom);
+
                 foreach (ScopeAxisLabel label in ScopeAxes.Shown(volts, height * 1.2, grid.Height / Math.Max(1, volts.Count - 1)))
                 {
-                    surface.Canvas.DrawText(
-                        label.Text, (float)(grid.Left - 13 * unit), (float)(grid.Top + label.At * grid.Height) + height * 0.35f, SKTextAlign.Right, font, paint);
+                    double y = grid.Top + label.At * grid.Height;
+
+                    if (!(Math.Abs(y - flagY) < VirtualScopeGeometry.ZeroFlagClear * height))
+                    {
+                        surface.Canvas.DrawText(label.Text, (float)(grid.Left - 13 * unit), (float)y + height * 0.35f, SKTextAlign.Right, font, paint);
+                    }
                 }
+
+                RecordingStill.DrawZeroFlag(surface.Canvas, flagY, VirtualScopeGeometry.OffScreen(zeroY, grid), grid, height);
 
                 using var orange = new SKPaint { Color = new SKColor(ScopeScreenColors.Trigger), IsAntialias = true, StrokeWidth = (float)(1.8 * unit) };
 
@@ -186,6 +204,31 @@ namespace Handlers.Oscilloscope
             }
 
             static double WidestOf(IReadOnlyList<ScopeAxisLabel> labels, SKFont font) => labels.Count == 0 ? 0 : labels.Max(label => font.MeasureText(label.Text));
+        }
+
+        // The 0 V flag at `y`, its "0V" `textSize` - the volt labels' - as the live screen draws it.
+        private static void DrawZeroFlag(SKCanvas canvas, double y, int offScreen, Rect grid, double textSize)
+        {
+            using var fill = new SKPaint { Color = new SKColor(ScopeScreenColors.Channel1), IsAntialias = true, Style = SKPaintStyle.Fill };
+
+            foreach (Point[] shape in VirtualScopeGeometry.ZeroFlag(y, grid.Left, textSize, offScreen))
+            {
+                using var path = new SKPath();
+                path.MoveTo((float)shape[0].X, (float)shape[0].Y);
+
+                foreach (Point corner in shape.Skip(1))
+                {
+                    path.LineTo((float)corner.X, (float)corner.Y);
+                }
+
+                path.Close();
+                canvas.DrawPath(path, fill);
+            }
+
+            using var font = new SKFont(RecordingStill.Bold, (float)textSize) { Edging = SKFontEdging.Antialias };
+            using var ink = new SKPaint { Color = new SKColor(ScopeScreenColors.Background), IsAntialias = true };
+            Rect place = VirtualScopeGeometry.ZeroFlagLabel(y, grid.Left, textSize);
+            canvas.DrawText(VirtualScopeWording.ZeroFlag, (float)place.Center.X, (float)(place.Center.Y + textSize * 0.35), SKTextAlign.Center, font, ink);
         }
 
         // The pixels with what is drawn on them, each held inside.

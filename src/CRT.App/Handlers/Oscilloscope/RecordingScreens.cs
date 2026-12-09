@@ -249,6 +249,17 @@ namespace Handlers.Oscilloscope
                     return null;
                 }
 
+                // Kept only by a stamp that tells files apart (code review loop, 2026-12-09): a settled one (two writes of one length
+                // inside a clock tick share a stamp - StampSettling), still the file's after the read - a write meanwhile would have
+                // been kept under the stamp before it.
+                var after = new FileInfo(path);
+
+                if (!Handlers.DataHandling.StampSettling.IsSettled(info.LastWriteTimeUtc) ||
+                    after.Length != bytes.Length || after.LastWriteTimeUtc.Ticks != written)
+                {
+                    return entries;
+                }
+
                 lock (RecordingScreens.FilesGate)
                 {
                     RecordingScreens.FilesRead.RemoveAll(read => string.Equals(read.Path, path, StringComparison.OrdinalIgnoreCase));

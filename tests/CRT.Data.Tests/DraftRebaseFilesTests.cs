@@ -40,6 +40,32 @@ public sealed class DraftRebaseFilesTests
         Assert.Equal(0, followed);
     }
 
+    // The board's deep capture screens are MADE, never the contributor's work (RecordingScreen): the draft's own, made at a Submit, follows
+    // the update as a file left as copied does (code review loop, 2026-12-09: kept as "replaced", it held none of the update's captures,
+    // which the rows following the update named - and they showed no picture until the next Submit). The draft's own captures are drawn
+    // from their recordings here meanwhile, and the next Submit makes the file again.
+    [Fact]
+    public void The_boards_deep_capture_screens_follow_the_update_whatever_the_draft_made()
+    {
+        var merged = Merge([File(RecordingScreen.FileName, "v1")], [File(RecordingScreen.FileName, "made")], [File(RecordingScreen.FileName, "v2")], out int followed);
+
+        Assert.Equal(File(RecordingScreen.FileName, "v2").Sha256, ContentOf(merged, RecordingScreen.FileName));
+        Assert.Equal(1, followed);
+
+        // The board's first, made on both sides - the update's too.
+        merged = Merge([], [File(RecordingScreen.FileName, "made")], [File(RecordingScreen.FileName, "v2")], out followed);
+
+        Assert.Equal(File(RecordingScreen.FileName, "v2").Sha256, ContentOf(merged, RecordingScreen.FileName));
+        Assert.Equal(1, followed);
+
+        // No longer listed by the draft - its deep captures all deleted - is no file the contributor removed: the update's
+        // captures, named by the rows following it, keep their screens (code review loop, round 2).
+        merged = Merge([File(RecordingScreen.FileName, "v1")], [], [File(RecordingScreen.FileName, "v2")], out followed);
+
+        Assert.Equal(File(RecordingScreen.FileName, "v2").Sha256, ContentOf(merged, RecordingScreen.FileName));
+        Assert.Equal(1, followed);
+    }
+
     // A new file lying in the draft folder under the name is the contributor's replacement, not
     // yet taken in - the list keeps the draft's entry, and the draft's write takes the new file.
     [Fact]

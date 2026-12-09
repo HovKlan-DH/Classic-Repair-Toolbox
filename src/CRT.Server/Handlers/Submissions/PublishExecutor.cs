@@ -504,7 +504,7 @@ namespace CRT.Server.Handlers.Submissions
                 foreach (PlannedFile named in plan.Files.Where(other => string.Equals(other.StoredPath, file.StoredPath, StringComparison.Ordinal)))
                 {
                     if (!SubmissionContentRules.MatchesWholeFile(
-                            named.Name, blob.Head, () => this.thisBlobs.OpenText(named.Sha256), out string reason))
+                            named.Name, blob.Head, () => this.thisBlobs.OpenRead(named.Sha256), out string reason))
                     {
                         return $"[{named.Name}] cannot be published: {reason} Nothing was changed.";
                     }

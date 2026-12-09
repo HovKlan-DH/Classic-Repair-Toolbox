@@ -847,6 +847,11 @@ namespace CRT.Server.Tests
         // different folders, each 1 MB but each DECLARING 0 bytes: the declared total never grew, so
         // every one was read whole and the mail carried all of them, twice (HTML and text). Now the
         // first three fill the 3 MB the shown files may take and the fourth is saved instead.
+        //
+        // *** .NET 10.0.16 READS NO FURTHER THAN THE DECLARED SIZE (installed here 2026-12-09). ***
+        // On it a log declaring 0 bytes reads as empty - none of the lie gets through, and nothing is
+        // left over to save. The mail stays under the limit either way; which way the runtime reads is
+        // asked of it (ReadsPastItsDeclaredSize), so the test holds on CI's runtime and this one.
         // ###########################################################################################
         [Fact]
         public async Task Logs_lying_about_their_size_are_shown_no_further_than_the_limit()
@@ -860,15 +865,41 @@ namespace CRT.Server.Tests
             FeedbackOutcome outcome = await this.SendAsync(string.Empty, "Four sessions.", zip);
 
             Assert.True(outcome.IsDelivered);
-            Assert.Equal(1, outcome.FilesSaved);
 
             EmailMessage mail = Assert.Single(this.thisMailer.Sent);
             Assert.True(mail.Body.Length < FeedbackFlow.ShownBytesLimit + (64 * 1024), $"The mail's text is {mail.Body.Length} characters.");
+
+            if (!FeedbackFlowTests.ReadsPastItsDeclaredSize(zip))
+            {
+                Assert.Equal(0, outcome.FilesSaved);
+                Assert.DoesNotContain(new string('x', 100), mail.Body, StringComparison.Ordinal);
+                return;
+            }
+
+            Assert.Equal(1, outcome.FilesSaved);
             Assert.Contains("too large to show here", mail.Body, StringComparison.Ordinal);
 
-            // Three really were read and shown - ZipArchive does not refuse a size that lies, so
-            // the limit above is the flow's doing.
+            // Three really were read and shown - this runtime's ZipArchive does not refuse a size
+            // that lies, so the limit above is the flow's doing.
             Assert.Equal(3, mail.Body.Split("Logfile:").Length - 1);
+        }
+
+        // Whether this runtime's ZipArchive reads the first entry of `zip` past the size it declares.
+        private static bool ReadsPastItsDeclaredSize(string zip)
+        {
+            try
+            {
+                using System.IO.Compression.ZipArchive archive = System.IO.Compression.ZipFile.OpenRead(zip);
+                System.IO.Compression.ZipArchiveEntry entry = archive.Entries[0];
+                using Stream stream = entry.Open();
+                var buffer = new byte[4096];
+
+                return stream.Read(buffer, 0, buffer.Length) > entry.Length;
+            }
+            catch (InvalidDataException)
+            {
+                return false;
+            }
         }
 
         // ###########################################################################################

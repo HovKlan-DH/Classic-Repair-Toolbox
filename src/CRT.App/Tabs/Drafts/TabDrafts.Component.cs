@@ -256,22 +256,25 @@ namespace CRT
         // after it (OvertakePicksOpening), and becomes the pick (thisPickedComponent) as the pane shows it - only then (code
         // review, 2026-12-07: "Edit component" that opened nothing - no draft made, a picture's name held - still moved the
         // list's selection to it, and let go of the several picked).
-        internal Task OpenComponentAsync(string label, Func<bool>? stillWanted = null)
+        // `region`: the region to show it in, where that is not the one CRT shows - a component info window's own (CaptureBaselineAsync).
+        // `picks`: whether it becomes the pick as it is shown - by default only without `stillWanted`; a caller that took its own pick
+        // number (OvertakePicksOpening), to know afterwards whether it was overtaken, says so.
+        internal Task OpenComponentAsync(string label, Func<bool>? stillWanted = null, string? region = null, bool? picks = null)
         {
-            bool picks = stillWanted is null;
+            bool isPick = picks ?? stillWanted is null;
             stillWanted ??= this.OvertakePicksOpening();
 
             return this.OnCurrentDraftAsync(entry => this.OpenPaneAsync(
                 entry,
                 (session, published, publishedBoardFile) =>
                 {
-                    if (picks)
+                    if (isPick)
                     {
                         this.thisPickedComponent = label;
                         this.thisPickedSeveral = [];
                     }
 
-                    this.ComponentPane.Show(session, label, this.thisCurrentRegion, published, publishedBoardFile);
+                    this.ComponentPane.Show(session, label, region ?? this.thisCurrentRegion, published, publishedBoardFile);
                 },
                 componentAskedFor: label,
                 stillWanted));
@@ -312,22 +315,46 @@ namespace CRT
         // ###########################################################################################
         // "Capture new baseline for pin [15]" on a popup (owner requests, 2026-12-06 and 2026-12-08): the component opened in the pane on
         // its "Oscilloscope baseline" page, THIS TAB NOT SHOWN, and the virtual oscilloscope alone over `over` - the popup - on `baseline`
-        // (ComponentPane.OpenVirtualScopeOn). `ended` told, with how many captures went in, as it closes. False when nothing opened.
+        // (ComponentPane.OpenVirtualScopeOn). `ended` told, with how many captures went in, as it closes.
+        //
+        // IN THE POPUP'S OWN REGION, `region` (code review loop, 2026-12-09): its region buttons switch it without CRT's, and opened in
+        // CRT's the pane listed only that region's baselines - an NTSC baseline the popup showed was not found, and its capture went over
+        // the PAL baseline of the pin. And an open another pick overtook meanwhile is no failure: nothing is said of it.
         // ###########################################################################################
-        internal async Task<bool> CaptureBaselineAsync(string label, ComponentImageEntry baseline, Window over, Action<int>? ended)
+        internal async Task<BaselineCaptureOpening> CaptureBaselineAsync(string label, string region, ComponentImageEntry baseline, Window over, Action<int>? ended)
         {
             // A component the board shown does not have - renamed in the draft, say - is never opened as a new, empty one.
             if (this.BoardForList()?.Components.Any(row => string.Equals(row.BoardLabel?.Trim(), label.Trim(), StringComparison.OrdinalIgnoreCase)) != true)
             {
-                return false;
+                return BaselineCaptureOpening.NotOpened;
             }
 
             this.ComponentPane.ShowPage(ComponentPage.Baselines);
-            await this.OpenComponentAsync(label);
+
+            // The open's own pick number, taken here so that afterwards it says whether a later pick overtook it - the open still
+            // the pick, as any open of a component asked for by name.
+            Func<bool> stillWanted = this.OvertakePicksOpening();
+            await this.OpenComponentAsync(label, stillWanted, string.IsNullOrWhiteSpace(region) ? null : region, picks: true);
             this.ShowNavSelection();
 
+            if (!stillWanted())
+            {
+                return BaselineCaptureOpening.Overtaken;
+            }
+
             return string.Equals(this.ComponentPane.ShownLabel, label, StringComparison.OrdinalIgnoreCase) &&
-                this.ComponentPane.OpenVirtualScopeOn(baseline, over, ended);
+                this.ComponentPane.OpenVirtualScopeOn(baseline, over, ended)
+                    ? BaselineCaptureOpening.Opened
+                    : BaselineCaptureOpening.NotOpened;
+        }
+
+        // What "Capture new baseline" on a popup came to (CaptureBaselineAsync): opened, overtaken by another pick - nothing to say - or
+        // not opened, which is said.
+        internal enum BaselineCaptureOpening
+        {
+            Opened,
+            Overtaken,
+            NotOpened,
         }
 
         // ###########################################################################################

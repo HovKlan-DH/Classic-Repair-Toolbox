@@ -174,16 +174,56 @@ public sealed class VirtualScopeGeometryTests
     public void A_line_stands_on_a_pixel(double at, double scaling, double on) =>
         Assert.Equal(on, VirtualScopeGeometry.OnPixel(at, scaling), 9);
 
-    // The 0 V marker is taken hold of where it is drawn: left of the grid, at 0 V.
+    // The 0 V marker is taken hold of where it is drawn: left of the grid, at 0 V - all of its flag, and nothing of the grid.
     [Fact]
     public void The_zero_marker_is_left_of_the_grid_at_its_0_V()
     {
         var grid = new Rect(100, 50, 400, 300);
-        Rect marker = VirtualScopeGeometry.ZeroMarker(200, grid);
+        Rect marker = VirtualScopeGeometry.ZeroMarker(200, grid, 10);
 
         Assert.Equal((grid.Left, 200.0), (marker.Right, marker.Center.Y));
         Assert.False(marker.Contains(new Point(101, 200)));
         Assert.False(marker.Contains(new Point(90, 215)));
+        Assert.All(VirtualScopeGeometry.ZeroFlag(200, grid.Left, 10).SelectMany(shape => shape), corner => Assert.True(marker.Contains(corner)));
+    }
+
+    // ###########################################################################################
+    // THE 0 V MARKER IS A FLAG SAYING "0V", THE VOLT LABELS' SIZE (owner request, 2026-12-09: "the "0V" font should have same size as the
+    // other volts"): its point on the grid's edge at 0 V, its back 3.2 times the labels' size from it, 1.6 of them high - so at twice the
+    // size, twice as large - and its words between its back and its point.
+    // ###########################################################################################
+    [Fact]
+    public void The_zero_flag_points_at_0_V_its_size_the_volt_labels()
+    {
+        Point[] flag = Assert.Single(VirtualScopeGeometry.ZeroFlag(200, 100, 10));
+
+        Assert.Contains(new Point(99, 200), flag);
+        Assert.Equal((68.0, 192.0, 208.0), (flag.Min(corner => corner.X), flag.Min(corner => corner.Y), flag.Max(corner => corner.Y)));
+        Assert.Equal(36.0, Assert.Single(VirtualScopeGeometry.ZeroFlag(200, 100, 20)).Min(corner => corner.X), 9);
+
+        Rect words = VirtualScopeGeometry.ZeroFlagLabel(200, 100, 10);
+        Assert.Equal(68, words.Left, 9);
+        Assert.Equal(91, words.Right, 9);
+        Assert.Equal(200, words.Center.Y, 9);
+    }
+
+    // With 0 V off the screen the flag stands at the edge it is past, its point an arrow up or down to it - a flag pointing at the top line
+    // would say that line is 0 V. Its body is where the flag's is.
+    [Fact]
+    public void Off_the_screen_the_zero_flag_points_up_or_down_to_0_V()
+    {
+        var grid = new Rect(100, 50, 400, 300);
+
+        Assert.Equal((1, -1, 0), (VirtualScopeGeometry.OffScreen(20, grid), VirtualScopeGeometry.OffScreen(400, grid), VirtualScopeGeometry.OffScreen(350, grid)));
+
+        Point[][] above = VirtualScopeGeometry.ZeroFlag(50, grid.Left, 10, offScreen: 1);
+        Point[][] below = VirtualScopeGeometry.ZeroFlag(350, grid.Left, 10, offScreen: -1);
+
+        Assert.Equal(2, above.Length);
+        Assert.Equal(68, above[0].Min(corner => corner.X));
+        Assert.True(above[1].Min(corner => corner.Y) < 50 && above[1].Count(corner => corner.Y > 50) == 2, "The arrow does not point up.");
+        Assert.True(below[1].Max(corner => corner.Y) > 350 && below[1].Count(corner => corner.Y < 350) == 2, "The arrow does not point down.");
+        Assert.All(above[1], corner => Assert.InRange(corner.X, 91, 99));
     }
 
     // The channel's 0 V less its offset is the middle down; up is more volts. A DS2202A at 2 V/div with -6 V offset shows

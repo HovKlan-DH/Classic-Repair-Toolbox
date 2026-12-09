@@ -30,6 +30,11 @@ namespace CRT
             string dataRoot = DataManager.DataRoot;
             string waiting = AppConfig.ScopeCaptureWaitFolder;
 
+            // What an editor still holds - a view typed into the table's cell, which the grid does not commit as Submit is pressed -
+            // handed over first, on the UI thread, so the screens are made of the draft as it will be sent (code review loop,
+            // 2026-12-09: handed over only by the step naming the screens, that capture found none and went out with nothing).
+            DraftManager.Sessions.Find(DraftManager.DraftsRoot, entry.ExcelDataFile)?.CollectHeldChanges(DraftStepWording.DeepCapturePicturesComing);
+
             // The file as it is to be, and the screens in it - worked out off the UI thread.
             ScreensMade? made = await BusyOverlay.RunLocalAsync(this, CrtWaitWording.DrawingDeepCaptures, () => Task.Run(() =>
             {
@@ -42,9 +47,25 @@ namespace CRT
                 }
 
                 string? draftsFile = DraftFileResolver.Resolve(dataRoot, draftFolder, RecordingScreen.FileName, entry.ExcelDataFile);
-                IReadOnlyList<RecordingScreenEntry> drafts = RecordingScreens.ReadFile(draftsFile, out _) ?? [];
-                IReadOnlyList<RecordingScreenEntry> published =
-                    RecordingScreens.ReadFile(DraftFileResolver.Resolve(dataRoot, string.Empty, RecordingScreen.FileName, entry.ExcelDataFile), out _) ?? [];
+                string? publishedFile = DraftFileResolver.Resolve(dataRoot, string.Empty, RecordingScreen.FileName, entry.ExcelDataFile);
+                IReadOnlyList<RecordingScreenEntry>? draftsRead = RecordingScreens.ReadFile(draftsFile, out string draftsWhy);
+                IReadOnlyList<RecordingScreenEntry>? publishedRead = RecordingScreens.ReadFile(publishedFile, out string publishedWhy);
+
+                // ###########################################################################################
+                // *** A FILE THERE THAT CANNOT BE READ IS NO FILE OF NONE (code review loop, round 2). *** It holds screens nothing here
+                // can make again - somebody else's captures, whose recordings are not here; a later CRT's format; a file held for a
+                // moment - and read as none, every such capture's screen was taken away in the step and published so. The board's
+                // screens go as they are, and no step is taken.
+                // ###########################################################################################
+                if ((draftsRead is null && File.Exists(draftsFile)) || (publishedRead is null && File.Exists(publishedFile)))
+                {
+                    Logger.Warning(
+                        $"The board's deep capture screens could not be read, so they are sent as they are - [{(draftsRead is null && File.Exists(draftsFile) ? draftsWhy : publishedWhy)}]");
+                    return null;
+                }
+
+                IReadOnlyList<RecordingScreenEntry> drafts = draftsRead ?? [];
+                IReadOnlyList<RecordingScreenEntry> published = publishedRead ?? [];
 
                 var screens = new Dictionary<string, RecordingScreenEntry>(StringComparer.Ordinal);
 

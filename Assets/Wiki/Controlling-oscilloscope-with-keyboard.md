@@ -153,12 +153,34 @@ had it, or at -3V.
 
 Going by the probe alone, you do not set the scope for each pin: CRT picks how each capture is shown -
 one repeat of the slowest pattern on the pin per division (a clock's period, a raster line, a bad line),
-the volts per division that fill the screen, with 0V left where you put it, and the trigger level in the
-middle of the signal. You can change the view afterwards and press **Set view as baseline**. When a pin's
+1V per division with 0V three divisions below the middle (-3V), and the trigger level in the middle of
+the signal. Only a signal that does not fit gets more volts per division - 12V is shown at 2V per division
+with 0V still three divisions down (-6V) - and only a signal swinging well below 0V, such as a 9V AC line,
+gets 0V in the middle. You can change the view afterwards and press **Set view as baseline**. When a pin's
 pattern is longer than the capture holds, nothing of it goes into your draft: you hear three falling
-beeps, the window asks you to touch the **same pin again**, and the scope is set to ten times the time per
-division (at most 20ms) for that one capture - at most twice a pin. Your own time per division is put
-back once the pin is captured.
+beeps, the window asks you to touch the **same pin again**, and the scope is set for that one capture -
+at most twice a pin:
+
+* With too few edges to tell the pattern by, to the longest time per division, at most 20ms, that still
+  shows the shortest pulse the capture had. A C64's paddle line, emptied every half millisecond, and a
+  control line pulled low for 39us sixty times a second are captured again at 20ms - the overall trend -
+  and shown zoomed in to one repeat a division. Zoomed in further, such a capture shows less detail than
+  one taken at that time per division.
+* With a few more edges, to the time per division that shows one repeat of the pattern a division.
+* Otherwise to ten times the time per division, at most 20ms.
+
+A pin that sits at one level and now and then moves 0.5V or more away from it - pulled low, or a small
+hump - counts as a pattern like this, not as a steady pin. A C64's keyboard lines, humping or dipping
+sixty times a second, are captured again at 20ms and shown one keyboard scan a division. The trigger
+level goes to the middle of the signal - for such a pin halfway between its noise and where it goes - so
+it triggers even when your own trigger level was above or below all of it. Your own time per division
+and trigger level are put back once the pin is captured.
+
+With **Say the pins out loud** checked (it is, until you uncheck it), CRT says the next pin to probe -
+"Pin 14" - in place of the long beep, also for the first pin. It says "Redo" and the pin when you must
+touch the same pin again (the probe slipped, or the pattern was longer than the capture), and "Done" at
+the end. The short beep and the two beeps stay, so your eyes can stay on the probe. Unchecked, you hear
+the beeps alone. Like the beeps, the voice is on Windows only.
 
 With **ENTER to start each capture** checked it waits for `Enter` on every pin, keeps the scope and the
 view as you set them, and beeps only once the scope triggers. Without a live screen every pin waits for

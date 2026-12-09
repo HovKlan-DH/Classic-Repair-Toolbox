@@ -561,8 +561,7 @@ namespace Handlers.DataHandling
                 return null;
             }
 
-            IEnumerable<string> rest = BoardDataDiffer.ComparableProperties(row.GetType())
-                .Where(property => !keyProperties.Contains(property.Name, StringComparer.Ordinal))
+            IEnumerable<string> rest = BoardDataDiffer.RestProperties(row.GetType(), keyProperties)
                 .Select(property => BoardDataDiffer.ReadValue(property, row));
 
             return string.Join(BoardDraftNaturalKeys.Separator, rest.Prepend(row.GetType().FullName ?? row.GetType().Name));
@@ -574,10 +573,16 @@ namespace Handlers.DataHandling
         {
             IReadOnlyList<string> keyProperties = BoardDraftNaturalKeys.PropertiesOf(row.GetType());
 
-            return BoardDataDiffer.ComparableProperties(row.GetType())
-                .Where(property => !keyProperties.Contains(property.Name, StringComparer.Ordinal))
+            return BoardDataDiffer.RestProperties(row.GetType(), keyProperties)
                 .Any(property => BoardDataDiffer.ReadValue(property, row).Length > 0);
         }
+
+        // A row's non-identifying properties as DifferingFields compares them: a value made from its row's others
+        // ([NoChangeOfItsOwn] - a deep capture's screen, named as Submit makes the file) is no change there, so it
+        // must not keep a relabelled row from pairing here either (code review loop, 2026-12-09).
+        private static IEnumerable<PropertyInfo> RestProperties(Type rowType, IReadOnlyList<string> keyProperties) =>
+            BoardDataDiffer.ComparableProperties(rowType)
+                .Where(property => !keyProperties.Contains(property.Name, StringComparer.Ordinal) && !BoardDataDiffer.IsNoChangeOfItsOwn(property));
 
         // How many identifying cells are filled in and the same in both - case-insensitively, as a
         // key compares.

@@ -41,6 +41,16 @@ public sealed class DraftStepWordingTests
         Assert.Equal("Colors of the schematic images", DraftStepWording.PictureColours);
     }
 
+    // The deep captures' pictures made before Submit are counted - and with none made the step says what it does: the baselines'
+    // names of the board's screens file taken away (code review loop, 2026-12-09: "Pictures of 0 deep captures made").
+    [Fact]
+    public void The_deep_capture_pictures_step_says_how_many_were_made_or_that_they_were_taken_away()
+    {
+        Assert.Equal("Pictures of the deep captures taken away", DraftStepWording.DeepCapturePictures(0));
+        Assert.Equal("Picture of 1 deep capture made", DraftStepWording.DeepCapturePictures(1));
+        Assert.Equal("Pictures of 12 deep captures made", DraftStepWording.DeepCapturePictures(12));
+    }
+
     [Fact]
     public void Images_added_are_counted_and_read_in_the_singular_for_one()
     {

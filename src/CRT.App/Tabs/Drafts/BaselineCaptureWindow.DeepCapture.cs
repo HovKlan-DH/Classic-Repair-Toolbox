@@ -162,6 +162,7 @@ namespace CRT
             this.thisReplay.SelectionChanged += (_, _) => this.thisReadingsSaidAt = 0;
             this.thisReplay.PauseChanged += (_, _) => this.PauseReplayButton.Content = this.thisReplay.IsPaused ? "Play" : "Pause";
             this.EnterToCaptureCheckBox.IsCheckedChanged += (_, _) => this.OnEnterToCaptureChanged();
+            this.SaysPinsCheckBox.IsCheckedChanged += (_, _) => this.OnSaysPinsChanged();
             this.PinGrid.LayoutUpdated += (_, _) => this.FitPinColumn();
         }
 
@@ -985,7 +986,7 @@ namespace CRT
 
                 if (judged.CaptureAgainAt is double longer && this.MayCaptureLonger)
                 {
-                    this.thisRunLonger = (longer, trace.Settings.SecondsPerDivision);
+                    this.thisRunLonger = new CaptureLonger(longer, trace.Settings.SecondsPerDivision, judged.TriggerAgainAt, trace.Settings.TriggerLevel);
                     return null;
                 }
 
@@ -996,8 +997,13 @@ namespace CRT
                     kept = kept with { ThumbnailView = judged.View, Settings = settings };
                 }
 
-                // In a run the long beep is the next pin's, once that may be touched.
-                if (kept is not null && inRun is null)
+                // Going by the probe, the long beep - or the pin said - is the next pin's, once that may be touched. A capture of its own is
+                // "Done"; one of a round waiting for Enter beeps as it did, or with the pins said, the next pin is said.
+                if (kept is not null && inRun is null && this.thisRun is null)
+                {
+                    this.SayDone(scope);
+                }
+                else if (kept is not null && inRun is null && !this.SaysPins)
                 {
                     scope.Beep(CaptureBeep.Ready);
                 }

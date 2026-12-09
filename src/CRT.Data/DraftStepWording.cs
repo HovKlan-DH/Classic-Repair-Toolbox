@@ -95,11 +95,21 @@ namespace Handlers.DataHandling
         // The credit for the draft's work, put back before Submit when it was taken away (SubmissionCredit.Ensure, 2026-11-15).
         public const string CreditForYourChanges = "Credit for your changes";
 
-        // The pictures of the deep captures made before Submit (RecordingScreen, 2026-12-08) - how many.
+        // The pictures of the deep captures made before Submit (RecordingScreen, 2026-12-08) - how many. With none made the step only
+        // takes the baselines' names of the file away (no screen could be drawn), and says so - "Pictures of 0 deep captures made" said
+        // nothing of what it did (code review loop, 2026-12-09).
         public static string DeepCapturePictures(int count) =>
-            count == 1
-                ? "Picture of 1 deep capture made"
-                : $"Pictures of {count.ToString(System.Globalization.CultureInfo.InvariantCulture)} deep captures made";
+            count switch
+            {
+                0 => DraftStepWording.DeepCapturePicturesTakenAway,
+                1 => "Picture of 1 deep capture made",
+                _ => $"Pictures of {count.ToString(System.Globalization.CultureInfo.InvariantCulture)} deep captures made",
+            };
+
+        public const string DeepCapturePicturesTakenAway = "Pictures of the deep captures taken away";
+
+        // The deep captures' pictures about to be made - what an editor still holds is handed over first (TabDrafts.RecordingScreens.cs).
+        public const string DeepCapturePicturesComing = "Pictures of the deep captures";
 
         // The credit for the draft's work taken away from "Board: Credits"'s "No credit for my changes" (2026-11-24): none is
         // wanted, and none is added again (SubmissionCredit.NoCreditAfter).

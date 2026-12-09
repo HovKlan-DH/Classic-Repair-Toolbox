@@ -112,6 +112,11 @@ namespace CRT
         private CancellationTokenSource? _pinBufferCts;
         private CancellationTokenSource? _pinFlashCts;
         private string _localRegion = "PAL";
+
+        // The region this window shows - its own region buttons switch it without CRT's (ShowRegionPicked), so what is captured from
+        // it, and the component shown again after, is of this region (Main.CaptureBaselineAsync, ShowCapturedInPopupAsync).
+        internal string RegionShown => this._localRegion;
+
         private string _displayTextFallback = string.Empty;
         private List<ComponentEntry> _allComponentEntries = new List<ComponentEntry>();
         private List<ComponentImageEntry> _allComponentImages = new List<ComponentImageEntry>();
@@ -1030,10 +1035,10 @@ namespace CRT
         // Entries with neither a File nor a recording are excluded so no empty thumbnail placeholders are shown; a baseline
         // with a recording on this computer is drawn from it (RecordingPicture).
         // ###########################################################################################
-        private async void LoadImagesAsync(List<ComponentImageEntry> entries, string dataRoot, string? preservePin = null, int pinOrdinal = 0)
+        private async Task LoadImagesAsync(List<ComponentImageEntry> entries, string dataRoot, string? preservePin = null, int pinOrdinal = 0)
         {
-            // Guarded as a whole (code review, 2026-10-13): an "async void" handler has no caller,
-            // so an exception after an await reached App's handler and ended CRT. Logged, and CRT goes on.
+            // Guarded as a whole (code review, 2026-10-13): nobody but a test awaits it (an "async void" until 2026-12-09), so an
+            // exception after an await reached App's handler and ended CRT. Logged, and CRT goes on.
             try
             {
                 this._loadCts?.Cancel();
@@ -1082,8 +1087,11 @@ namespace CRT
                                         DraftFileResolver.PathUnderDataRoot(dataRoot, entry.File);
                                     if (RecordingPicture.IsDrawn(fullPath))
                                     {
+                                        // Whether its recording is here is not whether it could be drawn (code review loop, 2026-12-09: a
+                                        // damaged recording on this computer read "Deep capture - not downloaded") - one that cannot be read is
+                                        // a deep capture whose replay says so in the log, its place showing no image.
+                                        recordings[at] = OscilloscopeRecording.IsRecording(fullPath) ? fullPath : null;
                                         bitmaps[at] = RecordingPicture.OfFile(fullPath!, ComponentInfoWindow.RecordingDrawnWidth, entry.ThumbnailView, entry.Recording);
-                                        recordings[at] = bitmaps[at] is null || !OscilloscopeRecording.IsRecording(fullPath) ? null : fullPath;
                                         screens[at] = bitmaps[at] is null || !RecordingScreen.IsScreensFilePath(fullPath) ? null : fullPath;
                                     }
                                     else if (File.Exists(fullPath))
@@ -1233,8 +1241,12 @@ namespace CRT
             // notes of the images it is about to show, once what Main does after this is done (ComponentInfoWindow.Pinout.cs).
             this.FollowPinoutDetachmentSoon();
 
-            this.LoadImagesAsync(matchingEntries, this._dataRoot, currentPin, pinOrdinal);
+            this.ImagesLoadedForTests = this.LoadImagesAsync(matchingEntries, this._dataRoot, currentPin, pinOrdinal);
         }
+
+        // The latest load of the images, to its end - shown, or overtaken by a newer one. A test waits for it: under a full suite's load
+        // the drawing of a deep capture's thumbnail outlasted a wait of a few seconds (2026-12-09).
+        internal Task ImagesLoadedForTests { get; private set; } = Task.CompletedTask;
 
         // The images of the component shown, in the region shown, that have a picture to show.
         private List<ComponentImageEntry> ImageEntriesShown() => this._allComponentImages

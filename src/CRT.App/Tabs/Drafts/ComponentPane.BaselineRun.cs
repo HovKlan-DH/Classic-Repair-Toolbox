@@ -57,6 +57,24 @@ namespace CRT
         // "ENTER to start capture" as it was left - from one component's window to the next, while CRT runs.
         internal bool EnterToCapture { get; set; }
 
+        // "Say the pins out loud", and how to remember it - the host's (UserSettings, set by TabDrafts.Initialize); a test's pane keeps it
+        // while it lives, unchecked at first, so a round of its beeps as it did.
+        internal Func<bool>? SaysPinsSetting { get; set; }
+
+        internal Action<bool>? RememberSaysPins { get; set; }
+
+        private bool thisSaysPins;
+
+        internal bool SaysPins
+        {
+            get => this.SaysPinsSetting?.Invoke() ?? this.thisSaysPins;
+            set
+            {
+                this.thisSaysPins = value;
+                this.RememberSaysPins?.Invoke(value);
+            }
+        }
+
         // "Deep capture" or "Image capture", as last chosen in the window - deep while the oscilloscope offers it, until chosen otherwise.
         internal bool CaptureDeep { get; set; } = true;
 

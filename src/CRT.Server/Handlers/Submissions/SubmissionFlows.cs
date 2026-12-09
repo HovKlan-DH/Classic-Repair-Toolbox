@@ -949,7 +949,7 @@ namespace CRT.Server.Handlers.Submissions
 
                 // A KiCad schematic's sheets are read from the WHOLE file - a sheet can be named
                 // anywhere in it (security review, 2026-10-11; KiCadSheetReferences).
-                if (!SubmissionContentRules.MatchesWholeFile(file.Path, blob.Head, () => blobs.OpenText(file.Sha256), out string reason))
+                if (!SubmissionContentRules.MatchesWholeFile(file.Path, blob.Head, () => blobs.OpenRead(file.Sha256), out string reason))
                 {
                     findings.Add(new ValidationFinding
                     {

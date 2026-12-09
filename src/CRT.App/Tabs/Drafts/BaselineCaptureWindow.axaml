@@ -142,6 +142,14 @@
 							  MinHeight="0"
 							  VerticalAlignment="Center"
 							  ToolTip.Tip="Wait for Enter before each capture, so the oscilloscope can be set for the pin first, with the probe on it. Unchecked, a pin is captured as the probe is felt on it" />
+					<!-- THE PINS SAID OUT LOUD (owner request, 2026-12-08: "use a speech engine to say the number I need to probe next";
+					     CaptureVoice) - the long beep's place, the round's end "Done"; unchecked, the beeps as they were. -->
+					<CheckBox x:Name="SaysPinsCheckBox"
+							  Margin="0,0,6,0"
+							  Content="Say the pins out loud"
+							  MinHeight="0"
+							  VerticalAlignment="Center"
+							  ToolTip.Tip="Say the next pin to probe out loud (&quot;Pin 14&quot;) in place of the long beep, &quot;Redo&quot; and the pin when the same pin is to be probed again, and &quot;Done&quot; when it is over. Unchecked, the beeps alone" />
 					<!-- Not green: it opens the virtual oscilloscope, where each capture is taken. Its words in a TextBlock of their own,
 					     the pin number bold (ComponentPaneWording.CaptureBaselineFor) - greyed out with the button, as the template's
 					     presenter is: App.axaml's style for every TextBlock would keep it in the window's text color. -->

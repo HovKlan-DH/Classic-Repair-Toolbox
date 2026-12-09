@@ -131,9 +131,11 @@ namespace Handlers.DataHandling
         // (KiCadSheetReferences). Finalise and the publish to BETA both ask this one method, so the
         // two cannot drift apart.
         //
-        // `openText` opens the whole file as text, the way CRT reads a KiCad file, and is called
-        // only when a rule reads past `head`. Null - the file has gone since its caller verified
-        // it - passes that part: a publish verifies every file again before it writes anything.
+        // `open` opens the whole file's BYTES, and is called only when a rule reads past `head` - a KiCad file is read as text here
+        // the way CRT reads one (UTF-8 unless a byte order mark says otherwise), the board's deep capture screens as the very bytes
+        // every CRT reads (code review loop, 2026-12-09, Security: decoded first, a byte order mark was dropped and a byte no UTF-8
+        // has replaced, so a file every CRT refuses passed). Null - the file has gone since its caller verified it - passes that
+        // part: a publish verifies every file again before it writes anything.
         //
         // *** A KiCad STRAGGLER PASSES (code review, 2026-10-25). *** A name in "KiCad data" of a type
         // CRT does not read is admitted only as the bytes the published board already lists under it
@@ -145,9 +147,9 @@ namespace Handlers.DataHandling
         // empty files"; SubmissionFileRules). *** Here, not in Matches: an empty text file is still
         // text, which is all a feedback attachment needs to be.
         // ###########################################################################################
-        public static bool MatchesWholeFile(string? path, ReadOnlySpan<byte> head, Func<TextReader?> openText, out string reason)
+        public static bool MatchesWholeFile(string? path, ReadOnlySpan<byte> head, Func<Stream?> open, out string reason)
         {
-            ArgumentNullException.ThrowIfNull(openText);
+            ArgumentNullException.ThrowIfNull(open);
 
             reason = string.Empty;
 
@@ -170,25 +172,34 @@ namespace Handlers.DataHandling
             // ###########################################################################################
             if (RecordingScreen.IsScreensFile(path))
             {
-                using TextReader? screens = openText();
+                using Stream? screens = open();
                 return screens is null || SubmissionContentRules.AreScreens(screens, out reason);
             }
 
             if (!KiCadSheetReferences.AppliesTo(path))
                 return true;
 
-            using TextReader? text = openText();
+            using Stream? bytes = open();
 
-            return text is null || KiCadSheetReferences.Check(path!, text, out reason);
+            if (bytes is null)
+                return true;
+
+            using var text = new StreamReader(bytes, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+
+            return KiCadSheetReferences.Check(path!, text, out reason);
         }
 
-        // A text read whole as the board's deep capture screens - never more of it than any can be.
-        private static bool AreScreens(TextReader text, out string reason)
+        // Bytes read whole as the board's deep capture screens, as every CRT reads them (RecordingScreens.ReadFile) - never more of
+        // them than any can be.
+        private static bool AreScreens(Stream stream, out string reason)
         {
-            var buffer = new char[RecordingScreen.MaximumBytes + 1];
+            // As large as the file says it is where it can - a screens file is some kilobytes a capture - never more than one past
+            // the most any can be (code review loop, round 2: 4 MiB at every finalise and publish).
+            int size = stream.CanSeek ? (int)Math.Min(stream.Length + 1, RecordingScreen.MaximumBytes + 1L) : RecordingScreen.MaximumBytes + 1;
+            var buffer = new byte[size];
             int read = 0;
 
-            while (read < buffer.Length && text.Read(buffer, read, buffer.Length - read) is int got and > 0)
+            while (read < buffer.Length && stream.Read(buffer, read, buffer.Length - read) is int got and > 0)
             {
                 read += got;
             }
@@ -199,7 +210,7 @@ namespace Handlers.DataHandling
                 return false;
             }
 
-            if (RecordingScreen.TryRead(Encoding.UTF8.GetBytes(buffer, 0, read), out _, out reason))
+            if (RecordingScreen.TryRead(buffer.AsSpan(0, read), out _, out reason))
                 return true;
 
             reason = $"It is not the board's deep capture screens: {reason}";

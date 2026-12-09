@@ -88,6 +88,11 @@ internal sealed class FakeBaselineScope : IBaselineScope
 
     public void Beep(CaptureBeep beep) => this.Beeps.Add(beep);
 
+    // What was said out loud, as written ("Pin 14", "Redo pin 14", "Done").
+    public List<string> Said { get; } = [];
+
+    public void Say(CaptureSaying saying) => this.Said.Add(saying.Words);
+
     public Task EndLiveAsync()
     {
         this.LiveEnded++;

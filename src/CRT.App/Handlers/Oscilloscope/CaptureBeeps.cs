@@ -25,7 +25,8 @@ namespace Handlers.Oscilloscope
 
     // ###########################################################################################
     // The sounds made: the PC's beep, Windows' alone for now (Console.Beep), elsewhere silent. Off the caller's thread, as a beep
-    // blocks while it sounds, and one after the other.
+    // blocks while it sounds, and one after the other with the voice's sayings (InTurn). With "Say the pins out loud" the long beep is a
+    // pin said instead (CaptureVoice), the round's end "Done" - Felt, Lift and Again are heard either way.
     // ###########################################################################################
     public static class CaptureBeeps
     {
@@ -46,7 +47,9 @@ namespace Handlers.Oscilloscope
         private const int AgainMilliseconds = 150;
         private const int AgainPauseMilliseconds = 50;
 
-        private static readonly Lock InTurn = new();
+        // The sounds asked for, each after the one before it (InTurn).
+        private static readonly Lock InTurnGate = new();
+        private static Task _inTurn = Task.CompletedTask;
 
         // What a deep capture's step sounds, if anything - its trigger once (the DS2202A says "TD" and takes it back).
         public static CaptureBeep? Of(DeepCaptureStage stage, bool triggerHeard) => stage switch
@@ -77,36 +80,55 @@ namespace Handlers.Oscilloscope
 
         public static void Sound(CaptureBeep beep)
         {
-            _ = Task.Run(() =>
+            if (!OperatingSystem.IsWindows())
+            {
+                return;
+            }
+
+            CaptureBeeps.InTurn(() =>
             {
                 if (!OperatingSystem.IsWindows())
                 {
                     return;
                 }
 
-                try
+                foreach ((int frequency, int milliseconds) in TonesOf(beep))
                 {
-                    lock (InTurn)
+                    if (frequency == 0)
                     {
-                        foreach ((int frequency, int milliseconds) in TonesOf(beep))
-                        {
-                            if (frequency == 0)
-                            {
-                                Thread.Sleep(milliseconds);
-                            }
-                            else
-                            {
-                                Console.Beep(frequency, milliseconds);
-                            }
-                        }
+                        Thread.Sleep(milliseconds);
+                    }
+                    else
+                    {
+                        Console.Beep(frequency, milliseconds);
                     }
                 }
-                catch (Exception ex)
-                {
-                    // No sound device, or a session without one: the window still says it.
-                    Logger.Info($"Deep capture: no beep - [{ex.Message}]");
-                }
             });
+        }
+
+        // ###########################################################################################
+        // EVERY SOUND IN TURN, THE OLDEST FIRST - a tone and a saying (CaptureVoice) never at once, and never one before a sound asked
+        // for earlier: the Again tones and "Redo pin 14" are asked for together. Off the caller's thread, as a sound blocks while it plays.
+        // ###########################################################################################
+        internal static void InTurn(Action play)
+        {
+            lock (InTurnGate)
+            {
+                _inTurn = _inTurn.ContinueWith(_ => CaptureBeeps.Play(play), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+            }
+        }
+
+        private static void Play(Action play)
+        {
+            try
+            {
+                play();
+            }
+            catch (Exception ex)
+            {
+                // No sound device, or a session without one: the window still says it.
+                Logger.Info($"Deep capture: no sound - [{ex.Message}]");
+            }
         }
     }
 }

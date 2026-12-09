@@ -1,5 +1,6 @@
 using System.Globalization;
 using Handlers.DataHandling;
+using Handlers.Geometry;
 using Handlers.Oscilloscope;
 
 namespace ClassicRepairToolbox.Tests;
@@ -113,6 +114,19 @@ public sealed class ScopeScreenColorsTests
             string.Create(CultureInfo.InvariantCulture, $"ZERO_STEP = {ZeroPosition.StepVolts}, ZERO_MOST_DIVISIONS = {ZeroPosition.MostDivisions};"),
             Script(), StringComparison.Ordinal);
         Assert.Contains("Math.min(ZERO_STEP, view.volts)", Script(), StringComparison.Ordinal);
+    }
+
+    // And its 0 V marker is CRT's flag saying "0V", the volt labels' size (owner request, 2026-12-09: "Should be same for web replay and
+    // everywhere else this is used") - a size or a word changed on one side alone fails here.
+    [Fact]
+    public void The_replays_zero_flag_is_crts()
+    {
+        Assert.Contains(
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"var ZERO_FLAG_BACK = {VirtualScopeGeometry.ZeroFlagBack}, ZERO_FLAG_POINT = {VirtualScopeGeometry.ZeroFlagPoint}, ZERO_FLAG_HALF = {VirtualScopeGeometry.ZeroFlagHalf}, ZERO_FLAG_CLEAR = {VirtualScopeGeometry.ZeroFlagClear}, ZERO_FLAG_TEXT = \"{VirtualScopeWording.ZeroFlag}\";"),
+            Script(), StringComparison.Ordinal);
+        Assert.Contains("zeroFlag(flagY, grid.x, text, zeroOff)", Script(), StringComparison.Ordinal);
     }
 
     // And its trigger level steps as CRT's does (owner request, 2026-12-08: "adjustable to 0.1V... so, 0.1V, 0.2V, 0.3V etc.") - a step

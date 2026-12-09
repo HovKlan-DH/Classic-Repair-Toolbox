@@ -198,7 +198,7 @@ namespace CRT.Server.Tests.Fakes
             foreach (var link in this.ViewLinks)
             {
                 if (link.CollectionId == id && link.Recording == recordingSha256 && link.ViewHash == viewHash)
-                    return Task.FromResult(new CollectionViewLinkSave(link.Code));
+                    return Task.FromResult(new CollectionViewLinkSave(link.Code, Existing: true));
             }
 
             if (this.ViewLinks.Count(link => link.CollectionId == id) >= CollectionViewLinks.MaximumPerCollection)
@@ -210,6 +210,12 @@ namespace CRT.Server.Tests.Fakes
             this.ViewLinks.Add((newCode, id, recordingSha256, view, viewHash, whenUtc));
             return Task.FromResult(new CollectionViewLinkSave(newCode));
         }
+
+        public Task<string?> FindViewLinkCodeAsync(string id, string recordingSha256, string viewHash, CancellationToken cancellationToken = default) =>
+            Task.FromResult(this.ViewLinks
+                .Where(link => link.CollectionId == id && link.Recording == recordingSha256 && link.ViewHash == viewHash)
+                .Select(link => (string?)link.Code)
+                .FirstOrDefault());
 
         public Task<CollectionViewLinkTarget?> FindViewLinkAsync(string id, string code, CancellationToken cancellationToken = default)
         {

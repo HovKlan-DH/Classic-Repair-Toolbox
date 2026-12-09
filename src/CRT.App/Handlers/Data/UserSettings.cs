@@ -211,6 +211,9 @@ namespace Handlers.DataHandling
 
         // Whether a capture into a collection is the oscilloscope's memory, not its screen (owner request, 2026-12-03).
         [JsonPropertyName("collectionDeepCapture")] public bool CollectionDeepCapture { get; set; } = false;
+
+        // Whether a round of "Capture from oscilloscope pin-by-pin" says the pins out loud, not the long beep (owner request, 2026-12-08).
+        [JsonPropertyName("captureSaysPins")] public bool CaptureSaysPins { get; set; } = true;
         [JsonPropertyName("theme")] public string ThemeVariant { get; set; } = "Light";
         [JsonPropertyName("hasWindowPlacement")] public bool HasWindowPlacement { get; set; } = false;
         [JsonPropertyName("windowState")] public string WindowState { get; set; } = "Normal";
@@ -1774,6 +1777,25 @@ namespace Handlers.DataHandling
             Save();
         }
 
+        // ###########################################################################################
+        // "Say the pins out loud" in "Capture from oscilloscope pin-by-pin" (CaptureVoice): a round says the next pin to probe, "Redo" and
+        // the pin when the same pin is to be probed again, and "Done" - unchecked, it beeps as it did (owner request, 2026-12-08: "do keep
+        // those tones still, as I may want a switch between the two options").
+        // ###########################################################################################
+        public static bool CaptureSaysPins
+        {
+            get => _data.CaptureSaysPins;
+            set
+            {
+                if (_data.CaptureSaysPins == value)
+                    return;
+
+                _data.CaptureSaysPins = value;
+                Logger.Info($"Setting changed: [CaptureSaysPins] [{value}]");
+                Save();
+            }
+        }
+
         // The window a collection's deep capture is replayed in, as a collection's own.
         public static WindowPlace? CollectionReplayWindowPlace =>
             _data.HasCollectionReplayWindowLayout
@@ -2194,6 +2216,7 @@ namespace Handlers.DataHandling
                 Logger.Info($"        [PinoutWindowPlace] [Position: {_data.PinoutWindowX},{_data.PinoutWindowY}]");
                 Logger.Info($"        [BaselineCaptureWindowLayout] [{_data.BaselineCaptureWindowState}] [{_data.BaselineCaptureWindowWidth:F0}x{_data.BaselineCaptureWindowHeight:F0}] [Position: {_data.BaselineCaptureWindowX},{_data.BaselineCaptureWindowY}]");
                 Logger.Info($"        [CollectionDeepCapture] [{_data.CollectionDeepCapture}]");
+                Logger.Info($"        [CaptureSaysPins] [{_data.CaptureSaysPins}]");
                 Logger.Info($"        [CollectionReplayWindowLayout] [{_data.CollectionReplayWindowState}] [{_data.CollectionReplayWindowWidth:F0}x{_data.CollectionReplayWindowHeight:F0}] [Position: {_data.CollectionReplayWindowX},{_data.CollectionReplayWindowY}]");
                 Logger.Info($"        [BaselineRunWindowLayout] [{_data.BaselineRunWindowState}] [{_data.BaselineRunWindowWidth:F0}x{_data.BaselineRunWindowHeight:F0}] [Position: {_data.BaselineRunWindowX},{_data.BaselineRunWindowY}]");
                 Logger.Info($"        [CollectionWindowLayout] [{_data.CollectionWindowState}] [{_data.CollectionWindowWidth:F0}x{_data.CollectionWindowHeight:F0}] [Position: {_data.CollectionWindowX},{_data.CollectionWindowY}]");

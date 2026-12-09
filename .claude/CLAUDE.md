@@ -4137,7 +4137,8 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
   the image's place (`ScopeReplayPanel.ShowStill`, `VirtualScopeView.IsLocked`: controls greyed out with no arrows, nothing taking the
   pointer, the wheel the window's, no buttons, nothing sent to the oscilloscope). The server takes that one `.json` by its name and reads
   it WHOLE (`SubmissionContentRules.MatchesWholeFile`: at most 4 MiB, 2,000 entries, no capture twice, every trace unpacked to exactly its
-  columns), the error `recording.type` for another file in its column and `recording.elsewhere` for it in another, **never that a screen is
+  columns) - **as its raw bytes, by CRT's own reader, never decoded first** (code review loop, 2026-12-09, Security: a byte order mark
+  dropped and invalid UTF-8 replaced let a file every CRT refuses through; `BlobStore.OpenRead`, a KiCad file decoded inside), the error `recording.type` for another file in its column and `recording.elsewhere` for it in another, **never that a screen is
   a picture of its recording** - it reads no recording; server 23.1.0. A published deep capture gets one only when somebody with its
   recording submits the board again.
 - **DEEP CAPTURE IS EVERYBODY'S** (owner request, 2026-12-03: "please do enable this functionality for all" - the administrator's alone,
@@ -4306,15 +4307,19 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
   A DIVISION - a clock's period, else what its edges repeat in (a video line), else the middle time between two rising edges; and a slower
   pattern of how much of the time the pin is high where that swings smoothly (AEC's bad lines - a data line's random bits swing too, but
   no two windows alike, and get the edges' view, never the whole recording's solid block) - the model's step nearest
-  (`ScopeSteps.NearestTimeDiv`), between `ReplayView.LeastPointsAcross` and the whole recording. **AND THE V/DIV AND THE TRIGGER LEVEL, THE
-  0V POSITION LEFT AS IT IS** (owner request, the same day: "Do the automatic V/DIV and trigger level, but leave the 0V position as-is";
-  `AutomaticView.VoltsFor`, `TriggerLevelOf`): the fewest volts a division of the model's that keep the trace's levels (its 5th and 95th
-  percentiles) `EdgeRoom` inside the screen and its highest and lowest points on it, 0 V where it stands in divisions - no finer than
-  `MostVoltsZoom` (5) times the V/DIV it was captured at; the trigger in the middle of the swing, in its steps of 0.1 V (a pulse trigger's
-  level as captured). **A FEW SPIKES MAY GO OFF THE SCREEN** (owner request, 2026-12-08: "Your 2V V/DIV auto-adjustment seems to be used
+  (`ScopeSteps.NearestTimeDiv`), between `ReplayView.LeastPointsAcross` and the whole recording. **AND THE V/DIV AND THE TRIGGER LEVEL: 1 V
+  A DIVISION, 0 V THREE DIVISIONS BELOW THE MIDDLE, MORE VOLTS ONLY WHERE THE TRACE NEEDS THEM** (owner request, 2026-12-09, of U28's pin 2,
+  a paddle line of 0 to 1.4 V shown at 200 mV a division: "default V/DIV must be 1V and the 0V position should be -3V, and then only in some
+  cases where needed, this should be changed to 2V V/DIV - e.g. where it uses 12V or has some 9V power" - the fewest volts that filled the
+  screen, 0 V where it stood, from 2026-12-08 - "leave the 0V position as-is" - until then; `AutomaticView.VoltsFor`, `TriggerLevelOf`):
+  `DefaultVolts` with 0 V `ZeroDivisions` (3) down, then the model's next steps up while the trace's levels (its 5th and 95th percentiles)
+  are not `EdgeRoom` inside the screen; 0 V stays three DIVISIONS down - -6 V at 2 V, so 12 V is on it - and goes to the middle only where
+  that holds the trace at less than half the volts (a 9 V AC line, 12.7 V either way: 5 V a division there, 20 V three down); no finer
+  than `MostVoltsZoom` (5) times the V/DIV it was captured at; the trigger in the middle of the swing, in its steps of 0.1 V (a pulse
+  trigger's level as captured), never "-0". **A FEW SPIKES MAY GO OFF THE SCREEN** (owner request, 2026-12-08: "Your 2V V/DIV auto-adjustment seems to be used
   too much ... 1V would be sufficient ... a few spikes going below -1V ... is okay ... as long as the overal graph is within normal view"):
   at most `MostOffScreen` (0.1%) of the points - every point had to be on it until then, and an address line's ringing doubled the volts.
-  **A STEADY PIN - "High" or "Low" - keeps its view but its trigger level, set where its noise crosses it most** (owner request, the same
+  **A STEADY PIN - "High" or "Low" - keeps its T/DIV, its V/DIV and 0 V as above, its trigger level where its noise crosses it most** (owner request, the same
   day: "ideally the trigger level is still set in a way so it will trigger something"; `AutomaticView.SteadyTriggerLevel` - the step it
   sits at and the steps either side, on the captured edge; a pulse trigger as captured). Measured both ways on the owner's C64: by the points alone a clock's ringing below 0 V doubled the volts, by the
   levels alone SYNC/LUM's brightest picture went off the top. Kept as "Set view as baseline" keeps a view, the row's settings that view's,
@@ -4323,11 +4328,33 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
   10-80 ms a recording off the UI thread. **A PATTERN LONGER THAN THE CAPTURE IS CAPTURED AGAIN, LONGER, ON THE SAME PIN** (owner request,
   the same day: "Also do point 2, and then I probably need to get another distinct sound for that, so I know I need to repeat the same
   pin"; `AutomaticCapture.CaptureAgainAt`, `BaselineCaptureWindow.CaptureAgainLonger`): where the slowest pattern is not seen `RepeatsLeast`
-  (3) times in the recording, nothing of it goes into the draft, the oscilloscope's T/DIV alone is set to `LongerBy` (10) times the one
+  (3) times in the recording, nothing of it goes into the draft, the oscilloscope's T/DIV is set to `LongerBy` (10) times the one
   captured at - the model's step, never past `LongestTimeDiv` (20 ms, Rigol's slow sweep beyond it) - `CaptureBeep.Again` sounds, the words
   say to touch the same pin again at that T/DIV, and the probe is felt on it anew, back on it already or not, once the oscilloscope is set
-  and read again. At most `MostLongerCaptures` (2) times a pin, the next capture going in as it is. The T/DIV the round went by is put
-  back once that pin is captured, another pin shown or the round over (`PutTimeDivBack`).
+  and read again. **AND WHERE FEWER RISING EDGES THAN THE SCREEN HAS DIVISIONS CANNOT SHOW ONE REPEAT A DIVISION** (owner request, 2026-12-08:
+  the 250425's U28 pin 2, a paddle line - the SID's RC ramp every 512 us - captured at 10 us/div into 0.7 ms with one edge, "it should much
+  better use 500uS to capture many more of those spikes and then it should have its trigger level adjusted so it is within range of the
+  measurement"; `AutomaticView.FewEdgesPattern`, `AgainAt`): at the model's step nearest the longest stretch without an edge, once it is
+  past the recording's own division by more than `HoldsAlready` - so captured at the T/DIV it is shown by. **WITH TOO FEW EDGES TO TELL THE
+  PATTERN BY - under `LeastEdges` (3) - AS LONG AS CAN BE, THE VIEW ZOOMING IN** (owner request, 2026-12-09, of U28's pin 6: "this should
+  have been done in 5mS T/DIV (or even one higher) ... I would rather start out in a higher T/DIV and then have less details in the lower
+  T/DIVs but then being capable of viewing the overal trend"): the longest step, at most 20 ms, at which the narrowest run seen is still
+  `LeastPointsPerRun` (5) points (`NarrowestRun`, `LongestShowing` - the PLA's 0.3 us /I/O dips allow 5 ms of 1.4M points) - the paddle
+  lines at 10 us/div go to 20 ms and are shown at 500 us/div. **A PIN GOING AWAY FROM WHERE IT SITS NOW AND THEN IS NO STEADY PIN, HOWEVER
+  LITTLE IT GOES** (`AutomaticView.ExcursionsOf`; the same day: U28's pin 6, a CIA line high and pulled low for 39 us at every 60 Hz keyboard
+  scan - one dip in 7 ms at 500 us/div, under the 5th percentile, kept as a steady 5 V and never captured again; then its pin 1, humps to
+  0.6 V of 130 to 275 us with the same scan, steady at 5 ms/div: "How to detect spikes/dips better, and then make sure we have "enough" of
+  them shown?"): gone `ExcursionVolts` (0.5 V) from where it sits for `ExcursionLeast` (50 ns) and two points, each going lasting until it is
+  back half that far and taking in what follows it sooner than either lasted (`Joined` - a hump's ringing, some 400 us of 2 to 13 us
+  goings), it is measured from the edge of its noise on that side to where it goes - so triggered again halfway between, clear of its noise
+  (pin 4's, -0.08 to 0.4 V, put it at 0 V measured from the far edge) - and its goings are its edges. Measured on the owner's 64 captures:
+  noise at most 0.48 V from where a steady pin sat for two points or more, or 0.72 V for 8 ns; the lines that go, 0.6 V (U28's pin 1) to
+  5.4 V (its pins 6 and 12). **Never on a busy line's own guessed patterns**: measured on the owner's 64 deep captures, the PLA's address and
+  select lines "found" ones scaling with the recording (132 us in 0.7 ms, 505 us in 2.8 ms) and would have been captured again and again;
+  on those 64 only U28's paddle, control and switch lines, the PLA's BA, /ROML and /I/O are captured again - the switch lines 1 and 4 at
+  5 ms/div to 20 ms, a keyboard scan a division. **Captured again, the trigger level is the middle of the swing** (`TriggerAgainAt`; the paddle lines' 0 to 1.4 V had been captured
+  under 2.1 V), a pulse trigger left as it is. At most `MostLongerCaptures` (2) times a pin, the next capture going in as it is. The T/DIV and
+  trigger level the round went by are put back once that pin is captured, another pin shown or the round over (`PutRoundSettingsBack`).
   **WITH "Deep capture" THE OSCILLOSCOPE IS LEFT AS IT IS SET**, whatever pin is shown (owner decision, 2026-12-02: "leave it as I set it, as
   the new capturing will have it differently" - each pin set it as its old baseline was measured until then, as a screen's capture
   still does; `SetScopeFor`). **THE VALUE OF EVERY DIVISION STANDS ALONG THE AXES** (owner request, the same day; `ScopeAxes`), on
@@ -4339,7 +4366,13 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
   `VirtualScopeReader.MoveZeroAsync` - nothing sent for a scale of 0) - **by 0.5 V, or a division where that is less** (owner requests,
   the same day: "should actually step 1V at a time", and 2026-12-04: "I would like to control this in intervals of 0.5V instead of 1V";
   `ZeroPosition`, the one rule - the collection page's replay by the same numbers, `ZERO_STEP`, held by `ScopeScreenColorsTests`), said in
-  volts. **AN AUTOMATIC RUN SETS IT AS IT STARTS**
+  volts. **THE 0 V MARKER IS A FLAG SAYING "0V", AS LARGE AS THE VOLT LABELS** (owner requests, 2026-12-09: the channel's "1" marker "as
+  the 0V", then "the "0V" font should have same size as the other volts ... Should be same for web replay and everywhere else this is used";
+  `VirtualScopeGeometry.ZeroFlag`/`ZeroFlagLabel`, every size a multiple of the labels' text, `VirtualScopeWording.ZeroFlag`): its point on
+  the grid's edge at 0 V, the volt label it would cover left out (`ZeroFlagClear`), and while 0 V is off the screen (it may be 16 divisions
+  away) it stands at the edge with an arrow up or down in its point (`OffScreen`) - never claiming the edge is 0 V. The live screen, a
+  recording's large pictures (`RecordingStill`, 500 px and wider, which write the volts) and the collection page's replay (`zeroFlag`, its
+  numbers held to CRT's by `ScopeScreenColorsTests`) alike; a thumbnail, with no volts written, keeps the small arrow. **AN AUTOMATIC RUN SETS IT AS IT STARTS**
   (owner request, 2026-12-04: "I do not understand why ... "defaults" to 0V position is -3.5V? I think the 0V position should default to
   whatever the previous measurement was, and if no number for that, then it should be -3V as default" - the -3.5V was the oscilloscope's own,
   never CRT's): where the previous baseline of the pin it starts on puts 0 V, a recording on this computer (`ZeroPosition.OfRecording`, its
@@ -4398,7 +4431,20 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
   pin**, so none is captured as the next one. **FOUR SOUNDS, no more** (owner request, 2026-12-02: "simplify the tones/beeps ... That's it" -
   three; the fourth 2026-12-08, owner request: "another distinct sound for that, so I know I need to repeat the same pin"): one short beep
   felt, two higher captured - lift, one long ready for the next, and three FALLING the same pin again, captured longer (`CaptureBeep.Again`,
-  above); their Hz are constants at the top of `CaptureBeeps` for the owner to tweak, and the window sounds them, never the tab. **A ROUND GOES ROUND EVERY PIN IT NAMES, CAPTURED BEFORE OR NOT** (owner
+  above); their Hz are constants at the top of `CaptureBeeps` for the owner to tweak, and the window sounds them, never the tab.
+  **"SAY THE PINS OUT LOUD" - THE LONG BEEP'S PLACE TAKEN BY THE PIN SAID** (owner requests, 2026-12-08: "I am 100% focussed on the probe
+  and the IC ... can we then somehow use a speech engine to say the number I need to probe next?", "have a good quality and clear voice",
+  "do keep those tones still, as I may want a switch between the two options"; `CaptureVoice`, a checkbox beside "ENTER to start each
+  capture", `UserSettings.CaptureSaysPins`, checked by default, handed in as `ComponentPane.SaysPinsSetting`/`RememberSaysPins` - a test's
+  pane unchecked): "Pin 14" for the pin to probe - once while it is the one, the first too, and in a round waiting for Enter as each pin is
+  shown - "Redo pin 14" for the same pin again (a slip, silent in beeps; a pattern longer, after its falling tones), "Done" at the end and
+  after a capture of its own. Felt, Lift and Again stay. **The clips are RECORDED, never synthesized in CRT**: Kokoro-82M's "af_heart"
+  voice spoke them once (`Assets/Voice/make-capture-voice.py`, its header saying how to make them again), "Pin 1" to "Pin 208" (QFP-208,
+  the largest case `ComponentVocabulary` names - `CaptureVoiceTests` fails on a larger one), "Redo" and "Done", 16-bit mono PCM WAV at
+  24 kHz in ONE zip (`Assets/Voice/Capture voice.zip`, 10.5 MB, an `EmbeddedResource`) - a pin past it or named has no clip, and beeps.
+  Played by winmm's `PlaySound` from memory on Windows alone, as the beeps are, **every sound in ONE queue, oldest first**
+  (`CaptureBeeps.InTurn` - two `Task.Run`s under a lock could swap the Again tones and "Redo pin 14"); a saying a newer one was asked
+  after before it began is left unsaid. **A ROUND GOES ROUND EVERY PIN IT NAMES, CAPTURED BEFORE OR NOT** (owner
   report, 2026-12-04: "I actually want to do the same again, then I click again the "Start automatic run", but it does not do anything"):
   from the pin shown when it is one of them, else the first, each capture over the one before; with nothing checked or selected it says
   so (`ComponentPaneWording.RunNothingPicked`). **The screen is LIVE all through a run**, a pin captured before too: in a

@@ -474,7 +474,7 @@ namespace CRT.Server.Handlers.Collections
                 if (await existing.ExecuteScalarAsync(cancellationToken) is string code)
                 {
                     await transaction.CommitAsync(cancellationToken);
-                    return new CollectionViewLinkSave(code);
+                    return new CollectionViewLinkSave(code, Existing: true);
                 }
             }
 
@@ -521,6 +521,20 @@ namespace CRT.Server.Handlers.Collections
             await using MySqlDataReader reader = await select.ExecuteReaderAsync(cancellationToken);
 
             return await reader.ReadAsync(cancellationToken) ? new CollectionViewLinkTarget(reader.GetString(0), reader.GetString(1)) : null;
+        }
+
+        public async Task<string?> FindViewLinkCodeAsync(string id, string recordingSha256, string viewHash, CancellationToken cancellationToken = default)
+        {
+            await using MySqlConnection connection = await this.OpenAsync(cancellationToken);
+            await using MySqlCommand select = connection.CreateCommand();
+
+            select.CommandText =
+                "SELECT code FROM collection_view_links WHERE collection_id = @id AND recording_sha256 = @sha AND view_hash = @hash;";
+            select.Parameters.AddWithValue("@id", id);
+            select.Parameters.AddWithValue("@sha", recordingSha256);
+            select.Parameters.AddWithValue("@hash", viewHash);
+
+            return await select.ExecuteScalarAsync(cancellationToken) as string;
         }
 
         public async Task<IReadOnlyList<string>> ListExpiredAsync(DateTimeOffset nowUtc, CancellationToken cancellationToken = default)

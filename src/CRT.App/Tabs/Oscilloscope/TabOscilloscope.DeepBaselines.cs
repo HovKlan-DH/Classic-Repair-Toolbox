@@ -51,8 +51,10 @@ namespace CRT
         // What the run's first capture went by - its end puts the oscilloscope back by it, whatever the model says by then.
         private (DeepMemoryProfile Profile, ScopeCommands Commands)? thisDeepRunWith;
 
-        // Stands in for the sounds - a test hears nothing.
+        // Stand in for the sounds and the voice - a test hears nothing.
         internal Action<CaptureBeep>? BeepOverrideForTests { get; set; }
+
+        internal Action<CaptureSaying>? SayOverrideForTests { get; set; }
 
         DeepMemoryProfile? IBaselineScope.DeepCapture => this.DeepCaptureOffered();
 
@@ -81,6 +83,18 @@ namespace CRT
             else
             {
                 CaptureBeeps.Sound(beep);
+            }
+        }
+
+        void IBaselineScope.Say(CaptureSaying saying)
+        {
+            if (this.SayOverrideForTests is { } hear)
+            {
+                hear(saying);
+            }
+            else
+            {
+                CaptureVoice.Say(saying);
             }
         }
 

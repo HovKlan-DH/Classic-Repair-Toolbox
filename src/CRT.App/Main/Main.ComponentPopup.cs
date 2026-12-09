@@ -387,8 +387,10 @@ namespace CRT
 
                     string draftBoardFolder = DraftManager.GetViewedBoardFolder(boardIdentity);
 
+                    // In the region the popup shows, its own - the image's place is of that region's images (code review loop,
+                    // 2026-12-09: filled in CRT's, a popup switched to NTSC came back in PAL, on PAL's image of the pin).
                     popup.ShowImagePlaceNext(popup.ImagePlaceShown);
-                    this.FillComponentInfoPopup(popup, this._currentBoardData, boardLabel, popup.DisplayTextShown, draftBoardFolder, boardIdentity, offersEdit: true);
+                    this.FillComponentInfoPopup(popup, this._currentBoardData, boardLabel, popup.DisplayTextShown, draftBoardFolder, boardIdentity, offersEdit: true, popup.RegionShown);
                 });
             }
             catch (Exception ex)
@@ -512,7 +514,8 @@ namespace CRT
         // ###########################################################################################
         // `popup` showing `boardLabel` of `boardData` - what it shows, and what it offers: editing and capturing on the board shown,
         // `offersEdit` (never the Contribute tab's own preview), its collections, the oscilloscope's state. The one way a popup is
-        // filled - opened, or set anew once a capture from it went in (ShowCapturedInPopupAsync).
+        // filled - opened, or set anew once a capture from it went in (ShowCapturedInPopupAsync). `region`: the popup's own, set anew;
+        // null for the one CRT shows.
         // ###########################################################################################
         private void FillComponentInfoPopup(
             ComponentInfoWindow popup,
@@ -521,7 +524,8 @@ namespace CRT
             string displayText,
             string draftBoardFolder,
             string boardIdentity,
-            bool offersEdit)
+            bool offersEdit,
+            string? region = null)
         {
             Action<string>? edit = offersEdit ? this.EditComponentFromPopup : null;
             Action<string, ComponentImageEntry, ComponentInfoWindow>? captureBaseline = offersEdit ? this.CaptureBaselineFromPopup : null;
@@ -554,7 +558,7 @@ namespace CRT
                 images,
                 localFiles,
                 links,
-                this._localRegion,
+                region ?? this._localRegion,
                 DataManager.DataRoot,
                 regions,
                 draftBoardFolder,

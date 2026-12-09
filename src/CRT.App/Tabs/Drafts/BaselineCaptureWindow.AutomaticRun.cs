@@ -30,6 +30,9 @@ namespace CRT
     //     (owner request, 2026-12-02: "I would maybe like to tweak my measurement before each measurement"; "ENTER to start capture" until
     //     2026-12-06): the touch is felt, not heard, and nothing is captured until Enter. NO LONG BEEP BEFORE THE FIRST CAPTURE (owner
     //     request, 2026-12-04): the long beep is the one after a capture, ready for the next pin (CaptureBeeps.IsReadyHeard).
+    //   - WITH "SAY THE PINS OUT LOUD" (owner request, 2026-12-08: "use a speech engine to say the number I need to probe next"; CaptureVoice):
+    //     the long beep is the pin to probe said, "Pin 14" - as the round begins too, and in a round waiting for Enter as each pin is shown -
+    //     a slip or a capture again "Redo pin 14", and the round's end "Done". The short beep, the two high ones and the falling ones stay.
     //   - IN THE DRAFT AS SOON AS IT IS READ - one step "Undo" takes back - and the next pin of the round shown, the oscilloscope set for
     //     it, while the probe is on its way there (owner request, 2026-12-02: "can this be faster"). The oscilloscope is put back as it was
     //     found when the round ends, not after every pin (DeepMemoryRun) - the window closed, CRT quitting or an update installed too.
@@ -44,9 +47,11 @@ namespace CRT
     //     what was set is kept, as it may just have been set by hand.
     //   - AND A PIN WHOSE PATTERN IS LONGER THAN THE CAPTURE HELD IS CAPTURED AGAIN, LONGER (owner request, the same day: "do point 2, and
     //     then I probably need to get another distinct sound for that, so I know I need to repeat the same pin"): nothing of it goes in, the
-    //     oscilloscope is set to a time per division AutomaticView.LongerBy times longer, the sound is CaptureBeep.Again, and the SAME pin is
-    //     felt anew - whether the probe is back on it already or not - at most MostLongerCaptures times a pin. The time per division the
-    //     round went by is put back once the pin is done with: captured, another pin shown, or the round over.
+    //     oscilloscope is set to the time per division AutomaticView's CaptureAgainAt says - LongerBy times longer, or one repeat a division
+    //     where too few edges could not show one (a paddle line at 500 us/div) - and its trigger level to the middle of the pin's swing
+    //     (TriggerAgainAt), the sound is CaptureBeep.Again, and the SAME pin is felt anew - whether the probe is back on it already or not -
+    //     at most MostLongerCaptures times a pin. The time per division and trigger level the round went by are put back once the pin is
+    //     done with: captured, another pin shown, or the round over.
     //   - IN THE VIRTUAL OSCILLOSCOPE (BaselineRunWindow; owner request, 2026-12-02: "popout to its own window ... The live view should be
     //     largest"). It STAYS as the round ends (owner request, the same day: "I cannot finish processing the image before it closes"), the
     //     last capture on its screen - until closed by hand, which ends a round too, or this window closes.
@@ -106,12 +111,23 @@ namespace CRT
 
         // The capture just taken held less than its pin's pattern: the time per division to capture it again at, and the one it was taken at -
         // null with nothing to capture again.
-        private (double Longer, double Captured)? thisRunLonger;
+        private CaptureLonger? thisRunLonger;
 
-        // The pin captured again, longer - null with none - how many times, and the time per division the round went by before it.
+        // The pin captured again, longer - null with none - how many times, and the time per division and trigger level the round went by
+        // before it.
         private BaselineCaptureTarget? thisRunLongerTarget;
         private int thisRunLongerCaptures;
         private double thisRunTimeDivBefore;
+        private double? thisRunTriggerBefore;
+
+        // ###########################################################################################
+        // A capture to take again, longer: the time per division to take it at, and the one it was taken at - and the trigger level to take
+        // it at (AutomaticCapture.TriggerAgainAt, null to leave it) and the one it was taken at.
+        // ###########################################################################################
+        private sealed record CaptureLonger(double Longer, double Captured, double? Trigger, double? TriggerCaptured);
+
+        // With "Say the pins out loud": the pin last said, "Pin 14" or "Redo pin 14" - said once each time it is the one to probe.
+        private BaselineCaptureTarget? thisRunSaidFor;
 
         // The virtual oscilloscope, open - null while it is closed.
         private BaselineRunWindow? thisRunWindow;
@@ -125,6 +141,8 @@ namespace CRT
         private Task thisRunWork = Task.CompletedTask;
 
         private bool IsEnterToCapture => this.EnterToCaptureCheckBox.IsChecked == true;
+
+        private bool SaysPins => this.SaysPinsCheckBox.IsChecked == true;
 
         internal bool IsRunningForTests => this.thisRun is not null;
 
@@ -189,6 +207,7 @@ namespace CRT
 
             this.thisRun = new Round(targets, probe);
             this.thisRunCaptured = false;
+            this.thisRunSaidFor = null;
             this.thisRunClock.Restart();
             this.thisRunLoggedAt = TimeSpan.Zero;
             this.thisRunStoppedSince = null;
@@ -471,7 +490,7 @@ namespace CRT
                 return;
             }
 
-            this.PutTimeDivBack();
+            this.PutRoundSettingsBack();
             this.thisRun = null;
             this.thisRunFelt = null;
             this.thisRunAwaitsEnter = false;
@@ -504,7 +523,7 @@ namespace CRT
             // Another pin than the one captured again, longer: the round's time per division back.
             if (this.thisRunLongerTarget is not null && !ReferenceEquals(this.thisRunLongerTarget, this.CurrentForTests))
             {
-                this.PutTimeDivBack();
+                this.PutRoundSettingsBack();
             }
 
             if (this.thisRun is { Probe: { } probe })
@@ -519,6 +538,7 @@ namespace CRT
             }
             else if (this.thisRun is not null && this.CurrentForTests is { } shown)
             {
+                this.SaidPin(shown);
                 this.ShowRun(VirtualScopeWording.RunProbe(ComponentPaneWording.RunPinMarked(shown.Step)));
             }
             else if (this.thisDeepCancel is null)
@@ -628,7 +648,7 @@ namespace CRT
 
             this.thisRunReadyAt = this.thisRunClock.Elapsed;
 
-            if (CaptureBeeps.IsReadyHeard(this.IsEnterToCapture, this.thisRunCaptured))
+            if (!this.SaidPin(shown) && CaptureBeeps.IsReadyHeard(this.IsEnterToCapture, this.thisRunCaptured))
             {
                 this.thisHost?.Scope?.Beep(CaptureBeep.Ready);
             }
@@ -660,7 +680,64 @@ namespace CRT
         private void SaySlipped(BaselineCaptureTarget shown)
         {
             this.thisRunReadyAt = this.thisRunClock.Elapsed;
+            this.SayRedo(shown);
             this.ShowRun(VirtualScopeWording.RunSlipped(ComponentPaneWording.RunPinMarked(shown.Step)));
+        }
+
+        // ###########################################################################################
+        // "SAY THE PINS OUT LOUD" (CaptureVoice; owner request, 2026-12-08: "I cannot look up and check it afterwards, as I then loose
+        // track on exactly which pin I need to go to next"): the pin to probe said in place of the long beep - once while it is the one to
+        // probe, as the round begins on it too - true where the voice says it, false where the beeps are left to (unchecked, or a pin with
+        // no clip: named, or past CaptureVoice.HighestPin).
+        // ###########################################################################################
+        private bool SaidPin(BaselineCaptureTarget shown)
+        {
+            if (!this.SaysPins || CaptureVoice.NextPin(shown.Step.PinText) is not { } saying)
+            {
+                return false;
+            }
+
+            if (!ReferenceEquals(this.thisRunSaidFor, shown))
+            {
+                this.thisRunSaidFor = shown;
+                this.thisHost?.Scope?.Say(saying);
+            }
+
+            return true;
+        }
+
+        // The same pin to probe again: "Redo pin 14" - a slip, or a pattern longer than the capture held. Nothing beeps for a slip.
+        private void SayRedo(BaselineCaptureTarget shown)
+        {
+            if (this.SaysPins)
+            {
+                this.thisRunSaidFor = shown;
+                this.thisHost?.Scope?.Say(CaptureVoice.Redo(shown.Step.PinText));
+            }
+        }
+
+        // The round over, or a capture of its own taken: "Done" - else the long beep.
+        private void SayDone(IBaselineScope? scope)
+        {
+            if (this.SaysPins)
+            {
+                scope?.Say(CaptureVoice.Done);
+            }
+            else
+            {
+                scope?.Beep(CaptureBeep.Ready);
+            }
+        }
+
+        // Checked or unchecked: remembered (UserSettings.CaptureSaysPins), and the pin shown said at its next turn.
+        private void OnSaysPinsChanged()
+        {
+            this.thisRunSaidFor = null;
+
+            if (this.thisHost is { } host)
+            {
+                host.SaysPins = this.SaysPins;
+            }
         }
 
         // Into the log: what each sign was told from, and once a second what is read while there is none - why a touch or a lift was
@@ -757,7 +834,7 @@ namespace CRT
 
                 if (this.thisRunLonger is { } longer && this.CurrentForTests is { } again)
                 {
-                    this.CaptureAgainLonger(run, again, longer.Longer, longer.Captured);
+                    this.CaptureAgainLonger(run, again, longer);
                     return;
                 }
 
@@ -778,7 +855,7 @@ namespace CRT
 
                 run.Left.Remove(capturing);
                 this.thisRunCaptured = true;
-                this.PutTimeDivBack();
+                this.PutRoundSettingsBack();
                 run.Probe?.SeeAirFirst();
 
                 if (this.NextInRound() is int next and >= 0)
@@ -788,9 +865,9 @@ namespace CRT
                     return;
                 }
 
-                // Every pin of it captured: the long beep, and the last capture on the screen.
+                // Every pin of it captured: the long beep - or "Done" - and the last capture on the screen.
                 this.StopRun(null);
-                this.thisHost?.Scope?.Beep(CaptureBeep.Ready);
+                this.SayDone(this.thisHost?.Scope);
                 this.ShowRun(VirtualScopeWording.RunDone);
             }
             catch (Exception ex)
@@ -802,34 +879,38 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // THE PIN'S PATTERN LONGER THAN THE CAPTURE HELD (AutomaticView; owner request, 2026-12-08): nothing of it in the draft, the
-        // oscilloscope set to the `longer` time per division, the sound for the same pin again - and the probe felt on it anew, whether it is
-        // back on it already or not, once the oscilloscope is set and read again.
+        // THE PIN'S PATTERN LONGER THAN THE CAPTURE HELD (AutomaticView; owner requests, 2026-12-08): nothing of it in the draft, the
+        // oscilloscope set to the longer time per division - and to the trigger level in the middle of the pin's swing, where the capture's
+        // trigger was above or below all of it (U28's paddle lines, 0 to 1.4 V under a trigger at 2.1 V: "then it should have its trigger
+        // level adjusted so it is within range of the measurement") - the sound for the same pin again, and the probe felt on it anew,
+        // whether it is back on it already or not, once the oscilloscope is set and read again.
         // ###########################################################################################
-        private void CaptureAgainLonger(Round run, BaselineCaptureTarget again, double longer, double captured)
+        private void CaptureAgainLonger(Round run, BaselineCaptureTarget again, CaptureLonger longer)
         {
             if (!ReferenceEquals(this.thisRunLongerTarget, again))
             {
-                this.PutTimeDivBack();
+                this.PutRoundSettingsBack();
                 this.thisRunLongerTarget = again;
-                this.thisRunTimeDivBefore = captured;
+                this.thisRunTimeDivBefore = longer.Captured;
+                this.thisRunTriggerBefore = longer.Trigger is null ? null : longer.TriggerCaptured;
             }
 
             this.thisRunLongerCaptures++;
-            this.SetRunTimeDiv(again, longer);
+            this.SetRunTimeDiv(again, longer.Longer, longer.Trigger);
             run.Probe?.TouchAgain();
             this.thisHost?.Scope?.Beep(CaptureBeep.Again);
+            this.SayRedo(again);
             this.thisRunReadyAt = this.thisRunClock.Elapsed;
             this.ShowRun(VirtualScopeWording.RunLonger(
-                ComponentPaneWording.RunPinMarked(again.Step), MicroSign.Shown(BaselineSettingWords.TimeDiv(longer))));
+                ComponentPaneWording.RunPinMarked(again.Step), MicroSign.Shown(BaselineSettingWords.TimeDiv(longer.Longer))));
         }
 
         // Whether the pin shown may be captured again, longer - so many times a pin.
         private bool MayCaptureLonger =>
             (ReferenceEquals(this.thisRunLongerTarget, this.CurrentForTests) ? this.thisRunLongerCaptures : 0) < MostLongerCaptures;
 
-        // The pin captured again, longer, done with: the time per division the round went by before it, put back.
-        private void PutTimeDivBack()
+        // The pin captured again, longer, done with: the time per division and trigger level the round went by before it, put back.
+        private void PutRoundSettingsBack()
         {
             if (this.thisRunLongerTarget is not { } target)
             {
@@ -838,21 +919,28 @@ namespace CRT
 
             this.thisRunLongerTarget = null;
             this.thisRunLongerCaptures = 0;
-            this.SetRunTimeDiv(target, this.thisRunTimeDivBefore);
+            this.SetRunTimeDiv(target, this.thisRunTimeDivBefore, this.thisRunTriggerBefore);
+            this.thisRunTriggerBefore = null;
         }
 
         // ###########################################################################################
-        // The oscilloscope set to `seconds` a division and nothing else - after any setting under way, which a capture waits for
-        // (thisScopeSet) - and what it is set to read again then, as nothing is felt before.
+        // The oscilloscope set to `seconds` a division - and `trigger` volts, when given - and nothing else, after any setting under way,
+        // which a capture waits for (thisScopeSet) - and what it is set to read again then, as nothing is felt before.
         // ###########################################################################################
-        private void SetRunTimeDiv(BaselineCaptureTarget pin, double seconds)
+        private void SetRunTimeDiv(BaselineCaptureTarget pin, double seconds, double? trigger)
         {
             if (this.thisHost is not { Scope: { } scope } host || BaselineSettingWords.TimeDiv(seconds) is not { } words)
             {
                 return;
             }
 
-            var setting = new ComponentImageEntry { BoardLabel = host.ShownLabel, Pin = pin.Step.PinText, TimeDiv = words };
+            var setting = new ComponentImageEntry
+            {
+                BoardLabel = host.ShownLabel,
+                Pin = pin.Step.PinText,
+                TimeDiv = words,
+                TriggerLevelVolts = BaselineSettingWords.TriggerLevel(trigger) ?? string.Empty,
+            };
 
             this.thisScopeSet = this.SetTimeDivAfterAsync(this.thisScopeSet, scope, setting);
             this.WantSettings();

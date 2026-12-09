@@ -533,7 +533,7 @@ namespace Handlers.DataHandling
             return pins.Count switch
             {
                 0 => CaptureBaseline,
-                1 => $"{CaptureBaseline} for pin [<b>{pins[0].Trim()}</b>]",
+                1 => $"{CaptureBaseline} for pin [<b>{ComponentPaneWording.Unmarked(pins[0])}</b>]",
                 _ => $"{CaptureBaseline} for [<b>{pins.Count.ToString(CultureInfo.InvariantCulture)}</b>] pins",
             };
         }
@@ -544,7 +544,12 @@ namespace Handlers.DataHandling
         // this button should be disabled"): `pin` the pin of the image shown, null or blank for none - marked, the number bold, as above.
         // ###########################################################################################
         public static string CaptureNewBaselineFor(string? pin) =>
-            string.IsNullOrWhiteSpace(pin) ? CaptureNewBaseline : $"{CaptureNewBaseline} for pin [<b>{pin.Trim()}</b>]";
+            string.IsNullOrWhiteSpace(pin) ? CaptureNewBaseline : $"{CaptureNewBaseline} for pin [<b>{ComponentPaneWording.Unmarked(pin)}</b>]";
+
+        // A pin's text as typed, put between "<b>" and "</b>" - free text, so a tag typed in it would move where the bold ends
+        // (BoldRuns.Marked has no escape; code review loop, 2026-12-09): the tags go, the rest of it stays.
+        private static string Unmarked(string text) =>
+            text.Trim().Replace("<b>", string.Empty, StringComparison.Ordinal).Replace("</b>", string.Empty, StringComparison.Ordinal);
 
         public const string CaptureNewBaseline = "Capture new baseline";
 

@@ -306,7 +306,7 @@ namespace CRT
 
         internal double? LevelDrawnForTests => this.LevelNow();
 
-        internal Point? ZeroMarkerForTests => this.GridNow(out _) is var grid && this.ZeroY(grid) is double y ? VirtualScopeGeometry.ZeroMarker(VirtualScopeView.Inside(y, grid), grid, this.Unit).Center : null;
+        internal Point? ZeroMarkerForTests => this.GridNow(out _) is var grid && this.ZeroY(grid) is double y ? VirtualScopeGeometry.ZeroMarker(VirtualScopeView.Inside(y, grid), grid, this.VoltLabelSize).Center : null;
 
         // Where a recording's trigger stands, in divisions from the middle of the screen - and its marker, at it or at the edge it is past.
         internal double? TriggerDivisionsForTests => this.thisDeep is not null && this.thisView is { } view ? -view.TimeOffset / view.SecondsPerDivision : null;
@@ -834,6 +834,9 @@ namespace CRT
 
         private const double AxisTextSize = 10;
 
+        // The volt labels' size here - the 0 V flag's words the same (VirtualScopeGeometry.ZeroFlag).
+        private double VoltLabelSize => AxisTextSize * this.Unit;
+
         // Each text's once, at the size they are: drawn 25 times a second, and the same ones again and again.
         private readonly Dictionary<string, FormattedText> thisAxisTexts = new(StringComparer.Ordinal);
         private double thisAxisTextSize;
@@ -860,7 +863,8 @@ namespace CRT
                 new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, this.thisAxisTextSize, palette.AxisText);
         }
 
-        // Under the grid its times, left of it its volts - where the 0 V marker does not stand, which says that one.
+        // Under the grid its times, left of it its volts - where the 0 V flag does not stand: it says that one, and stands at the edge 0 V is
+        // past, off the screen.
         private void DrawAxes(DrawingContext context, Rect grid, Palette palette)
         {
             (IReadOnlyList<ScopeAxisLabel> times, IReadOnlyList<ScopeAxisLabel> volts) = this.AxesNow();
@@ -872,14 +876,14 @@ namespace CRT
                 context.DrawText(text, new Point(grid.Left + label.At * grid.Width - text.Width / 2, grid.Bottom + 6 * this.Unit));
             }
 
-            double zero = this.ZeroY(grid) ?? double.NaN;
+            double flag = this.ZeroY(grid) is double zero ? VirtualScopeView.Inside(zero, grid) : double.NaN;
 
             foreach (ScopeAxisLabel label in ScopeAxes.Shown(volts, AxisTextSize * this.Unit + 3, grid.Height / Math.Max(1, volts.Count - 1)))
             {
                 FormattedText text = this.AxisText(label.Text, palette);
                 double y = grid.Top + label.At * grid.Height;
 
-                if (!(Math.Abs(y - zero) < 14 * this.Unit))
+                if (!(Math.Abs(y - flag) < VirtualScopeGeometry.ZeroFlagClear * this.VoltLabelSize))
                 {
                     context.DrawText(text, new Point(grid.Left - 5 * this.Unit - text.Width, y - text.Height / 2));
                 }
@@ -917,7 +921,7 @@ namespace CRT
 
         private Marker MarkerAt(Point at) =>
             this.GridNow(out _) is not { Height: > 0 } grid ? Marker.None
-            : this.ZeroY(grid) is double zero && VirtualScopeGeometry.ZeroMarker(VirtualScopeView.Inside(zero, grid), grid, this.Unit).Contains(at) ? Marker.Zero
+            : this.ZeroY(grid) is double zero && VirtualScopeGeometry.ZeroMarker(VirtualScopeView.Inside(zero, grid), grid, this.VoltLabelSize).Contains(at) ? Marker.Zero
             : this.LevelY(grid) is double level &&
               (VirtualScopeGeometry.LevelMarker(VirtualScopeView.Inside(level, grid), grid, this.Unit).Contains(at) ||
                (!this.thisCanMove && VirtualScopeGeometry.LevelLine(VirtualScopeView.Inside(level, grid), grid).Contains(at))) ? Marker.Level
@@ -1064,7 +1068,7 @@ namespace CRT
                 double momentX = this.MomentX(grid, across) ?? grid.Center.X;
                 this.DrawMomentLine(context, momentX, grid, palette);
                 this.DrawDeepLine(context, deep, deepView, this.thisDeepTrigger, grid, across, palette);
-                this.DrawMarkers(context, deep.Channel.Number, deepView.TriggerSlope, deepView.Pulse, momentX, grid, palette);
+                this.DrawMarkers(context, deepView.TriggerSlope, deepView.Pulse, momentX, grid, palette);
                 this.DrawSelectionOver(context, grid, across, palette);
 
                 if (this.CursorIn(grid, out double x) is { } cursor)
@@ -1089,7 +1093,7 @@ namespace CRT
                 this.DrawTrace(context, channel, settings, grid, across, palette);
             }
 
-            this.DrawMarkers(context, this.LiveChannel?.Number ?? 1, settings.TriggerSlope, settings.Pulse, liveMomentX, grid, palette);
+            this.DrawMarkers(context, settings.TriggerSlope, settings.Pulse, liveMomentX, grid, palette);
             this.DrawSelectionOver(context, grid, across, palette);
 
             if (this.CursorIn(grid, out double pointedX) is { } live && this.Pointable() is { } shown)
@@ -1274,12 +1278,12 @@ namespace CRT
             }
         }
 
-        // The 0 V marker, the trigger level's, and the trigger's moment at `momentX`.
-        private void DrawMarkers(DrawingContext context, int channel, string slope, PulseTrigger? pulse, double momentX, Rect grid, Palette palette)
+        // The 0 V flag, the trigger level's marker, and the trigger's moment at `momentX`.
+        private void DrawMarkers(DrawingContext context, string slope, PulseTrigger? pulse, double momentX, Rect grid, Palette palette)
         {
             if (this.ZeroY(grid) is double zero)
             {
-                VirtualScopeView.DrawChannelMarker(context, grid.Left, VirtualScopeView.Inside(zero, grid), channel, this.Unit, palette);
+                this.DrawZeroFlag(context, VirtualScopeView.Inside(zero, grid), VirtualScopeGeometry.OffScreen(zero, grid), grid, palette);
             }
 
             if (this.LevelNow() is double level && this.LevelY(grid) is double levelY)
@@ -1706,25 +1710,34 @@ namespace CRT
             this.DrawLine(context, this.thisLine, grid, palette);
         }
 
-        private static void DrawChannelMarker(DrawingContext context, double gridLeft, double y, int number, double unit, Palette palette)
+        // The 0 V flag at `y`, its "0V" the volt labels' size (VirtualScopeGeometry.ZeroFlag) - `offScreen` the way 0 V is off the screen.
+        private void DrawZeroFlag(DrawingContext context, double y, int offScreen, Rect grid, Palette palette)
         {
-            IBrush fill = palette.Trace;
-            var geometry = new StreamGeometry();
-            using (StreamGeometryContext figure = geometry.Open())
+            double size = this.VoltLabelSize;
+
+            foreach (Point[] shape in VirtualScopeGeometry.ZeroFlag(y, grid.Left, size, offScreen))
             {
-                figure.BeginFigure(new Point(gridLeft - 24 * unit, y - 8 * unit), true);
-                figure.LineTo(new Point(gridLeft - 7 * unit, y - 8 * unit));
-                figure.LineTo(new Point(gridLeft - 1, y));
-                figure.LineTo(new Point(gridLeft - 7 * unit, y + 8 * unit));
-                figure.LineTo(new Point(gridLeft - 24 * unit, y + 8 * unit));
-                figure.EndFigure(true);
+                var geometry = new StreamGeometry();
+                using (StreamGeometryContext figure = geometry.Open())
+                {
+                    figure.BeginFigure(shape[0], true);
+
+                    foreach (Point corner in shape.Skip(1))
+                    {
+                        figure.LineTo(corner);
+                    }
+
+                    figure.EndFigure(true);
+                }
+
+                context.DrawGeometry(palette.Trace, null, geometry);
             }
 
-            context.DrawGeometry(fill, null, geometry);
+            Rect place = VirtualScopeGeometry.ZeroFlagLabel(y, grid.Left, size);
             var text = new FormattedText(
-                number.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Bold), 12 * unit, palette.Background);
-            context.DrawText(text, new Point(gridLeft - 15 * unit - text.Width / 2, y - text.Height / 2));
+                VirtualScopeWording.ZeroFlag, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Bold), size, palette.Background);
+            context.DrawText(text, new Point(place.Center.X - text.Width / 2, place.Center.Y - text.Height / 2));
         }
 
         private static void Triangle(DrawingContext context, IBrush fill, Point a, Point b, Point c)

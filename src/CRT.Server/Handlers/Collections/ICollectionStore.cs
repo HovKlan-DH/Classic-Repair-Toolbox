@@ -67,6 +67,10 @@ namespace CRT.Server.Handlers.Collections
         // The link `code` of collection `id` - null for none.
         Task<CollectionViewLinkTarget?> FindViewLinkAsync(string id, string code, CancellationToken cancellationToken = default);
 
+        // The code of the link collection `id`'s recording `recordingSha256` shown by the view of checksum `viewHash` has already - null
+        // for none. Asked before the day's allowance is: a link the view has stores nothing (code review loop, round 2).
+        Task<string?> FindViewLinkCodeAsync(string id, string recordingSha256, string viewHash, CancellationToken cancellationToken = default);
+
         // ###########################################################################################
         // The administrator deletes a collection FOR GOOD (migration 0035; owner request, 2026-11-30): deleted as MarkDeletedAsync
         // deletes it - reason "administrator" - and, as one step with it, its key marked (resharing_blocked_utc) and every

@@ -479,6 +479,10 @@ public sealed class ComponentPaneWordingTests
         Assert.Equal("Capture baseline for pin [<b>12V</b>]", ComponentPaneWording.CaptureBaselineFor(["12V"]));
         Assert.Equal("Capture baseline for [<b>12</b>] pins", ComponentPaneWording.CaptureBaselineFor(Enumerable.Range(1, 12).Select(pin => pin.ToString()).ToList()));
         Assert.Equal("Capture baseline", ComponentPaneWording.CaptureBaselineFor([]));
+
+        // A pin's text is free text: a tag typed in it never moves where the bold ends (code review loop, 2026-12-09).
+        Assert.Equal("Capture new baseline for pin [<b>1A</b>]", ComponentPaneWording.CaptureNewBaselineFor("1</b>A"));
+        Assert.Equal("Capture baseline for pin [<b>1A</b>]", ComponentPaneWording.CaptureBaselineFor(["<b>1A"]));
         Assert.Equal("Stop capturing", ComponentPaneWording.StopCapturing);
     }
 

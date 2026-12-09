@@ -148,8 +148,51 @@ namespace Handlers.Geometry
             };
         }
 
-        // Where the 0 V marker is taken hold of, its 0 V at `y`: left of the grid, where it is drawn.
-        public static Rect ZeroMarker(double y, Rect grid, double unit = 1) => new(grid.Left - 28 * unit, y - 11 * unit, 28 * unit, 22 * unit);
+        // ###########################################################################################
+        // THE 0 V MARKER: A FLAG SAYING "0V" (owner request, 2026-12-09: "as CRT only supports 1 probe, then maybe it would be better to see
+        // this "1" badge/marker as the 0V?" - picked of four drawn, then "the "0V" font should have same size as the other volts ... Should be
+        // same for web replay and everywhere else this is used"; channel 1's number until then, which hid the "0V" volt label): in the
+        // trace's color left of the grid, its words the volt labels' size - so all of it in multiples of that size, `textSize`: its back
+        // ZeroFlagBack from the grid's left edge, its point ZeroFlagPoint long, ZeroFlagHalf above and below its middle at `y`. Its point on
+        // the edge at 0 V; with 0 V off the screen it stands at the edge it is past, its point an arrow up (`offScreen` 1) or down (-1) to
+        // it, as an oscilloscope's channel marker - a flag saying "0V" pointing at the top line would read it as 0 V. The volt labels give
+        // way within ZeroFlagClear of it. The collection page's replay draws it by the same numbers (CollectionReplay.js).
+        // ###########################################################################################
+        public const double ZeroFlagBack = 3.2;
+        public const double ZeroFlagPoint = 0.8;
+        public const double ZeroFlagHalf = 0.8;
+        public const double ZeroFlagClear = 1.4;
+
+        public static Point[][] ZeroFlag(double y, double gridLeft, double textSize, int offScreen = 0)
+        {
+            double back = gridLeft - ZeroFlagBack * textSize;
+            double shoulder = gridLeft - 1 - ZeroFlagPoint * textSize;
+            double half = ZeroFlagHalf * textSize;
+
+            if (offScreen == 0)
+            {
+                return [[new(back, y - half), new(shoulder, y - half), new(gridLeft - 1, y), new(shoulder, y + half), new(back, y + half)]];
+            }
+
+            Point[] body = [new(back, y - half), new(shoulder, y - half), new(shoulder, y + half), new(back, y + half)];
+            double left = shoulder + 0.12 * textSize;
+            double right = gridLeft - 1;
+            double tip = offScreen > 0 ? y - 0.5 * textSize : y + 0.5 * textSize;
+            double foot = offScreen > 0 ? y + 0.35 * textSize : y - 0.35 * textSize;
+
+            return [body, [new(left, foot), new((left + right) / 2, tip), new(right, foot)]];
+        }
+
+        // Where the flag's "0V" stands: between its back and its point.
+        public static Rect ZeroFlagLabel(double y, double gridLeft, double textSize) =>
+            new(gridLeft - ZeroFlagBack * textSize, y - ZeroFlagHalf * textSize, (ZeroFlagBack - ZeroFlagPoint) * textSize - 1, 2 * ZeroFlagHalf * textSize);
+
+        // Where the 0 V marker is taken hold of, its 0 V at `y`: the flag, and a little round it.
+        public static Rect ZeroMarker(double y, Rect grid, double textSize) =>
+            new(grid.Left - (ZeroFlagBack + 0.2) * textSize, y - (ZeroFlagHalf + 0.3) * textSize, (ZeroFlagBack + 0.2) * textSize, 2 * (ZeroFlagHalf + 0.3) * textSize);
+
+        // Which way 0 V at `y` is off the grid: 1 above it, -1 below, 0 on it.
+        public static int OffScreen(double y, Rect grid) => y < grid.Top - 0.5 ? 1 : y > grid.Bottom + 0.5 ? -1 : 0;
 
         public static double YOf(double volts, double channelOffset, double voltsPerDivision, Rect grid, int down = VerticalDivisions) =>
             grid.Center.Y - (volts + channelOffset) / voltsPerDivision * (grid.Height / down);

@@ -114,6 +114,21 @@ no embedded license or licenseURL name-table entry, so the notice has to travel 
 
 ---
 
+## Bundled voice clips
+
+### Kokoro-82M
+
+`Assets/Voice/Capture voice.zip` - the spoken pins of "Capture from oscilloscope pin-by-pin" ("Pin 1"
+to "Pin 208", "Redo", "Done"), compiled into the assembly as an `EmbeddedResource`. The clips were
+spoken once by the Kokoro-82M text-to-speech model in its "af_heart" voice, through kokoro-onnx, by
+[Assets/Voice/make-capture-voice.py](Assets/Voice/make-capture-voice.py). CRT ships only the recorded
+clips. No speech model or engine is included or run.
+
+- **Kokoro-82M:** <https://huggingface.co/hexgrad/Kokoro-82M> (hexgrad) - Apache License 2.0
+- **kokoro-onnx:** <https://github.com/thewh1teagle/kokoro-onnx> - MIT, used only to make the clips
+
+---
+
 ## The .NET runtime
 
 Self-contained builds bundle the .NET 10 runtime, which is MIT licensed

@@ -15,6 +15,15 @@ next push. The sections from 10.4.1 down to 1.0.0 were written from VERSION.md's
 - Plain ASCII punctuation.
 -->
 
+# 23.1.1, 2026-December-9
+-------------------------
+- A deep capture's replay on a collection's page marks 0V with a flag saying "0V", as large as the other volts on its scale, still dragged up and down to move it
+- While 0V is off the screen the flag stands at the edge with an arrow pointing up or down to it
+- A board's file of deep capture screens is judged by its very bytes, as every CRT reads them, so one no CRT can read is refused rather than published
+- Copying the link of a view that has a link already uses none of the day's allowance of new links, and works after the allowance is spent
+- "Copy link" under a replayed deep capture goes back to saying "Copy link" however often it is clicked, and says so when nothing could be copied
+- A component renamed whose deep capture's screen was made since reads as one row changed, not as one row added and one removed, in a submission's changes
+
 # 23.1.0, 2026-December-8
 -------------------------
 - "Copy link" under a deep capture being replayed on a collection's page copies a short link that opens the capture as it was shown - its zoom, its time, its trigger and the part of its time selected
