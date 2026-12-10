@@ -479,7 +479,7 @@ reflection) and `UpdateChannelFilter` (which release stages a user opted into).
   never "this control's TextBlocks"**: a tooltip is a child of its control, and read as Font Awesome's symbols.
   **The picker's list is built when it FIRST OPENS** (2026-11-13, measured): Avalonia's template built a whole copy of the
   `ColorView` in every picker's flyout, opened or not, so App.axaml's `ColorPicker` style sets Avalonia's template less that
-  copy (12.1.4's, the same in 12.1.6 and 12.2.0 outside the flyout; compare it with Avalonia's ColorPicker.xaml when Avalonia is updated -
+  copy (12.1.4's, the same in 12.1.6, 12.2.0 and 12.2.1 outside the flyout; compare it with Avalonia's ColorPicker.xaml when Avalonia is updated -
   what changes INSIDE the flyout reaches CRT by itself, as the list is a real `ColorView`) and `ColorPickerDropper` fills the flyout as it opens -
   a `ColorView` with the copy's resources, the dropper under it. `ColorPickerDropper.Of` builds it as opening does.
 - **A list in the component pane that can grow long builds only the rows in view** (2026-11-13, measured on the owner's boards:
@@ -583,7 +583,7 @@ reflection) and `UpdateChannelFilter` (which release stages a user opted into).
   (`RichNoteTextPresenter`, `CreateTextLayout` overridden) draws each character's style in the very layout
   the caret is measured against, under Fluent's own template copied whole (`RichNoteTheme.axaml`, with a
   row of five `FormatTool` icon buttons over the text; compare it with Avalonia's TextBox.xaml when
-  Avalonia is updated - 12.2.0 changed only the inner buttons' width, which the copy has none of, and its
+  Avalonia is updated - 12.2.1 changed it not at all, 12.2.0 only the inner buttons' width, which the copy has none of, and its
   `TextPresenter.CreateTextLayout` adds `FontVariations` to the typeface, which CRT sets nowhere, so the
   override still builds it without). **Code reads and writes `Markup`, never `Text`** (the words without their
   formatting), **and trims it with `RichNote.TrimMarkup`, never `Trim()`** (code review, 2026-11-08: a first line's

@@ -409,7 +409,11 @@
 			  Margin="12"
 			  RowDefinitions="Auto,Auto,*,Auto,Auto">
 
-			<Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+			<!-- The title, with "Capture new baseline" and "Edit component" BESIDE it - or UNDER it where beside they would leave it
+			     less than TitleKeepsAtLeast (owner report, 2026-12-10, CRT's first launch on a Mac: at the popup's first size the two
+			     buttons left the title some 15 px, one letter a line; ComponentInfoWindow.CaptureButtons.cs, PlaceTitleButtons,
+			     TopLineGeometry). The buttons move between these cells by Grid.Row and Grid.Column - the definitions never change. -->
+			<Grid Grid.Row="0" x:Name="TitleRowGrid" ColumnDefinitions="*,8,Auto" RowDefinitions="Auto,Auto" Margin="0,0,0,8">
 				<SelectableTextBlock x:Name="TitleText"
 						 FontSize="16"
 						 FontWeight="SemiBold"
@@ -421,11 +425,12 @@
 				     "Oscilloscope" tab is turned on, "Capture new baseline for pin [15]" (owner requests, 2026-12-06 and 2026-12-08;
 				     ComponentInfoWindow.CaptureButtons.cs) - its words in a TextBlock of their own, the pin number bold, greyed out with
 				     the button as the template's presenter is. -->
-				<StackPanel Grid.Column="1"
-							Margin="8,0,0,0"
-							Orientation="Horizontal"
-							Spacing="6"
-							VerticalAlignment="Top">
+				<WrapPanel Grid.Column="2"
+						   x:Name="TitleButtons"
+						   HorizontalAlignment="Left"
+						   ItemSpacing="6"
+						   LineSpacing="6"
+						   VerticalAlignment="Top">
 					<Button x:Name="CaptureBaselineButton"
 							IsVisible="False"
 							ToolTip.ShowOnDisabled="True"
@@ -435,7 +440,7 @@
 					<Button x:Name="EditComponentButton"
 							IsVisible="False"
 							Click="OnEditComponentClick" />
-				</StackPanel>
+				</WrapPanel>
 			</Grid>
 
 			<!-- Category | Part-number (hidden when empty). Kept outside the scrollable/
@@ -869,14 +874,19 @@
 				     having then only one line for this") - "Capture into collection" opening the virtual oscilloscope on the image shown
 				     (ComponentInfoWindow.CaptureButtons.cs). Under it only what went wrong making a new collection. Greyed out, the words
 				     too, while the image shown is of no pin (owner request, 2026-12-08: "the "Collect captures into" text and options should
-				     likewise be disabled, if this is not on a pin"). -->
-				<Grid x:Name="CollectionRowGrid" ColumnDefinitions="Auto,6,*,6,Auto,6,Auto" RowDefinitions="Auto,Auto">
+				     likewise be disabled, if this is not on a pin"). The two buttons stand beside the drop-down, or UNDER it where beside
+				     they would leave it less than CollectionPickKeepsAtLeast, and on a column too narrow even for the label and that beside
+				     each other the label stands OVER the drop-down, the buttons under both (code review, 2026-12-10;
+				     ComponentInfoWindow.Collections.cs, PlaceCollectionButtons) - moved between these cells by Grid.Row, Grid.Column and
+				     Grid.ColumnSpan, the definitions never changing. -->
+				<Grid x:Name="CollectionRowGrid" ColumnDefinitions="Auto,6,*,6,Auto" RowDefinitions="Auto,Auto,Auto,Auto">
 					<Grid.Styles>
 						<Style Selector="TextBlock.CollectionLabel:disabled">
 							<Setter Property="Opacity" Value="0.5" />
 						</Style>
 					</Grid.Styles>
-					<TextBlock Classes="CollectionLabel"
+					<TextBlock x:Name="CollectionLabel"
+							   Classes="CollectionLabel"
 							   Text="Collect captures into"
 							   FontSize="11"
 							   VerticalAlignment="Center" />
@@ -887,22 +897,27 @@
 							  HorizontalAlignment="Stretch"
 							  SelectionChanged="OnCollectionPicked"
 							  DropDownClosed="OnCollectionDropDownClosed" />
-					<Button x:Name="ShowCollectionButton"
-							Grid.Column="4"
-							Content="Manage collection"
-							FontSize="11"
-							Padding="8,3"
-							Click="OnShowCollectionClick" />
-					<Button x:Name="CaptureIntoCollectionButton"
-							Grid.Column="6"
-							Content="Capture into collection"
-							FontSize="11"
-							Padding="8,3"
-							ToolTip.ShowOnDisabled="True"
-							Click="OnCaptureIntoCollectionClick" />
+					<WrapPanel x:Name="CollectionButtons"
+							   Grid.Column="4"
+							   HorizontalAlignment="Left"
+							   ItemSpacing="6"
+							   LineSpacing="6"
+							   VerticalAlignment="Center">
+						<Button x:Name="ShowCollectionButton"
+								Content="Manage collection"
+								FontSize="11"
+								Padding="8,3"
+								Click="OnShowCollectionClick" />
+						<Button x:Name="CaptureIntoCollectionButton"
+								Content="Capture into collection"
+								FontSize="11"
+								Padding="8,3"
+								ToolTip.ShowOnDisabled="True"
+								Click="OnCaptureIntoCollectionClick" />
+					</WrapPanel>
 					<TextBlock x:Name="CollectionProblemText"
-							   Grid.Row="1"
-							   Grid.ColumnSpan="7"
+							   Grid.Row="3"
+							   Grid.ColumnSpan="5"
 							   Margin="0,4,0,0"
 							   FontSize="11"
 							   TextWrapping="Wrap"

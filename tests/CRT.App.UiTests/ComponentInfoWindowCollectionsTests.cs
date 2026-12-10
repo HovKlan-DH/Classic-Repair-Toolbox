@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -174,9 +175,12 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
             Button manage = Find(window, "ShowCollectionButton");
             Button capture = Find(window, "CaptureIntoCollectionButton");
 
-            Assert.Same(manage.Parent, capture.Parent);
-            Assert.Equal(Grid.GetRow(manage), Grid.GetRow(capture));
-            Assert.True(Grid.GetColumn(capture) > Grid.GetColumn(manage));
+            // One panel of the two, "Manage collection" first: beside the drop-down on one line where the row has the room for it,
+            // else the two together under the drop-down rather than over it and past the window's edge (code review, 2026-12-10;
+            // The_row_fits_its_column_with_the_buttons_beside_the_drop_down_or_under_it).
+            Panel buttons = Assert.IsAssignableFrom<Panel>(manage.Parent);
+            Assert.Same(buttons, capture.Parent);
+            Assert.True(buttons.Children.IndexOf(capture) > buttons.Children.IndexOf(manage));
 
             foreach (string gone in new[]
             {
@@ -506,6 +510,123 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
             Assert.Equal([ComponentInfoWindow.NoCollectionChoice, ComponentInfoWindow.NewCollectionChoice], Choices(window));
             Assert.False(window.FindControl<Button>("ShowCollectionButton")!.IsEnabled);
         });
+    }
+
+    // ###########################################################################################
+    // THE ROW FITS ITS COLUMN: "Manage collection" and "Capture into collection" beside the drop-down, or under it where beside they
+    // would squeeze it (code review, 2026-12-10). At the popup's first size the row needed some 490 px of a column of 314: the
+    // drop-down sat at its least width over the next button and "Capture into collection" ran past the window's edge. Twice a real
+    // width, as the headless font is twice as wide: 1360 is the first size, where the buttons go under and nothing overlaps or
+    // leaves the row; wide, they stay beside the drop-down. Under, the drop-down takes the room they leave, to the row's end (code
+    // review, 2026-12-10: it stopped 6 px short, misaligned with everything under it).
+    // ###########################################################################################
+    [Theory]
+    [InlineData(1360, false)]
+    [InlineData(2400, true)]
+    public void The_row_fits_its_column_with_the_buttons_beside_the_drop_down_or_under_it(double width, bool beside)
+    {
+        UiTest.Run(() =>
+        {
+            ComponentInfoWindow window = this.Popup();
+            window.Width = width;
+            window.Show();
+            LaidOut(window);
+
+            (Grid row, Control[] parts) = CollectionRow(window);
+            Control combo = parts[1];
+
+            AssertNothingLeavesOrOverlaps(row, parts);
+            Assert.True(combo.Bounds.Width >= ComponentInfoWindow.CollectionPickKeepsAtLeast, $"The drop-down is {combo.Bounds.Width:F0} px");
+            Assert.Equal(beside, InRow(row, parts[3]).Y < InRow(row, combo).Bottom);
+
+            if (!beside)
+            {
+                Assert.Equal(row.Bounds.Width, InRow(row, combo).Right, 0.5);
+            }
+
+            window.Close();
+        });
+    }
+
+    // ###########################################################################################
+    // THE INFO COLUMN DRAGGED NARROW at the popup's splitter (code review, 2026-12-10): the buttons under it, the drop-down still got
+    // the row less the label, and under its least width its arrow ran past the window's edge. With less than the label, the gap and
+    // CollectionPickKeepsAtLeast, the label stands over the drop-down, the buttons under both - here a row 60 px wider than the label.
+    // ###########################################################################################
+    [Fact]
+    public void On_a_narrow_column_the_label_stands_over_the_drop_down()
+    {
+        UiTest.Run(() =>
+        {
+            ComponentInfoWindow window = this.Popup();
+            window.Width = 1360;
+            window.Show();
+            LaidOut(window);
+
+            (Grid row, Control[] parts) = CollectionRow(window);
+            Control label = parts[0];
+            Control combo = parts[1];
+            ColumnDefinition infoColumn = window.FindControl<Grid>("RootGrid")!.ColumnDefinitions[2];
+            double wanted = label.DesiredSize.Width + 60;
+
+            // As the splitter leaves it - the info column a width of its own - narrowed until the row is as wide as wanted.
+            for (int attempt = 0; attempt < 3 && Math.Abs(row.Bounds.Width - wanted) > 0.5; attempt++)
+            {
+                infoColumn.Width = new GridLength(infoColumn.ActualWidth - (row.Bounds.Width - wanted));
+                LaidOut(window);
+            }
+
+            Assert.Equal(wanted, row.Bounds.Width, 0.5);
+            AssertNothingLeavesOrOverlaps(row, parts);
+            Assert.True(InRow(row, label).Bottom <= InRow(row, combo).Y + 0.5, $"The label at {InRow(row, label)} is not over the drop-down at {InRow(row, combo)}");
+            Assert.Equal(row.Bounds.Width, combo.Bounds.Width, 0.5);
+            Assert.True(InRow(row, parts[2]).Y >= InRow(row, combo).Bottom, "The buttons are not under the drop-down");
+
+            window.Close();
+        });
+    }
+
+    private static void LaidOut(Window window)
+    {
+        for (int pass = 0; pass < 3; pass++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    }
+
+    // The row, and its label, drop-down, "Manage collection" and "Capture into collection".
+    private static (Grid Row, Control[] Parts) CollectionRow(ComponentInfoWindow window)
+    {
+        Grid row = window.FindControl<Grid>("CollectionRowGrid")!;
+
+        return (row,
+        [
+            row.Children.OfType<TextBlock>().First(text => text.Classes.Contains("CollectionLabel")),
+            window.FindControl<ComboBox>("CollectionComboBox")!,
+            Find(window, "ShowCollectionButton"),
+            Find(window, "CaptureIntoCollectionButton"),
+        ]);
+    }
+
+    private static Rect InRow(Grid row, Control part) => new(part.TranslatePoint(default, row)!.Value, part.Bounds.Size);
+
+    private static void AssertNothingLeavesOrOverlaps(Grid row, Control[] parts)
+    {
+        foreach (Control part in parts)
+        {
+            Rect place = InRow(row, part);
+            Assert.True(
+                place.X >= -0.5 && place.Right <= row.Bounds.Width + 0.5,
+                $"{part.Name ?? "The label"} stands from {place.X:F0} to {place.Right:F0} in a row {row.Bounds.Width:F0} px wide");
+
+            foreach (Control other in parts.Where(other => !ReferenceEquals(other, part)))
+            {
+                Assert.False(
+                    place.Intersects(InRow(row, other)),
+                    $"{part.Name ?? "The label"} at {place} overlaps {other.Name ?? "the label"} at {InRow(row, other)}");
+            }
+        }
     }
 
     [Fact]

@@ -229,6 +229,44 @@ public sealed class RealPathResolverTests : IDisposable
         Assert.Equal(realTarget, resolved);
     }
 
+    // A link whose TARGET passes through another link (code review, 2026-12-10, Security): "x" points at "<root>/y/z" and "y" at a
+    // folder elsewhere. The link at "x" ends at "<root>/y/z" as written, and walking on from there took "y" for a plain folder - so
+    // "<root>/x/file.pdf" read as "<root>/y/z/file.pdf", inside the root, while the file opened was the one elsewhere.
+    [Fact]
+    public void A_link_inside_a_links_target_is_followed_too()
+    {
+        string elsewhere = this.thisWorkspace.Path_("Elsewhere");
+        Directory.CreateDirectory(Path.Combine(elsewhere, "z"));
+        File.WriteAllText(Path.Combine(elsewhere, "z", "file.pdf"), "x");
+
+        string root = this.thisWorkspace.Path_("Root");
+        Directory.CreateDirectory(root);
+        string y = this.LinkedDirectory(Path.Combine("Root", "y"), elsewhere);
+        string x = this.LinkedDirectory(Path.Combine("Root", "x"), Path.Combine(y, "z"));
+
+        Assert.True(RealPathResolver.TryResolveRealPath(Path.Combine(x, "file.pdf"), out string resolved));
+        Assert.Equal(Path.Combine(elsewhere, "z", "file.pdf"), resolved);
+    }
+
+    // Following more links than the limit is no resolution - the containment check refuses rather than trusting a path still
+    // passing through one. Two links are followed for this path: "x", then "y" inside its target.
+    [Fact]
+    public void More_links_along_a_path_than_the_limit_report_failure()
+    {
+        string elsewhere = this.thisWorkspace.Path_("Elsewhere");
+        Directory.CreateDirectory(Path.Combine(elsewhere, "z"));
+
+        string root = this.thisWorkspace.Path_("Root");
+        Directory.CreateDirectory(root);
+        string y = this.LinkedDirectory(Path.Combine("Root", "y"), elsewhere);
+        string x = this.LinkedDirectory(Path.Combine("Root", "x"), Path.Combine(y, "z"));
+        string viaLinks = Path.Combine(x, "file.pdf");
+
+        Assert.True(RealPathResolver.TryResolveRealPath(viaLinks, out _, mostLinksFollowed: 2));
+        Assert.False(RealPathResolver.TryResolveRealPath(viaLinks, out string resolved, mostLinksFollowed: 1));
+        Assert.Equal(viaLinks, resolved);
+    }
+
     // -------------------------------------------------------------- separator handling
     //
     // The walk splits on BOTH separators. Path.GetFullPath does NOT convert backslashes on Linux

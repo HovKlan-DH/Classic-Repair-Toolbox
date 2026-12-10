@@ -311,7 +311,7 @@
 		     the workspace below the window. The buttons move between these cells by Grid.Row and Grid.Column - the
 		     definitions never change. -->
 		<Grid Grid.Row="0" x:Name="TopLineGrid" ColumnDefinitions="*,16,Auto" RowDefinitions="Auto,Auto" Margin="16,16,16,8">
-			<StackPanel Grid.Column="0" Spacing="4">
+			<StackPanel Grid.Column="0" x:Name="TopLineWords" Spacing="4">
 				<TextBlock Text="Contribute"
 						   FontSize="16"
 						   FontWeight="Bold" />

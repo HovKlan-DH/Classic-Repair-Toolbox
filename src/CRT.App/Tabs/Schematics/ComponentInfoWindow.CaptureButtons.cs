@@ -30,6 +30,9 @@ namespace CRT
     //     baseline at the right-side, as this is not relevant here"). Asked for again on the same image and collection, the open one comes
     //     to the front; on another, the open one goes and one for it opens. It goes with this window, and as another component is shown
     //     here - another label, or the same label on another board (code review, 2026-12-07) - as it captures for this one's image.
+    //
+    // AND THE ROWS THOSE BUTTONS STAND IN: "Capture new baseline" and "Edit component" beside the title, or under it where beside they
+    // would squeeze it (owner report, 2026-12-10) - "Collect captures into"'s buttons the same, both by Handlers.Theming.BesideOrUnder.
     // ###########################################################################################
     public partial class ComponentInfoWindow
     {
@@ -166,6 +169,36 @@ namespace CRT
                 this.OpenCollectionCapture();
             }
         }
+
+        // ###########################################################################################
+        // "CAPTURE NEW BASELINE" AND "EDIT COMPONENT" BESIDE THE TITLE - OR UNDER IT WHERE BESIDE THEY WOULD LEAVE IT LESS THAN
+        // TitleKeepsAtLeast (owner report, 2026-12-10, CRT's first launch on a Mac: "U28 | Bilateral switch | 4066" stood one letter a
+        // line). The title's column was what the buttons left, and at the popup's first size - 680 wide, halved - the two left it some
+        // 15 px; on Windows a popup made wider had hidden it. Under the title they wrap to a line each where the row is narrower than
+        // both. "Collect captures into" moves its two buttons the same way (ComponentInfoWindow.Collections.cs) - both by
+        // Handlers.Theming.BesideOrUnder, as the "Contribute" tab's top line moves its buttons (TabDrafts.PlaceTopButtons).
+        // ###########################################################################################
+
+        // The least the title keeps beside the buttons - a component's label and friendly name on a line at the title's size, and
+        // what "Edit component" alone leaves it at the popup's first size, so a popup without the "Oscilloscope" tab looks as before.
+        internal const double TitleKeepsAtLeast = 160;
+
+        // Wired by the constructor: the row's width and the buttons' (one shown or hidden, its pin named) decide it, never where the
+        // buttons stand, so it settles at once.
+        private void WireTitleRow()
+        {
+            this.TitleRowGrid.SizeChanged += (_, _) => this.PlaceTitleButtons();
+            this.TitleButtons.SizeChanged += (_, _) => this.PlaceTitleButtons();
+        }
+
+        // Under, the title takes the whole row and the buttons the gap's width below it.
+        private void PlaceTitleButtons() =>
+            BesideOrUnder.Place(
+                this.TitleRowGrid,
+                this.TitleText,
+                this.TitleButtons,
+                ComponentInfoWindow.TitleKeepsAtLeast,
+                gapUnder: this.TitleRowGrid.ColumnDefinitions[1].Width.Value);
 
         // ###########################################################################################
         // The virtual oscilloscope on the image shown, capturing into the collection picked - what that window showed of the component,

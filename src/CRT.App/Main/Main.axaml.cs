@@ -46,6 +46,7 @@ namespace CRT
         //   Main.SideLists.cs         - the category lists on the far left leaving the component list its half
         //   Main.DataSyncStatus.cs    - sync settings reactions, sync status icon, background cleanup
         //   Main.ThemeToggle.cs       - the theme's icon in the top right corner: the moon to go dark, the sun to go light
+        //   Main.AppMenu.cs           - "About Classic Repair Toolbox" in macOS's app menu: the "About" tab
         //   Main.Account.cs           - the account window (Account/AccountWindow), opened by the "Maintainer" tab's "Sign in"
         //   Main.ModeHint.cs          - the mode-hint label shown while a mode awaits user action
         //   Main.Notices.cs           - what the notice cards over the tabs' bottom-right corner share

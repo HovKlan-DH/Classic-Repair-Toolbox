@@ -140,10 +140,12 @@ namespace CRT.Server.Tests
         [Fact]
         public void Unpacked_under_a_setgid_folder_every_folder_keeps_the_bit_and_files_are_0640()
         {
-            // An explicit guard, which the platform analyzer (CA1416) understands.
-            if (OperatingSystem.IsWindows())
+            // An explicit guard, which the platform analyzer (CA1416) understands. Linux alone: a folder made inside a
+            // setgid folder takes the bit along there, which is what the service relies on - macOS (BSD) never passes
+            // the bit on, so the test failed there with nothing wrong (2026-12-09, the first run on a Mac).
+            if (!OperatingSystem.IsLinux())
             {
-                Assert.Skip("Unix file modes - checked on the Linux CI runner.");
+                Assert.Skip("Linux's setgid folders - checked on the Linux CI runner.");
                 return;
             }
 

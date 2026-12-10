@@ -1,7 +1,21 @@
 ﻿<Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="CRT.App"
+             Name="Classic Repair Toolbox"
              RequestedThemeVariant="Default">
+
+	<!-- Name: what macOS calls CRT - the menu bar and its "Hide" and "Quit" items. Avalonia's macOS backend names the process
+	     after it, over the app bundle's own name, and without one it is "Avalonia Application" (owner report, 2026-12-10).
+	     The same words as the bundle's CFBundleName and Velopack's packTitle (build-and-release.yml); AppTests holds it. -->
+
+	<!-- macOS's app menu, CRT's own (code review, 2026-12-10): with none here Avalonia puts "About Avalonia" first in it, opening
+	     Avalonia's own dialog under CRT's name. "About Classic Repair Toolbox" shows CRT's "About" tab (Main.AppMenu.cs); Avalonia
+	     adds "Services", "Hide", "Show All" and "Quit" after it. Only macOS shows an Application's menu. -->
+	<NativeMenu.Menu>
+		<NativeMenu>
+			<NativeMenuItem Header="About Classic Repair Toolbox" Click="OnAboutMenuItemClick" />
+		</NativeMenu>
+	</NativeMenu.Menu>
 
 	<Application.Resources>
 		<ResourceDictionary>
@@ -1271,7 +1285,8 @@
 		<!-- ###########################################################################################
 		     A COLOR PICKER'S LIST IS BUILT WHEN IT FIRST OPENS (2026-11-13, measured): Avalonia 12.1.4's own ColorPicker
 		     template (Avalonia.Controls.ColorPicker's Themes/Fluent/ColorPicker.xaml; 12.1.6 changed only the copy in its
-		     flyout, which CRT does not use - compared 2026-11-13) - its theme's swatch, sizes and palette
+		     flyout, which CRT does not use - compared 2026-11-13; 12.2.1 changed neither, its changed files read 2026-12-10) - its
+		     theme's swatch, sizes and palette
 		     kept, as only the template is set here - less the copy of the ColorView it holds inline in its flyout, which was
 		     built with every picker, opened or not: on "Board: Schematic images", four per picture card, it was the largest
 		     single cost of showing the page. The flyout is empty here, and ColorPickerDropper fills it as it opens - a ColorView

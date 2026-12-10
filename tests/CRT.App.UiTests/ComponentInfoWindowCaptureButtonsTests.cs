@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -178,6 +179,60 @@ public sealed class ComponentInfoWindowCaptureButtonsTests : IDisposable
             Assert.False(capture.IsEnabled);
             Assert.Equal(ComponentInfoWindow.CaptureNeedsPinTip, ToolTip.GetTip(capture));
             Assert.False(collectionRow.IsEnabled);
+        });
+    }
+
+    // ###########################################################################################
+    // THE TITLE KEEPS ITS ROOM: THE BUTTONS BESIDE IT, OR UNDER IT WHERE THEY WOULD TAKE IT (owner report, 2026-12-10, CRT's first launch
+    // on a Mac: "U28 | Bilateral switch | 4066" stood one letter a line). The title had only what the buttons left, and at the popup's
+    // first size - 680 wide, halved - "Capture new baseline" and "Edit component" left it some 15 px; a popup made wider, as on Windows,
+    // hid it. Each width here is also twice a real one, as the headless font is twice as wide: 1360 is the first size as a real font
+    // fills it, where the two buttons must stand whole in the row under the title, and wide they stay beside it.
+    // ###########################################################################################
+    [Theory]
+    [InlineData(680, false, false)]
+    [InlineData(1360, true, false)]
+    [InlineData(2400, true, true)]
+    public async Task The_title_keeps_its_room_with_the_buttons_beside_it_or_under_it(double width, bool buttonsWhole, bool beside)
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            ComponentInfoWindow window = await this.PopupAsync([Pin12], session: true);
+            window.OfferEdit(_ => { }, string.Empty);
+            window.OfferBaselineCapture((_, _, _) => { });
+            window.Width = width;
+            window.Show();
+
+            for (int pass = 0; pass < 3; pass++)
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+
+            SelectableTextBlock title = window.FindControl<SelectableTextBlock>("TitleText")!;
+            Control row = Assert.IsAssignableFrom<Control>(title.Parent);
+            Button[] buttons = [Button(window), window.FindControl<Button>("EditComponentButton")!];
+
+            Assert.True(
+                title.Bounds.Width >= ComponentInfoWindow.TitleKeepsAtLeast,
+                $"The title has {title.Bounds.Width:F0} px of a row {row.Bounds.Width:F0} px wide");
+
+            foreach (Button button in buttons)
+            {
+                Assert.True(button.IsVisible);
+                Point topLeft = button.TranslatePoint(default, row)!.Value;
+
+                if (buttonsWhole)
+                {
+                    Assert.True(
+                        topLeft.X >= -0.5 && topLeft.X + button.Bounds.Width <= row.Bounds.Width + 0.5,
+                        $"A button {button.Bounds.Width:F0} px wide stands at {topLeft.X:F0} in a row {row.Bounds.Width:F0} px wide");
+                }
+
+                Assert.Equal(beside, topLeft.Y < title.Bounds.Bottom);
+            }
+
+            window.Close();
         });
     }
 

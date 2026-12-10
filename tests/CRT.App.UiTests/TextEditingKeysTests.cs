@@ -17,9 +17,30 @@ namespace ClassicRepairToolbox.Tests.Ui;
 [Collection("HeadlessUi")]
 public sealed class TextEditingKeysTests
 {
+    // Not on macOS, which has no such key: TextEditingKeys adds nothing there (the test below holds it), so the two
+    // tests of the key itself are skipped on a Mac - they failed there on its first run (2026-12-09).
+    private const string NotOnMacOS = "Shift+Delete is not added on macOS, where Delete is the Backspace of a Windows keyboard.";
+
+    [Fact]
+    public void On_macOS_Shift_Delete_is_not_added_to_the_keys_that_cut()
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS(), "Only macOS leaves Shift+Delete out.");
+
+        UiTest.Run(() =>
+        {
+            PlatformHotkeyConfiguration keys = Application.Current!.PlatformSettings!.HotkeyConfiguration;
+
+            TextEditingKeys.UseShiftDeleteCut(keys);
+
+            Assert.DoesNotContain(keys.Cut, gesture => gesture.Key == Key.Delete && gesture.KeyModifiers == KeyModifiers.Shift);
+        });
+    }
+
     [Fact]
     public void Shift_Delete_is_one_of_the_keys_that_cut_and_is_added_once()
     {
+        Assert.SkipWhen(OperatingSystem.IsMacOS(), TextEditingKeysTests.NotOnMacOS);
+
         UiTest.Run(() =>
         {
             PlatformHotkeyConfiguration keys = Application.Current!.PlatformSettings!.HotkeyConfiguration;
@@ -35,6 +56,8 @@ public sealed class TextEditingKeysTests
     [Fact]
     public async Task Shift_Delete_in_a_text_box_puts_the_selection_on_the_clipboard_and_takes_it_out()
     {
+        Assert.SkipWhen(OperatingSystem.IsMacOS(), TextEditingKeysTests.NotOnMacOS);
+
         await UiTest.RunAsync(async () =>
         {
             var box = new TextBox { Text = "Recapped the PSU", AcceptsReturn = true };

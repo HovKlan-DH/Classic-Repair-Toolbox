@@ -493,10 +493,11 @@ namespace CRT
         // ###########################################################################################
         // "My drafts", "My submissions" and "Add a new board" BESIDE the tab's top line, or UNDER it on a tab too narrow to
         // leave the words TopLineGeometry.LeastTextWidth (2026-11-25: on CRT's narrowest window the words ran to a dozen
-        // lines and pushed the workspace below the window, out of reach). Moved by Grid.Row and Grid.Column between the
-        // grid's fixed cells - never by changing its definitions (the Grid trap, CLAUDE.md). Wired by the constructor; the
-        // row's width and the buttons' (a badge on "My submissions") decide it, never where the buttons stand, so it
-        // settles at once.
+        // lines and pushed the workspace below the window, out of reach). Moved between the grid's fixed cells by
+        // Handlers.Theming.BesideOrUnder - the component info window's rows move theirs by it too (code review, 2026-12-10:
+        // each had its own copy) - the words taking the whole row once they are under. Wired by the constructor; the row's
+        // width and the buttons' (a badge on "My submissions") decide it, never where the buttons stand, so it settles at
+        // once.
         // ###########################################################################################
         private void WireTopLine()
         {
@@ -504,26 +505,13 @@ namespace CRT
             this.TopButtons.SizeChanged += (_, _) => this.PlaceTopButtons();
         }
 
-        private void PlaceTopButtons()
-        {
-            bool under = Handlers.Geometry.TopLineGeometry.ButtonsGoUnder(
-                this.TopLineGrid.Bounds.Width,
-                this.TopButtons.DesiredSize.Width,
-                this.TopLineGrid.ColumnDefinitions[1].Width.Value);
-
-            int row = under ? 1 : 0;
-            int column = under ? 0 : 2;
-
-            if (Grid.GetRow(this.TopButtons) == row && Grid.GetColumn(this.TopButtons) == column)
-            {
-                return;
-            }
-
-            Grid.SetRow(this.TopButtons, row);
-            Grid.SetColumn(this.TopButtons, column);
-            Grid.SetColumnSpan(this.TopButtons, under ? 3 : 1);
-            this.TopButtons.Margin = under ? new Avalonia.Thickness(0, 8, 0, 0) : default;
-        }
+        private void PlaceTopButtons() =>
+            Handlers.Theming.BesideOrUnder.Place(
+                this.TopLineGrid,
+                this.TopLineWords,
+                this.TopButtons,
+                Handlers.Geometry.TopLineGeometry.LeastTextWidth,
+                gapUnder: 8);
 
         internal bool TopButtonsUnderForTests => Grid.GetRow(this.TopButtons) == 1;
 

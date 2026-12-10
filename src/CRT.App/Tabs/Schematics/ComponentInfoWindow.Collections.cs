@@ -52,9 +52,50 @@ namespace CRT
     //     the capture shown over the image with "Take out of the collection".
     //
     // Nothing is sent anywhere from here: a collection stays on this computer until "Share" in its window.
+    //
+    // THE TWO BUTTONS GO UNDER THE DROP-DOWN WHERE BESIDE IT THEY WOULD LEAVE IT LESS THAN CollectionPickKeepsAtLeast (code review,
+    // 2026-12-10): at the popup's first size the row needed some 490 px of a column of 314, the drop-down sat at its least width over
+    // "Manage collection" and "Capture into collection" ran past the window's edge. Under, the drop-down takes the room they leave,
+    // to the row's end. AND ON A COLUMN TOO NARROW FOR THE LABEL AND THAT MUCH OF THE DROP-DOWN BESIDE IT - the popup's splitter
+    // dragged - THE LABEL STANDS OVER THE DROP-DOWN, the buttons under both (the same review: under its least width the drop-down's
+    // arrow ran past the window's edge). The title's row moves its buttons the same way, both by Handlers.Theming.BesideOrUnder.
     // ###########################################################################################
     public partial class ComponentInfoWindow
     {
+        // The least the drop-down keeps beside the buttons, or beside the label - a collection's name and the drop-down's arrow.
+        internal const double CollectionPickKeepsAtLeast = 140;
+
+        // Wired by the constructor, as the title's row is (WireTitleRow): the row's width and the buttons' decide it.
+        private void WireCollectionRow()
+        {
+            this.CollectionRowGrid.SizeChanged += (_, _) => this.PlaceCollectionButtons();
+            this.CollectionButtons.SizeChanged += (_, _) => this.PlaceCollectionButtons();
+        }
+
+        // The label over the drop-down where beside it the drop-down would have less than CollectionPickKeepsAtLeast - the rule
+        // that puts buttons under the words, the label the "buttons" here - then the buttons beside the drop-down or under it.
+        private void PlaceCollectionButtons()
+        {
+            Avalonia.Controls.Grid row = this.CollectionRowGrid;
+            double label = this.CollectionLabel.DesiredSize.Width;
+            double gap = row.ColumnDefinitions[1].Width.Value;
+            bool labelOver = Handlers.Geometry.TopLineGeometry.ButtonsGoUnder(
+                row.Bounds.Width, label, gap, ComponentInfoWindow.CollectionPickKeepsAtLeast);
+
+            Avalonia.Controls.Grid.SetColumnSpan(this.CollectionLabel, labelOver ? row.ColumnDefinitions.Count : 1);
+            Avalonia.Controls.Grid.SetRow(this.CollectionComboBox, labelOver ? 1 : 0);
+            Avalonia.Controls.Grid.SetColumn(this.CollectionComboBox, labelOver ? 0 : 2);
+            this.CollectionComboBox.Margin = labelOver ? new Avalonia.Thickness(0, gap, 0, 0) : default;
+
+            Handlers.Theming.BesideOrUnder.Place(
+                row,
+                this.CollectionComboBox,
+                this.CollectionButtons,
+                labelOver ? ComponentInfoWindow.CollectionPickKeepsAtLeast : label + gap + ComponentInfoWindow.CollectionPickKeepsAtLeast,
+                gapUnder: row.ColumnDefinitions[3].Width.Value,
+                rowUnder: labelOver ? 2 : 1);
+        }
+
         private CollectionContext? thisCollections;
 
         // True while the drop-down is filled from code - no pick of anybody's.

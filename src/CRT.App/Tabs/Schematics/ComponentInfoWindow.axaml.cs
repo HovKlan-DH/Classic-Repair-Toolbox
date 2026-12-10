@@ -89,6 +89,7 @@ namespace CRT
     //                                    "Capture into collection" captures into, to be shared for a forum's help (2026-11-26)
     //   ComponentInfoWindow.CaptureButtons.cs - "Capture new baseline" and "Capture into collection", the two ways to capture
     //                                    from here, each in the virtual oscilloscope (2026-12-06)
+    //                                    - and the rows they stand in, their buttons beside what the row says or under it (2026-12-10)
     //   ComponentInfoWindow.Replay.cs  - whether the baseline shown is a "Deep capture" or an "Image", and a deep capture replayed
     //                                    in the image's place, the oscilloscope set as it is turned (2026-12-08)
     //
@@ -327,6 +328,8 @@ namespace CRT
 
             this.WirePinoutWindow();
             this.WireReplay();
+            this.WireTitleRow();
+            this.WireCollectionRow();
 
             this.Closed += (_, _) =>
             {

@@ -4,7 +4,8 @@
 
 	<!-- ###########################################################################################
 	     THE LOOK OF A RichNoteTextBox (owner request, 2026-11-07: "a very simple WYSIWYG ... see it directly in the
-	     text"): Avalonia 12.1.4's own Fluent TextBox theme - the same in 12.1.6, compared 2026-11-13 -
+	     text"): Avalonia 12.1.4's own Fluent TextBox theme - the same in 12.1.6, compared 2026-11-13, and in 12.2.1, whose changed
+	     files hold no TextBox.xaml (2026-12-10) -
 	     (Avalonia.Themes.Fluent/Controls/TextBox.xaml, copied whole,
 	     its states included, so the box looks and behaves as every other box of CRT) with two differences:
 	       - its presenter is RichNoteTextPresenter, which draws each character in its style;

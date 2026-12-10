@@ -555,6 +555,18 @@ namespace CRT
         }
 
         // ###########################################################################################
+        // "About Classic Repair Toolbox" in macOS's app menu (App.axaml): CRT's "About" tab, once CRT's window is shown. It is the
+        // main window from before the splash's wait for the first board, so Main.ShowAboutFromAppMenu asks whether it is shown.
+        // ###########################################################################################
+        private void OnAboutMenuItemClick(object? sender, EventArgs e)
+        {
+            if (this.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: Main main })
+            {
+                main.ShowAboutFromAppMenu();
+            }
+        }
+
+        // ###########################################################################################
         // Applies the persisted theme: light or dark, nothing else (owner request, 2026-11-17: "I want to remove the "User
         // preference" option, and only support light and dark themes" - its colors, typed into the settings file, went with
         // it). A "UserPreference" an earlier CRT stored reads as the light theme it was drawn over (UserSettings.ThemeVariant).

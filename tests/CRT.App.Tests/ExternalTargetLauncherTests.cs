@@ -23,7 +23,7 @@ public sealed class ExternalTargetLauncherTests : IDisposable
 
     public ExternalTargetLauncherTests()
     {
-        string baseDir = Path.Combine(Path.GetTempPath(), "crt-tests-" + Guid.NewGuid().ToString("N"));
+        string baseDir = Path.Combine(TempWorkspace.RealTempPath, "crt-tests-" + Guid.NewGuid().ToString("N"));
         this.thisDataRoot = Path.GetFullPath(Path.Combine(baseDir, "Data"));
         this.thisOutsideRoot = Path.GetFullPath(Path.Combine(baseDir, "Outside"));
 
