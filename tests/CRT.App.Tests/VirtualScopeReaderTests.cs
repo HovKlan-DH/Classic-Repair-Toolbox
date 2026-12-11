@@ -76,6 +76,9 @@ public sealed class VirtualScopeReaderTests
 
         public List<string> Sent { get; } = new();
 
+        // Answers given before the table's, one each time asked, for a query whose answer changes as it is asked.
+        public Dictionary<string, Queue<string>> First { get; } = new();
+
         public Task<bool> MoveZeroAsync(int steps) => new VirtualScopeReader(this, SimulatedRigol.Commands).MoveZeroAsync(steps, CancellationToken.None);
 
         public Task<bool> SetZeroAsync(double volts) => new VirtualScopeReader(this, SimulatedRigol.Commands).SetZeroAsync(volts, CancellationToken.None);
@@ -93,6 +96,12 @@ public sealed class VirtualScopeReaderTests
         {
             this.Sent.Add(commandText);
             await Task.Yield();
+
+            if (this.First.TryGetValue(commandText, out Queue<string>? first) && first.Count > 0)
+            {
+                return first.Dequeue();
+            }
+
             return this.Answers.TryGetValue(commandText, out string? answer)
                 ? answer
                 : throw new InvalidOperationException($"Not asked of a Rigol: {commandText}");
@@ -129,6 +138,61 @@ public sealed class VirtualScopeReaderTests
         Assert.Equal("DC", channel.Settings.Coupling);
         Assert.Equal(0, channel.Volts[0], 9);
         Assert.Equal(6.0, channel.Volts[1], 9);
+    }
+
+    // ###########################################################################################
+    // A SCALE THAT HAS NOT FOLLOWED THE TIME PER DIVISION YET IS ASKED FOR AGAIN (measured on the owner's DS2202A, 2026-12-11: set from
+    // 20 ms back to 50 us a division, it answered 50 us at once and, one time in two, the 20 ms screen's time step for some 0.1 s more -
+    // a round judged U28's pin 3 by such a screen as 280 ms long, and captured it at the detail where it wanted 20 ms at once).
+    // ###########################################################################################
+    private const string PreambleAt50us = "0,0,1400,1,5.000000e-07,-3.500000e-04,0,8.000000e-02,-75,127";
+
+    [Fact]
+    public async Task A_scale_that_has_not_followed_a_new_time_per_division_is_asked_for_again()
+    {
+        var rigol = new FakeRigol();
+
+        // Given a minute to follow: however busy the machine, the two stale answers are not the last asked for.
+        var reader = new VirtualScopeReader(rigol, SimulatedRigol.Commands) { ScaleSettlesWithin = TimeSpan.FromMinutes(1) };
+        await reader.ReadFrameAsync(readSettings: true, CancellationToken.None);
+        Assert.Single(rigol.Sent, command => command == ":WAVeform:PREamble?");
+
+        // 200 us a division to 50 us: the scale says the 200 us screen's time step twice more.
+        rigol.Answers[":TIMebase:SCALe?"] = "5.000000e-05";
+        rigol.Answers[":WAVeform:PREamble?"] = PreambleAt50us;
+        rigol.First[":WAVeform:PREamble?"] = new([Preamble, Preamble]);
+        rigol.Sent.Clear();
+
+        VirtualScopeFrame frame = await reader.ReadFrameAsync(readSettings: true, CancellationToken.None);
+
+        Assert.Equal(5e-5, frame.Settings.SecondsPerDivision, 12);
+        Assert.Equal(5e-7, Assert.Single(frame.Channels).Settings.Preamble.XIncrement, 15);
+        Assert.Equal(3, rigol.Sent.Count(command => command == ":WAVeform:PREamble?"));
+    }
+
+    // One that never follows - an oscilloscope whose screen truly is another width now - is taken after a while, and its width from then on.
+    // Asked for again at least once: how many times more in that while is the machine's to say (the flake hunt, 2026-12-11 - two cores and
+    // a full suite beside it, one pause between two asks outlasted the half second this test then waited, and "more than twice" failed).
+    [Fact]
+    public async Task A_scale_that_never_follows_is_taken_after_a_while_and_its_width_from_then_on()
+    {
+        var rigol = new FakeRigol();
+        var reader = new VirtualScopeReader(rigol, SimulatedRigol.Commands) { ScaleSettlesWithin = TimeSpan.FromMilliseconds(150) };
+        await reader.ReadFrameAsync(readSettings: true, CancellationToken.None);
+
+        rigol.Answers[":TIMebase:SCALe?"] = "5.000000e-05";
+        rigol.Sent.Clear();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        VirtualScopeFrame frame = await reader.ReadFrameAsync(readSettings: true, CancellationToken.None);
+
+        Assert.True(clock.Elapsed >= reader.ScaleSettlesWithin, $"Taken after {clock.Elapsed.TotalMilliseconds} ms");
+        Assert.Equal(2e-6, Assert.Single(frame.Channels).Settings.Preamble.XIncrement, 15);
+        Assert.True(rigol.Sent.Count(command => command == ":WAVeform:PREamble?") >= 2);
+
+        rigol.Sent.Clear();
+        await reader.ReadFrameAsync(readSettings: true, CancellationToken.None);
+        Assert.Single(rigol.Sent, command => command == ":WAVeform:PREamble?");
     }
 
     // As fast as can be: once the settings are known, a reading of one channel is one query.

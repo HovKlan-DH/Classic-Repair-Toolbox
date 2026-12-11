@@ -307,6 +307,13 @@ namespace CRT
         // ###########################################################################################
         internal async Task EditComponentAsync(string label)
         {
+            // Another component, held by captures waiting to be set as baselines: the window asks, and the pane stays on the page it is on
+            // (code review loop, fifth round, 2026-12-11: it went to "Basics" under the very window asking) - as CaptureBaselineAsync.
+            if (this.IsComponentOpen && !this.IsPaneOnComponent(label) && this.ComponentPane.KeepsWaitingCaptures())
+            {
+                return;
+            }
+
             this.ComponentPane.ShowPage(ComponentPage.Basics);
             await this.OpenComponentAsync(label);
             this.ShowNavSelection();
@@ -329,6 +336,13 @@ namespace CRT
                 return BaselineCaptureOpening.NotOpened;
             }
 
+            // Captures waiting to be set as baselines in the window open keep it: it asks about them, and nothing opens (ComponentPane
+            // .KeepsWaitingCaptures).
+            if (this.IsComponentOpen && this.ComponentPane.KeepsWaitingCaptures())
+            {
+                return BaselineCaptureOpening.Held;
+            }
+
             this.ComponentPane.ShowPage(ComponentPage.Baselines);
 
             // The open's own pick number, taken here so that afterwards it says whether a later pick overtook it - the open still
@@ -342,20 +356,44 @@ namespace CRT
                 return BaselineCaptureOpening.Overtaken;
             }
 
-            return string.Equals(this.ComponentPane.ShownLabel, label, StringComparison.OrdinalIgnoreCase) &&
-                this.ComponentPane.OpenVirtualScopeOn(baseline, over, ended)
-                    ? BaselineCaptureOpening.Opened
-                    : BaselineCaptureOpening.NotOpened;
+            // Held by a capture that came to wait while the draft was read - of another component (OpenPaneOnDraftAsync asks again once
+            // read), or of this very one, the window open on it kept (code review loop, 2026-12-11: OpenVirtualScopeOn refused it, and the
+            // popup said nothing could be opened under the window's own question) - the window asks about it, and nothing is said here.
+            if (this.IsComponentOpen && this.ComponentPane.KeepsWaitingCaptures())
+            {
+                return BaselineCaptureOpening.Held;
+            }
+
+            if (!string.Equals(this.ComponentPane.ShownLabel, label, StringComparison.OrdinalIgnoreCase))
+            {
+                return BaselineCaptureOpening.NotOpened;
+            }
+
+            return this.ComponentPane.OpenVirtualScopeOn(baseline, over, ended) ? BaselineCaptureOpening.Opened : BaselineCaptureOpening.NotOpened;
         }
 
-        // What "Capture new baseline" on a popup came to (CaptureBaselineAsync): opened, overtaken by another pick - nothing to say - or
-        // not opened, which is said.
+        // What "Capture new baseline" on a popup came to (CaptureBaselineAsync): opened, overtaken by another pick or held by captures
+        // waiting in the window open, which asks about them - nothing to say - or not opened, which is said.
         internal enum BaselineCaptureOpening
         {
             Opened,
             Overtaken,
+            Held,
             NotOpened,
         }
+
+        // ###########################################################################################
+        // Whether `region` picked must wait - asked by Main before a region button changes anything (code review, 2026-11-22):
+        // captures "Capture from oscilloscope pin-by-pin" holds not yet set as baselines are of the region they were taken in, and another
+        // shown closed the window with them. Its window asks about them meanwhile (ComponentPane.KeepsWaitingCaptures) - asked
+        // whichever tab is shown, as the window stands open whichever it is.
+        // ###########################################################################################
+        internal bool KeepsRegionShown(string region) =>
+            this.IsComponentOpen && this.ComponentPane.KeepsWaitingCaptures(region);
+
+        // Whether captures not yet set as baselines call CRT's leaving off - installing an update, or "Clear" - their window asking about
+        // them (Main.ConfirmLeavingTablesAsync; code review, 2026-11-22).
+        internal bool KeepsWaitingCaptures() => this.ComponentPane.KeepsWaitingCaptures();
 
         // ###########################################################################################
         // "Add component" (slice 3c): the pane's form for a new one - named there and added to the draft
@@ -587,6 +625,16 @@ namespace CRT
 
             // Overtaken while the draft was read: what was asked for since is what shows.
             if (!stillWanted())
+            {
+                return;
+            }
+
+            // Asked AGAIN once read (code review loop, 2026-12-11): a capture "Capture from oscilloscope pin-by-pin" took while the draft
+            // was read waits now, and showing another component threw it away - asked before the read only, nothing waited then.
+            replacesNothing = componentAskedFor is not null && this.IsPaneOnComponent(componentAskedFor) &&
+                              this.thisComponentEntry is { } stillShownOn && TabDrafts.SameBoard(stillShownOn, entry);
+
+            if (this.IsComponentOpen && !replacesNothing && this.ComponentPane.KeepsItselfOpen())
             {
                 return;
             }

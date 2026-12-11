@@ -46,11 +46,12 @@ namespace CRT
         // What a popup on the board shown collects into - none with no board shown. `regions`: the board's, so a board without
         // them names none.
         // ###########################################################################################
-        private CollectionContext? CollectionContextForPopup(IReadOnlyList<string> regions)
-        {
-            if (this.GetCurrentBoardEntry() is not { } board)
-                return null;
+        private CollectionContext? CollectionContextForPopup(IReadOnlyList<string> regions) =>
+            this.GetCurrentBoardEntry() is { } board ? this.CollectionContextFor(board, regions) : null;
 
+        // What a popup on `board` collects into - a test hands the board, as no drop-down list is filled there.
+        internal CollectionContext CollectionContextFor(HardwareBoardEntry board, IReadOnlyList<string> regions)
+        {
             return new CollectionContext(
                 this.Collections,
                 this.GetCurrentBoardKey(),
@@ -65,7 +66,8 @@ namespace CRT
 
                 // The virtual oscilloscope's place - one for every capturing, "Capture from oscilloscope pin-by-pin"'s too.
                 () => UserSettings.BaselineRunWindowPlace,
-                UserSettings.SaveBaselineRunWindowPlace);
+                UserSettings.SaveBaselineRunWindowPlace,
+                this.RefusesVirtualScopeForUpdate);
         }
 
         // A capture added or taken out in a popup, or another collection picked there: every popup's drop-down, and the

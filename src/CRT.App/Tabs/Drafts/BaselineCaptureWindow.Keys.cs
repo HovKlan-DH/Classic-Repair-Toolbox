@@ -29,16 +29,22 @@ namespace CRT
         //
         // *** NONE WHILE THE WINDOW WAITS (code review, 2026-11-21). *** A capture first waits for the oscilloscope to be set for its
         // pin before any "please wait" is up: Left then set the oscilloscope for another pin, and the capture was stored with that pin's
-        // settings. Space on a line's checkbox checks it.
+        // settings. Nor while a pin is looked at before its capture (Scouting.cs; code review, 2026-12-11: a key set the oscilloscope under
+        // the look, and the pin was captured at another time per division than the one the look chose). Space on a line's checkbox checks it.
         // ###########################################################################################
         private void OnWindowKeyDown(object? sender, KeyEventArgs e)
         {
-            if (this.thisWorking || this.thisPutting)
+            if (this.IsBusy)
             {
-                // A deep capture waits for the trigger and reads for seconds: Escape calls it off, "Cancel capture"'s key.
-                if (e.Key == Key.Escape)
+                // A deep capture waits for the trigger and reads for seconds: Escape calls it off, "Cancel capture"'s key. A look is the
+                // round's, which Escape stops - the look ends with it.
+                if (e.Key == Key.Escape && this.thisWorking)
                 {
                     this.thisDeepCancel?.Cancel();
+                }
+                else if (e.Key == Key.Escape && this.thisLooking)
+                {
+                    this.StopRun(null);
                 }
 
                 e.Handled = true;

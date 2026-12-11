@@ -52,6 +52,9 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
         this.thisWorkspace.Dispose();
     }
 
+    // Whether the host refuses the virtual oscilloscope now - an update downloading.
+    private bool thisRefusesVirtualScope;
+
     private CollectionContext Context() =>
         new(
             this.thisStore,
@@ -61,7 +64,8 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
             "PAL",
             this.thisOpened.Add,
             OscilloscopeName: () => "Rigol | DS2202A",
-            Scope: () => this.thisScope);
+            Scope: () => this.thisScope,
+            RefusesVirtualScope: () => this.thisRefusesVirtualScope);
 
     // A popup of U8, its oscilloscope session seen.
     private ComponentInfoWindow Popup(bool sessionSeen = true)
@@ -302,6 +306,34 @@ public sealed class ComponentInfoWindowCollectionsTests : IDisposable
             Assert.True(page.IsClosedForTests);
             Assert.False(scope.IsVisible);
             Assert.Null(window.CollectionCaptureForTests);
+
+            window.Close();
+        });
+    }
+
+    // ###########################################################################################
+    // *** NOTHING OPENS THE VIRTUAL OSCILLOSCOPE WHILE THE HOST REFUSES IT - AN UPDATE DOWNLOADING (code review loop, 2026-12-11). ***
+    // Only "Capture new baseline" asked: "Capture into collection" opened it under the download, and what was being captured there the
+    // restart threw away unasked.
+    // ###########################################################################################
+    [Fact]
+    public async Task Capture_into_collection_opens_nothing_while_the_host_refuses_the_virtual_oscilloscope()
+    {
+        this.PickedCollection();
+
+        await UiTest.RunAsync(async () =>
+        {
+            ComponentInfoWindow window = await this.PopupShowingBaselinesAsync();
+
+            this.thisRefusesVirtualScope = true;
+            Click(Find(window, "CaptureIntoCollectionButton"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(window.CollectionCaptureForTests);
+
+            // Allowed again, it opens.
+            this.thisRefusesVirtualScope = false;
+            BaselineCaptureWindow page = OpenCapturing(window);
+            Assert.False(page.IsClosedForTests);
 
             window.Close();
         });

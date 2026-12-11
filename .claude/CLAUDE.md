@@ -424,19 +424,26 @@ Avalonia's headless platform - no display, so they run on CI. `TestAppBuilder.cs
   coverage - this machine is fast enough to hide them.
 - **THE FLAKE HUNT FINDS WHAT ONLY CI MEETS** (owner question, 2026-11-30: "this is happening quite frequently recently ... Can
   it be fixed for good"): [tests/flake-hunt.ps1](../tests/flake-hunt.ps1) runs the five built test executables at once, as CI
-  does, pinned to two cores, round after round (some six minutes a round; build first, build nothing while it runs). Its first
+  does, pinned to two cores, round after round (eight to ten minutes a round since 2026-12-11; build first, build nothing while it runs). Its first
   two rounds found what CI had not yet: the column showing "Board status" while "UI" or "Table" opened, a test failing one time in
   two. **A test that HANGS is named on both sides** (2026-12-06: CI stood still for 20 minutes in the Contribute UI tests and its
   log named nothing - VSTest prints a test once it has finished): the hunt runs each runner with `-longRunning 60` and ends a round
   after `-MinutesPerRound` (20), listing what was reported as long running; CI's `dotnet test` has `--blame-hang-timeout 5m
   --blame-hang-dump-type mini`, which ends the test processes and prints "The test running when the crash occurred:" with its name
   (`none` ended the test host alone, and xunit's own process kept `dotnet test` waiting), and the step a `timeout-minutes`. **Run it after writing or changing a UI test that waits
-  for anything, and whenever CI fails a test this machine passes** -
+  for anything, and whenever CI fails a test this machine passes** - **ONE ROUND, ONCE A TASK, AT ITS END** (owner request,
+  2026-12-11: "the testing process lately has taking incredible more time"; two rounds after every set of fixes cost some 50 minutes
+  that day - `-Rounds 1` is the script's default since), once the full suite is green; what it names is fixed and the suite run again,
+  the hunt not -
   and fix what it names to wait for what it means, checking the state at every step if the state must hold throughout
   (`MainContributeListsTests.UI_and_Table_keep_the_entry_shown`), never with a longer pause. Never prove "off this thread" by comparing thread ids
   (a pool thread free at its await runs the work itself - 7,258 of 20,000 when measured), and wait for a background read
   before deleting its file (Windows refuses). **A wait that gives up says so** (the tabs' `Until` asserts): half a second and
-  silence failed later as something else.
+  silence failed later as something else. **A sentence a window says for a moment only is checked in a record of what it said**
+  (`BaselineCaptureWindow.RunSaidLogForTests`, the tests' `HasSaid`; the flake hunt, 2026-12-11: a round's "touch the same pin
+  again" goes as soon as the probe still on the pin is felt again, and waited for as what the window says NOW it was missed under
+  load), **and a point on a control just shown is read once it is laid out** (`ComponentInfoWindowReplayTests.Wheel` - read before,
+  the replay's screen had no size yet and the wheel missed it).
 - **Know what these catch.** The XAML compiler already fails on a renamed `x:Name` and a broken
   `avares://` path, while a missing `StaticResource` is silently tolerated at runtime - so construction
   tests guard constructor logic, not markup. Prefer interaction tests that assert observable state
@@ -1346,15 +1353,30 @@ there, and `await` on a finished task looped for ever on the UI thread. A tool f
   and four quick picks, **in the owner's order: "Pins with a baseline", "Pins without a baseline", "No pins", "All pins"** (owner
   request, 2026-12-06) - **none leaving a ground, supply or unconnected pin out** (owner report, 2026-11-18: "also those pins should be
   measured") **and each going to the first pin it checks** (owner request, 2026-11-20; "No pins" leaves the pin shown) - a checkbox, or a
-  pin clicked on the case. **EVERY CAPTURE IS THE PIN'S BASELINE IN THE DRAFT AT ONCE** (owner request, 2026-12-06: "Remove "Previous
-  pin" and "Accept and continue to next pin", as this now will be handled in the capture part"): Enter or "Capture" in the virtual
-  oscilloscope takes the pin shown (`CaptureCurrentAsync`) and puts it into its baseline or a new one - ONE step, saved, which "Undo"
-  takes back - and the screen then shows it, "Captured baseline"; Enter again captures it again. A new pin needs its signal name first
-  (`RunNeedsName`). From 2026-11-20 until then a capture waited "not yet accepted" in the user's folder, went in with "Accept and continue
-  to next pin", and held the pane on its component while it waited - closing, another component, a region picked and quitting asked
-  about it (`KeepsRegionShown`, amber and green strips, "Accept and close"): all of that went, and is in git history. So **the window
-  closes without asking, whatever closes it** - "Close capturing" at the bar's far end, Escape, the pane (another board shown, the draft
-  let go of, the component gone or several picked), quitting - and `ComponentPane.KeepsItselfOpen` is a picture name refused alone.
+  pin clicked on the case. **A CAPTURE WAITS TO BE SET AS THE PIN'S BASELINE** (owner request, 2026-12-10: "do not set a new baseline
+  image until the user click this "Set as baseline" ... Until this is clicked then I want to see the old baseline image as-is"; asked,
+  "Waits, not in the draft"; `BaselineCaptureWindow.Waiting.cs`, `BaselineCaptureTarget.Waiting`): Enter or "Capture" in the virtual
+  oscilloscope takes the pin shown (`CaptureCurrentAsync`) into the user's own folder (`ScopeCaptureFiles`), its line saying "Captured -
+  not set as baseline yet", the screen showing it under the same words, not green, and the draft - and so "Current and active baseline"
+  beside the screen and the page's picture - keeping the baseline it had; captured again, the new one waits in its place. **"Set view as
+  baseline" puts it in** ("Set as baseline" for an image capture), a deep capture with the view on the screen - ONE step, saved, which
+  "Undo" takes back; one that cannot go in waits on, why said. A round goes on from a waiting capture as from any. A new pin needs its
+  signal name first (`RunNeedsName`). **A T/DIV, V/DIV or trigger level typed while one waits is the capture's** (code review loop,
+  2026-12-11): kept as it is set (`BaselineCaptureTarget.WithSettingsTyped`), put back in the old baseline as it is thrown away
+  (`PutBackSettingsTyped`, one step) - but the old baseline's own view set ("Set view as baseline" on it replayed) is the baseline's, the
+  settings it gives no longer typed (`BaselineChangedOnItsOwn`). **Nothing is taken, looked at or put in while the question is asked**
+  (`NothingUnderWayAsync`) - asked by the pane, a round pauses under it and goes on once answered, a capture still under way waited for
+  and said so (`RunAskedWhenDone`); asked as the window closes, the round stops first - and nothing opens the virtual oscilloscope while an
+  update downloads, "Capture into collection" neither (`CollectionContext.RefusesVirtualScope`). (From 2026-12-06 until then every capture went into the draft at once; from 2026-11-20 to 2026-12-06
+  a capture waited for "Accept and continue to next pin" - this is that rule back, with the view chosen as the button.) **Closed by hand
+  with captures waiting it asks** (`CapturesWaitingWindow`: "Set all as baselines", "Throw them away", "Cancel") - "Close capturing",
+  Escape, the title bar, the virtual oscilloscope opened by itself closed, its popup closed, and CRT quitting, which goes on once answered
+  (`AsksBeforeClosing` - the owner's close made again). **And they hold the pane on their component** (code review, 2026-11-22's rule,
+  back: `ComponentPane.KeepsWaitingCaptures`, in `KeepsItselfOpen`): another component, part, "Table", "Clear", several picked, a region
+  picked (`TabDrafts.KeepsRegionShown`, the region they were taken in excepted), installing an update (`Main.ConfirmLeavingTablesAsync`) and
+  "Capture new baseline" on a popup (`BaselineCaptureOpening.Held`) are refused, the window brought to the front asking the same - "Edit
+  component" on the very component shown replaces nothing and asks nothing. Another board shown, the draft let go of, the component gone or
+  an edit taking its region away cannot be called off: the window closes and they are thrown away, each named in the log (WARN).
   **The pin shown's ONE picture, the strip over it saying "Baseline image" or "Baseline capture"** (a deep capture's recording; owner
   request, 2026-12-06: "it needs to be clear if the image is a "Baseline image" or a "Baseline capture""; asked, by kind;
   `ComponentPaneWording.PictureKind`), green once captured here, each strip rounded as the inside of its frame (its radius less the
@@ -1412,7 +1434,7 @@ there, and `await` on a finished task looped for ever on the UI thread. A tool f
   value not answered leaving the row's as it was. **"Capture again" on a baseline OPENS THE WINDOW ON ITS PIN AND CAPTURES THERE** (owner
   request, 2026-11-20: "this button should open the "Capture from oscilloscope pin-by-pin" window and go to that pin and capture the
   image from scope ... better than just do an instant-capture"; `ComponentPane.CaptureAgainInWindowAsync`,
-  `BaselineCaptureWindow.GoToBaseline`) - the oscilloscope set as it was measured, the capture into the draft as every capture is. **AND
+  `BaselineCaptureWindow.GoToBaseline`) - the oscilloscope set as it was measured, the capture waiting to be set as every capture does. **AND
   "CAPTURE NEW BASELINE" ON THE COMPONENT INFO WINDOW DOES THE SAME FOR THE BASELINE IT SHOWS** (owner request, 2026-12-06: "I do want the
   possibility to capture both a new baseline and I want to be able to capture also a baseline into the web collection ... There must be a
   button for it, so it is possible to know what to do"; `ComponentInfoWindow.CaptureButtons.cs`, `Main.CaptureBaselineAsync` ->
@@ -1426,8 +1448,8 @@ there, and `await` on a finished task looped for ever on the UI thread. A tool f
   the "Contribute" tab's capture page opened until then): the component opened in the "Contribute" tab's pane behind, that tab NOT shown,
   `ComponentPane.OpenVirtualScopeOn` -> `BaselineCaptureWindow.OpenAloneOver(popup)` (`IsVirtualScopeAlone` - its page never shown, its
   Ended raised once by `LetGo`), on the baseline the popup showed (found by its pin and its image, `ComponentImageKinds.ImageSourceOf`; else
-  on its pin, `GoToPin(pin, pickIt: false)`), every capture into the draft at once as always; it goes with the popup. **Closed after a
-  capture, the popup shows the component as the draft now has it, on the same image of the pin** (`Main.ShowCapturedInPopupAsync` - the
+  on its pin, `GoToPin(pin, pickIt: false)`), every capture waiting to be set as always; it goes with the popup - asking first while a
+  capture waits, the popup's close made again once answered. **Closed after a capture set as a baseline, the popup shows the component as the draft now has it, on the same image of the pin** (`Main.ShowCapturedInPopupAsync` - the
   pane saved, the board on screen read again, `FillComponentInfoPopup` once that load is in, `ImagePlaceShown`/`ShowImagePlaceNext`: the
   pin and which of its images, by count). A label the draft does not have opens nothing (`TabDrafts.CaptureBaselineAsync` asks
   `BoardForList` first), and what opens nothing says why on the "Something went wrong" card (`BaselineCaptureNotOpened`).
@@ -4355,6 +4377,75 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
   5 ms/div to 20 ms, a keyboard scan a division. **Captured again, the trigger level is the middle of the swing** (`TriggerAgainAt`; the paddle lines' 0 to 1.4 V had been captured
   under 2.1 V), a pulse trigger left as it is. At most `MostLongerCaptures` (2) times a pin, the next capture going in as it is. The T/DIV and
   trigger level the round went by are put back once that pin is captured, another pin shown or the round over (`PutRoundSettingsBack`).
+  **A ROUND BY THE PROBE ALONE STARTS AT THE DETAIL T/DIV, AND A STEADY PIN IS LOOKED AT LONGER** (owner report, 2026-12-10, of U18 on the
+  250425: every pin at 10 ms/div - the round never set the T/DIV shorter, and the oscilloscope stood at 10 ms - "When this is either HIGH or
+  LOW, then it should use the higest possible T/DIV that can capture all details at lowest T/DIV", pin 8's spikes now and then "the trend";
+  asked, "Detail, then a long look"; then "why not use 50 us instead of 20 us as standard?"): as the round starts, and as "ENTER to start each
+  capture" is unchecked, the oscilloscope is set to `AutomaticView.DetailTimeDiv` - the model's longest step at which the deepest memory
+  (`DeepMemoryProfile.PinDepth`) still holds the fastest sampling over the screen's divisions - 50 us on the DS2202A (measured: 10, 20 and
+  50 us/div give 1.4M points at 2 GSa/s, 0.7 ms; 100 us halves the rate); a pin with no trigger is never kept as its 1,400-point screen there
+  (`DeepCaptureInRun.KeepsSteadyScreen` false). A pin reading steady at it is captured again at the model's longest, at most 20 ms
+  (`IsSteady`, `CaptureLonger.Steady`, `VirtualScopeWording.RunSteadyLonger`, the falling tones): steady there too, the detailed capture is
+  kept (`thisRunSteady`); going away from where it sits now and then, the long one.
+  **THE LIVE SCREENS OF THE TOUCH DECIDE THE T/DIV OF THE CAPTURE: `LiveScout`** (owner request, 2026-12-11, after a round of the 250425's U28
+  with 12 of its 14 pins captured twice, "a little nightmare", and three more of mixed results: "re-investigate if you can come with a solid
+  method for me holding down the probe on a pin, and then you evaluate via the incoming live-data what is the best T/DIV to capture this deep
+  capture in. The idea is to get the most details in the lowest possible T/DIV (50 us) - but if there are sporadic dips/spikes then a higher
+  T/DIV is needed to capture that it will have these sporadic dips/spikes, and not only show as either High or Low"; `CaptureOrLookFirstAsync`,
+  `ScoutThenCaptureAsync`, `CaptureLongAtOnceAsync`). It replaced two rules of the same day, never released - `FirstCapture`, the felt screen
+  judged as its capture would be, and `QuietLook`, a look that could only prove a pin quiet. **A live screen is 700 COLUMNS, each its least and
+  most** - it keeps every dip and spike, however narrow (measured: a SHALLOW memory read, 140k and 14k points, found NONE of U18 pin 8's
+  sub-200 ns spikes, the screen every one), and says nothing of how narrow. Two scales: the DETAIL screens of the touch, free (`thisRunHeld` -
+  from the one after the probe is felt, which may be it settling, to the one it is held on, a screen sent again counted once), and a LOOK at
+  the longest, 20 ms, a second or so on the same touch (`LiveScout.SettleScreens` screens' time let go of, `LookScreens` taken - by TIME, never
+  by counting new screens: a clipped 12 V pin sends the same bytes for ever). **(1) BUSY** - every screen of the touch a logic swing
+  (`BusyVolts` 1.5 V between its 5th and 95th percentile) with `BusyEdges` rising edges, counted past a quarter of the swing: captured at the
+  detail AT ONCE, no look, AND THAT CAPTURE KEPT, never taken again, longer (a clock, R/W, the bus lines - `thisRunScouted`, as a looked-at
+  pin's; owner report, 2026-12-11, of U18's pin 11, an address line taken again at 500 us for a pattern `AutomaticView` guessed in its
+  capture: "it looks all yellow ... I would have liked that it actually did the capture also in 50 us" - at 50 us it still reads as heavily
+  pulsing, and zooms in to all its detail; so AEC's bad lines stay at the detail too). The SWING tells it from noise, which crosses its own middle hundreds of times a screen (measured: /RES
+  and /CS 1.0-1.1 V of it, the bus lines 4.9-6.4 V). **(2) ELSE THE SLOWEST THING THE SCREENS SHOW THE PIN DO**: a screen's BULK is its middle
+  column (a column there is, never the mean of two); a column is AWAY, down or up, further from it than 0.3 V, 0.3 division or HALF THE BULK'S
+  OWN HEIGHT, whichever is most (a fixed 0.3 V read an address line's ringing, wandering 0.4-0.8 V on a 6 V band, as "something every few
+  ms" and captured the bus at 1-10 ms), until back within half of that (a ramp's noise would flicker at the band's edge); FLAT is fewer than
+  3 columns away and none three times that far. The columns are RUNS of home, down and up; the state of the longest run is read, and where
+  its runs are of two kinds - lengths jumping 3 times with half of them under the jump - ONLY THE LONG ONES (BA's bad lines fall on 4 columns
+  of 5 through the picture, a pattern of their own every 2 ms; the vertical blank's 18 columns are the frame); **the time between the starts
+  of two such runs, the MEDIAN over the scale's screens** (one spike missed does not double it - half the longest gap did), a screen's own
+  length with no two on any. The look first, where it is not flat and its runs start 3 columns or more apart; closer, a detail screen's
+  length; flat, the touch's screens - only what TWO of them show; flat at both, steady. **(3) CAPTURED ONCE AT THE MODEL'S STEP NEAREST A
+  THIRD OF THAT TIME** - four or five repeats across the screen, as the owner's hand-set baselines show them - never under the detail nor over
+  the look's, triggered halfway to where the pin goes (an edge trigger's level; `LiveScout.TriggerOf`), the round's settings put back after it.
+  **That capture is KEPT WHATEVER IT READS** (`thisRunScouted`): no "Redo", no falling tones - U28 pin 1's dips, 0.45-0.55 V at the capture's
+  own 0.5 V, had read steady one long capture in three. Only what ONE screen of the look showed and the others did not - a single dip, or the
+  probe moving - is not SURE: captured at the longest and, reading steady after all, again at the detail (`thisRunLongAtOnce`,
+  `CaptureLonger.Shorter`, `RunSteadyShorter`). Where no look can be made - the oscilloscope not saying it is at the detail or never at the
+  longest, a model with no longer step, "ENTER to start each capture" - the pin is captured and judged as on 2026-12-10, above. **HELD TO THE
+  T/DIVs THE OWNER SET BY HAND in the published baselines of the 250425** (`board.json`'s `scopeBaselines`, PAL), on real screens of all 28
+  pins of U18 and of U28's (`LiveScoutTests`, the screens in `LiveScoutScreens`): steady pins, PHI2, R/W and the 13 bus lines at the detail
+  (by hand 1-50 us), /CS 5 ms (5 ms), the paddle lines 200 us (200 and 500 us), U28's switch and control lines 5 ms (5 and 10 ms); BA, a burst
+  of chip selects and a 50 Hz line only on made-up screens. **A screen is read at the T/DIV the oscilloscope SAID, never the scale that came
+  with its points** (`ScoutScreen.Of(channel, secondsPerDivision, divisions)`): set from 20 ms back to 50 us, the DS2202A answers 50 us at
+  once and, one time in two, the 20 ms screen's time step in its preamble for some 0.1 s more (`VirtualScopeReader.ReadScaleAsync` asks again
+  until it follows - U28's pin 3, touched right after pin 2's 20 ms capture, was judged as a screen 280 ms long). **The screen read right
+  after a `:SINGle` lags** (it showed the acquisition before): the look reads the LIVE screen, running. A test's screens say 1 us/div, so no
+  pin is looked at but where a test asks (`FakeBaselineScope.NowAt`, by the T/DIV set last); one that changes what the look sees holds it
+  open (`LookHeldForTests`, `LookScreensTakenForTests`) - never a pause.
+  **A PIN WHOSE SCREEN IS CUT OFF HAS THE OSCILLOSCOPE'S VOLTS RAISED FOR IT FIRST: `ScreenClipping`** (owner report, 2026-12-11, of U18's
+  pin 28, the 12 V supply, captured in a round by the probe alone at 1 V a division with 0 V three divisions down: "it shows as a pure flat
+  line, and that seems not right - surely there must be some noise there?"; `WidenThenCaptureAsync`, `SetRunVolts`, `PutRoundVoltsBack`). A
+  point is a byte: 255 is everything at or over what the converter measures - on the DS2202A some 1.1 divisions past the screen, 8.12 V
+  there - and 0 everything at or under it; all 1.4 million points were 255, and no view shows what was never measured. So the screen the
+  touch is felt on is read for it: a hundredth of its points at an end (`Share`), and it is cut off there. **At its top alone: the model's
+  next V/DIV, 0 V staying where it stands in DIVISIONS** (three down at 2 V is -6 V, 12 V on it); **at its foot alone with 0 V under the
+  middle: the same volts, 0 V in the middle; at both, or its foot with 0 V in the middle: the next V/DIV, 0 V in the middle**
+  (`ScreenClipping.Wider`). Set by the model's own commands - `IBaselineScope.ApplyAsync` of a row with its V/DIV alone, THEN `SetZero`, as
+  0 V is set in volts - and read back `SettingsAgainAfterMilliseconds` later; the screens from then on (the first few, or what came in
+  0.4 s: a pin still cut off sends the very same bytes for ever) widened again while cut off, `MostSteps` (4) times; then the pin is
+  captured as any other, those screens its touch (`ScoutOrCaptureAsync`). Once a pin (`thisRunVoltsTarget`), and the volts and 0 V the round
+  went by are put back once it is done with - captured, another pin shown, the round over. Only a deep round by the probe alone: with "ENTER
+  to start each capture" the oscilloscope is set by hand. A test's oscilloscope says what it reads by the T/DIV and V/DIV set last
+  (`FakeBaselineScope.NowBy`).
   **WITH "Deep capture" THE OSCILLOSCOPE IS LEFT AS IT IS SET**, whatever pin is shown (owner decision, 2026-12-02: "leave it as I set it, as
   the new capturing will have it differently" - each pin set it as its old baseline was measured until then, as a screen's capture
   still does; `SetScopeFor`). **THE VALUE OF EVERY DIVISION STANDS ALONG THE AXES** (owner request, the same day; `ScopeAxes`), on

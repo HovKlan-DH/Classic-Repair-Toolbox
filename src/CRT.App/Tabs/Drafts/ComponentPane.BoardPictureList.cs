@@ -289,10 +289,11 @@ namespace CRT
 
         // ###########################################################################################
         // Whether the pane stays on what it shows - asked by the host before another part, a component or the table replaces it: a
-        // picture's name it cannot take (KeepsRefusedPictureName). ("Capture from oscilloscope pin-by-pin"'s captures not yet accepted
-        // held it too, from 2026-11-22 until every capture went into the draft at once, 2026-12-06.)
+        // picture's name it cannot take (KeepsRefusedPictureName), or captures "Capture from oscilloscope pin-by-pin" holds not yet set as
+        // baselines (KeepsWaitingCaptures; code review, 2026-11-22 - away from 2026-12-06, when every capture went into the draft at
+        // once, until 2026-12-10).
         // ###########################################################################################
-        internal bool KeepsItselfOpen() => this.KeepsRefusedPictureName();
+        internal bool KeepsItselfOpen() => this.KeepsRefusedPictureName() || this.KeepsWaitingCaptures();
 
         // Every name typed and not saved yet - what the pane holds handed over (CommitBoardPart). False
         // when one of them was refused.

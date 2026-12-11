@@ -242,7 +242,7 @@ public sealed class ComponentInfoWindowReplayTests : IDisposable
             Assert.Equal(before, screen.ControlValues);
 
             // The wheel over it zooms nothing: it goes to the image before, which lets go of it.
-            Wheel(window, screen, Centre(screen), up: false);
+            Wheel(window, screen, up: false);
             Assert.Equal(0, Thumbnails(window).SelectedIndex);
             await window.ReplayShownForTests;
 
@@ -531,24 +531,24 @@ public sealed class ComponentInfoWindowReplayTests : IDisposable
 
             // On the replay's screen it zooms the replay, and stays on its image.
             double before = Replay(window).View!.SecondsPerDivision;
-            Wheel(window, Replay(window).Screen, Centre(Replay(window).Screen), up: true);
+            Wheel(window, Replay(window).Screen, up: true);
             Assert.NotEqual(before, Replay(window).View!.SecondsPerDivision);
             Assert.Equal(1, Thumbnails(window).SelectedIndex);
 
             // On its buttons it goes to the image before.
             Button pause = Replay(window).FindControl<Button>("PauseButton")!;
-            Wheel(window, pause, Centre(pause), up: false);
+            Wheel(window, pause, up: false);
             Assert.Equal(0, Thumbnails(window).SelectedIndex);
             await window.ReplayShownForTests;
 
             // On the image it zooms it, and stays on it.
-            Wheel(window, image, Centre(image), up: true);
+            Wheel(window, image, up: true);
             Assert.True(((MatrixTransform)image.RenderTransform!).Matrix.M11 > 1);
             Assert.Equal(0, Thumbnails(window).SelectedIndex);
 
             // "Mousewheel will zoom image" unchecked, on the image too it goes to the next.
             window.FindControl<CheckBox>("MousewheelZoomCheckBox")!.IsChecked = false;
-            Wheel(window, image, Centre(image), up: true);
+            Wheel(window, image, up: true);
             Assert.Equal(1, Thumbnails(window).SelectedIndex);
 
             window.Close();
@@ -557,13 +557,17 @@ public sealed class ComponentInfoWindowReplayTests : IDisposable
 
     private static Point Centre(Control control) => new(control.Bounds.Width / 2, control.Bounds.Height / 2);
 
-    // A turn of the wheel at `at` on `control`, as the pointer does it: on what was drawn last.
-    private static void Wheel(ComponentInfoWindow window, Control control, Point at, bool up)
+    // A turn of the wheel on the middle of `control` - read once it is laid out: the replay's screen, just shown, may have no size yet
+    // (the flake hunt, 2026-12-11: read before, under load the wheel missed the screen and nothing was zoomed).
+    private static void Wheel(ComponentInfoWindow window, Control control, bool up) => Wheel(window, control, null, up);
+
+    // A turn of the wheel at `at` on `control` - its middle with none - as the pointer does it: on what was drawn last.
+    private static void Wheel(ComponentInfoWindow window, Control control, Point? at, bool up)
     {
         Dispatcher.UIThread.RunJobs();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
 
-        Point inWindow = control.TranslatePoint(at, window)!.Value;
+        Point inWindow = control.TranslatePoint(at ?? Centre(control), window)!.Value;
         window.MouseMove(inWindow);
         window.MouseWheel(inWindow, new Vector(0, up ? 1 : -1));
         Dispatcher.UIThread.RunJobs();

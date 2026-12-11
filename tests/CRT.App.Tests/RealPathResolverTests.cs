@@ -249,18 +249,23 @@ public sealed class RealPathResolverTests : IDisposable
     }
 
     // Following more links than the limit is no resolution - the containment check refuses rather than trusting a path still
-    // passing through one. Two links are followed for this path: "x", then "y" inside its target.
+    // passing through one. Two links are followed for this path: "x", then "z" inside its target. (Not a link whose TARGET passes
+    // through another: Windows resolves such a chain of junctions in one step - ResolveLinkTarget's final target - so it is one
+    // link followed there, and this test failed on Windows from the day it was written, 2026-12-09.)
     [Fact]
     public void More_links_along_a_path_than_the_limit_report_failure()
     {
+        string other = this.thisWorkspace.Path_("Other");
+        Directory.CreateDirectory(other);
+
         string elsewhere = this.thisWorkspace.Path_("Elsewhere");
-        Directory.CreateDirectory(Path.Combine(elsewhere, "z"));
+        Directory.CreateDirectory(elsewhere);
+        this.LinkedDirectory(Path.Combine("Elsewhere", "z"), other);
 
         string root = this.thisWorkspace.Path_("Root");
         Directory.CreateDirectory(root);
-        string y = this.LinkedDirectory(Path.Combine("Root", "y"), elsewhere);
-        string x = this.LinkedDirectory(Path.Combine("Root", "x"), Path.Combine(y, "z"));
-        string viaLinks = Path.Combine(x, "file.pdf");
+        string x = this.LinkedDirectory(Path.Combine("Root", "x"), elsewhere);
+        string viaLinks = Path.Combine(x, "z", "file.pdf");
 
         Assert.True(RealPathResolver.TryResolveRealPath(viaLinks, out _, mostLinksFollowed: 2));
         Assert.False(RealPathResolver.TryResolveRealPath(viaLinks, out string resolved, mostLinksFollowed: 1));

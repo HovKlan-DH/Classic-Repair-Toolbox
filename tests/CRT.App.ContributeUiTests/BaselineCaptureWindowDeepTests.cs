@@ -209,12 +209,13 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
     }
 
     // ###########################################################################################
-    // Enter takes the memory: its steps said over the buttons, then replayed - and in the draft AT ONCE (owner request, 2026-12-06: "Accept
-    // and continue to next pin" went): the baseline has that recording and no image, the capture's own settings, in ONE step of the draft,
-    // and beside it is the current and active baseline. The capture stays on the screen, "Captured baseline"; an Undo takes it back.
+    // Enter takes the memory: its steps said over the buttons, then replayed - waiting to be set as the baseline (owner request, 2026-12-10:
+    // "do not set a new baseline image until the user click this "Set as baseline""), the draft's baseline beside it as it was. Set, the
+    // baseline has that recording and no image, the capture's own settings, in ONE step of the draft, and beside it is the current and
+    // active baseline - the capture. It stays on the screen, "Captured baseline"; an Undo takes it back.
     // ###########################################################################################
     [Fact]
-    public async Task A_deep_capture_is_a_recording_with_no_image_in_the_draft_at_once_and_replayed()
+    public async Task A_deep_capture_is_a_recording_with_no_image_set_as_the_baseline_and_replayed()
     {
         DraftSession session = this.thisDraft.Open();
         FakeBaselineScope scope = DeepScope();
@@ -245,6 +246,17 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
             scope.DeepGate.SetResult();
             Assert.True(await capturing);
             Assert.Equal([CaptureBeep.Felt, CaptureBeep.Lift, CaptureBeep.Ready], scope.Beeps);
+
+            // Waiting: replayed, said to wait, not green - the draft's baseline as it was, beside it, and its file in the user's folder.
+            Assert.True(window.TargetsForTests[0].IsWaiting);
+            Assert.True(window.IsReplayForTests);
+            Assert.StartsWith(ComponentPaneWording.RunCaptureWaiting, Said(window, "NewHeaderText"), StringComparison.Ordinal);
+            Assert.DoesNotContain("Captured", OnScope<Border>(window, "LiveFrame").Classes);
+            Assert.Equal("Current and active baseline   50µs, 1V, 1.5V", Said(window, "OldHeaderText"));
+            Assert.Equal(("Scope baseline/U27_1.png", string.Empty), (Baselines(session)[0].File, Baselines(session)[0].Recording));
+            Assert.True(File.Exists(kept));
+
+            await SetWaiting(window);
 
             // In the draft, its file gone from the user's folder.
             ComponentImageEntry captured = Baselines(session)[0];
@@ -306,7 +318,7 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
         {
             (ComponentPane pane, Window host) = Shown(session, scope);
             BaselineCaptureWindow first = Open(pane);
-            Assert.True(await first.CaptureCurrentAsync());
+            await CaptureAndSet(first);
             await Settled(pane, first);
             pane.CloseBaselineCaptureWindow();
             await first.LiveLoopForTests;
@@ -383,7 +395,7 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
         {
             (ComponentPane pane, Window host) = Shown(session, scope);
             BaselineCaptureWindow window = Open(pane, viewers);
-            await window.CaptureCurrentAsync();
+            await CaptureAndSet(window);
             await window.ImagesReadForTests;
             Dispatcher.UIThread.RunJobs();
 
@@ -418,6 +430,145 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
     }
 
     // ###########################################################################################
+    // *** THE PAGE'S PICTURE IS THE BASELINE THE DRAFT HAS, A CAPTURE WAITING OR NOT (a second code review, 2026-12-11). *** It shows
+    // the baseline until the capture is set (owner request, 2026-12-10: "Until this is clicked then I want to see the old baseline image
+    // as-is"), and clicked it replayed the capture waiting - not what was clicked. It is the baseline that is replayed.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_pages_picture_clicked_with_a_capture_waiting_replays_the_baseline_not_the_capture()
+    {
+        DraftSession session = this.thisDraft.Open();
+        FakeBaselineScope scope = DeepScope();
+        var viewers = new List<WorklogPhotoViewerWindow>();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (ComponentPane pane, Window host) = Shown(session, scope);
+            BaselineCaptureWindow window = Open(pane, viewers);
+            await CaptureAndSet(window);
+
+            // Captured again, waiting; live again.
+            Assert.True(await window.CaptureCurrentAsync());
+            Assert.True(window.CurrentForTests!.IsWaiting);
+            await window.ImagesReadForTests;
+            Dispatcher.UIThread.RunJobs();
+            Click(OnScope<Button>(window, "ShowLiveButton"));
+            Assert.True(window.IsLiveForTests);
+
+            Press(window, In<Panel>(window, "SinglePicture"));
+            await Until(() => window.IsBaselineOnScreenForTests, "The baseline is not replayed on the screen.");
+            Assert.False(window.IsReplayForTests);
+            Assert.Empty(viewers);
+            Assert.True(window.CurrentForTests!.IsWaiting);
+
+            await CloseAsync(pane, window, host);
+        });
+    }
+
+    // ###########################################################################################
+    // *** THE BASELINE'S OWN VIEW SET WHILE A CAPTURE WAITS IS THE BASELINE'S, NOT TYPED FOR THE CAPTURE (code review loop, 2026-12-11).
+    // *** Replayed on the screen with a capture waiting, "Set view as baseline" sets the old baseline's view and with it its T/DIV, V/DIV
+    // and trigger level - which the capture took as settings typed for it: thrown away, the three went back and the view stayed, the
+    // baseline's picture zoomed to 5 us saying 2 us.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_baselines_view_set_while_a_capture_waits_stays_with_its_settings_as_the_capture_is_thrown_away()
+    {
+        DraftSession session = this.thisDraft.Open();
+        FakeBaselineScope scope = DeepScope();
+        var viewers = new List<WorklogPhotoViewerWindow>();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (ComponentPane pane, Window host) = Shown(session, scope);
+            BaselineCaptureWindow window = Open(pane, viewers);
+            await CaptureAndSet(window);
+
+            // Captured again, waiting; the baseline replayed on the screen.
+            Assert.True(await window.CaptureCurrentAsync());
+            Assert.True(window.CurrentForTests!.IsWaiting);
+            await window.ImagesReadForTests;
+            Dispatcher.UIThread.RunJobs();
+            Click(OnScope<Button>(window, "ShowLiveButton"));
+            Press(window, In<Panel>(window, "SinglePicture"));
+            await Until(() => window.IsBaselineOnScreenForTests, "The baseline is not replayed on the screen.");
+
+            // Zoomed out and its view set: the baseline's, at 5 us, the capture still waiting.
+            VirtualScope(window).KeyPress(Key.Subtract, RawInputModifiers.None, PhysicalKey.NumPadSubtract, null);
+            Click(OnScope<Button>(window, "SetThumbnailButton"));
+            Dispatcher.UIThread.RunJobs();
+            ComponentImageEntry set = Baselines(session)[0];
+            Assert.Equal("5us", set.TimeDiv);
+            Assert.True(window.CurrentForTests!.IsWaiting);
+
+            // The capture thrown away: the baseline keeps the view set and the settings it says.
+            await Settled(pane, window);
+            window.AskAboutWaitingForTests = _ => Task.FromResult(CapturesWaitingChoice.ThrowAway);
+            Assert.True(pane.KeepsItselfOpen());
+            await Until(() => !window.IsAskingAboutWaitingForTests, "The question is never answered.");
+            await window.AskingForTests;
+            Dispatcher.UIThread.RunJobs();
+
+            ComponentImageEntry kept = Baselines(session)[0];
+            Assert.False(window.CurrentForTests!.IsWaiting);
+            Assert.Equal(set.ThumbnailView, kept.ThumbnailView);
+            Assert.Equal((set.TimeDiv, set.VoltsDiv, set.TriggerLevelVolts), (kept.TimeDiv, kept.VoltsDiv, kept.TriggerLevelVolts));
+
+            await CloseAsync(pane, window, host);
+        });
+    }
+
+    // ###########################################################################################
+    // *** THE QUESTION WAITING FOR A CAPTURE UNDER WAY IS SAID TO (code review loop, 2026-12-11). *** The pane refused by the captures
+    // waiting, the window came to the front and asked nothing while a deep capture was still under way - one waiting for its trigger
+    // can wait for ever. It says the question comes once that capture has ended, and asks it then.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_question_waiting_for_a_capture_under_way_says_so_and_comes_once_it_has_ended()
+    {
+        DraftSession session = this.thisDraft.Open();
+        FakeBaselineScope scope = DeepScope();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (ComponentPane pane, Window host) = Shown(session, scope);
+            BaselineCaptureWindow window = Open(pane);
+            Assert.True(await window.CaptureCurrentAsync());
+            Assert.True(window.TargetsForTests[0].IsWaiting);
+
+            // Captured again, held inside the read of the memory.
+            scope.DeepGate = new TaskCompletionSource();
+            Task<bool> again = window.CaptureCurrentAsync();
+            await Until(() => window.IsBusy, "The capture never began.");
+
+            int asked = 0;
+            var answer = new TaskCompletionSource<CapturesWaitingChoice>();
+            window.AskAboutWaitingForTests = _ =>
+            {
+                asked++;
+                return answer.Task;
+            };
+
+            Assert.True(pane.KeepsItselfOpen());
+            await Until(() => Said(window, "ProblemText") == ComponentPaneWording.RunAskedWhenDone, "Nothing says why nothing is asked.");
+            Assert.Equal(0, asked);
+
+            // The capture ended: asked, and the sentence gone.
+            scope.DeepGate.SetResult();
+            Assert.True(await again);
+            await Until(() => asked == 1, "The question never comes.");
+            Assert.NotEqual(ComponentPaneWording.RunAskedWhenDone, Said(window, "ProblemText"));
+
+            answer.SetResult(CapturesWaitingChoice.Cancel);
+            await window.AskingForTests;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(window.TargetsForTests[0].IsWaiting);
+
+            await CloseAsync(pane, window, host);
+        });
+    }
+
+    // ###########################################################################################
     // *** A RECORDING SEEN LARGE IS DRAWN OFF THE UI THREAD (code review, 2026-12-07). *** Seen large where it is not replayed - its trace
     // read failed a moment before, and the failure is kept - its 1.4 million points were drawn 1400 wide inside the click, the window
     // frozen meanwhile. The viewer now comes once the picture is drawn, a picture of its own (the viewer disposes what it shows).
@@ -433,7 +584,7 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
         {
             (ComponentPane pane, Window host) = Shown(session, scope);
             BaselineCaptureWindow window = Open(pane, viewers);
-            await window.CaptureCurrentAsync();
+            await CaptureAndSet(window);
             await window.ImagesReadForTests;
             Dispatcher.UIThread.RunJobs();
 
@@ -502,7 +653,7 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
         {
             (ComponentPane pane, Window host) = Shown(session, scope);
             BaselineCaptureWindow first = Open(pane);
-            Assert.True(await first.CaptureCurrentAsync());
+            await CaptureAndSet(first);
             await Settled(pane, first);
             pane.CloseBaselineCaptureWindow();
             await first.LiveLoopForTests;
@@ -738,9 +889,10 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
     }
 
     // ###########################################################################################
-    // "Set view as baseline" (owner request, 2026-12-02): the picture of a capture - in the draft as it is taken - drawn by the view and the
-    // trace on the screen, its settings the view's (owner decision, 2026-12-02: "should follow the image displayed initially"), a step of
-    // the draft which "Undo" takes back. As captured, by none.
+    // "Set view as baseline" (owner request, 2026-12-02): the picture of a capture drawn by the view and the trace on the screen, its
+    // settings the view's (owner decision, 2026-12-02: "should follow the image displayed initially"), a step of the draft which "Undo"
+    // takes back - the capture waiting put in by its first press (owner request, 2026-12-10), the draft's baseline as it was until then.
+    // As captured, by none.
     // ###########################################################################################
     [Fact]
     public async Task Set_view_as_thumbnail_is_the_view_the_baselines_picture_is_drawn_by()
@@ -760,8 +912,9 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
             await window.ImagesReadForTests;
             Tick();
             Assert.True(set.IsVisible);
-            Assert.Empty(Baselines(session)[0].ThumbnailView);
-            Assert.Equal(("2us", "500mV"), (Baselines(session)[0].TimeDiv, Baselines(session)[0].VoltsDiv));
+            Assert.Equal(ComponentPaneWording.SetViewAsBaseline, set.Content);
+            Assert.True(window.CurrentForTests!.IsWaiting);
+            Assert.Equal(("Scope baseline/U27_1.png", "50us", "1V"), (Baselines(session)[0].File, Baselines(session)[0].TimeDiv, Baselines(session)[0].VoltsDiv));
 
             // Zoomed in on a trace, its 0 V moved and its settings turned, then off the screen to the button.
             window.NextReplayFrameForTests();
@@ -774,7 +927,9 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
             VirtualScope(window).MouseMove(At(VirtualScope(window), set, 0));
             Plays(window, true);
             Click(set);
+            await window.SettingForTests;
             await pane.ThumbnailsLoadedForTests;
+            Assert.False(window.CurrentForTests!.IsWaiting);
             string view = window.ReplayViewForTests!.PictureOf(window.CurrentForTests!.Trace!, chosen);
             Assert.Equal((view, "1us", "2V", "1.5V"), SaysOf(Baselines(session)[0]));
             Assert.Equal("Oscilloscope baselines of [U27]", session.UndoDescription);
@@ -1001,9 +1156,10 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
             Assert.Equal("Falling", Values(window)[3]);
             Assert.False(pulses.IsVisible);
 
-            // Kept with the view, and as captured again.
+            // Kept with the view - the capture waiting set as the baseline with it - and as captured again.
             Click(OnScope<Button>(window, "PauseReplayButton"));
             Click(OnScope<Button>(window, "SetThumbnailButton"));
+            await window.SettingForTests;
             Assert.Contains("edge=falling", window.CurrentForTests!.Row!.Committed.ThumbnailView, StringComparison.Ordinal);
             Click(OnScope<Button>(window, "AsCapturedButton"));
             Assert.Equal("Rising", Values(window)[3]);
@@ -1125,6 +1281,7 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
             Assert.Equal(new PulseTrigger(false, true, 2.5e-7), window.ReplayViewForTests!.Pulse);
             Click(OnScope<Button>(window, "PauseReplayButton"));
             Click(OnScope<Button>(window, "SetThumbnailButton"));
+            await window.SettingForTests;
             Assert.Contains("pulse=low>2.5E-07", window.CurrentForTests!.Row!.Committed.ThumbnailView, StringComparison.Ordinal);
             PickTriggerType(window, 0);
             Assert.Null(window.ReplayViewForTests!.Pulse);
@@ -1644,10 +1801,10 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
         });
     }
 
-    // Captured deep: the recording leaves the user's folder once it is in the draft, as a screen does - and stays in the draft as the
-    // window closes.
+    // Captured deep: the recording waits in the user's folder, and leaves it once set as the baseline in the draft, as a screen does - and
+    // stays in the draft as the window closes.
     [Fact]
-    public async Task A_deep_capture_leaves_the_users_folder_once_in_the_draft_and_stays_there()
+    public async Task A_deep_capture_leaves_the_users_folder_once_set_in_the_draft_and_stays_there()
     {
         DraftSession session = this.thisDraft.Open();
         FakeBaselineScope scope = DeepScope();
@@ -1666,6 +1823,9 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
 
             Assert.True(await window.CaptureCurrentAsync());
             Assert.True(layThere);
+            Assert.True(File.Exists(kept));
+
+            await SetWaiting(window);
             Assert.False(File.Exists(kept));
 
             await CloseAsync(pane, window, host);

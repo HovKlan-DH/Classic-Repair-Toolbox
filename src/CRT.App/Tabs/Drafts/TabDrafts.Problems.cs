@@ -600,9 +600,17 @@ namespace CRT
                 {
                     main.PickRegion(region);
                 }
-                else
+                else if (!this.KeepsRegionShown(region))
                 {
                     this.UseRegion(region);
+                }
+
+                // Held - captures waiting to be set as baselines keep the region they were taken in, their window asking (Main.PickRegion):
+                // nothing opens (code review loop, 2026-12-11: the component opened all the same, on a page of the region the problem's
+                // row is not of).
+                if (!string.Equals(region, this.thisCurrentRegion, StringComparison.OrdinalIgnoreCase))
+                {
+                    return System.Threading.Tasks.Task.CompletedTask;
                 }
             }
 

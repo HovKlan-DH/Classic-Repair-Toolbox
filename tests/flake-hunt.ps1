@@ -9,12 +9,14 @@
 # "UI" / "Table" switch showing "Board status" while the table opened - a test failing one time in two, and
 # a jump a person on a slow machine saw too.
 #
-#   powershell -ExecutionPolicy Bypass -File tests\flake-hunt.ps1                 two rounds on two cores
+#   powershell -ExecutionPolicy Bypass -File tests\flake-hunt.ps1                 one round on two cores
 #   powershell -ExecutionPolicy Bypass -File tests\flake-hunt.ps1 -Rounds 4 -Mask 0xF
 #
 # Build first (dotnet build Classic-Repair-Toolbox.slnx -c Release) and build nothing while it runs: the
-# executables are run where they were built. A round on two cores takes some six minutes. A test it names
-# is fixed to wait for what it means (CLAUDE.md, "Headless UI tests"), never given a longer pause.
+# executables are run where they were built. A round on two cores takes eight to ten minutes (2026-12-11).
+# A test it names is fixed to wait for what it means (CLAUDE.md, "Headless UI tests"), never given a
+# longer pause. One round, once a task, at its end (owner request, 2026-12-11) - two rounds after every
+# set of fixes cost some 50 minutes that day.
 #
 # A TEST THAT HANGS IS NAMED, AND THE ROUND ENDS (2026-12-06: CI stood still for 20 minutes in the
 # Contribute UI tests, and its log named nothing - VSTest prints a test only once it has finished): each
@@ -23,7 +25,7 @@
 # ###########################################################################################
 
 param(
-    [int]$Rounds = 2,
+    [int]$Rounds = 1,
 
     # Which logical processors the five share: 0x3 is two (harsher than CI), 0xF four.
     [long]$Mask = 0x3,

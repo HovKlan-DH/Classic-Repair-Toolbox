@@ -140,6 +140,7 @@ internal static class BaselineCaptureTesting
     internal static BaselineCaptureWindow Open(ComponentPane pane, List<WorklogPhotoViewerWindow>? viewers = null)
     {
         BaselineCaptureWindow window = OpenPage(pane, viewers);
+        window.RunSaidLogForTests = [];
 
         Click(In<Button>(window, window.TargetsForTests.Any(target => target.Row is not null) ? "PickWithBaselineButton" : "PickEveryPinButton"));
         window.OpenRunWindow();
@@ -217,6 +218,23 @@ internal static class BaselineCaptureTesting
         }
 
         return pieces;
+    }
+
+    // ###########################################################################################
+    // Every capture waiting set as its pin's baseline in the draft - as "Set all as baselines" sets them as the window closes (owner
+    // request, 2026-12-10: a capture waits until "Set view as baseline"; BaselineCaptureWindow.Waiting.cs).
+    // ###########################################################################################
+    internal static async Task SetWaiting(BaselineCaptureWindow window)
+    {
+        Assert.True(await window.SetAllWaitingAsync(), "The captures waiting did not go into the draft.");
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    // The pin shown captured, and set as its baseline at once.
+    internal static async Task CaptureAndSet(BaselineCaptureWindow window)
+    {
+        Assert.True(await window.CaptureCurrentAsync());
+        await SetWaiting(window);
     }
 
     internal static async Task Until(Func<bool> condition, string what)

@@ -1,0 +1,29 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="CRT.CapturesWaitingWindow"
+        Title="Captures not set as baseline"
+        Width="480"
+        MinWidth="420"
+        CanResize="False"
+        CanMinimize="False"
+        ShowInTaskbar="False"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource Bg}"
+        Foreground="{DynamicResource Fg}">
+
+	<StackPanel Margin="18" Spacing="4">
+		<TextBlock x:Name="HeadingText" FontSize="16" FontWeight="Bold" Margin="0,0,0,10" />
+
+		<TextBlock x:Name="QuestionText" TextWrapping="Wrap" FontWeight="Bold" />
+
+		<!-- What each answer does: into the draft as each waits, or gone. -->
+		<TextBlock x:Name="DetailText" TextWrapping="Wrap" Margin="0,8,0,0" />
+
+		<StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,16,0,0">
+			<Button Content="Cancel" Click="OnCancelClick" />
+			<Button x:Name="ThrowAwayButton" Classes="Danger" Click="OnThrowAwayClick" />
+			<Button x:Name="SetButton" Classes="Accept" Click="OnSetClick" />
+		</StackPanel>
+	</StackPanel>
+</Window>

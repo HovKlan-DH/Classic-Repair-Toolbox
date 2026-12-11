@@ -17,8 +17,9 @@ namespace CRT
     // in the "virtual oscilloscope" window, so do move the visible UI controls to this window"): opened by "Capture from oscilloscope
     // pin-by-pin" as "Capture baseline" (or Enter) starts going round the pins there, and as a recording's picture is clicked there
     // (BaselineCaptureWindow.AutomaticRun.cs) - over it and by itself to be moved and sized, on another screen, say. EVERY CAPTURE IS TAKEN
-    // HERE, and is the pin's baseline in the draft at once (owner request, 2026-12-06: "Remove "Previous pin" and "Accept and continue to
-    // next pin", as this now will be handled in the capture part"); its keys along the foot; the screen shows an image capture's picture
+    // HERE (owner request, 2026-12-06: "Remove "Previous pin" and "Accept and continue to next pin", as this now will be handled in the
+    // capture part"), and waits on the screen until "Set view as baseline" makes it the pin's baseline in the draft (owner request,
+    // 2026-12-10; BaselineCaptureWindow.Waiting.cs); its keys along the foot; the screen shows an image capture's picture
     // where it shows no trace, and says over it whether it is the oscilloscope live or a baseline as captured. IT STAYS AS A ROUND ENDS
     // (owner request, 2026-12-02: "Do not auto-close the window, as I cannot finish processing the image before it closes"), the last
     // capture replayed in it, to be looked through pin by pin, each view set as its baseline; closed by hand, it stops a round.

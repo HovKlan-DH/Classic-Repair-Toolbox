@@ -582,6 +582,12 @@ namespace Handlers.DataHandling
         // A capture whose line went while it was being taken - the pin's baselines changed in the pane meanwhile.
         public const string RunCaptureLost = "The pin's baselines changed while it was being captured - capture it again.";
 
+        // A capture waiting not set as its baseline, as a capture, a look or a setting is still under way in the window - it waits on.
+        public const string RunSetWhenDone = "Not set as baseline yet - a capture is still under way. Try again in a moment.";
+
+        // The captures waiting asked about once a capture still under way has ended - the pane held on their component meanwhile.
+        public const string RunAskedWhenDone = "A capture is still under way - once it has ended, you are asked what to do with the captures waiting.";
+
         // "Capture again" on a baseline the window cannot find - it changed meanwhile.
         public const string RunBaselineNotFound =
             "That baseline changed meanwhile - pick its pin in the \"Capture from oscilloscope pin-by-pin\" window.";
@@ -639,12 +645,51 @@ namespace Handlers.DataHandling
             return step.Name.Trim().Length == 0 ? step.PinText : $"{step.PinText}  {step.Name.Trim()}";
         }
 
-        // Under it: captured in this window, a baseline to capture again, or none yet.
-        public static string RunTargetState(BaselineRunStep step)
+        // ###########################################################################################
+        // A CAPTURE WAITING TO BE SET AS THE PIN'S BASELINE (owner request, 2026-12-10: "do not set a new baseline image until the user click
+        // this "Set as baseline" ... Until this is clicked then I want to see the old baseline image as-is"): under its line, and over the
+        // virtual oscilloscope's screen while it is on it.
+        // ###########################################################################################
+        public const string RunCaptureWaiting = "Captured - not set as baseline yet";
+
+        // The button that sets it: a deep capture with the view on the screen, an image capture as it is.
+        public const string SetViewAsBaseline = "Set view as baseline";
+
+        public const string SetAsBaseline = "Set as baseline";
+
+        // Under the pin shown while its capture waits.
+        public const string RunCaptureWaitingDetails =
+            "Captured - not set as baseline yet. \"Set view as baseline\" in the virtual oscilloscope makes it the pin's baseline in your " +
+            "draft; until then the draft keeps the baseline it had.";
+
+        // ###########################################################################################
+        // Closing "Capture from oscilloscope pin-by-pin" - or the virtual oscilloscope opened by itself - with captures waiting: set them all
+        // as their pins' baselines, throw them away, or stay.
+        // ###########################################################################################
+        public const string CapturesWaitingTitle = "Captures not set as baseline";
+
+        public static string CapturesWaitingQuestion(int count) =>
+            count == 1
+                ? "1 capture is not set as its pin's baseline yet - your draft still has the baseline it had."
+                : $"{count.ToString(CultureInfo.InvariantCulture)} captures are not set as the pins' baselines yet - your draft still has " +
+                  "the baselines it had.";
+
+        public static string CapturesWaitingDetail(int count) =>
+            count == 1
+                ? "Set it as the pin's baseline in your draft as it is waiting - a deep capture with the view it is replayed from - or throw it away."
+                : "Set each as its pin's baseline in your draft as it is waiting - a deep capture with the view it is replayed from - or throw them away.";
+
+        public static string CapturesWaitingSet(int count) => count == 1 ? "Set as baseline" : "Set all as baselines";
+
+        public static string CapturesWaitingThrowAway(int count) => count == 1 ? "Throw it away" : "Throw them away";
+
+        // Under it: captured in this window - set as its baseline, or waiting to be - a baseline to capture again, or none yet.
+        public static string RunTargetState(BaselineRunStep step, bool waiting = false)
         {
             ArgumentNullException.ThrowIfNull(step);
 
-            return step.IsCaptured ? "Captured"
+            return waiting ? ComponentPaneWording.RunCaptureWaiting
+                : step.IsCaptured ? "Captured"
                 : step.IsUpdate ? "Has a baseline"
                 : step.HadBaseline ? "Baseline with no image"
                 : "No baseline yet";
@@ -665,11 +710,12 @@ namespace Handlers.DataHandling
         }
 
         // Under it: what to do with it now, and what the baseline was measured in, so the machine can be put in that state.
-        public static string RunStepDetails(BaselineRunStep step, string machineState)
+        public static string RunStepDetails(BaselineRunStep step, string machineState, bool waiting = false)
         {
             ArgumentNullException.ThrowIfNull(step);
 
-            string what = step.IsCaptured
+            string what = waiting ? ComponentPaneWording.RunCaptureWaitingDetails
+                : step.IsCaptured
                 ? "Captured - it is the pin's baseline in your draft. Capturing it again replaces it."
                 : step.IsUpdate
                     ? "Has a baseline - capturing it again replaces it."
@@ -753,7 +799,8 @@ namespace Handlers.DataHandling
         public const string ScreenCapturedIntoCollection = "Captured into the collection";
 
         // The virtual oscilloscope's "Capture", by where its capture goes.
-        public const string CaptureIntoDraftTip = "Capture the pin shown as the oscilloscope is set - it is the pin's baseline in your draft at once (Enter)";
+        public const string CaptureIntoDraftTip =
+            "Capture the pin shown as the oscilloscope is set - \"Set view as baseline\" then makes it the pin's baseline in your draft (Enter)";
 
         public const string CaptureIntoCollectionTip = "Capture the image's pin as the oscilloscope is set - it is added to the collection at once (Enter)";
 

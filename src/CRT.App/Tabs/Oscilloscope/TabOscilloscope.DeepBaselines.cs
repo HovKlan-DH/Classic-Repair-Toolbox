@@ -24,7 +24,9 @@ namespace CRT
     //   - A STEADY PIN THAT NEVER TRIGGERS - the oscilloscope running on its own, "AUTO", for NoTriggerFor, and its screen
     //     swinging less than SteadySwing from top to bottom: seven seconds of its memory hold nothing its screen does not, so
     //     its screen is kept (owner decision, 2026-12-01). One that pulses below the trigger level is captured as ever - and so
-    //     is one waiting for its trigger ("WAIT") or stopped, as that shows an old screen.
+    //     is one waiting for its trigger ("WAIT") or stopped, as that shows an old screen. NOT IN A ROUND GOING BY THE PROBE ALONE
+    //     (DeepCaptureInRun.KeepsSteadyScreen; owner report, 2026-12-10): there every pin is captured from its memory, in full detail -
+    //     but where the model has no "Force trigger", which alone ends the wait of a pin that never triggers.
     //   - A reading the scope leaves unanswered ends the session, as any command does - and automatic connecting brings it back,
     //     as after any command (owner report, 2026-12-04: the first reading after minutes with nothing sent went unanswered, and
     //     holding automatic connecting back left the oscilloscope "not connected" until "Connect to oscilloscope" was pressed,
@@ -318,7 +320,10 @@ namespace CRT
 
                         progress(new DeepCaptureProgress(DeepCaptureStage.Waiting));
 
-                        if (await TabOscilloscope.NeverTriggersAsync(reader, calledOffToken) &&
+                        // A round that captures every pin from its memory still keeps the screen of a model with no "Force trigger":
+                        // nothing would end the wait for a pin that never triggers (code review, 2026-12-11: the round stood still on GND).
+                        if ((inRun?.KeepsSteadyScreen != false || !commands.Has(ScopeCommand.ForceTrigger)) &&
+                            await TabOscilloscope.NeverTriggersAsync(reader, calledOffToken) &&
                             await TabOscilloscope.SteadyScreenAsync(reader, profile) is { } screen)
                         {
                             if (inRun?.IsGood(screen) == false)

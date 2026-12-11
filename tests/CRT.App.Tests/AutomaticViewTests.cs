@@ -356,7 +356,11 @@ public sealed class AutomaticViewTests
         Assert.Null(AutomaticView.Measured(Trace(noise)));
         Assert.Null(AutomaticView.Measured(Trace(spikes)));
         Assert.Null(AutomaticView.Measured(Trace(glitch)));
-        Assert.Null(AutomaticView.Judge(Trace(glitch), null).CaptureAgainAt);
+
+        // Steady, so looked at again at the longest only for what it does now and then - not for a pattern of its own.
+        AutomaticCapture judged = AutomaticView.Judge(Trace(glitch), null);
+        Assert.True(judged.IsSteady);
+        Assert.Null(judged.TriggerAgainAt);
     }
 
     // ###########################################################################################
@@ -422,7 +426,8 @@ public sealed class AutomaticViewTests
     // A STEADY PIN'S TRIGGER LEVEL IS WHERE IT SITS (owner request, 2026-12-08: "When reading is either HIGH or LOW, then ideally the
     // trigger level is still set in a way so it will trigger something"): a pin at 3 V, its noise 0.24 V from top to bottom, captured at
     // 0.2 V a division and triggered at 1.5 V - nowhere near it - is shown at the time per division it was captured at, at 1 V a division,
-    // triggered at 3 V, where the noise crosses, and the row keeps that. Not captured again.
+    // triggered at 3 V, where the noise crosses, and the row keeps that - should the look at 20 ms a division it is captured again for (the
+    // owner's decision of 2026-12-10, below) find it steady too.
     [Fact]
     public void A_steady_pins_trigger_level_is_where_it_sits_and_its_noise_crosses()
     {
@@ -441,7 +446,8 @@ public sealed class AutomaticViewTests
         Assert.NotEmpty(new DeepReplay(trace).TriggersOf(view));
         Assert.Equal((1e-4, 1.0), (view.SecondsPerDivision, view.VoltsPerDivision));
         Assert.Equal(3.0, judged.Settings!.TriggerLevelVolts!.Value, 9);
-        Assert.Null(judged.CaptureAgainAt);
+        Assert.True(judged.IsSteady);
+        Assert.Equal(0.02, judged.CaptureAgainAt!.Value, 15);
 
         // With no noise at all, nothing crosses anywhere - triggered where it sits all the same.
         Assert.Equal(3.0, Shown(Trace(Enumerable.Repeat(High, 100_000).ToArray())).TriggerLevel!.Value, 9);
@@ -449,6 +455,65 @@ public sealed class AutomaticViewTests
         // A ground pin a hair under 0 V is triggered at 0 V - never "-0", as the view and the oscilloscope's command would write it.
         double ground = AutomaticView.SteadyTriggerLevel(Trace([.. Enumerable.Range(0, 100_000).Select(i => (byte)(i / 500 % 2 == 0 ? Low - 1 : Low))]))!.Value;
         Assert.False(double.IsNegative(ground));
+    }
+
+    // ###########################################################################################
+    // EVERY PIN IS CAPTURED FIRST AT THE DETAIL TIME PER DIVISION (owner report, 2026-12-10, of the 250425's U18 - every pin captured at
+    // 10 ms/div, 10 MSa/s): the longest step at which the pin's depth still fills at the fastest sample rate. Measured on the owner's
+    // DS2202A that day - 1.4M points at 2 GSa/s hold 0.7 ms at 10, 20 and 50 us/div, and 100 us/div takes 1 GSa/s - so 50 us/div there;
+    // 20 us/div at 5 GSa/s, 100 us/div at 1 GSa/s; a model with no 50 us step its next shorter one; the shortest step where none is that
+    // short.
+    // ###########################################################################################
+    [Fact]
+    public void The_detail_time_per_division_is_the_longest_at_which_the_memory_fills_at_the_fastest_rate()
+    {
+        static DeepMemoryProfile Profile(double rate, params long[] depths) => new("Rigol DS", depths, 14, rate, 250_000, 182_000);
+
+        DeepMemoryProfile ds2202a = Profile(2e9, 14_000, 140_000, 1_400_000, 14_000_000, 56_000_000);
+
+        Assert.Equal(1_400_000, ds2202a.PinDepth);
+        Assert.Equal(5e-5, AutomaticView.DetailTimeDiv(null, ds2202a)!.Value, 15);
+        Assert.Equal(2e-5, AutomaticView.DetailTimeDiv(null, Profile(5e9, 1_400_000))!.Value, 15);
+        Assert.Equal(1e-4, AutomaticView.DetailTimeDiv(null, Profile(1e9, 1_400_000))!.Value, 15);
+        Assert.Equal(2e-5, AutomaticView.DetailTimeDiv(new OscilloscopeEntry { TimeDivList = "10uS,20uS,100uS,1mS" }, ds2202a)!.Value, 15);
+        Assert.Equal(1e-5, AutomaticView.DetailTimeDiv(new OscilloscopeEntry { TimeDivList = "10uS,20uS" }, Profile(2e9, 1_000))!.Value, 15);
+    }
+
+    // ###########################################################################################
+    // A STEADY PIN IS LOOKED AT AGAIN AT THE LONGEST (owner decision, 2026-12-10: "Detail, then a long look" - U18's pin 8 has "periodic
+    // spikes from HIGH to LOW'ish", which 0.7 ms at 50 us/div may not hold one of): captured at 50 us/div it is captured again at 20 ms a
+    // division, steady - the window keeps this capture should that one read steady too (U18's pin 1, "all HIGH", in full detail).
+    // Captured at 20 ms it is not captured again; one that dips now and then there is no steady pin, and is kept from that look.
+    // ###########################################################################################
+    [Fact]
+    public void A_steady_pin_captured_in_detail_is_looked_at_again_at_the_longest_for_what_it_does_now_and_then()
+    {
+        static byte[] Sitting(int count) => [.. Enumerable.Range(0, count).Select(i => (byte)(i / 500 % 2 == 0 ? High - 3 : High + 3))];
+
+        AutomaticCapture detail = AutomaticView.Judge(Trace(Sitting(1_400_000), secondsPerDivision: 5e-5, pointSeconds: 5e-10), null);
+
+        Assert.True(detail.IsSteady);
+        Assert.Equal(0.02, detail.CaptureAgainAt!.Value, 15);
+        Assert.Null(detail.TriggerAgainAt);
+        Assert.NotEqual(string.Empty, detail.View);
+
+        AutomaticCapture longLook = AutomaticView.Judge(Trace(Sitting(1_400_000), secondsPerDivision: 0.02, pointSeconds: 2e-7), null);
+
+        Assert.True(longLook.IsSteady);
+        Assert.Null(longLook.CaptureAgainAt);
+
+        // Low for three points (0.6 us) every 20 ms - fourteen times in the 280 ms.
+        byte[] dipping = Sitting(1_400_000);
+
+        for (int at = 50_000; at < dipping.Length; at += 100_000)
+        {
+            Array.Fill(dipping, Low, at, 3);
+        }
+
+        Assert.False(AutomaticView.Judge(Trace(dipping, secondsPerDivision: 0.02, pointSeconds: 2e-7), null).IsSteady);
+
+        // A clock is no steady pin.
+        Assert.False(AutomaticView.Judge(Clock(1000, 500_000), null).IsSteady);
     }
 
     // The steps the oscilloscope has: the nearest of its own.

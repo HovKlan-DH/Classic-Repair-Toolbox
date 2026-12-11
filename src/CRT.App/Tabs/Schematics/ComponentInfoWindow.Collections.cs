@@ -31,7 +31,9 @@ namespace CRT
         // window was left - the place "Capture from oscilloscope pin-by-pin"'s is kept by too.
         Func<IBaselineScope?>? Scope = null,
         Func<WindowPlace?>? ScopeWindowPlace = null,
-        Action<WindowPlace>? RememberScopeWindowPlace = null);
+        Action<WindowPlace>? RememberScopeWindowPlace = null,
+        // Asked before the virtual oscilloscope opens: true while it may not - an update downloading - the host saying why itself.
+        Func<bool>? RefusesVirtualScope = null);
 
     // What a popup showed as the virtual oscilloscope opened on it: its component, its drawn pinout, and the oscilloscope connected.
     internal sealed record ShownForCollection(CollectionComponent? Component, byte[]? Pinout, string? Oscilloscope);

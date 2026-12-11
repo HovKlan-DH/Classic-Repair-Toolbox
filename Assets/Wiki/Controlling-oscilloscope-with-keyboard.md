@@ -102,20 +102,29 @@ of all of them. It works in two windows, which each remember their size and posi
   the view it is shown in. A change goes into your draft as you leave the box or press `Enter`.
 * **Capture baseline for pin [4]** - or **Capture baseline for [12] pins** - captures the pins you checked,
   or, with none checked, the pin selected. It opens the virtual oscilloscope, headed **Live view from
-  oscilloscope**, or **Captured baseline** once the pin is captured, and beside it the pin's current and
-  active baseline. `Enter` on the first window does what that button does.
+  oscilloscope**, or **Captured - not set as baseline yet** once the pin is captured, and beside it the
+  pin's current and active baseline. `Enter` on the first window does what that button does.
 
 Probe the pin shown and press `Enter` (or **Capture**): the scope's memory or screen, and how it is set,
-are captured, and the capture is the pin's baseline in your draft at once - one step, which **Undo**
-takes back. It stays on the screen so you can check it; any setting that changed says what it was.
-Press `Enter` again to capture the pin once more. **Close capturing** or `Escape` closes the window.
+are captured. The capture stays on the screen so you can check it - zoom and move a deep capture to the
+view you want - while your draft keeps the pin's baseline as it was, shown beside the screen. Press **Set
+view as baseline** (**Set as baseline** for an image) to make it the pin's baseline in your draft - one
+step, which **Undo** takes back. Press `Enter` again to capture the pin once more; the new capture takes
+the place of the one waiting. **Close capturing** or `Escape` closes the window.
+
+While a capture waits to be set, CRT stays on its component: picking another component, part, region or
+"Table", closing the window, installing an update or quitting CRT asks first whether to set the captures
+waiting as baselines, throw them away, or keep capturing. Showing another board, or discarding the draft,
+throws them away. A **T/DIV**, **V/DIV** or **Trigger level** you change while a capture waits is the
+capture's: an image capture takes it when you set it, and if you throw the capture away the baseline gets
+its own settings back.
 
 **Capture again** on one baseline opens the windows on that pin and captures it there.
 
 **Capture new baseline for pin [15]** in the component information window opens the virtual oscilloscope
 by itself, over the component information window, on the baseline it shows - beside the screen the
-pin's current and active baseline, each capture going into your draft at once as above. Close it and you
-are back in the component information window, which then shows the pin's new baseline.
+pin's current and active baseline, each capture waiting to be set as above. Close it and you are back in
+the component information window, which then shows the pin's new baseline.
 
 Point at the baseline beside the screen to replay it there, or click it to replay it on the screen, where
 you can zoom and move it like a capture and press **Set view as baseline** to have its picture show that
@@ -147,19 +156,51 @@ send.
 
 When you capture more than one pin, the probe alone is enough where the live screen is shown (a scope
 with deep capture values): hold it on a pin until you hear two beeps, lift it, and the long beep says the
-next pin is ready (the beeps are on Windows only - the window says the same in words). Each pin goes into
-your draft as it is captured. It starts with the scope's **0V position** where the pin's previous baseline
-had it, or at -3V.
+next pin is ready (the beeps are on Windows only - the window says the same in words). Each capture waits
+on its pin's line to be set as its baseline, as above. It starts with the scope's **0V position** where the
+pin's previous baseline had it, or at -3V.
 
-Going by the probe alone, you do not set the scope for each pin: CRT picks how each capture is shown -
-one repeat of the slowest pattern on the pin per division (a clock's period, a raster line, a bad line),
+Going by the probe alone, CRT first sets the scope to the longest time per division at which it still
+samples as fast as it can - 50us per division on a Rigol DS2202A - so a capture holds every detail when
+you zoom in.
+
+When you touch a pin, CRT reads the scope's live screen and decides from it how to capture the pin, on
+the same touch:
+
+* A clock or a busy line - an address or data line, say - is captured straight away at 50us per division,
+  and that capture is kept: it shows the pin pulsing, and you can zoom in to all its detail.
+* Any other pin gets a quick look first: CRT sets the scope to 20ms per division for about a second and
+  reads its screen ("a quick look at 20ms a division first"). Hold the probe a second longer on such a
+  pin. It is then captured once:
+  * A steady pin (high or low) at 50us per division, for its detail.
+  * A pin that does something now and then at the time per division that shows four or five repeats of
+    it across the screen, with the trigger level halfway to where the signal goes ("captured at 5ms a
+    division, as its live screen asks"). On a C64 a chip select's spikes or a control line pulled low at
+    every keyboard scan are captured at 5ms per division, and a paddle line's ramp at 200us.
+
+So nearly every pin is captured once. You hear three falling beeps and touch the same pin again only
+when the quick look saw a single dip or spike on one of its screens and not on the next: CRT captures the
+pin at 20ms to be on the safe side, and if that capture turns out steady, captures it again at 50us for
+its detail.
+
+A pin that reads past the top or the bottom of the scope's screen - a 12V supply pin at 1V per division -
+would be captured as a flat line, as a scope cannot measure much past the edge of its screen. CRT sees
+that on the live screen and raises the scope's volts per division first, on the same touch ("the pin
+reads past the screen, so 2V a division first"), with 0V in the middle for a signal that goes below the
+screen. The volts per division and the 0V position you had are put back once the pin is captured.
+
+You do not set the scope for each pin: CRT picks how each capture is shown -
+one repeat of the slowest pattern on the pin per division (a clock's period, a raster line, a bad line)
+or, where the capture holds only a few repeats, all of it,
 1V per division with 0V three divisions below the middle (-3V), and the trigger level in the middle of
 the signal. Only a signal that does not fit gets more volts per division - 12V is shown at 2V per division
 with 0V still three divisions down (-6V) - and only a signal swinging well below 0V, such as a 9V AC line,
-gets 0V in the middle. You can change the view afterwards and press **Set view as baseline**. When a pin's
-pattern is longer than the capture holds, nothing of it goes into your draft: you hear three falling
-beeps, the window asks you to touch the **same pin again**, and the scope is set for that one capture -
-at most twice a pin:
+gets 0V in the middle. You can change the view afterwards and press **Set view as baseline**.
+
+Where CRT cannot take the quick look - your scope's model has no longer time per division than the one it
+captures at - each pin is captured at once and CRT judges the capture instead. When that capture shows a
+pattern longer than it holds, nothing of it goes into your draft: you hear three falling beeps, the window
+asks you to touch the **same pin again**, and the scope is set for that one capture - at most twice a pin:
 
 * With too few edges to tell the pattern by, to the longest time per division, at most 20ms, that still
   shows the shortest pulse the capture had. A C64's paddle line, emptied every half millisecond, and a

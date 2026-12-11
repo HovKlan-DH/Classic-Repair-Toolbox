@@ -416,6 +416,14 @@ namespace CRT
         // what the real install runs once the download is in, right before the restart.
         internal Func<Func<Task>, Task<bool>>? DownloadAndInstallOverrideForTests { get; set; }
 
+        // Run between the drafts saved for an install and "Capture from oscilloscope pin-by-pin" closed - for a test, a capture taken there.
+        internal Func<Task>? AfterLeavingConfirmedForTests { get; set; }
+
+        // An update being downloaded and installed: "Capture new baseline" on a component info window - a window of its own, which the wait
+        // does not cover - opens nothing meanwhile, as the restart would throw what it captured away unasked (a fourth code review,
+        // 2026-12-11; CaptureBaselineAsync).
+        private bool thisInstallingUpdate;
+
         // ###########################################################################################
         // Once the download is in, right before the restart: what quitting lets go of on its way out (code
         // review, 2026-11-01). The restart exits without a Closing event, so a draft only looked at came
@@ -466,6 +474,22 @@ namespace CRT
                 if (!await this.ConfirmLeavingTablesAsync())
                     return;
 
+                if (this.AfterLeavingConfirmedForTests is { } afterConfirmed)
+                {
+                    await afterConfirmed();
+                }
+
+                // A capture that came while the drafts were saved - a round goes on in that window, which the save's wait does not cover -
+                // asked about as those before it were, and nothing installed (a third code review, 2026-12-11: thrown away unasked).
+                if (this.TabDrafts.KeepsWaitingCaptures())
+                    return;
+
+                // "Capture from oscilloscope pin-by-pin" closed now - nothing waits in it, as was just asked - so that nothing is captured
+                // under the download: the restart would throw it away unasked, the window's keys being outside the wait (code review,
+                // 2026-12-11). A download that fails leaves it closed; it is opened again from the pane.
+                this.TabDrafts.CloseBaselineCaptureWindow();
+                this.thisInstallingUpdate = true;
+
                 this.UpdateBanner.IsVisible = true;
                 this.UpdateBannerInstallButton.IsEnabled = false;
                 this.UpdateBannerViewNotesButton.IsEnabled = false;
@@ -507,6 +531,10 @@ namespace CRT
             {
                 Logger.Critical($"Installing the update failed unexpectedly: [{ex.Message}]", alreadyShown: true);
                 this.RestoreUpdateBannerAfterFailedInstall();
+            }
+            finally
+            {
+                this.thisInstallingUpdate = false;
             }
         }
 

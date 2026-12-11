@@ -316,13 +316,13 @@ public sealed class TabDraftsEntriesTests : IDisposable
     }
 
     // ###########################################################################################
-    // A CAPTURE HOLDS THE PANE ON NOTHING (owner request, 2026-12-06: every capture is the pin's baseline in the draft at once -
-    // captures waiting to be accepted held the pane on their component until then, code reviews 2026-11-22): "Edit component" on the
-    // very component shown replaces nothing and keeps the window; another component picked opens at once, the window closing and the
-    // capture staying in the draft.
+    // A CAPTURE WAITING HOLDS THE PANE ON ITS COMPONENT - ONLY WHERE IT WOULD BE LEFT (code reviews, 2026-11-22; back with the waiting
+    // capture, owner request 2026-12-10): "Edit component" on the very component shown replaces nothing, keeps the window and asks
+    // nothing; another component picked is refused, the window asking, the pick back on the component shown - and a refused "Open" of
+    // another leaves it there too. Answered "Set as baseline", another component opens, the window closing, the capture its baseline.
     // ###########################################################################################
     [Fact]
-    public async Task A_capture_holds_the_pane_on_nothing_and_another_component_closes_the_window()
+    public async Task A_capture_waiting_holds_the_pane_on_its_component_but_never_against_editing_it()
     {
         WriteDraft();
 
@@ -338,17 +338,41 @@ public sealed class TabDraftsEntriesTests : IDisposable
             BaselineCaptureWindow window = pane.OpenBaselineCaptureWindow()!;
             window.GoTo(0, setScope: true);
             Assert.True(await window.CaptureCurrentAsync());
+            Assert.True(window.TargetsForTests[0].IsWaiting);
+            await window.ImagesReadForTests;
+
+            var answer = new TaskCompletionSource<CapturesWaitingChoice>();
+            window.AskAboutWaitingForTests = _ => answer.Task;
+
+            // "Edit component" on U8's own popup: no question, the window stays, the pane on "Basics".
+            await tab.EditComponentAsync("U8");
+            Assert.False(window.IsAskingAboutWaitingForTests);
+            Assert.Same(window, pane.CaptureWindowForTests);
+            Assert.Equal(("U8", ComponentPage.Basics), (pane.Label, pane.Page));
+
+            // Another component picked: refused, the window asking, the pick back on U8.
+            await UiTest.EndedAsync(tab.PickComponentForTests("U1"), "The pick of U1 refused");
+            await Until(
+                () => window.IsAskingAboutWaitingForTests && (list.SelectedItem as ComponentListItem)?.BoardLabel == "U8",
+                "The pick never went back to U8.");
+            Assert.Equal("U8", pane.Label);
+            Assert.Same(window, pane.CaptureWindowForTests);
+
+            // A refused "Open" of U1: the pick stays U8.
+            await tab.OpenComponentInRegionAsync("U1", "PAL");
+            Assert.Equal("U8", pane.Label);
+            Assert.Equal("U8", (list.SelectedItem as ComponentListItem)?.BoardLabel);
+
+            // Set as the baseline: nothing holds it any more.
+            answer.SetResult(CapturesWaitingChoice.Set);
+            await window.AskingForTests;
+            Assert.False(window.TargetsForTests[0].IsWaiting);
             Assert.True(window.TargetsForTests[0].IsCaptured);
 
             string pin = window.TargetsForTests[0].Step.PinText;
             string captured = pane.BaselinesForTests.Single(row => row.Committed.Pin == pin).Committed.File;
             Assert.StartsWith($"Scope baseline/U8_{pin}_", captured, StringComparison.Ordinal);
             await window.ImagesReadForTests;
-
-            // "Edit component" on U8's own popup: the window stays, the pane on "Basics".
-            await tab.EditComponentAsync("U8");
-            Assert.Same(window, pane.CaptureWindowForTests);
-            Assert.Equal(("U8", ComponentPage.Basics), (pane.Label, pane.Page));
 
             // Another component picked: it opens, the window closed.
             await UiTest.EndedAsync(tab.PickComponentForTests("U1"), "The open of U1 picked");
@@ -361,6 +385,218 @@ public sealed class TabDraftsEntriesTests : IDisposable
             await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
             await Until(() => pane.Label == "U8", "U8 never opened again.");
             Assert.Contains(pane.BaselinesForTests, row => row.Committed.File == captured);
+        });
+    }
+
+    // ###########################################################################################
+    // A CAPTURE LANDING WHILE ANOTHER COMPONENT'S DRAFT IS READ HOLDS THE PANE TOO (code review loop, 2026-12-11): asked before the read
+    // only, "Capture new baseline" on U1's popup - nothing waiting then - went on once read, and showing U1 threw away the capture of U8
+    // taken meanwhile. Held now, the window asking, and the popup's open says it was held, not that nothing could be opened.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_capture_landing_while_another_components_draft_is_read_holds_the_pane()
+    {
+        WriteDraft();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (TabDrafts tab, _) = Tab();
+            tab.UseScope(new FakeBaselineScope(), connected: true);
+            var popup = new Window { Width = 400, Height = 300 };
+            popup.Show();
+
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
+            await Until(() => tab.IsComponentOpen, "The component never opened.");
+
+            ComponentPane pane = tab.ComponentPaneForTests;
+            BaselineCaptureWindow window = pane.OpenBaselineCaptureWindow()!;
+            window.GoTo(0, setScope: true);
+            window.AskAboutWaitingForTests = _ => new TaskCompletionSource<CapturesWaitingChoice>().Task;
+
+            // U1's open held inside its read of the draft, on the pool - past the check made before the read.
+            var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var release = new ManualResetEventSlim();
+            tab.DraftReadForTests = () =>
+            {
+                reading.TrySetResult();
+                release.Wait(UiTest.EndsWithin);
+            };
+
+            TabDrafts.BaselineCaptureOpening? opened = null;
+
+            try
+            {
+                Task<TabDrafts.BaselineCaptureOpening> opening = tab.CaptureBaselineAsync(
+                    "U1", "PAL", new ComponentImageEntry { BoardLabel = "U1", Pin = "1", File = "Scope baseline/b.png" }, popup, null);
+                await UiTest.EndedAsync(reading.Task, "U1's read of the draft");
+                tab.DraftReadForTests = null;
+
+                Assert.True(await window.CaptureCurrentAsync());
+                Assert.True(window.TargetsForTests[0].IsWaiting);
+
+                release.Set();
+                await UiTest.EndedAsync(opening, "The open of U1, read");
+                opened = await opening;
+                Dispatcher.UIThread.RunJobs();
+            }
+            finally
+            {
+                release.Set();
+            }
+
+            Assert.Equal(TabDrafts.BaselineCaptureOpening.Held, opened);
+            Assert.Equal("U8", pane.Label);
+            Assert.Same(window, pane.CaptureWindowForTests);
+            Assert.True(window.TargetsForTests[0].IsWaiting, "The capture taken while U1's draft was read was thrown away.");
+            Assert.True(window.IsAskingAboutWaitingForTests);
+
+            window.LetGo();
+            popup.Close();
+        });
+    }
+
+    // ###########################################################################################
+    // ... AND ON THE VERY COMPONENT SHOWN (code review loop, 2026-12-11): the window open on U8 kept, a capture of U8 coming to wait while
+    // its draft was read made the virtual oscilloscope's open refuse - and the popup said nothing could be opened, under the window's own
+    // question. Held, said by the window alone.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_capture_landing_while_the_same_components_draft_is_read_holds_the_pane()
+    {
+        WriteDraft();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (TabDrafts tab, _) = Tab();
+            tab.UseScope(new FakeBaselineScope(), connected: true);
+            var popup = new Window { Width = 400, Height = 300 };
+            popup.Show();
+
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
+            await Until(() => tab.IsComponentOpen, "The component never opened.");
+
+            ComponentPane pane = tab.ComponentPaneForTests;
+            BaselineCaptureWindow window = pane.OpenBaselineCaptureWindow()!;
+            window.GoTo(0, setScope: true);
+            window.AskAboutWaitingForTests = _ => new TaskCompletionSource<CapturesWaitingChoice>().Task;
+
+            // U8's open held inside its read of the draft, on the pool - past the check made before the read.
+            var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var release = new ManualResetEventSlim();
+            tab.DraftReadForTests = () =>
+            {
+                reading.TrySetResult();
+                release.Wait(UiTest.EndsWithin);
+            };
+
+            TabDrafts.BaselineCaptureOpening? opened = null;
+
+            try
+            {
+                Task<TabDrafts.BaselineCaptureOpening> opening = tab.CaptureBaselineAsync(
+                    "U8", "PAL", new ComponentImageEntry { BoardLabel = "U8", Pin = "1", Name = "VSS", File = "Scope baseline/b.png" }, popup, null);
+                await UiTest.EndedAsync(reading.Task, "U8's read of the draft");
+                tab.DraftReadForTests = null;
+
+                Assert.True(await window.CaptureCurrentAsync());
+                Assert.True(window.TargetsForTests[0].IsWaiting);
+
+                release.Set();
+                await UiTest.EndedAsync(opening, "The open of U8, read");
+                opened = await opening;
+                Dispatcher.UIThread.RunJobs();
+            }
+            finally
+            {
+                release.Set();
+            }
+
+            Assert.Equal(TabDrafts.BaselineCaptureOpening.Held, opened);
+            Assert.Equal("U8", pane.Label);
+            Assert.Same(window, pane.CaptureWindowForTests);
+            Assert.True(window.TargetsForTests[0].IsWaiting);
+            Assert.True(window.IsAskingAboutWaitingForTests);
+
+            window.LetGo();
+            popup.Close();
+        });
+    }
+
+    // ###########################################################################################
+    // "Edit component" ON ANOTHER COMPONENT'S POPUP, REFUSED BY A CAPTURE WAITING, LEAVES THE PANE ON ITS PAGE (code review loop, fifth
+    // round, 2026-12-11): it went to "Basics" under the very window asking about the capture.
+    // ###########################################################################################
+    [Fact]
+    public async Task Edit_component_refused_by_a_capture_waiting_leaves_the_pane_on_its_page()
+    {
+        WriteDraft();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (TabDrafts tab, _) = Tab();
+            tab.UseScope(new FakeBaselineScope(), connected: true);
+
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
+            await Until(() => tab.IsComponentOpen, "The component never opened.");
+
+            ComponentPane pane = tab.ComponentPaneForTests;
+            pane.ShowPage(ComponentPage.Baselines);
+            BaselineCaptureWindow window = pane.OpenBaselineCaptureWindow()!;
+            window.GoTo(0, setScope: true);
+            Assert.True(await window.CaptureCurrentAsync());
+            window.AskAboutWaitingForTests = _ => new TaskCompletionSource<CapturesWaitingChoice>().Task;
+
+            await tab.EditComponentAsync("U1");
+
+            Assert.Equal(("U8", ComponentPage.Baselines), (pane.Label, pane.Page));
+            Assert.True(window.TargetsForTests[0].IsWaiting);
+            Assert.True(window.IsAskingAboutWaitingForTests);
+
+            window.LetGo();
+        });
+    }
+
+    // ###########################################################################################
+    // A PROBLEM'S "Open" IN ANOTHER REGION OPENS NOTHING WHILE CAPTURES WAITING KEEP THE REGION SHOWN (code review loop, 2026-12-11):
+    // the region held, the component opened all the same - on "Basics", in the region the problem's row is not of. Now the region and
+    // the page stay, the window asking.
+    // ###########################################################################################
+    [Fact]
+    public async Task Open_in_another_region_opens_nothing_while_captures_waiting_keep_the_region_shown()
+    {
+        BoardData board = Board();
+        board.ComponentImages.Clear();
+        board.ComponentImages.Add(new ComponentImageEntry { BoardLabel = "U8", Pin = "1", Name = "VSS", File = "Scope baseline/pal.png", Region = "PAL" });
+        board.ComponentImages.Add(new ComponentImageEntry { BoardLabel = "U8", Pin = "1", Name = "VSS", File = "Scope baseline/ntsc.png", Region = "NTSC" });
+        WriteDraft(board: board);
+
+        await UiTest.RunAsync(async () =>
+        {
+            (TabDrafts tab, _) = Tab();
+            tab.UseScope(new FakeBaselineScope(), connected: true);
+            tab.UseRegion("PAL");
+
+            await UiTest.EndedAsync(tab.PickComponentForTests("U8"), "The open of U8 picked");
+            await Until(() => tab.IsComponentOpen, "The component never opened.");
+
+            ComponentPane pane = tab.ComponentPaneForTests;
+            pane.ShowPage(ComponentPage.Baselines);
+            BaselineCaptureWindow window = pane.OpenBaselineCaptureWindow()!;
+            window.GoTo(0, setScope: true);
+            Assert.True(await window.CaptureCurrentAsync());
+            Assert.True(window.TargetsForTests[0].IsWaiting);
+            window.AskAboutWaitingForTests = _ => new TaskCompletionSource<CapturesWaitingChoice>().Task;
+
+            await tab.OpenComponentInRegionAsync("U8", "NTSC");
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal("PAL", pane.RegionShownForTests);
+            Assert.Equal(("U8", ComponentPage.Baselines), (pane.Label, pane.Page));
+            Assert.Same(window, pane.CaptureWindowForTests);
+            Assert.True(window.TargetsForTests[0].IsWaiting, "The capture waiting was thrown away.");
+            Assert.True(window.IsAskingAboutWaitingForTests);
+
+            window.LetGo();
         });
     }
 

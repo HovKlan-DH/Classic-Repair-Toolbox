@@ -30,8 +30,8 @@ namespace CRT
     //   - ENTER TAKES THE MEMORY: one deep capture as the oscilloscope is set - waiting for the trigger, its sounds CaptureBeep's
     //     (as it triggers, as the memory is full, and as it is done), its steps in
     //     a notice over the buttons with "Cancel capture" (Escape too) - never under "please wait", which would take the
-    //     probe's hand off the keys. Kept as a recording for the moment it goes into the draft (ComponentPane.KeepDeepCaptureAsync):
-    //     the baseline has that recording and NO image (owner decision, 2026-12-01).
+    //     probe's hand off the keys. Kept as a recording until "Set view as baseline" puts it into the draft (ComponentPane.KeepDeepCaptureAsync,
+    //     Waiting.cs): the baseline has that recording and NO image (owner decision, 2026-12-01).
     //   - CAPTURED, IT IS REPLAYED as if it were live (ScopeReplayPlayer) - ON THE SCREEN AS SOON AS IT IS IN (owner report, 2026-12-06:
     //     it showed the live screen again). The controls in the screen and the keys turn the REPLAY then, not the oscilloscope - only to
     //     what one can be set to (owner request, 2026-12-03; ReplayView). "As captured" goes back, "Pause" holds a frame, "Show live" shows
@@ -262,7 +262,8 @@ namespace CRT
                 return CaptureScreen.Baseline;
             }
 
-            bool captured = target.Step.IsCaptured;
+            // Captured here - set as its baseline, or waiting to be.
+            bool captured = target.IsCapturedHere;
             CaptureScreen capture = target.Trace is not null && captured ? CaptureScreen.Replay : CaptureScreen.Picture;
 
             // Going round the pins on the probe, it is felt on it and the keys set it, a pin captured before too (owner report, 2026-12-02:
@@ -288,6 +289,10 @@ namespace CRT
         {
             CaptureScreen screen = this.ScreenFor(target);
             bool replayed = screen is CaptureScreen.Replay or CaptureScreen.Baseline;
+            bool captured = target.IsCapturedHere;
+
+            // An image capture waiting is set as it is - "Set as baseline", as a replay's view is.
+            bool pictureWaiting = screen == CaptureScreen.Picture && target.IsWaiting;
 
             this.thisScreen = screen;
 
@@ -301,7 +306,10 @@ namespace CRT
             this.ShowImage(this.NowImage, null);
             this.AsCapturedButton.IsVisible = replayed;
             this.PauseReplayButton.IsVisible = replayed;
-            this.SetThumbnailButton.IsVisible = replayed;
+            this.SetThumbnailButton.IsVisible = replayed || pictureWaiting;
+            this.SetThumbnailButton.Content = this.IsForCollection ? ComponentPaneWording.SetViewAsThumbnail
+                : pictureWaiting ? ComponentPaneWording.SetAsBaseline
+                : ComponentPaneWording.SetViewAsBaseline;
             this.ReplayHintText.IsVisible = replayed;
             // What the screen showed before the baseline was replayed on it - from the baseline, a press goes back there.
             CaptureScreen behind = screen == CaptureScreen.Baseline ? this.ScreenFor(target, baselineToo: false) : screen;
@@ -309,8 +317,8 @@ namespace CRT
             // From the baseline only to something to see: no oscilloscope live and nothing captured here (the virtual oscilloscope opened on
             // a deep capture with none connected - owner request, 2026-12-08), and nothing stands behind it but "not captured yet".
             this.ShowLiveButton.IsVisible = screen == CaptureScreen.Baseline
-                ? behind != CaptureScreen.Picture || target.Step.IsCaptured
-                : screen != CaptureScreen.None && this.IsLiveOffered && target.Step.IsCaptured;
+                ? behind != CaptureScreen.Picture || captured
+                : screen != CaptureScreen.None && this.IsLiveOffered && captured;
 
             // What a press goes to: the other of live and the capture - from the baseline, what the screen showed before it.
             this.ShowLiveButton.Content = screen switch
@@ -326,30 +334,34 @@ namespace CRT
             }
 
             window.ScreenView.IsVisible = screen is CaptureScreen.Live or CaptureScreen.Replay or CaptureScreen.Baseline;
-            window.PictureImage.IsVisible = screen == CaptureScreen.Picture && target.Step.IsCaptured;
-            window.NoScreenText.IsVisible = screen == CaptureScreen.Picture && !target.Step.IsCaptured;
+            window.PictureImage.IsVisible = screen == CaptureScreen.Picture && captured;
+            window.NoScreenText.IsVisible = screen == CaptureScreen.Picture && !captured;
 
             switch (screen)
             {
-                // A deep capture taken here, "Captured baseline" over it - started by the view its picture is drawn by, the one CRT
-                // picked in a round going by the probe alone.
+                // A deep capture taken here, "Captured baseline" over it - or "Captured - not set as baseline yet" while it waits - started
+                // by the view its picture is drawn by, the one CRT picked in a round going by the probe alone.
                 case CaptureScreen.Replay:
-                    BoldRuns.SetMarkedText(this.NewHeaderText, ComponentPaneWording.RunPictureHeader(this.CapturedWords, target.Settings));
-                    BaselineCaptureWindow.ShowCaptureState(window.LiveFrame, window.LiveHeader, target.Step);
-                    this.thisReplay?.Start(target.Trace!, target.Row?.Committed.ThumbnailView);
+                    BoldRuns.SetMarkedText(this.NewHeaderText, ComponentPaneWording.RunPictureHeader(this.CapturedWordsFor(target), target.ScreenSettings));
+                    BaselineCaptureWindow.ShowCaptureState(window.LiveFrame, window.LiveHeader, BaselineCaptureWindow.IsSetHere(target));
+                    this.thisReplay?.Start(target.Trace!, target.ShownView);
                     return;
 
-                // An image capture taken here, as the draft has it - or, with none, why there is nothing to see.
+                // An image capture taken here - the one waiting, else as the draft has it - or, with none, why there is nothing to see.
                 case CaptureScreen.Picture:
-                    if (target.Step.IsCaptured)
+                    if (target.Waiting is { } waiting)
+                    {
+                        this.ShowCaptureImage(this.NowImage, waiting.Path);
+                    }
+                    else if (target.Step.IsCaptured)
                     {
                         this.ShowImage(this.NowImage, target.Row);
                     }
 
-                    BoldRuns.SetMarkedText(this.NewHeaderText, target.Step.IsCaptured
-                        ? ComponentPaneWording.RunPictureHeader(this.CapturedWords, target.Settings)
+                    BoldRuns.SetMarkedText(this.NewHeaderText, captured
+                        ? ComponentPaneWording.RunPictureHeader(this.CapturedWordsFor(target), target.ScreenSettings)
                         : ComponentPaneWording.PictureNotCaptured);
-                    BaselineCaptureWindow.ShowCaptureState(window.LiveFrame, window.LiveHeader, target.Step);
+                    BaselineCaptureWindow.ShowCaptureState(window.LiveFrame, window.LiveHeader, BaselineCaptureWindow.IsSetHere(target));
                     this.ShowTrigger(null);
                     return;
 
@@ -372,8 +384,14 @@ namespace CRT
             }
         }
 
-        // Over a capture taken here: the pin's baseline - or, into a collection, one of its captures.
-        private string CapturedWords => this.IsForCollection ? ComponentPaneWording.ScreenCapturedIntoCollection : ComponentPaneWording.ScreenCaptured;
+        // Over a capture taken here: the pin's baseline, or one waiting to be - or, into a collection, one of its captures.
+        private string CapturedWordsFor(BaselineCaptureTarget target) =>
+            this.IsForCollection ? ComponentPaneWording.ScreenCapturedIntoCollection
+            : target.IsWaiting ? ComponentPaneWording.RunCaptureWaiting
+            : ComponentPaneWording.ScreenCaptured;
+
+        // The capture on the screen set as the pin's baseline here - green; one waiting is not yet.
+        private static bool IsSetHere(BaselineCaptureTarget target) => target.Step.IsCaptured && !target.IsWaiting;
 
         // The screen's frame and strip not green - live, or a baseline replayed.
         private void ShowScreenQuiet()
@@ -667,7 +685,8 @@ namespace CRT
             {
                 while (this.IsLiveWanted)
                 {
-                    if (this.IsBusy || this.IsScreenOutOfSight)
+                    // A quick look at a pin reads on: its screens are what it looks at.
+                    if ((this.IsBusy && !this.thisLooking) || this.IsScreenOutOfSight)
                     {
                         await Task.Delay(PauseBetweenReadings, this.thisLiveEnd);
                         continue;
@@ -706,6 +725,7 @@ namespace CRT
                     }
 
                     before = frame;
+                    this.TakeLookScreen(frame);
 
                     if (this.IsLiveWanted && reading.TriggerStatus.Length > 0)
                     {
@@ -931,6 +951,14 @@ namespace CRT
             double bytesPerSecond = scope.DeepCapture?.ReadBytesPerSecond ?? 1;
             DeepCaptureInRun? inRun = this.CaptureInRun();
 
+            // The time per division of this capture told by the pin's live screens (LiveScout): kept whatever it reads, never captured
+            // again, longer - until the pin is done with, through a slip.
+            bool scouted = ReferenceEquals(this.thisRunScouted, this.CurrentForTests);
+
+            // Captured long at once for what a single screen of its look showed (LiveScout) - kept until the pin is done with, through a
+            // slip.
+            bool longAtOnce = ReferenceEquals(this.thisRunLongAtOnce, this.CurrentForTests);
+
             // Going by the probe alone, nobody sets the T/DIV before each pin: CRT picks the view its picture is shown by.
             bool picksView = inRun is not null && !this.IsEnterToCapture;
 
@@ -984,11 +1012,39 @@ namespace CRT
                     ? await Task.Run(() => AutomaticView.Judge(trace, scope.Model), CancellationToken.None)
                     : AutomaticCapture.AsCaptured;
 
-                if (judged.CaptureAgainAt is double longer && this.MayCaptureLonger)
+                // Captured long at once and steady after all: captured again at the detail, for its detail - nothing of this one kept.
+                if (judged.IsSteady && longAtOnce && this.MayCaptureLonger)
                 {
-                    this.thisRunLonger = new CaptureLonger(longer, trace.Settings.SecondsPerDivision, judged.TriggerAgainAt, trace.Settings.TriggerLevel);
+                    Logger.Info($"Pin [{pin.Pin}] captured long at once reads steady after all - captured again at the detail");
+                    this.thisRunLongAtOnce = null;
+                    this.thisRunLonger = new CaptureLonger(
+                        this.thisRunTimeDivBefore, trace.Settings.SecondsPerDivision, null, trace.Settings.TriggerLevel, Steady: true, Shorter: true);
                     return null;
                 }
+
+                // Its live screens said what it does, at the look's length and the detail's: this capture is the one kept.
+                if (judged.CaptureAgainAt is not null && scouted)
+                {
+                    Logger.Info($"Pin [{pin.Pin}] captured as its live screens asked - kept, with no second capture");
+                }
+
+                if (judged.CaptureAgainAt is double longer && this.MayCaptureLonger && !scouted)
+                {
+                    // A steady pin's capture held while it is looked at again - kept should that look find it steady too.
+                    this.thisRunSteady = judged.IsSteady && this.CurrentForTests is { } steadyPin ? (steadyPin, trace, judged) : null;
+                    this.thisRunLonger = new CaptureLonger(
+                        longer, trace.Settings.SecondsPerDivision, judged.TriggerAgainAt, trace.Settings.TriggerLevel, judged.IsSteady);
+                    return null;
+                }
+
+                // The long look at a steady pin found nothing it does now and then: the capture before it kept, for its detail - never in
+                // place of one its live screens chose, which is kept whatever it reads (a third code review, 2026-12-11).
+                if (judged.IsSteady && !scouted && this.thisRunSteady is { } held && ReferenceEquals(held.Target, this.CurrentForTests))
+                {
+                    (trace, judged) = (held.Trace, held.Judged);
+                }
+
+                this.thisRunSteady = null;
 
                 BaselineScopeCapture? kept = await host.KeepDeepCaptureAsync(trace, pin.Direction, this.SayProblem);
 
@@ -1059,11 +1115,23 @@ namespace CRT
         // ###########################################################################################
         // "Set view as baseline" ("Set view as thumbnail" until 2026-12-04 - owner request: "Maybe rename this to "Set view as baseline""):
         // the picture of the pin's baseline drawn by the view on the screen, its settings that view's (ScopeReplayPlayer.Picture) - of the
-        // capture replayed, or of the current and active baseline where that is replayed.
+        // capture replayed, or of the current and active baseline where that is replayed. A CAPTURE WAITING ON THE SCREEN IS PUT IN by it
+        // (owner request, 2026-12-10; Waiting.cs) - a deep capture with that view, an image capture ("Set as baseline") as it is.
         // ###########################################################################################
         private void SetThumbnailView()
         {
-            if (this.IsBusy || this.CurrentForTests is not { } target || this.thisReplay?.Picture() is not { } picture)
+            if (this.IsBusy || this.CurrentForTests is not { } target)
+            {
+                return;
+            }
+
+            if (target.IsWaiting && this.thisScreen is CaptureScreen.Replay or CaptureScreen.Picture)
+            {
+                this.SetWaiting(target, this.thisScreen == CaptureScreen.Replay && this.thisReplay?.Picture() is { } shown ? (shown.View, shown.Settings) : null);
+                return;
+            }
+
+            if (this.thisReplay?.Picture() is not { } picture)
             {
                 return;
             }
@@ -1071,6 +1139,9 @@ namespace CRT
             if (target.Row is { } row)
             {
                 this.thisHost?.SetThumbnailView(row, picture.View, picture.Settings, this.thisReplay.Trace, this.SayProblem);
+
+                // The current and active baseline's view, a capture waiting: its settings are the baseline's, not typed for the capture.
+                target.BaselineChangedOnItsOwn();
             }
 
             // The settings it says, and every picture of it.

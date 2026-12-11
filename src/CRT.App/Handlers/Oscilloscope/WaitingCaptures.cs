@@ -14,8 +14,10 @@ namespace Handlers.Oscilloscope
     // ###########################################################################################
     public static class WaitingCaptures
     {
-        // How old a capture left waiting is before it is swept - no window keeps one waiting that long.
-        public static readonly TimeSpan SweptAfter = TimeSpan.FromDays(1);
+        // How old a capture left waiting is before it is swept. A capture waits until somebody answers since 2026-12-10, and a CRT can be
+        // left open for days with one waiting while another CRT starts (code review loop, fifth round, 2026-12-11: a day, and the second
+        // CRT swept the first one's captures, its "Set all as baselines" then failing on each) - a month is no session.
+        public static readonly TimeSpan SweptAfter = TimeSpan.FromDays(30);
 
         private static readonly Regex CaptureName = new("^[0-9a-f]{32}\\.(png|crtrec)$", RegexOptions.CultureInvariant);
 

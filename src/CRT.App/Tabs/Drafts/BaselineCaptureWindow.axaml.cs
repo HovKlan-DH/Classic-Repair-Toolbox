@@ -39,10 +39,12 @@ namespace CRT
     //     then have the button name as "Capture baseline for [12] pins" ... If no pin is selected then disable this capture button"): the
     //     pins CHECKED, else the line selected (a line or its thumbnail clicked), named as it will capture them; greyed out with neither.
     //     NOTHING IS SELECTED AS IT OPENS, so that rule can hold; "Capture again" selects its baseline's line.
-    //   - EVERY CAPTURE IS THE PIN'S BASELINE IN THE DRAFT AT ONCE (owner request, 2026-12-06: "Remove "Previous pin" and "Accept and
-    //     continue to next pin", as this now will be handled in the capture part"): one step "Undo" takes back, the line green and
-    //     checked as captured. From 2026-11-20 until then a capture waited "not yet accepted" in the user's folder, and closing asked about
-    //     the captures waiting - all of that went. A new pin needs its signal name before it is captured (RunNeedsName).
+    //   - A CAPTURE WAITS TO BE SET AS THE PIN'S BASELINE (owner request, 2026-12-10: "do not set a new baseline image until the user
+    //     click this "Set as baseline" ... Until this is clicked then I want to see the old baseline image as-is"; asked, "Waits, not in
+    //     the draft"; Waiting.cs): the draft keeps the baseline it had until "Set view as baseline" puts the capture in, one step "Undo"
+    //     takes back, the line green and checked then; closing by hand with captures waiting asks about them. (From 2026-11-20 a capture
+    //     waited "not yet accepted" with "Accept and continue to next pin"; from 2026-12-06 every capture went into the draft at once.)
+    //     Into a collection, each capture is added at once. A new pin needs its signal name before it is captured (RunNeedsName).
     //   - GOING ROUND THE PINS (AutomaticRun.cs): the button opens the virtual oscilloscope on them, each captured in turn - by the probe
     //     felt where the live screen is offered, else by Enter or "Capture" on each - and the round ends on the last pin captured, its
     //     capture on the screen.
@@ -70,7 +72,10 @@ namespace CRT
     //   - BaselineCaptureWindow.Pictures.cs - the pictures, the buttons, and every picture seen large.
     //   - BaselineCaptureWindow.DeepCapture.cs - the virtual oscilloscope's screen: live, deep captures and their replay, image captures.
     //   - BaselineCaptureWindow.AutomaticRun.cs - the virtual oscilloscope's window (BaselineRunWindow), and the pins gone round in it.
+    //   - BaselineCaptureWindow.Scouting.cs - in a round by the probe alone, a pin looked at before its capture: its time per division
+    //     decided by its live screens (LiveScout), and the volts raised for a screen cut off (ScreenClipping).
     //   - BaselineCaptureWindow.Keys.cs - the keys.
+    //   - BaselineCaptureWindow.Waiting.cs - the captures waiting to be set as baselines, and closing with some (CapturesWaitingWindow).
     //   - BaselineCaptureTarget.cs - a line of the list (BaselineCaptureTarget) and a key along the foot (BaselineCaptureKey).
     // ###########################################################################################
     public partial class BaselineCaptureWindow : Window
@@ -284,9 +289,10 @@ namespace CRT
         // ###########################################################################################
         // A capture being taken - from the moment it waits for the oscilloscope to be set for its pin, before any "please wait" is up -
         // or a capture going into the draft: NOTHING MOVES TO ANOTHER PIN MEANWHILE, by key or by mouse (code review, 2026-11-21:
-        // "Previous pin" clicked then set the oscilloscope for another pin, and the screen was stored with that pin's settings).
+        // "Previous pin" clicked then set the oscilloscope for another pin, and the screen was stored with that pin's settings) - nor while
+        // a pin is looked at quickly before its capture (AutomaticRun.cs, LiveScout).
         // ###########################################################################################
-        internal bool IsBusy => this.thisWorking || this.thisPutting;
+        internal bool IsBusy => this.thisWorking || this.thisPutting || this.thisLooking;
 
         // Capturing into a collection (CollectionCaptureHost): one pin, no page shown, no baseline beside the screen.
         internal bool IsForCollection => this.thisHost?.CollectionName is not null;
@@ -302,11 +308,13 @@ namespace CRT
 
         private Window? thisAloneOver;
 
-        // The virtual oscilloscope to open alone over `over` - set before it opens (OpenRunWindow).
+        // The virtual oscilloscope to open alone over `over` - set before it opens (OpenRunWindow). Its close asks about the captures
+        // waiting when it stands over the virtual oscilloscope and has an owner of its own (Waiting.cs, OnAloneOverClosing).
         internal void OpenAloneOver(Window over)
         {
             ArgumentNullException.ThrowIfNull(over);
             this.thisAloneOver = over;
+            over.Closing += this.OnAloneOverClosing;
         }
 
         // How many captures went in since it opened - a collection's are said over the screen.
@@ -363,9 +371,29 @@ namespace CRT
             {
                 this.WantSettings();
 
+                // What a round set while it was gone - a round's end putting its settings back included (AutomaticRun.cs) - FIRST, the pin
+                // shown set after it (code review loop, fifth round, 2026-12-11: sent after the pin's, the round's put-back volts were what
+                // "Image capture" then captured with).
+                this.SetWhatWaitedForTheOscilloscope();
+
                 if (this.CurrentForTests?.Row is { } row)
                 {
                     this.SetScopeFor(row);
+                }
+
+                // A round going by the probe alone: the time per division and volts it goes by set again (code review, 2026-12-11: a
+                // look or a capture longer gone with the session set them back to no session, and every pin after it was captured at
+                // 20 ms a division). The pin is felt anew, its look and widening with it.
+                if (this.thisRun?.Probe is not null && this.CurrentForTests is { } pin)
+                {
+                    this.PutRoundSettingsBack();
+                    this.PutRoundVoltsBack();
+                    this.thisRunScouted = null;
+
+                    // A capture held while the pin was looked at again, longer, is of that look's touch (a third code review, the same
+                    // day: kept in place of the pin's next capture).
+                    this.thisRunSteady = null;
+                    this.SetDetailTimeDiv(pin);
                 }
 
                 this.OnRunPinShown();
@@ -424,8 +452,9 @@ namespace CRT
                 targets.Add(target);
             }
 
-            // A line gone is captured in no round going.
+            // A line gone is captured in no round going - and its capture waiting is let go of.
             this.thisRun?.Left.IntersectWith(targets);
+            this.LetGoOfWaitingOf(this.thisTargets.Except(targets).ToList());
 
             if (!targets.SequenceEqual(this.thisTargets))
             {
@@ -481,29 +510,38 @@ namespace CRT
 
         // ---- closing ----------------------------------------------------------------------------
 
-        // "Close capturing" (owner request, 2026-11-20) - as Escape. Every capture is in the draft already.
+        // "Close capturing" (owner request, 2026-11-20) - as Escape. Captures waiting to be set as baselines are asked about (Waiting.cs).
         private void OnCloseCaptureClick(object? sender, RoutedEventArgs e) => this.Close();
 
         // ###########################################################################################
         // Closed by the pane - another board, component or region shown, or the pane letting go - or, with the virtual oscilloscope alone,
-        // as that closes. Nothing is lost: every capture is in the draft as it is taken. Ended whether or not closing says so: a window never
-        // shown is not to be counted on to (OnClosed is its end, once) - the virtual oscilloscope with it (EndDeepCapture).
+        // as that closes. Nothing is asked: a capture waiting to be set as a baseline is thrown away, named in the log (Waiting.cs). Ended
+        // whether or not closing says so: a window never shown is not to be counted on to (OnClosed is its end, once) - the virtual
+        // oscilloscope with it (EndDeepCapture).
         // ###########################################################################################
         internal void LetGo()
         {
+            this.thisLettingGo = true;
             this.Close();
             this.OnClosed(this, EventArgs.Empty);
         }
 
-        // What a field holds into the draft, and where it was left kept.
+        // Closed by hand with captures waiting to be set as baselines: asked first, the window staying meanwhile (Waiting.cs). Else what a
+        // field holds into the draft, and where it was left kept.
         private void OnClosing(object? sender, WindowClosingEventArgs e)
         {
+            if (this.AsksBeforeClosing(this, e.CloseReason))
+            {
+                e.Cancel = true;
+                return;
+            }
+
             this.CommitEdits();
             this.RememberPlace();
         }
 
         // Closed: nothing is read or replayed any more, a capture under way is called off, a round ends - the oscilloscope put back as it
-        // found it (LeaveRun) - and a capture that comes in after goes at once (CaptureCurrentAsync).
+        // found it (LeaveRun) - a capture that comes in after goes at once (CaptureCurrentAsync), and so does one still waiting.
         private void OnClosed(object? sender, EventArgs e)
         {
             if (this.thisClosed)
@@ -512,6 +550,13 @@ namespace CRT
             }
 
             this.thisClosed = true;
+
+            if (this.thisAloneOver is { } over)
+            {
+                over.Closing -= this.OnAloneOverClosing;
+            }
+
+            this.ThrowAwayWaiting(forced: true);
             this.EndDeepCapture();
             this.Ended?.Invoke();
         }
@@ -786,7 +831,8 @@ namespace CRT
             else
             {
                 BoldRuns.SetMarkedText(this.CurrentText, ComponentPaneWording.RunCurrent(step));
-                this.CurrentDetails.Text = ComponentPaneWording.RunStepDetails(step, row?.MachineState ?? this.MachineStateBox.Text ?? string.Empty);
+                this.CurrentDetails.Text = ComponentPaneWording.RunStepDetails(
+                    step, row?.MachineState ?? this.MachineStateBox.Text ?? string.Empty, target.IsWaiting);
             }
 
             // A pin with no baseline yet: the signal name its baseline is captured with. Written only when the box says another name -
@@ -993,7 +1039,9 @@ namespace CRT
         // The settings of the pin shown last, waiting for the set-up under way to end - null with none waiting.
         private ComponentImageEntry? thisScopeWanted;
 
-        // The latest pin's settings sent, one set-up after another until none waits - on the UI thread, so the field needs no lock.
+        // The latest pin's settings sent, one set-up after another until none waits - on the UI thread, so the field needs no lock. A
+        // round's own setting under way sends them once it is done (SetTimeDivAfterAsync, SetVoltsAfterAsync; code review loop, fifth
+        // round, 2026-12-11): started only when nothing was under way, a pin's set-up asked for behind one was never sent.
         private async Task SendScopeWantedAsync(IBaselineScope scope)
         {
             while (this.thisScopeWanted is { } baseline)
@@ -1034,14 +1082,19 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // THE PIN SHOWN CAPTURED, AND IN THE DRAFT AT ONCE (owner request, 2026-12-06): the oscilloscope's screen and settings - or its
-        // memory - into its baseline, or a new one, ONE step "Undo" takes back (ComponentPane.PutCaptureAsync). The virtual oscilloscope
-        // then SHOWS THE CAPTURE, never the live screen (owner report, the same day: "when it finished then it again did show the "Live"
-        // view (and not the captured baseline)") - a round goes on to its next pin itself. False when nothing went in - said why.
+        // THE PIN SHOWN CAPTURED, WAITING TO BE SET AS ITS BASELINE (owner request, 2026-12-10; Waiting.cs): the oscilloscope's screen and
+        // settings - or its memory - kept in the user's folder, in place of any capture of it waiting before, until "Set view as baseline"
+        // puts it into its baseline, or a new one (ComponentPane.PutCaptureAsync). Into a collection it is added at once. The virtual
+        // oscilloscope then SHOWS THE CAPTURE, never the live screen (owner report, 2026-12-06: "when it finished then it again did show the
+        // "Live" view (and not the captured baseline)") - a round goes on to its next pin itself. False when nothing was taken - said why.
         // ###########################################################################################
         internal async Task<bool> CaptureCurrentAsync()
         {
-            if (this.thisWorking || !this.thisConnected || this.thisHost is not { } host || this.CurrentForTests is null)
+            // Nor while captures waiting are asked about, from either window (Waiting.cs; code review, 2026-12-11: one taken from the window
+            // the question was not shown over was thrown away by an answer that never counted it) - nor while one is put in or a pin looked
+            // at (a fourth code review, the same day: "Capture again" from the pane, outside this window's wait, replaced the very capture
+            // being set as the pin's baseline, its file deleted under the put).
+            if (this.IsBusy || this.thisAskingNow || !this.thisConnected || this.thisHost is not { } host || this.CurrentForTests is null)
             {
                 return false;
             }
@@ -1100,9 +1153,19 @@ namespace CRT
                     return false;
                 }
 
-                if (!await this.PutCaptureAsync(host, target, capture))
+                if (this.IsForCollection)
                 {
-                    return false;
+                    if (!await this.PutCaptureAsync(host, target, capture, letGoIfNotPut: true))
+                    {
+                        return false;
+                    }
+                }
+                else
+                {
+                    this.Wait(target, capture);
+
+                    // A close answered before - CRT's own then called off by something else - asks again about this one.
+                    this.thisWaitingAnswered = false;
                 }
 
                 // The capture on the screen.
@@ -1122,18 +1185,32 @@ namespace CRT
 
         // ###########################################################################################
         // `capture` into `target`'s baseline - or a new one, named as its signal name says and in the machine state the box says - as
-        // ONE step of the draft, saved. A capture that could not go in is let go of from the user's folder, why said.
+        // ONE step of the draft, saved (or added to a collection). A capture that could not go in is said why - and let go of from the
+        // user's folder (`letGoIfNotPut`), or left waiting.
         // ###########################################################################################
-        private async Task<bool> PutCaptureAsync(IBaselineCaptureHost host, BaselineCaptureTarget target, BaselineScopeCapture capture)
+        private async Task<bool> PutCaptureAsync(IBaselineCaptureHost host, BaselineCaptureTarget target, BaselineScopeCapture capture, bool letGoIfNotPut)
         {
-            // The baselines as they are now.
+            // The baselines as they are now - its line gone with them (code review, 2026-12-11: put all the same, its capture already let go of
+            // by FollowRows), nothing goes in, and that is said.
             this.FollowRows();
+
+            if (!this.thisTargets.Contains(target))
+            {
+                if (letGoIfNotPut)
+                {
+                    ScopeCaptureFiles.Delete(capture.Path);
+                }
+
+                this.SayProblem(ComponentPaneWording.RunCaptureLost);
+                return false;
+            }
 
             BaselineRunStep step = target.Step;
             ComponentPaneBaselineRow? row = target.Row;
             string? file;
 
             this.thisPutting = true;
+            this.thisPuttingPath = capture.Path;
 
             try
             {
@@ -1143,11 +1220,17 @@ namespace CRT
             finally
             {
                 this.thisPutting = false;
+                this.thisPuttingPath = null;
             }
 
+            // Not in: let go of where it was not to wait - and where it waits no more, thrown away meanwhile (the window closed by force,
+            // which left it to this put - Waiting.cs).
             if (file is null)
             {
-                ScopeCaptureFiles.Delete(capture.Path);
+                if (letGoIfNotPut || !string.Equals(target.Waiting?.Path, capture.Path, StringComparison.Ordinal))
+                {
+                    ScopeCaptureFiles.Delete(capture.Path);
+                }
             }
             else
             {

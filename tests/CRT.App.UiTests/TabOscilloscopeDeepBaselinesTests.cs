@@ -25,16 +25,28 @@ public sealed class TabOscilloscopeDeepBaselinesTests : IDisposable
         deep.PointsPerRead = "250k";
         deep = RigolDsCommands.Filled(deep);
 
+        // The same with no "Force trigger" - a command a model may lack.
+        MainDocument.OscilloscopeRow noForce = Model(NoForceTrigger);
+        noForce.WaveformReading = deep.WaveformReading;
+        noForce.MemoryDepths = deep.MemoryDepths;
+        noForce.FastestSampleRate = deep.FastestSampleRate;
+        noForce.PointsPerRead = deep.PointsPerRead;
+        noForce = RigolDsCommands.Filled(noForce);
+        noForce.ForceTrigger = string.Empty;
+
         string main = MainFiles.Write(
             this.thisWorkspace.Root,
             [new MainFiles.Board("Commodore/C64/250407", "C64", "250407")],
-            [deep, Model("DS1000Z")]);
+            [deep, Model("DS1000Z"), noForce]);
 
         DataManager.LoadFrom(this.thisWorkspace.Root, main, this.thisWorkspace.Path_("own-oscilloscopes.json"));
 
         // "Test deep capture" passed on it as it is - what offers a deep capture, with what it measured (2026-12-05).
         UserSettings.SetDeepCaptureTestPassed("Rigol", "DS2000A", DeepCaptureTestPass.Of(deep, Measured, DateTime.UtcNow));
+        UserSettings.SetDeepCaptureTestPassed("Rigol", NoForceTrigger, DeepCaptureTestPass.Of(noForce, Measured, DateTime.UtcNow));
     }
+
+    private const string NoForceTrigger = "DS2000A no force";
 
     // What "Test deep capture" measured on the owner's DS2202A.
     private static readonly DeepCaptureMeasured Measured = new(14, 200_000);
@@ -509,6 +521,32 @@ public sealed class TabOscilloscopeDeepBaselinesTests : IDisposable
         public Task<string> QueryLineAsync(string commandText, CancellationToken cancellationToken) => scope.QueryLineAsync(commandText, cancellationToken);
 
         public Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken) => scope.QueryBinaryBlockAsync(commandText, cancellationToken);
+    }
+
+    // ###########################################################################################
+    // *** A ROUND THAT CAPTURES EVERY PIN FROM ITS MEMORY STILL KEEPS A STEADY PIN'S SCREEN ON A MODEL WITH NO "Force trigger" (code
+    // review, 2026-12-11). *** Nothing else ends the wait of a pin that never triggers: the round stood still on a ground pin until
+    // "Cancel capture". A model with it arms and forces, as the round asks.
+    // ###########################################################################################
+    [Theory]
+    [InlineData("DS2000A", 1_400_000, true)]
+    [InlineData(NoForceTrigger, 1_400, false)]
+    public async Task A_rounds_steady_pin_is_captured_from_memory_only_where_a_trigger_can_be_forced(string model, int points, bool armed)
+    {
+        var rigol = new SimulatedRigol { IdleStatus = "AUTO", ScreenIsSteady = true };
+
+        await UiTest.RunAsync(async () =>
+        {
+            (_, IBaselineScope scope, _) = Connected(rigol, model);
+            Assert.NotNull(scope.DeepCapture);
+
+            DeepCaptureResult result = await scope.CaptureDeepAsync(
+                _ => { }, new DeepCaptureInRun(null, _ => true, KeepsSteadyScreen: false), CancellationToken.None);
+
+            Assert.Equal(points, result.Trace!.Count);
+            Assert.Equal(armed, rigol.Sent.Contains(":SINGle"));
+            await scope.EndDeepRunAsync();
+        });
     }
 
     // A steady pin's screen is asked about too: the probe slipped off it, the air's screen is not kept.

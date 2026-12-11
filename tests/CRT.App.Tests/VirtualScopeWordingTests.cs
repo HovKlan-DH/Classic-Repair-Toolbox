@@ -280,4 +280,34 @@ public sealed class VirtualScopeWordingTests
         Assert.Equal("high pulse longer than 1µs", VirtualScopeWording.PulseWords(new PulseTrigger(true, true, 1e-6)));
         Assert.Equal("low pulse shorter than 500ns", VirtualScopeWording.PulseWords(new PulseTrigger(false, false, 5e-7)));
     }
+
+    // A pin quiet as it is touched, looked at on the oscilloscope's own screen first (LiveScout): said as the hold is, the time per
+    // division in bold.
+    [Fact]
+    public void The_quick_look_says_to_hold_and_at_what_time_per_division()
+    {
+        Assert.Equal("Hold the probe still - a quick look at <b>20ms</b> a division first", VirtualScopeWording.RunQuickLook("20ms"));
+        Assert.StartsWith(VirtualScopeWording.RunHold, VirtualScopeWording.RunQuickLook("20ms"), StringComparison.Ordinal);
+    }
+
+    // A pin whose screen is cut off, the oscilloscope's volts raised for it first (ScreenClipping): said as the hold is, the volts a
+    // division in bold.
+    [Fact]
+    public void A_pin_past_the_screen_says_to_hold_and_at_what_volts_a_division()
+    {
+        Assert.Equal("Hold the probe still - the pin reads past the screen, so <b>2V</b> a division first", VirtualScopeWording.RunWidening("2V"));
+        Assert.StartsWith(VirtualScopeWording.RunHold, VirtualScopeWording.RunWidening("2V"), StringComparison.Ordinal);
+    }
+
+    // A pin captured long at once, as its live screens ask (LiveScout) - said as the hold is - and one of them that reads
+    // steady after all, captured again at the detail: each with the time per division in bold.
+    [Fact]
+    public void A_capture_long_at_once_and_one_taken_again_for_its_detail_say_at_what_time_per_division()
+    {
+        Assert.Equal("Hold the probe still - captured at <b>20ms</b> a division, as its live screen asks", VirtualScopeWording.RunLongAtOnce("20ms"));
+        Assert.StartsWith(VirtualScopeWording.RunHold, VirtualScopeWording.RunLongAtOnce("20ms"), StringComparison.Ordinal);
+        Assert.Equal(
+            "It reads steady after all - touch pin <b>5</b> again, captured at <b>50us</b> a division for its detail",
+            VirtualScopeWording.RunSteadyShorter("pin <b>5</b>", "50us"));
+    }
 }

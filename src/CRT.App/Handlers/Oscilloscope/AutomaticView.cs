@@ -44,11 +44,20 @@ namespace Handlers.Oscilloscope
     //   - TRIGGERED IN THE MIDDLE OF THE SWING (TriggerAgainAt; the same day: "then it should have its trigger level adjusted so it is within
     //     range of the measurement" - the paddle lines, 0 to 1.4 V, were captured under a trigger at 2.1 V), a pulse trigger as it is.
     //
-    // A STEADY PIN - "High" or "Low" - is as captured but for its volts, its 0 V and its trigger level, where its noise crosses it (owner
-    // request, 2026-12-08: "ideally the trigger level is still set in a way so it will trigger something"). ONE GOING AWAY FROM WHERE IT SITS
-    // NOW AND THEN IS NONE (ExcursionsOf; owner reports, 2026-12-09: the 250425's U28 pin 6, one 39 us dip in 7 ms, was kept as a steady 5 V,
-    // and its pin 1, humps to 0.6 V every 16.7 ms, as a steady 0 V) - it is told by when it goes, shown and captured again as a pin with
-    // that many edges.
+    // EVERY PIN IS CAPTURED FIRST AT THE DETAIL TIME PER DIVISION (DetailTimeDiv; owner report, 2026-12-10, of the 250425's U18 - the round
+    // began with the oscilloscope at 10 ms/div, nothing set it shorter, and every pin was 140 ms at 10 MSa/s: "when I zoom in and use e.g.
+    // 200 us, then the line has lost so much detail, that it will not look like this on the real scope"): the longest one at which the
+    // memory still fills at the fastest sample rate - so a clock or a busy line is as detailed at the shortest time per division as it
+    // can be, with as much of its trend as that allows, and only a pin whose pattern needs more is captured again, longer.
+    //
+    // A STEADY PIN - "High" or "Low" - is shown as captured but for its volts, its 0 V and its trigger level, where its noise crosses it
+    // (owner request, 2026-12-08: "ideally the trigger level is still set in a way so it will trigger something") - AND, CAPTURED SHORTER
+    // THAN LongestTimeDiv, CAPTURED AGAIN AT THE LONGEST, as what it does now and then is seen only there (owner decision, 2026-12-10: of
+    // "Detail, then a long look" and "Detail only", the first): kept from that look when it finds the pin going away from where it sits
+    // (the trend - U18's pin 8, U28's pin 6), else the capture before it is kept, for its detail (U18's pin 1) - IsSteady says which.
+    // ONE GOING AWAY FROM WHERE IT SITS NOW AND THEN IS NONE (ExcursionsOf; owner reports, 2026-12-09: the 250425's U28 pin 6, one 39 us dip
+    // in 7 ms, was kept as a steady 5 V, and its pin 1, humps to 0.6 V every 16.7 ms, as a steady 0 V) - it is told by when it goes, shown
+    // and captured again as a pin with that many edges.
     //
     // Measured on the owner's ten deep captures of a C64 (2026-12-08): the clocks at 1 us/div, AEC at 500 us/div, SYNC/LUM a raster line
     // a division, U28's 1.9 kHz at 500 us/div; the three steady data lines as captured.
@@ -133,9 +142,17 @@ namespace Handlers.Oscilloscope
 
             Excursions? excursions = whole.IsSteady ? AutomaticView.ExcursionsOf(trace, whole) : null;
 
+            // Steady: looked at again at the longest there is - none for a capture that long already - this capture kept should that look
+            // find nothing either.
             if (whole.IsSteady && excursions is null)
             {
-                return AutomaticView.SteadyView(trace, model, whole);
+                double held = trace.SecondsAt(trace.Count - 1) - trace.SecondsAt(0);
+
+                return AutomaticView.SteadyView(trace, model, whole) with
+                {
+                    CaptureAgainAt = AutomaticView.AgainAt(trace, model, new FewEdges(double.PositiveInfinity, 0), held),
+                    IsSteady = true,
+                };
             }
 
             TraceMeasurements measured = excursions?.Measured ?? whole;
@@ -161,6 +178,29 @@ namespace Handlers.Oscilloscope
             return AutomaticView.ViewOf(trace, model, measured, repeat) is { } picked && picked.View.PictureOf(trace, picked.Moment) is { Length: > 0 } text
                 ? new AutomaticCapture(text, picked.View.Settings, again, trigger)
                 : AutomaticCapture.AsCaptured with { CaptureAgainAt = again, TriggerAgainAt = trigger };
+        }
+
+        // ###########################################################################################
+        // THE DETAIL TIME PER DIVISION: the longest of the model's steps at which `profile`'s pin depth still fills at its fastest sample
+        // rate - the memory then holds more than the screen, the same points at any step shorter (measured on the owner's DS2202A,
+        // 2026-12-10: 10, 20 and 50 us/div each 1.4M points at 2 GSa/s, 0.7 ms; 100 us/div 1 GSa/s, 1.4 ms - so 50 us/div there, and 20 us/div
+        // on an oscilloscope sampling at 5 GSa/s). The shortest step there is where none is that short; null for a model with none.
+        // ###########################################################################################
+        internal static double? DetailTimeDiv(OscilloscopeEntry? model, DeepMemoryProfile profile)
+        {
+            ArgumentNullException.ThrowIfNull(profile);
+
+            double[] steps = ScopeSteps.TimeSteps(model);
+
+            if (steps.Length == 0 || !(profile.FastestSampleRate > 0) || profile.ScreenDivisions <= 0)
+            {
+                return null;
+            }
+
+            double longest = profile.PinDepth / (profile.ScreenDivisions * profile.FastestSampleRate);
+            double[] full = [.. steps.Where(step => step <= longest * (1 + 1e-9))];
+
+            return full.Length > 0 ? full.Max() : steps.Min();
         }
 
         // ###########################################################################################
@@ -603,7 +643,7 @@ namespace Handlers.Oscilloscope
 
         // `volts` in the trigger level's steps (ScopeFormatting.TriggerLevelStepVolts), without the binary fraction a tenth leaves - and
         // never -0, which a view and the oscilloscope's command would write as "-0" (U28's ground pin, 2026-12-09).
-        private static double InSteps(double volts)
+        internal static double InSteps(double volts)
         {
             double level = ScopeFormatting.TriggerSteps(Math.Round(volts / ScopeFormatting.TriggerLevelStepVolts, MidpointRounding.AwayFromZero));
             return level == 0 ? 0 : level;
@@ -852,9 +892,11 @@ namespace Handlers.Oscilloscope
     // ###########################################################################################
     // What CRT makes of a round's deep capture: the view its picture is shown by ("" as captured, no settings then) and the settings beside
     // it, the longer time per division to capture it again at - null where none is wanted, or the oscilloscope has none longer - and the
-    // trigger level to capture it again at, null to leave it.
+    // trigger level to capture it again at, null to leave it. `IsSteady`: a steady pin - captured again, longer, only to look for what it
+    // does now and then; a capture again that is steady too leaves the capture before it kept.
     // ###########################################################################################
-    public sealed record AutomaticCapture(string View, ScopeSettingsReading? Settings, double? CaptureAgainAt, double? TriggerAgainAt = null)
+    public sealed record AutomaticCapture(
+        string View, ScopeSettingsReading? Settings, double? CaptureAgainAt, double? TriggerAgainAt = null, bool IsSteady = false)
     {
         public static readonly AutomaticCapture AsCaptured = new(string.Empty, null, null);
     }

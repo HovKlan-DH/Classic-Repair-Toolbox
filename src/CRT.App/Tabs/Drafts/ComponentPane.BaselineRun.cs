@@ -23,15 +23,16 @@ namespace CRT
     //     tells it when the oscilloscope comes or goes (ShowCaptureOffer) and when the baselines are read again (FollowRows).
     //   - EVERY CAPTURE IS THE PANE'S, IN TWO HALVES: TakeCaptureAsync - the screen and what the oscilloscope says it is set to, the
     //     screen kept in the user's OWN app data folder (AppConfig.ScopeCaptureWaitFolder, never the shared temporary one) for the
-    //     moment until it is in the draft - and PutCaptureAsync, at once: into the baseline - or a new one - as ONE step of the draft,
-    //     saved, the screen kept meanwhile gone (owner request, 2026-12-06: "Remove "Previous pin" and "Accept and continue to next
-    //     pin", as this now will be handled in the capture part" - from 2026-11-20 until then a capture waited "not yet accepted").
-    //     Under the "please wait" of the window that asked (`anchor`). The settings read back are what the baseline stores
-    //     (BaselineSettingWords), a value not answered leaving its own as it was.
+    //     moment until it is in the draft - and PutCaptureAsync, as "Set view as baseline" sets it (owner request, 2026-12-10: "do not set
+    //     a new baseline image until the user click this "Set as baseline""; BaselineCaptureWindow.Waiting.cs): into the baseline - or a
+    //     new one - as ONE step of the draft, saved, the screen kept meanwhile gone. Under the "please wait" of the window that asked
+    //     (`anchor`). The settings read back are what the baseline stores (BaselineSettingWords), a value not answered leaving its own as
+    //     it was.
     //   - THE WINDOW'S FIELDS ARE THE PANE'S BASELINE ROWS (owner request, 2026-12-06: "I need to be able to overwrite all values
     //     manually"): bound to the very row the pane holds, and into the draft as a box there is left (CommitBaselineEdits).
     //   - "CAPTURE AGAIN" on a baseline opens the window on its pin and captures there (owner request, 2026-11-20: "better than just do
-    //     an instant-capture, without having good possibility to review") - in the draft at once, its fields to be changed there.
+    //     an instant-capture, without having good possibility to review") - waiting there to be set as the baseline, its fields to be
+    //     changed there.
     //   - THE COMPONENT INFO WINDOW'S "CAPTURE NEW BASELINE FOR PIN [15]" opens the same window's virtual oscilloscope ALONE over that
     //     window (OpenVirtualScopeOn; owner request, 2026-12-08) - the page never shown, closing it going back there.
     //   - "OPEN IN VIRTUAL OSCILLOSCOPE" on a deep capture whose recording is on this computer replays it there, alone over CRT's window,
@@ -164,7 +165,13 @@ namespace CRT
                 return open;
             }
 
-            // The virtual oscilloscope opened alone from the component info window (OpenVirtualScopeOn) goes - the page in its place.
+            // The virtual oscilloscope opened alone from the component info window (OpenVirtualScopeOn) goes - the page in its place -
+            // unless captures there wait to be set as baselines: it asks about them, and nothing opens (KeepsWaitingCaptures).
+            if (this.KeepsWaitingCaptures())
+            {
+                return null;
+            }
+
             this.CloseBaselineCaptureWindow();
 
             // A new baseline half filled in stays as it is (code review, 2026-11-21: "Capture again" threw it away): added, it is
@@ -205,8 +212,30 @@ namespace CRT
             return window;
         }
 
-        // The window closed by the pane - another board, component or region shown, the draft let go of, the component gone. Nothing
-        // is lost: every capture is in the draft as it is taken.
+        // ###########################################################################################
+        // *** CAPTURES WAITING TO BE SET AS BASELINES HOLD THE PANE ON THEIR COMPONENT (code review, 2026-11-22; back since 2026-12-10, when
+        // a capture waits again - owner request: "do not set a new baseline image until the user click this "Set as baseline""). *** The
+        // window is one of its own, so CRT's stays clickable - and another component, a part of the board, "Table" or a region picked
+        // closed it, every capture thrown away unasked: each pin to be probed again. While any waits the host is refused
+        // (KeepsItselfOpen) and the window, brought to the front, asks what its own close asks; answered, the person picks again - nothing
+        // makes the pick itself. Asking twice brings up one question (BaselineCaptureWindow.AskAboutWaitingCaptures).
+        // Another board shown, or the draft discarded, still let them go: neither can be called off.
+        // ###########################################################################################
+        // `region`: asked for another region to be shown - the one the window's captures were taken in is no reason to hold.
+        internal bool KeepsWaitingCaptures(string? region = null)
+        {
+            if (this.thisCaptureWindow is not { HoldsCaptures: true } window ||
+                (region is not null && string.Equals(region.Trim(), window.RunRegion, StringComparison.OrdinalIgnoreCase)))
+            {
+                return false;
+            }
+
+            window.AskAboutWaitingCaptures();
+            return true;
+        }
+
+        // The window closed by the pane - another board shown, the draft let go of, the component gone or its region taken away by an edit.
+        // A capture still waiting to be set as a baseline is thrown away, named in the log (BaselineCaptureWindow.Waiting.cs).
         internal void CloseBaselineCaptureWindow()
         {
             if (this.thisCaptureWindow is { } window)
@@ -288,8 +317,8 @@ namespace CRT
         // ###########################################################################################
         // "CAPTURE AGAIN" on a baseline (owner request, 2026-11-20: "this button should open the "Capture from oscilloscope pin-by-pin"
         // window and go to that pin and capture the image from scope and then show it in this view instead"): the window on that
-        // baseline's pin, the oscilloscope set as it was measured, and a capture taken there - the baseline in the draft at once (owner
-        // request, 2026-12-06), one step "Undo" takes back, its fields to be changed in the window.
+        // baseline's pin, the oscilloscope set as it was measured, and a capture taken there - waiting to be set as the baseline (owner
+        // request, 2026-12-10), then one step "Undo" takes back, its fields to be changed in the window.
         // ###########################################################################################
         internal async Task CaptureAgainInWindowAsync(ComponentPaneBaselineRow row)
         {
@@ -328,8 +357,8 @@ namespace CRT
         // virtual oscilloscope, then it returns to the same places as from where it was called"; TabDrafts.CaptureBaselineAsync): the
         // virtual oscilloscope ALONE over `over`, "Capture from oscilloscope pin-by-pin" never shown - on the baseline the popup showed,
         // found among the component's by its pin and its image (else its recording, ComponentImageKinds), else on its pin (the draft has
-        // it otherwise: changed since, or the published board shown). Live, nothing captured until asked: each capture there replaces the
-        // baseline in the draft at once, as on the page. `ended` told, with how many captures went in, as it closes. False when nothing
+        // it otherwise: changed since, or the published board shown). Live, nothing captured until asked: each capture there waits to be
+        // set as the baseline in the draft, as on the page. `ended` told, with how many captures went in, as it closes. False when nothing
         // could be opened - no oscilloscope, no pin of that name.
         // ###########################################################################################
         internal bool OpenVirtualScopeOn(ComponentImageEntry baseline, Window over, Action<int>? ended)
@@ -342,7 +371,13 @@ namespace CRT
                 return false;
             }
 
-            // One window of the pane's at a time - the page asked for before goes, every capture of it in the draft.
+            // One window of the pane's at a time - the one open before goes, unless captures there wait to be set as baselines: it asks
+            // about them, and nothing opens (KeepsWaitingCaptures).
+            if (this.KeepsWaitingCaptures())
+            {
+                return false;
+            }
+
             this.CloseBaselineCaptureWindow();
             this.CommitHeld();
             this.ShowMessage(null);
@@ -437,7 +472,13 @@ namespace CRT
                 return false;
             }
 
-            // One window of the pane's at a time - the page asked for before goes, every capture of it in the draft.
+            // One window of the pane's at a time - the one open before goes, unless captures there wait to be set as baselines: it asks
+            // about them, and nothing opens (KeepsWaitingCaptures).
+            if (this.KeepsWaitingCaptures())
+            {
+                return false;
+            }
+
             this.CloseBaselineCaptureWindow();
 
             IReadOnlyList<BaselineRunPin> pins = this.RunPins();

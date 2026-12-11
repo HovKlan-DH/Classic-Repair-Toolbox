@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -31,11 +32,23 @@ namespace Handlers.Oscilloscope
     {
         public const int Channels = 1;
 
+        // How long a scale that has not followed the time per division is asked for again (ReadScaleAsync), how often, and how far its
+        // screen's width may be from the last one's and still agree. (The first is a reader's own, so that a test says how long - by the
+        // clock, a busy machine gave up after one ask where the test counted three: the flake hunt, 2026-12-11.)
+        internal TimeSpan ScaleSettlesWithin { get; init; } = TimeSpan.FromSeconds(0.5);
+
+        internal static readonly TimeSpan ScaleAskedAgainAfter = TimeSpan.FromMilliseconds(40);
+
+        internal const double SameWidth = 0.02;
+
         private readonly IScopeClient thisScope;
         private readonly ScopeCommands thisCommands;
         private readonly ScopeCounter? thisCounter;
         private readonly int thisDivisionsDown;
         private VirtualScopeSettings? thisSettings;
+
+        // The screen's width in divisions as the last scale read said it - null before the first (ReadScaleAsync).
+        private double? thisDivisionsAcross;
 
         // Whether the waveform reader reads channel 1 now - set only once.
         private bool thisReadsChannel1;
@@ -214,9 +227,7 @@ namespace Handlers.Oscilloscope
                     : string.Empty;
 
                 await this.ReadFromChannel1Async(cancellationToken);
-                string preambleAnswer = await this.Ask(ScopeCommand.QueryWaveformPreamble, cancellationToken);
-                WaveformPreamble preamble = WaveformPreamble.TryParse(preambleAnswer)
-                    ?? throw new InvalidOperationException($"Channel 1's scale could not be read: \"{preambleAnswer}\"");
+                WaveformPreamble preamble = await this.ReadScaleAsync(secondsPerDivision, cancellationToken);
 
                 channels.Add(new VirtualScopeChannelSettings(1, voltsPerDivision, offset, coupling, preamble));
             }
@@ -226,6 +237,44 @@ namespace Handlers.Oscilloscope
             return new VirtualScopeSettings(
                 secondsPerDivision, timeOffset, sampleRate, triggerMode, triggerSource, triggerLevel, triggerSlope, triggerStatus, channels, counted,
                 this.thisDivisionsDown, pulse);
+        }
+
+        // ###########################################################################################
+        // CHANNEL 1'S SCALE, AS OF THE TIME PER DIVISION JUST READ (measured on the owner's DS2202A, 2026-12-11: set from 20 ms back to 50 us
+        // a division, it answered 50 us for its time per division at once and, one time in two, the 20 ms screen's time step in its preamble
+        // for some 0.1 s more). A round reads the settings right after it sets the oscilloscope back and then every 4 s, so the next pin's
+        // live screen was judged as 280 ms long - U28's pin 3 of a C64 250425, touched right after pin 2's capture at 20 ms/div, went to the
+        // detail capture two times in three where it wanted 20 ms at once. So a scale whose screen is another number of
+        // divisions wide than the last one read - its points by their time step, over the time per division - is asked for again, a moment
+        // later, until it agrees; for ScaleSettlesWithin at most, and then taken as it is, its width the one from then on (an oscilloscope
+        // whose screen truly changed). The first scale read is taken as it is.
+        // ###########################################################################################
+        private async Task<WaveformPreamble> ReadScaleAsync(double secondsPerDivision, CancellationToken cancellationToken)
+        {
+            Stopwatch? asked = null;
+
+            while (true)
+            {
+                string answer = await this.Ask(ScopeCommand.QueryWaveformPreamble, cancellationToken);
+                WaveformPreamble preamble = WaveformPreamble.TryParse(answer)
+                    ?? throw new InvalidOperationException($"Channel 1's scale could not be read: \"{answer}\"");
+                double across = preamble.XIncrement * preamble.Points / secondsPerDivision;
+
+                if (!double.IsFinite(across) || !(across > 0))
+                {
+                    return preamble;
+                }
+
+                asked ??= Stopwatch.StartNew();
+
+                if (this.thisDivisionsAcross is not double known || Math.Abs(across / known - 1) <= SameWidth || asked.Elapsed >= this.ScaleSettlesWithin)
+                {
+                    this.thisDivisionsAcross = across;
+                    return preamble;
+                }
+
+                await Task.Delay(ScaleAskedAgainAfter, cancellationToken);
+            }
         }
 
         // ###########################################################################################

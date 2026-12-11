@@ -292,12 +292,33 @@ namespace CRT
         // (TabDrafts.CaptureBaselineAsync). Closed after a capture, the popup shows the component as the draft now has it
         // (ShowCapturedInPopupAsync). As "Edit component", a picture tool on is shown instead; what could not be opened is said.
         // ###########################################################################################
+        // ###########################################################################################
+        // An update downloading: nothing opens the virtual oscilloscope - "Capture new baseline" nor "Capture into collection" on a popup,
+        // a window of its own the download's wait does not cover - CRT's window, saying so, brought to the front (thisInstallingUpdate;
+        // code review loop, 2026-12-11: what was captured there the restart threw away unasked). True when refused.
+        // ###########################################################################################
+        private bool RefusesVirtualScopeForUpdate()
+        {
+            if (!this.thisInstallingUpdate)
+            {
+                return false;
+            }
+
+            this.Activate();
+            return true;
+        }
+
         internal async Task CaptureBaselineAsync(string boardLabel, ComponentImageEntry baseline, ComponentInfoWindow popup)
         {
             if (this.IsPictureToolOn)
             {
                 this.SwitchToSchematicsTab();
                 this.Activate();
+                return;
+            }
+
+            if (this.RefusesVirtualScopeForUpdate())
+            {
                 return;
             }
 

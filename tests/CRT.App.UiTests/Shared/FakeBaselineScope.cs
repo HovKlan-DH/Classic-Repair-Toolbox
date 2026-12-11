@@ -43,8 +43,14 @@ internal sealed class FakeBaselineScope : IBaselineScope
     public Task ApplyAsync(ComponentImageEntry baseline, CancellationToken cancellationToken)
     {
         this.Applied.Add(baseline);
+        this.thisTimeDivSet = baseline.TimeDiv is { Length: > 0 } timeDiv ? timeDiv : this.thisTimeDivSet;
+        this.thisVoltsDivSet = baseline.VoltsDiv is { Length: > 0 } voltsDiv ? voltsDiv : this.thisVoltsDivSet;
         return this.ApplyGate?.Task ?? Task.CompletedTask;
     }
+
+    // The time per division set last, as written ("20ms") - and the volts a division ("2V").
+    private string? thisTimeDivSet;
+    private string? thisVoltsDivSet;
 
     public void StepTriggerLevel(int direction) => this.TriggerSteps.Add(direction);
 
@@ -70,13 +76,25 @@ internal sealed class FakeBaselineScope : IBaselineScope
     // The next reading's alone.
     public VirtualScopeFrame? NowOnce { get; set; }
 
+    // The frame every reading brings while the oscilloscope was last set to that time per division ("20ms") - over Now: what a quick
+    // look at a pin sees at the longest.
+    public Dictionary<string, VirtualScopeFrame> NowAt { get; } = [];
+
+    // Set, the frame every reading brings by the time and the volts a division the oscilloscope was last set to, each as written or
+    // null while never set - over NowAt and Now, null for none of its own: what a pin cut off at 1 V a division reads at 2 V.
+    public Func<string?, string?, VirtualScopeFrame?>? NowBy { get; set; }
+
     public int StatusReads { get; private set; }
 
     public int SettingsReads { get; private set; }
 
     public Task<LiveReading?> ReadLiveAsync(bool readSettings, bool readStatus, CancellationToken cancellationToken)
     {
-        VirtualScopeFrame? frame = this.NowOnce ?? this.Now ?? (this.LiveFrames.Count == 0 ? null : this.LiveFrames[Math.Min(this.LiveReads, this.LiveFrames.Count - 1)]);
+        VirtualScopeFrame? frame = this.NowOnce ??
+                                   this.NowBy?.Invoke(this.thisTimeDivSet, this.thisVoltsDivSet) ??
+                                   (this.thisTimeDivSet is { } set && this.NowAt.TryGetValue(set, out VirtualScopeFrame? at) ? at : null) ??
+                                   this.Now ??
+                                   (this.LiveFrames.Count == 0 ? null : this.LiveFrames[Math.Min(this.LiveReads, this.LiveFrames.Count - 1)]);
         this.NowOnce = null;
         this.LiveReads++;
         this.StatusReads += readStatus ? 1 : 0;

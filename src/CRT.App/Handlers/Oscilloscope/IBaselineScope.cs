@@ -86,6 +86,9 @@ namespace Handlers.Oscilloscope
     public sealed record DeepCaptureResult(DeepTrace? Trace, string? Problem, bool HasSlipped = false);
 
     // A capture of an automatic run: the settings the oscilloscope was read to have a moment ago (null: read first), and whether the part
-    // of it round its trigger is of the pin - false, and the probe has slipped.
-    public sealed record DeepCaptureInRun(VirtualScopeSettings? Settings, Func<DeepTrace, bool> IsGood);
+    // of it round its trigger is of the pin - false, and the probe has slipped. `KeepsSteadyScreen` false: a pin that never triggers is
+    // captured from its memory all the same, never its screen's points alone - a round going by the probe alone, which shows every pin in
+    // full detail (AutomaticView.DetailTimeDiv; owner report, 2026-12-10: a steady pin kept as its 1,400 screen points "has lost so much
+    // detail").
+    public sealed record DeepCaptureInRun(VirtualScopeSettings? Settings, Func<DeepTrace, bool> IsGood, bool KeepsSteadyScreen = true);
 }

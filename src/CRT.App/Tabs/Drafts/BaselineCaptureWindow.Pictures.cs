@@ -54,7 +54,7 @@ namespace CRT
                     ComponentPaneWording.PictureKind(BaselineCaptureWindow.RecordingOf(baseline).Length > 0), ComponentPaneWording.RunSettings(baseline)));
             }
 
-            BaselineCaptureWindow.ShowCaptureState(this.SingleFrame, this.SingleHeader, target.Step);
+            BaselineCaptureWindow.ShowCaptureState(this.SingleFrame, this.SingleHeader, target.Step.IsCaptured);
             this.ShowImage(this.CurrentImage, baseline is null ? null : row);
             this.ShowScreen(target);
         }
@@ -73,25 +73,28 @@ namespace CRT
             }
         }
 
-        // Whether `target`'s picture here is replayed in the virtual oscilloscope as it is clicked: its deep capture taken here, or a
-        // baseline whose recording is on this computer.
+        // Whether `target`'s picture here is replayed in the virtual oscilloscope as it is clicked: its deep capture set here, or a baseline
+        // whose recording is on this computer. A capture waiting is not this picture - the draft's baseline is (OpenShownPicture).
         private bool IsReplayedInScope(BaselineCaptureTarget target) =>
-            (target.Step.IsCaptured && target.Trace is not null) ||
+            (target.Step.IsCaptured && !target.IsWaiting && target.Trace is not null) ||
             (target.HasBaselinePicture && this.IsRecordingHere(target.Row!.Committed));
 
-        // A picture's frame and strip: green once captured in this window - any other quiet.
-        private static void ShowCaptureState(Border frame, Border header, BaselineRunStep step)
+        // A picture's frame and strip: green once set as the pin's baseline in this window - any other quiet.
+        private static void ShowCaptureState(Border frame, Border header, bool setHere)
         {
-            frame.Classes.Set("Captured", step.IsCaptured);
-            header.Classes.Set("Captured", step.IsCaptured);
+            frame.Classes.Set("Captured", setHere);
+            header.Classes.Set("Captured", setHere);
         }
 
+        // The pins picked, and those captured here - set as baselines, or waiting to be - framed on the case.
         private void ShowCase()
         {
             static List<int> Numbers(IEnumerable<BaselineRunStep> steps) =>
                 steps.Where(step => step.Pin.Number is not null).Select(step => step.Pin.Number!.Value).Distinct().ToList();
 
-            this.CasePinout.ShowChosen(Numbers(this.Steps().Where(step => step.IsPicked)), Numbers(this.Steps().Where(step => step.IsCaptured)));
+            this.CasePinout.ShowChosen(
+                Numbers(this.Steps().Where(step => step.IsPicked)),
+                Numbers(this.thisTargets.Where(target => target.IsCapturedHere).Select(target => target.Step)));
             this.CasePinout.MarkPin(this.CurrentForTests?.Step.Pin.Number);
         }
 
@@ -117,7 +120,8 @@ namespace CRT
             }
         }
 
-        // How far it is: of a round going, its pins captured; else how many of the checked baselines are captured in this window.
+        // How far it is: of a round going, its pins captured; else how many of the checked baselines are captured in this window - set,
+        // or waiting to be.
         private void ShowProgress()
         {
             if (this.thisRun is { } run)
@@ -126,8 +130,8 @@ namespace CRT
                 return;
             }
 
-            List<BaselineRunStep> picked = this.Steps().Where(step => step.IsPicked).ToList();
-            BoldRuns.SetMarkedText(this.ProgressText, ComponentPaneWording.RunProgress(picked.Count, picked.Count(step => step.IsCaptured)));
+            List<BaselineCaptureTarget> picked = this.thisTargets.Where(target => target.Step.IsPicked).ToList();
+            BoldRuns.SetMarkedText(this.ProgressText, ComponentPaneWording.RunProgress(picked.Count, picked.Count(target => target.IsCapturedHere)));
         }
 
         // ###########################################################################################
@@ -204,7 +208,32 @@ namespace CRT
             // One read per file at a time: two images may show the same one.
             if (!this.thisImagesBeingRead.TryGetValue(file, out Task? reading) || reading.IsCompleted)
             {
-                this.thisImagesBeingRead[file] = this.ReadImageAsync(file, row.Committed);
+                ComponentImageEntry baseline = row.Committed;
+                this.thisImagesBeingRead[file] = this.ReadImageAsync(file, () => this.thisHost?.ResolvePictureOf(baseline), baseline.ThumbnailView, baseline.Recording);
+            }
+        }
+
+        // ###########################################################################################
+        // An image capture waiting to be set as a baseline, large - read off the UI thread from where it waits (`path`), once while the
+        // window is open.
+        // ###########################################################################################
+        private void ShowCaptureImage(Image image, string path)
+        {
+            string file = "waiting|" + path;
+
+            image.Tag = file;
+
+            if (this.thisImages.TryGetValue(file, out Bitmap? kept))
+            {
+                image.Source = kept;
+                return;
+            }
+
+            image.Source = null;
+
+            if (!this.thisImagesBeingRead.TryGetValue(file, out Task? reading) || reading.IsCompleted)
+            {
+                this.thisImagesBeingRead[file] = this.ReadImageAsync(file, () => path, null, null);
             }
         }
 
@@ -214,13 +243,14 @@ namespace CRT
                 ? string.Empty
                 : $"{baseline.File?.Trim()}|{baseline.Recording?.Trim()}|{baseline.ThumbnailView?.Trim()}|{baseline.RecordingScreen?.Trim()}";
 
-        // `baseline`'s big picture read, kept as `file`, and shown wherever it is still wanted.
-        private async Task ReadImageAsync(string file, ComponentImageEntry baseline)
+        // A big picture read from where `pathOf` says it lies - a recording drawn by `thumbnailView` - kept as `file`, and shown wherever
+        // it is still wanted.
+        private async Task ReadImageAsync(string file, Func<string?> pathOf, string? thumbnailView, string? recording)
         {
             try
             {
-                string? path = this.thisHost?.ResolvePictureOf(baseline);
-                Bitmap? bitmap = await Task.Run(() => BaselineCaptureWindow.Decode(path, baseline.ThumbnailView, baseline.Recording), CancellationToken.None);
+                string? path = pathOf();
+                Bitmap? bitmap = await Task.Run(() => BaselineCaptureWindow.Decode(path, thumbnailView, recording), CancellationToken.None);
 
                 if (!this.thisImages.ContainsKey(file))
                 {
@@ -293,6 +323,21 @@ namespace CRT
 
             this.HidePictureHints();
 
+            // *** A CAPTURE WAITING IS THE SCREEN'S, NOT THIS PICTURE'S (code review, 2026-12-11). *** This picture is the baseline the
+            // draft has until the capture is set (owner request, 2026-12-10: "Until this is clicked then I want to see the old baseline
+            // image as-is") - clicked, the capture opened in its place. That baseline it is: replayed on the screen where it is a recording,
+            // else seen large.
+            if (target.IsWaiting)
+            {
+                if (target.HasBaselinePicture)
+                {
+                    this.thisPictureReads.Add(this.ReplayBaselineOnScreenAsync(target));
+                }
+
+                return;
+            }
+
+            // A deep capture set here, on the screen.
             if (target.Step.IsCaptured && target.Trace is not null)
             {
                 this.thisShowLive = false;

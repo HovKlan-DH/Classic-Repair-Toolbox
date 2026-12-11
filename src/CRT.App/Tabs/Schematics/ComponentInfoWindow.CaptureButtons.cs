@@ -218,6 +218,12 @@ namespace CRT
                 return;
             }
 
+            // An update downloading: nothing opens - what was captured, the restart threw away (code review loop, 2026-12-11).
+            if (context.RefusesVirtualScope?.Invoke() == true)
+            {
+                return;
+            }
+
             this.CloseCollectionCapture();
 
             string title = string.IsNullOrWhiteSpace(this.TitleText.Text) ? this._boardLabel : this.TitleText.Text;

@@ -444,6 +444,20 @@ public sealed class ComponentPaneWordingTests
         Assert.Equal("Has a baseline - capturing it again replaces it.", ComponentPaneWording.RunStepDetails(update, " "));
         Assert.Equal("No baseline yet - capturing it adds one. Machine state: Running", ComponentPaneWording.RunStepDetails(fresh, " Running "));
 
+        // A capture waiting to be set as the baseline (owner request, 2026-12-10) says so, whatever the line was - and what sets it.
+        Assert.Equal("Captured - not set as baseline yet", ComponentPaneWording.RunTargetState(update, waiting: true));
+        Assert.Equal("Captured - not set as baseline yet", ComponentPaneWording.RunTargetState(fresh, waiting: true));
+        Assert.StartsWith(
+            "Captured - not set as baseline yet. \"Set view as baseline\" in the virtual oscilloscope",
+            ComponentPaneWording.RunStepDetails(fresh, " Running ", waiting: true),
+            StringComparison.Ordinal);
+        Assert.EndsWith("Machine state: Running", ComponentPaneWording.RunStepDetails(fresh, " Running ", waiting: true), StringComparison.Ordinal);
+        Assert.Equal(
+            ("Set as baseline", "Set all as baselines", "Throw it away", "Throw them away"),
+            (ComponentPaneWording.CapturesWaitingSet(1), ComponentPaneWording.CapturesWaitingSet(3),
+             ComponentPaneWording.CapturesWaitingThrowAway(1), ComponentPaneWording.CapturesWaitingThrowAway(3)));
+        Assert.StartsWith("3 captures are not set as the pins' baselines yet", ComponentPaneWording.CapturesWaitingQuestion(3), StringComparison.Ordinal);
+
         // Captured, it is the pin's baseline in the draft - nothing to accept.
         update.Captured("Scope baseline/U27_3_1Y.png");
         Assert.Equal("Captured", ComponentPaneWording.RunTargetState(update));

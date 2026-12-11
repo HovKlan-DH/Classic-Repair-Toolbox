@@ -97,6 +97,35 @@ namespace Handlers.Oscilloscope
         public static string RunLonger(string pin, string timeDiv) =>
             $"Its pattern is longer than the capture - touch {pin} again, captured at <b>{timeDiv}</b> a division";
 
+        // ###########################################################################################
+        // A steady pin looked at again, longer, for what it does now and then (AutomaticView.IsSteady; owner decision, 2026-12-10):
+        // "It reads steady - touch pin <b>1</b> - <b>CAP1A</b> again, to look at <b>20ms</b> a division for what it does now and then"
+        // ###########################################################################################
+        public static string RunSteadyLonger(string pin, string timeDiv) =>
+            $"It reads steady - touch {pin} again, to look at <b>{timeDiv}</b> a division for what it does now and then";
+
+        // A pin not busy as it is touched, looked at on the oscilloscope's own screen at the longest first (LiveScout; owner question,
+        // 2026-12-11): "Hold the probe still - a quick look at <b>20ms</b> a division first".
+        public static string RunQuickLook(string timeDiv) => $"{RunHold} - a quick look at <b>{timeDiv}</b> a division first";
+
+        // A pin whose screen is cut off at an end of the oscilloscope's converter - a 12 V pin at 1 V a division - the volts raised for it
+        // first, on the same touch (ScreenClipping; owner report, 2026-12-11): "Hold the probe still - the pin reads past the screen, so
+        // <b>2V</b> a division first".
+        public static string RunWidening(string voltsDiv) => $"{RunHold} - the pin reads past the screen, so <b>{voltsDiv}</b> a division first";
+
+        // A pin whose live screens show it doing something slower than a detail capture holds a few of, captured at once at the time
+        // per division that shows them (LiveScout; owner request, 2026-12-11): "Hold the probe still - captured at <b>5ms</b> a division,
+        // as its live screen asks".
+        public static string RunLongAtOnce(string timeDiv) => $"{RunHold} - captured at <b>{timeDiv}</b> a division, as its live screen asks";
+
+        // ###########################################################################################
+        // A pin captured long at once for what one screen of its look showed, that reads steady after all, captured again at the detail
+        // time per division, for its detail (LiveScout): "It reads steady after all - touch pin <b>5</b> - <b>CTRL B</b> again, captured at <b>50us</b> a division for
+        // its detail"
+        // ###########################################################################################
+        public static string RunSteadyShorter(string pin, string timeDiv) =>
+            $"It reads steady after all - touch {pin} again, captured at <b>{timeDiv}</b> a division for its detail";
+
         public const string DeepTriggered = "Triggered - filling the memory, keep the probe on the pin";
 
         public const string DeepSteady = "Nothing triggers on this pin - keeping its screen";

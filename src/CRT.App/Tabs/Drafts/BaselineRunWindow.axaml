@@ -98,8 +98,8 @@
 								Classes="Segment Last"
 								ToolTip.ShowOnDisabled="True" />
 					</StackPanel>
-					<!-- Green: a capture is put in at once - the pin's baseline in the draft, or a capture of the collection; its tooltip
-					     says which (BaselineCaptureWindow.ShowButtons). -->
+					<!-- Green: a capture goes ahead - waiting to be set as the pin's baseline in the draft, or added to the collection at
+					     once; its tooltip says which (BaselineCaptureWindow.ShowButtons). -->
 					<Button x:Name="CaptureButton"
 							Classes="Accept"
 							Content="{x:Static osc:VirtualScopeWording.Capture}" />
