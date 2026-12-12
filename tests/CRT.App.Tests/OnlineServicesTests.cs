@@ -34,6 +34,11 @@ namespace ClassicRepairToolbox.Tests;
 [Collection("UserSettings")]
 public class OnlineServicesTests
 {
+    // Every test starts with nothing the check-in remembers for the run (code review loop, 2026-12-12, round 3): xunit makes the
+    // class anew for each test, and a day an earlier test left in OnlineServices' statics - the day a failure was said, or a day
+    // number not kept - changed what the next check-in test in the random order logged and sent.
+    public OnlineServicesTests() => OnlineServices.ForgetCheckInRunStateForTests();
+
     // Never created on disk - see the header. GetFullPath normalises it for the current platform
     // so the same assertions hold on Windows and on the Linux CI runner.
     private static readonly string DataRoot =
@@ -744,6 +749,504 @@ public class OnlineServicesTests
 
             await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon.AddMinutes(5));
             Assert.Equal(2, sent);
+        }
+        finally
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+        }
+    }
+
+    // ###########################################################################################
+    // *** A CRT LEFT OPEN COUNTS ON EVERY DAY IT IS IN USE (owner request, 2026-12-12: "What happens if the application is actually
+    // never closed, but it is sitting opened on a machine that goes to sleep - will it then count for the next day?"). *** The look
+    // every 15 minutes checks in once the server's day has moved on, and does nothing else - not even a line in the log, as it comes
+    // 96 times a day. Here a whole day of looks: the first sends, the rest of the day is silent, the first look past midnight in
+    // Denmark sends again - and with usage statistics unchecked no look sends, a new day or not.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_running_CRT_checks_in_again_once_the_servers_day_has_moved_on_and_is_silent_until_then()
+    {
+        using var workspace = new TempWorkspace();
+        int sent = 0;
+
+        Task<int> Post(FormUrlEncodedContent form)
+        {
+            sent++;
+            return Task.FromResult(200);
+        }
+
+        static int CheckInLines(LoggedLines logged) =>
+            logged.Lines.Count(line => line.Message.Contains("check-in", StringComparison.OrdinalIgnoreCase));
+
+        try
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+            using LoggedLines logged = LoggedLines.Watch();
+
+            Assert.True(OnlineServices.IsCheckInDue(OnlineServicesTests.Noon));
+            Assert.True(await OnlineServices.CheckInIfDueAsync(Post, OnlineServicesTests.Noon));
+            int linesOfTheCheckIn = CheckInLines(logged);
+
+            // Every quarter of an hour until 00:15 in Denmark (23:15 UTC): nothing sent, nothing logged - midnight and the quarter
+            // after it included, as no look sends in the half hour either side of midnight (AppConfig.CheckInLooksKeepFromMidnight;
+            // code review loop, round 1: a clock some minutes fast sent the first look after its midnight while the server was still
+            // on the old day).
+            for (DateTimeOffset look = OnlineServicesTests.Noon.AddMinutes(15); look < OnlineServicesTests.Noon.AddHours(11).Add(AppConfig.CheckInLooksKeepFromMidnight); look = look.AddMinutes(15))
+                Assert.False(await OnlineServices.CheckInIfDueAsync(Post, look));
+
+            Assert.Equal(1, sent);
+            Assert.Equal(linesOfTheCheckIn, CheckInLines(logged));
+
+            // Half an hour past midnight in Denmark (23:30 UTC) - the computer left open, or woken from a night's sleep: the next
+            // day's check-in.
+            Assert.True(await OnlineServices.CheckInIfDueAsync(Post, OnlineServicesTests.Noon.AddHours(11).Add(AppConfig.CheckInLooksKeepFromMidnight)));
+            Assert.Equal(2, sent);
+            Assert.Equal("2026-12-13", UserSettings.LastCheckInDay);
+
+            // Unchecked: no look sends, though a third day has come - and says nothing either.
+            UserSettings.SendUsageStatistics = false;
+            int linesBeforeUnchecked = CheckInLines(logged);
+            Assert.False(OnlineServices.IsCheckInDue(OnlineServicesTests.Noon.AddDays(2)));
+            Assert.False(await OnlineServices.CheckInIfDueAsync(Post, OnlineServicesTests.Noon.AddDays(2)));
+            Assert.Equal(2, sent);
+            Assert.Equal(linesBeforeUnchecked, CheckInLines(logged));
+        }
+        finally
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+        }
+    }
+
+    // ###########################################################################################
+    // *** NO LOOK SENDS IN THE HALF HOUR AFTER MIDNIGHT (code review loop, 2026-12-12, round 2). *** A launch at 00:05 in Denmark
+    // checks in for the new day; the looks after it send nothing - neither the old day's check-in in that half hour (the server
+    // would count it on the new day, and the day kept went back to the old one, so the next look sent a third) nor a second for
+    // the new day after it - and the day kept never goes back.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_launch_just_after_midnight_is_the_only_check_in_of_its_day()
+    {
+        using var workspace = new TempWorkspace();
+        int sent = 0;
+        DateTimeOffset danishMidnight = OnlineServicesTests.Noon.AddHours(11);
+
+        Task<int> Post(FormUrlEncodedContent form)
+        {
+            sent++;
+            return Task.FromResult(200);
+        }
+
+        try
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+
+            Assert.True(await OnlineServices.CheckInVersionAsync(Post, danishMidnight.AddMinutes(5)));
+            Assert.Equal("2026-12-13", UserSettings.LastCheckInDay);
+
+            for (DateTimeOffset look = danishMidnight.AddMinutes(20); look <= danishMidnight.AddHours(2); look = look.AddMinutes(15))
+            {
+                Assert.False(await OnlineServices.CheckInIfDueAsync(Post, look));
+                Assert.Equal("2026-12-13", UserSettings.LastCheckInDay);
+            }
+
+            Assert.Equal(1, sent);
+        }
+        finally
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+        }
+    }
+
+    // ###########################################################################################
+    // A computer offline the whole of a day, its connection back - or woken from sleep - round midnight: the looks in the half hour
+    // either side of midnight send nothing (round 2: after midnight they sent the day gone by, which the server counted on the new
+    // day, and the new day's came on top of it; round 4: with a clock running slow, one just before midnight did the same), the
+    // first look after it checks in for the new day, once.
+    // ###########################################################################################
+    [Fact]
+    public async Task Back_online_round_midnight_the_new_days_check_in_waits_for_the_half_hour_and_comes_once()
+    {
+        using var workspace = new TempWorkspace();
+        int sent = 0;
+        DateTimeOffset danishMidnight = OnlineServicesTests.Noon.AddHours(11);
+
+        Task<int> Post(FormUrlEncodedContent form)
+        {
+            sent++;
+            return Task.FromResult(200);
+        }
+
+        try
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+
+            // The last check-in answered was the day before yesterday's (December 11th) - nothing on the 12th.
+            Assert.True(await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon.AddDays(-1)));
+            Assert.Equal("2026-12-11", UserSettings.LastCheckInDay);
+
+            // 23:35 and 23:50 in Denmark, the 12th not checked in yet: nothing - a slow clock's moment may be the 13th on the server.
+            Assert.False(await OnlineServices.CheckInIfDueAsync(Post, danishMidnight.AddMinutes(-25)));
+            Assert.False(await OnlineServices.CheckInIfDueAsync(Post, danishMidnight.AddMinutes(-10)));
+            Assert.False(await OnlineServices.CheckInIfDueAsync(Post, danishMidnight.AddMinutes(10)));
+            Assert.False(await OnlineServices.CheckInIfDueAsync(Post, danishMidnight.AddMinutes(25)));
+            Assert.Equal("2026-12-11", UserSettings.LastCheckInDay);
+
+            Assert.True(await OnlineServices.CheckInIfDueAsync(Post, danishMidnight.AddMinutes(40)));
+            Assert.Equal("2026-12-13", UserSettings.LastCheckInDay);
+            Assert.False(await OnlineServices.CheckInIfDueAsync(Post, danishMidnight.AddMinutes(55)));
+            Assert.Equal(2, sent);
+        }
+        finally
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+        }
+    }
+
+    // ###########################################################################################
+    // *** TWO COPIES OF CRT LEFT OPEN COUNT ONCE (code review loop, 2026-12-12, round 3). *** Each keeps the settings it read at
+    // launch, so each look checked in on every later day with a number of its own. Before a look sends, the settings file is read
+    // again: the other copy's check-in of the day there, and nothing is sent; its day number kept there (its check-in not answered
+    // yet), and this copy sends that number, which the service counts once. The other copy is played by writing the file.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_look_takes_the_check_in_another_copy_of_CRT_did_today()
+    {
+        using var workspace = new TempWorkspace();
+        var bodies = new List<string>();
+
+        async Task<int> Post(FormUrlEncodedContent form)
+        {
+            bodies.Add(await form.ReadAsStringAsync());
+            return 200;
+        }
+
+        string settings = workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}");
+
+        // The other copy's write: its whole settings, as CRT writes them - only the check-in's fields differ.
+        void OtherCopyWrites(string? lastCheckInDay, string? dayNumber, string? dayNumberDay)
+        {
+            UserSettings.Flush();
+            System.Text.Json.Nodes.JsonObject file = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(settings))!.AsObject();
+            file["lastCheckInDay"] = lastCheckInDay;
+            file["checkInDayNumber"] = dayNumber;
+            file["checkInDayNumberDay"] = dayNumberDay;
+            File.WriteAllText(settings, file.ToJsonString());
+        }
+
+        try
+        {
+            UserSettings.LoadFrom(settings);
+            Assert.True(await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon));
+
+            // The next day the other copy checked in first: this one's look sends nothing, and takes the day.
+            OtherCopyWrites("2026-12-13", null, null);
+            Assert.False(await OnlineServices.CheckInIfDueAsync(Post, OnlineServicesTests.Noon.AddDays(1)));
+            Assert.Single(bodies);
+            Assert.Equal("2026-12-13", UserSettings.LastCheckInDay);
+
+            // The day after, the other copy's check-in is still waiting for its answer, its number kept: this one sends that number.
+            string othersNumber = CheckInContract.NewDayNumber();
+            OtherCopyWrites("2026-12-13", othersNumber, "2026-12-14");
+            Assert.True(await OnlineServices.CheckInIfDueAsync(Post, OnlineServicesTests.Noon.AddDays(2)));
+            Assert.Equal(2, bodies.Count);
+            Assert.Contains(CheckInContract.DayNumberField + "=" + othersNumber, bodies[1], StringComparison.Ordinal);
+            Assert.Equal("2026-12-14", UserSettings.LastCheckInDay);
+        }
+        finally
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+        }
+    }
+
+    // ###########################################################################################
+    // *** "Send anonymous usage statistics" UNCHECKED IN ANOTHER COPY OF CRT STOPS THIS ONE'S CHECK-INS (code review loop,
+    // 2026-12-12, round 4). *** The page promises "Unchecked, CRT sends neither", and a copy left open sent a check-in every later
+    // day. Read as the setting reads: the file's value - or, with none there (a CRT 3.x or 4.0 save drops it), the marker file
+    // beside the settings. Taken into this copy at its NEXT LOOK, though it checked in that day already (round 5: taken only by a
+    // look about to send, a copy went on recording board views until the next day's), and the board views waiting there thrown
+    // away, as the box does it.
+    // ###########################################################################################
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Usage_statistics_unchecked_in_another_copy_of_CRT_stop_this_ones_check_ins_and_board_views(bool byTheMarkerAlone)
+    {
+        using var workspace = new TempWorkspace();
+        int sent = 0;
+
+        Task<int> Post(FormUrlEncodedContent form)
+        {
+            sent++;
+            return Task.FromResult(200);
+        }
+
+        string settings = workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}");
+
+        try
+        {
+            UserSettings.LoadFrom(settings);
+            BoardViewReporter.LoadFrom(workspace.Path_(BoardViewReporter.FileName));
+            Assert.True(await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon));
+            BoardViewReporter.Record("Commodore/C64/250407", false, OnlineServicesTests.Noon);
+            Assert.True(BoardViewReporter.HasWaiting);
+
+            // The other copy unchecks it: the value in the settings file and the marker beside it, as its setter writes them -
+            // or the marker alone, the value dropped by an older CRT's save.
+            UserSettings.Flush();
+            if (!byTheMarkerAlone)
+                File.WriteAllText(settings, "{\"sendUsageStatistics\":false}");
+            File.WriteAllText(Path.ChangeExtension(settings, ".no-usage-statistics"), "unchecked");
+
+            // The next look, the same day - nothing due to send.
+            Assert.False(await OnlineServices.CheckInIfDueAsync(Post, OnlineServicesTests.Noon.AddMinutes(15)));
+            Assert.False(UserSettings.SendUsageStatistics);
+            Assert.False(BoardViewReporter.HasWaiting);
+
+            Assert.False(await OnlineServices.CheckInIfDueAsync(Post, OnlineServicesTests.Noon.AddDays(1)));
+            Assert.Equal(1, sent);
+        }
+        finally
+        {
+            BoardViewReporter.LoadFrom(string.Empty);
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+        }
+    }
+
+    // ###########################################################################################
+    // A day number another copy kept is sent even on a day this copy could not keep one of its own (code review loop, round 4):
+    // only MAKING a number writes the settings, so only that is skipped - sent without one, the check-in was counted by connection
+    // and setup beside the other copy's numbered one, two for one computer. The settings this copy could not write are played by a
+    // folder that is a file; the other copy's number by settings read from another file afterwards.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_day_number_kept_for_the_day_is_sent_though_this_copy_could_not_keep_its_own()
+    {
+        using var workspace = new TempWorkspace();
+        var bodies = new List<string>();
+        DateTimeOffset day = new(2027, 6, 10, 12, 0, 0, TimeSpan.Zero);
+
+        async Task<int> Post(FormUrlEncodedContent form)
+        {
+            bodies.Add(await form.ReadAsStringAsync());
+            throw new HttpRequestException("No route to host");
+        }
+
+        try
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+            UserSettings.LoadFrom(Path.Combine(workspace.WriteFile("not-a-folder", "x"), "settings.json"));
+            Assert.False(await OnlineServices.CheckInIfDueAsync(Post, day));
+            Assert.DoesNotContain(CheckInContract.DayNumberField + "=", bodies[0], StringComparison.Ordinal);
+
+            string othersNumber = CheckInContract.NewDayNumber();
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json",
+                "{\"checkInDayNumber\":\"" + othersNumber + "\",\"checkInDayNumberDay\":\"2027-06-10\"}"));
+
+            Assert.False(await OnlineServices.CheckInIfDueAsync(Post, day.AddMinutes(15)));
+            Assert.Equal(2, bodies.Count);
+            Assert.Contains(CheckInContract.DayNumberField + "=" + othersNumber, bodies[1], StringComparison.Ordinal);
+        }
+        finally
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+        }
+    }
+
+    // ###########################################################################################
+    // A look coming while a check-in still waits for its answer - the launch's on a slow connection, or the look before - sends no
+    // second one: it is not due, and asked to send anyway it refuses. The one under way then ends as it would have.
+    // ###########################################################################################
+    [Fact]
+    public async Task No_second_check_in_is_sent_while_one_waits_for_its_answer()
+    {
+        using var workspace = new TempWorkspace();
+        int sent = 0;
+        var answer = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Task<int> Post(FormUrlEncodedContent form)
+        {
+            sent++;
+            return answer.Task;
+        }
+
+        Task<bool>? first = null;
+
+        try
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+
+            first = OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon);
+
+            Assert.False(OnlineServices.IsCheckInDue(OnlineServicesTests.Noon.AddMinutes(15)));
+            Assert.False(await OnlineServices.CheckInIfDueAsync(Post, OnlineServicesTests.Noon.AddMinutes(15)));
+            Assert.False(await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon.AddMinutes(15)));
+
+            answer.SetResult(200);
+            Assert.True(await first);
+            Assert.Equal(1, sent);
+            Assert.Equal("2026-12-12", UserSettings.LastCheckInDay);
+
+            // Answered, the next day's look sends again.
+            Assert.True(OnlineServices.IsCheckInDue(OnlineServicesTests.Noon.AddHours(11)));
+        }
+        finally
+        {
+            // The check-in under way ended BEFORE the settings are read again (code review loop, round 1): left running past an
+            // assertion that failed, it noted its day in the next test's settings, or still held "one is being sent" as it began.
+            answer.TrySetResult(200);
+
+            if (first is not null)
+                await first.WaitAsync(TimeSpan.FromSeconds(10));
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+        }
+    }
+
+    // ###########################################################################################
+    // With no connection the look tries again every 15 minutes - its failure a WARNING once a day, every later failure that day only
+    // information, or a day offline listed some 96 of them in "Errors and warnings". The next day's first failure is a warning again.
+    // Days of their own (2027): which day a failure was last warned on is kept for the run, and another test's failure on the
+    // check-in tests' usual day would make this one's first failure information.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_failed_check_in_is_tried_again_at_every_look_and_warned_about_once_a_day()
+    {
+        using var workspace = new TempWorkspace();
+        int sent = 0;
+        DateTimeOffset day = new(2027, 3, 10, 12, 0, 0, TimeSpan.Zero);
+
+        Task<int> Post(FormUrlEncodedContent form)
+        {
+            sent++;
+            return Task.FromException<int>(new HttpRequestException("No route to host"));
+        }
+
+        try
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+            using LoggedLines logged = LoggedLines.Watch();
+
+            Assert.False(await OnlineServices.CheckInIfDueAsync(Post, day));
+            Assert.False(await OnlineServices.CheckInIfDueAsync(Post, day.AddMinutes(15)));
+            Assert.False(await OnlineServices.CheckInIfDueAsync(Post, day.AddMinutes(30)));
+
+            Assert.Equal(3, sent);
+            Assert.Null(UserSettings.LastCheckInDay);
+            Assert.Equal(1, logged.Count(LogCategory.WARN, "Online check-in failed"));
+            Assert.Equal(2, logged.Count(LogCategory.INFO, "Online check-in failed again"));
+
+            Assert.False(await OnlineServices.CheckInIfDueAsync(Post, day.AddDays(1)));
+            Assert.Equal(4, sent);
+            Assert.Equal(2, logged.Count(LogCategory.WARN, "Online check-in failed"));
+        }
+        finally
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+        }
+    }
+
+    // ###########################################################################################
+    // An answer that is no answer - the service down, a proxy's error page - is tried again at every look too, but logged in full
+    // only the first time a day, and in one line after (code review loop, 2026-12-12, round 1: a service down for a day had every
+    // open CRT write the seven lines of a check-in 96 times into its log). Days of their own, as above.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_check_in_the_service_does_not_answer_is_logged_in_full_once_a_day()
+    {
+        using var workspace = new TempWorkspace();
+        int sent = 0;
+        DateTimeOffset day = new(2027, 4, 10, 12, 0, 0, TimeSpan.Zero);
+
+        Task<int> Post(FormUrlEncodedContent form)
+        {
+            sent++;
+            return Task.FromResult(503);
+        }
+
+        try
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+            using LoggedLines logged = LoggedLines.Watch();
+
+            await OnlineServices.CheckInIfDueAsync(Post, day);
+            await OnlineServices.CheckInIfDueAsync(Post, day.AddMinutes(15));
+            await OnlineServices.CheckInIfDueAsync(Post, day.AddMinutes(30));
+
+            // In full the first time - never as "completed", which it is not (code review loop, round 2) - then a line each.
+            Assert.Equal(3, sent);
+            Assert.Null(UserSettings.LastCheckInDay);
+            Assert.Equal(1, logged.Count(LogCategory.INFO, "Online check-in not answered, tried again at the next look or launch:"));
+            Assert.Equal(1, logged.Count(LogCategory.INFO, "HTTP:[503]"));
+            Assert.Equal(2, logged.Count(LogCategory.INFO, "Online check-in not answered again (HTTP [503])"));
+            Assert.Equal(0, logged.Count(LogCategory.INFO, "Online check-in completed"));
+
+            // The next day it is said in full again.
+            await OnlineServices.CheckInIfDueAsync(Post, day.AddDays(1));
+            Assert.Equal(2, logged.Count(LogCategory.INFO, "Online check-in not answered, tried again at the next look or launch:"));
+        }
+        finally
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+        }
+    }
+
+    // ###########################################################################################
+    // A day number the settings could not keep is tried once a day, never at every look (code review loop, 2026-12-12, round 1):
+    // each try writes the settings at once, and a settings file that cannot be written said "Failed to save settings" - up to three
+    // times, each raising "Something went wrong" - at every look of a CRT left open offline. The check-ins still go, without a
+    // number, as the first one did; the next day it is tried again. The settings file here cannot be written: its folder is a file.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_day_number_the_settings_cannot_keep_is_tried_once_a_day()
+    {
+        using var workspace = new TempWorkspace();
+        var bodies = new List<string>();
+        DateTimeOffset day = new(2027, 5, 10, 12, 0, 0, TimeSpan.Zero);
+
+        async Task<int> Post(FormUrlEncodedContent form)
+        {
+            bodies.Add(await form.ReadAsStringAsync());
+            throw new HttpRequestException("No route to host");
+        }
+
+        // Every write of the settings tried and failed - its retries too - before the lines are counted. A Flush with nothing
+        // waiting still waits for a write the writer's own timer has under way.
+        static void SettleSettingsWrites()
+        {
+            for (int tries = 0; tries < 20 && UserSettings.IsWritePendingForTests; tries++)
+                UserSettings.Flush();
+
+            UserSettings.Flush();
+            Assert.False(UserSettings.IsWritePendingForTests);
+        }
+
+        static int SettingsNotSaved(LoggedLines logged) =>
+            logged.Lines.Count(line => line.Message.Contains("Failed to save settings", StringComparison.Ordinal));
+
+        try
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+            UserSettings.LoadFrom(Path.Combine(workspace.WriteFile("not-a-folder", "x"), "settings.json"));
+            using LoggedLines logged = LoggedLines.Watch();
+            SettleSettingsWrites();
+            int beforeTheFirstLook = SettingsNotSaved(logged);
+
+            await OnlineServices.CheckInIfDueAsync(Post, day);
+            SettleSettingsWrites();
+            int afterTheFirstLook = SettingsNotSaved(logged);
+            Assert.True(afterTheFirstLook > beforeTheFirstLook);
+
+            await OnlineServices.CheckInIfDueAsync(Post, day.AddMinutes(15));
+            await OnlineServices.CheckInIfDueAsync(Post, day.AddMinutes(30));
+            SettleSettingsWrites();
+
+            Assert.Equal(afterTheFirstLook, SettingsNotSaved(logged));
+            Assert.Equal(3, bodies.Count);
+            Assert.All(bodies, body => Assert.DoesNotContain(CheckInContract.DayNumberField + "=", body, StringComparison.Ordinal));
+
+            // The next day it is tried again.
+            await OnlineServices.CheckInIfDueAsync(Post, day.AddDays(1));
+            SettleSettingsWrites();
+            Assert.True(SettingsNotSaved(logged) > afterTheFirstLook);
         }
         finally
         {

@@ -101,7 +101,7 @@ public sealed class ApiUsageDisplayTests
             ApiUsageDisplay.InstallationLines(answer).Select(ApiUsageDisplayTests.Text));
 
         Assert.Equal(
-            ["No CRT checked in at launch in the last [30] days"],
+            ["No CRT checked in during the last [30] days"],
             ApiUsageDisplay.InstallationLines(new ApiUsageAnswer(30, [], [])).Select(ApiUsageDisplayTests.Text));
     }
 

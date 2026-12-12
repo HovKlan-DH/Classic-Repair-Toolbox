@@ -151,7 +151,28 @@ namespace CRT
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
+            this.ShowSendUsageStatisticsAsItIs();
             this.EnsureCatalogueTreeBuilt();
+        }
+
+        // ###########################################################################################
+        // "Send anonymous usage statistics" as the setting is NOW, each time the tab is shown (code review loop, 2026-12-12, round
+        // 5): unchecked in another copy of CRT on this computer, the setting is taken here too (OnlineServices' daily look,
+        // UserSettings.TakeUsageStatisticsUnchecked), and the box - read as the tab was made - still showed it checked. Set with its
+        // handler off: showing the setting changes nothing.
+        // ###########################################################################################
+        private void ShowSendUsageStatisticsAsItIs()
+        {
+            bool sends = UserSettings.SendUsageStatistics;
+
+            if (this.SendUsageStatisticsCheckBox.IsChecked == sends)
+            {
+                return;
+            }
+
+            this.SendUsageStatisticsCheckBox.IsCheckedChanged -= this.OnSendUsageStatisticsChanged;
+            this.SendUsageStatisticsCheckBox.IsChecked = sends;
+            this.SendUsageStatisticsCheckBox.IsCheckedChanged += this.OnSendUsageStatisticsChanged;
         }
 
         // ###########################################################################################
@@ -526,7 +547,7 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // "Send anonymous usage statistics" (owner request, 2026-12-12): the launch check-in and the board views only while checked.
+        // "Send anonymous usage statistics" (owner request, 2026-12-12): the daily check-in and the board views only while checked.
         // Unchecked, the views still waiting to be sent go at once - nothing recorded before is sent after.
         // ###########################################################################################
         private void OnSendUsageStatisticsChanged(object? sender, RoutedEventArgs e)

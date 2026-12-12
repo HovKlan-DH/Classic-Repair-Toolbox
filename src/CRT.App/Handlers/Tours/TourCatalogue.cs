@@ -352,7 +352,7 @@ namespace Handlers.Tours
                         Crt41,
                         ["TabConfiguration/SendUsageStatisticsCheckBox", "TabConfiguration/SendUsageStatisticsHelpButton", "TabConfiguration/SendUsageStatisticsText"],
                         "Usage statistics",
-                        "Once a day when CRT starts it sends a check-in - its version, your operating system and CPU, and a random number made new each day - and later which boards you view, for the statistics on CRT's website. Nothing in it says who you are.\n\n" +
+                        "Once a day - when CRT starts, and on every later day it is left open - CRT sends a check-in with its version, your operating system and CPU, and a random number made new each day. Apart from that it sends which boards you view. Both are for the statistics on CRT's website, and nothing in either says who you are.\n\n" +
                         "Uncheck <b>Send anonymous usage statistics</b>, and it sends neither.",
                         Stage: TourStage.ScrolledIntoView),
                     new TourStep(

@@ -4914,7 +4914,20 @@ Load-bearing, and easy to undo by accident:
   launch check-in (`crt_update`, a table no migration creates, written as CRT 2.x always had it -
   **but with NO ADDRESS since server 23.2.0** (owner decision, 2026-12-12: option C - "remove the IP
   address from the 'ping home' feature"): `ipaddr` empty, CRT 4.1 checking in once a day
-  (`UserSettings.LastCheckInDay` - the SERVER's day, Danish time, `CheckInContract.DayOf`) and the server counting a
+  (`UserSettings.LastCheckInDay` - the SERVER's day, Danish time, `CheckInContract.DayOf`) **at launch and on every later
+  day it is left open** (owner request, 2026-12-12: a CRT never closed, its computer sleeping at night, counted on its first
+  day alone; `OnlineServices.CheckInEachDayWhileRunningAsync`, a look every `AppConfig.CheckInLooksAgainEvery` (15 min) that
+  logs nothing unless a check-in is due - **never a timer set for midnight: .NET's timers count only the time the computer is
+  awake**, so one set before a night's sleep fired hours late; no look sends in the half hour either side of Danish midnight
+  (`AppConfig.CheckInLooksKeepFromMidnight`) - neither day's check-in - as a clock some minutes fast had the first look after
+  its midnight counted on the server's old day every night, a slow one the other way, and the old day's sent after midnight was
+  counted on the new one;
+  an unanswered check-in said in full once a day, one line after; a day number the settings could not keep tried once a day,
+  as each try writes the settings; a look about to send reads the settings file again, `UserSettings.ReadCheckInOnDisk`, and
+  takes another copy of CRT's check-in or day number of the day; "Send anonymous usage statistics" unchecked there is looked for
+  at EVERY look - the settings file read only while the marker is there - and taken, the board views waiting thrown away and the
+  "Configuration" tab's box shown as it is when the tab is next shown; so two copies left open count once and an opt-out in one
+  holds in both) and the server counting a
   sender's repeats once a day in memory, and at most `MostSendersPerConnection` (3) senders from one internet connection (an
   IPv4 address, an IPv6 /56 - a household's, as the collections count it) a day
   (`CheckInsCountedToday` - code review, 2026-12-12, Security: what a check-in says of itself is the sender's to choose),

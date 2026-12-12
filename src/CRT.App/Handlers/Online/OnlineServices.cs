@@ -23,7 +23,7 @@ namespace Handlers.OnlineHandling
         [JsonPropertyName("url")] public string Url { get; init; } = string.Empty;
     }
 
-    // The launch check-in is a part of its own, OnlineServices.CheckIn.cs.
+    // The daily check-in - at launch and on each later day CRT stays open - is a part of its own, OnlineServices.CheckIn.cs.
     public static partial class OnlineServices
     {
         private static readonly string UserAgent;
@@ -98,7 +98,7 @@ namespace Handlers.OnlineHandling
         }
 
         // ###########################################################################################
-        // The machine as the launch check-in describes it - and board views too (BoardViewReporter),
+        // The machine as the daily check-in describes it - and board views too (BoardViewReporter),
         // so crt_update and crt_board_views name an operating system and a CPU alike.
         // ###########################################################################################
         internal static (string OsHighLevel, string OsVersion, string Cpu) DescribeMachine()
@@ -123,7 +123,7 @@ namespace Handlers.OnlineHandling
             return (osHighLevel, osVersion, cpu);
         }
 
-        // The version as the launch check-in sends it (its User-Agent), and so as crt_update.version
+        // The version as the daily check-in sends it (its User-Agent), and so as crt_update.version
         // holds it: "CRT 2026.10.0".
         internal static string VersionForServer => OnlineServices.UserAgent;
 

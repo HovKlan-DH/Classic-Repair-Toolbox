@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 
 namespace Handlers.OnlineHandling
 {
-    // The machine a report comes from, as the launch check-in describes it.
+    // The machine a report comes from, as the daily check-in describes it.
     public sealed record BoardViewMachine(string Version, string? OsHighlevel, string? OsVersion, string? Cpu);
 
     // ###########################################################################################

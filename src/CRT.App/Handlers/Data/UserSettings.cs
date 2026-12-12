@@ -23,20 +23,20 @@ namespace Handlers.DataHandling
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? CheckDataOnLaunch { get; set; }
 
-        // Whether CRT sends usage statistics - the launch check-in and the board views (owner request, 2026-12-12: an opt-out, "like I
+        // Whether CRT sends usage statistics - the daily check-in and the board views (owner request, 2026-12-12: an opt-out, "like I
         // need to do for the iPhone app"). On until unchecked; null in a file from before it reads as on.
         [JsonPropertyName("sendUsageStatistics")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? SendUsageStatistics { get; set; }
 
-        // The day of the last launch check-in the service answered, as the server counts it (Danish time), "2026-12-12" - so CRT checks
-        // in at most once a day (owner
-        // decision, 2026-12-12: option C, no address stored, so a check-in a day stands for an installation in use that day).
+        // The day of the last check-in the service answered - at launch, or on a later day CRT stayed open - as the server counts it
+        // (Danish time), "2026-12-12" - so CRT checks in at most once a day (owner decision, 2026-12-12: option C, no address stored,
+        // so a check-in a day stands for an installation in use that day).
         [JsonPropertyName("lastCheckInDay")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? LastCheckInDay { get; set; }
 
-        // The day number the launch check-in sends on CheckInDayNumberDay (CRT.Data's CheckInContract.DayNumberField) - kept so a
+        // The day number the daily check-in sends on CheckInDayNumberDay (CRT.Data's CheckInContract.DayNumberField) - kept so a
         // check-in sent again that day, its answer lost, is the same installation to the service; a new one each day, and none
         // kept once the service answered (NoteCheckedIn) or usage statistics are unchecked.
         [JsonPropertyName("checkInDayNumber")]
@@ -696,8 +696,9 @@ namespace Handlers.DataHandling
         }
 
         // ###########################################################################################
-        // "Send anonymous usage statistics" on the "Configuration" tab: the launch check-in (OnlineServices.CheckInVersionAsync) and
-        // the board views (BoardViewReporter) are sent only while it is checked - checked until unchecked (owner request, 2026-12-12).
+        // "Send anonymous usage statistics" on the "Configuration" tab: the daily check-in - at launch (OnlineServices.CheckInVersionAsync)
+        // and on each later day CRT is left open (OnlineServices.CheckInEachDayWhileRunningAsync) - and the board views
+        // (BoardViewReporter) are sent only while it is checked - checked until unchecked (owner request, 2026-12-12).
         //
         // *** UNCHECKED IS ALSO KEPT IN A FILE OF ITS OWN BESIDE THE SETTINGS (code review, 2026-12-12). *** CRT 3.x and 4.0 read and
         // write the same settings file and keep only the settings they know, so one save of theirs dropped "sendUsageStatistics" -
@@ -767,9 +768,10 @@ namespace Handlers.DataHandling
             }
         }
 
-        // The day of the last launch check-in the service answered, as the server counts it ("2026-12-12"), or null -
-        // OnlineServices.CheckInVersionAsync
-        // sends none on a day it already has. Written only as an answer comes (NoteCheckedIn), so a launch with no connection tries again.
+        // The day of the last check-in the service answered, as the server counts it ("2026-12-12"), or null -
+        // OnlineServices.CheckInVersionAsync sends none on a day it already has, and the look every 15 minutes
+        // (OnlineServices.CheckInEachDayWhileRunningAsync) checks in again once the day has moved on. Written only as an answer
+        // comes (NoteCheckedIn), so a check-in with no connection is tried again at the next look or launch.
         public static string? LastCheckInDay => _data.LastCheckInDay;
 
         // ###########################################################################################
@@ -787,7 +789,7 @@ namespace Handlers.DataHandling
         }
 
         // ###########################################################################################
-        // The day number the launch check-in sends on `day` ("2026-12-12", the server's day): the one kept for that day, else a new
+        // The day number the daily check-in sends on `day` ("2026-12-12", the server's day): the one kept for that day, else a new
         // one - so a check-in sent again the same day, its answer lost, sends the same number and the service counts it once
         // (OnlineServices.CheckInVersionAsync). The next day makes a new one, so nothing links the days.
         //
@@ -823,6 +825,110 @@ namespace Handlers.DataHandling
 
             return null;
         }
+
+        // ###########################################################################################
+        // *** THE CHECK-IN ANOTHER COPY OF CRT ON THIS COMPUTER HAS DONE (code review loop, 2026-12-12, round 3). *** Each copy
+        // keeps the settings it read at launch, so with the daily look two copies left open checked in on every later day, each
+        // with a number of its own - counted as two installations a day, where a second copy started after the first one's
+        // check-in read its day from the file and sent nothing. So before a look sends, what the settings file holds of the day's
+        // check-in is read again, off the UI thread (ReadCheckInOnDisk), and taken (TakeCheckInOnDisk): a check-in answered on
+        // `today`, and none is sent; a day number kept for `today` while this copy has none, and the check-in goes with that
+        // number, so the service counts the two copies once.
+        //
+        // *** AND "Send anonymous usage statistics" UNCHECKED IN THE OTHER COPY IS TAKEN TOO (code review loop, round 4). *** The
+        // page promises "Unchecked, CRT sends neither", and a copy left open sent a check-in on every later day after the setting
+        // was unchecked in another one - before the daily look it sent one at its launch alone. Read as the setting itself reads
+        // (SendUsageStatistics): the file's value, else unchecked while "<settings>.no-usage-statistics" is there; taken into
+        // memory only (TakeUsageStatisticsUnchecked - the file and the marker say it already), so the check-in and the board views
+        // stop and this copy's next save writes it as it is. Looked for at EVERY look, not only one about to send (round 5: a copy
+        // that had checked in that day went on recording board views until its next day's look) - cheaply, the settings file read
+        // only while the marker is there (IsUsageStatisticsUncheckedOnDisk).
+        // ###########################################################################################
+        internal readonly record struct CheckInOnDisk(string? AnsweredDay, string? KeptNumber, string? KeptNumberDay, bool UsageStatisticsUnchecked);
+
+        // The day's check-in as the settings file holds it, or null when there is no file or it could not be read. Opened sharing
+        // everything - this copy's own settings write must never fail on it.
+        internal static CheckInOnDisk? ReadCheckInOnDisk()
+        {
+            string path = _settingsFilePath;
+
+            if (string.IsNullOrEmpty(path))
+                return null;
+
+            try
+            {
+                if (!File.Exists(path))
+                    return null;
+
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+
+                if (JsonSerializer.Deserialize<UserSettingsData>(reader.ReadToEnd()) is not { } onDisk)
+                    return null;
+
+                bool sends = onDisk.SendUsageStatistics ?? !UserSettings.IsUsageStatisticsOffMarked();
+
+                return new CheckInOnDisk(onDisk.LastCheckInDay, onDisk.CheckInDayNumber, onDisk.CheckInDayNumberDay, UsageStatisticsUnchecked: !sends);
+            }
+            catch (Exception ex)
+            {
+                Logger.Info($"The settings file could not be read for a check-in another copy of CRT may have done: [{ex.Message}]");
+                return null;
+            }
+        }
+
+        // Whether "Send anonymous usage statistics" is unchecked on disk - by another copy of CRT - as the setting would read it at a
+        // launch now: the settings file read only while the marker beside it is there, which unchecking always writes.
+        internal static bool IsUsageStatisticsUncheckedOnDisk() =>
+            UserSettings.IsUsageStatisticsOffMarked() && UserSettings.ReadCheckInOnDisk() is { UsageStatisticsUnchecked: true };
+
+        // "Send anonymous usage statistics" unchecked here too, as another copy unchecked it - in memory alone, the file and the
+        // marker saying it already. False when it was unchecked here already.
+        internal static bool TakeUsageStatisticsUnchecked()
+        {
+            if (!UserSettings.SendUsageStatistics)
+                return false;
+
+            _data.SendUsageStatistics = false;
+            _usageStatisticsOffMarked = true;
+            _data.CheckInDayNumber = null;
+            _data.CheckInDayNumberDay = null;
+            Logger.Info("\"Send anonymous usage statistics\" was unchecked in another copy of CRT on this computer, and is unchecked here too from now on");
+
+            return true;
+        }
+
+        // What ReadCheckInOnDisk found of the day's check-in, taken for `today` - see above. Nothing is saved: the file holds it
+        // already. Its UsageStatisticsUnchecked is the caller's (OnlineServices.CheckInIfDueAsync).
+        internal static void TakeCheckInOnDisk(string today, CheckInOnDisk onDisk)
+        {
+            ArgumentNullException.ThrowIfNull(today);
+
+            if (string.Equals(onDisk.AnsweredDay, today, StringComparison.Ordinal))
+            {
+                if (!string.Equals(_data.LastCheckInDay, today, StringComparison.Ordinal))
+                {
+                    _data.LastCheckInDay = today;
+                    _data.CheckInDayNumber = null;
+                    _data.CheckInDayNumberDay = null;
+                    Logger.Info($"No online check-in - another copy of CRT on this computer checked in already today [{today}]");
+                }
+
+                return;
+            }
+
+            if (!string.Equals(_data.CheckInDayNumberDay, today, StringComparison.Ordinal)
+                && string.Equals(onDisk.KeptNumberDay, today, StringComparison.Ordinal)
+                && CheckInContract.IsDayNumber(onDisk.KeptNumber))
+            {
+                _data.CheckInDayNumber = onDisk.KeptNumber;
+                _data.CheckInDayNumberDay = today;
+            }
+        }
+
+        // Whether a day number is kept for `day` - another copy's, taken from the file, or this copy's own.
+        internal static bool KeepsDayNumberFor(string day) =>
+            string.Equals(_data.CheckInDayNumberDay, day, StringComparison.Ordinal) && CheckInContract.IsDayNumber(_data.CheckInDayNumber);
 
         // The settings waiting to be written, written now - false when the write did not reach the disk.
         private static bool WriteWaitingNow()

@@ -233,7 +233,7 @@ namespace CRT
         public static string ChecksumsUrl => Handlers.Online.ContributionServer.ChecksumsUrlFor(AppDisplayVersionString, betaSource: false);
         public static string ChecksumsUrl_test => Handlers.Online.ContributionServer.ChecksumsUrlFor(AppDisplayVersionString, betaSource: true);
 
-        // URL for the launch check-in.
+        // URL for the daily check-in, at launch and on each later day CRT stays open.
         // Used by: OnlineServices.CheckInVersionAsync
         //
         // CRT.SERVER'S ROUTE SINCE 2026-10-03, not the old check-in address older CRTs post to.
@@ -241,8 +241,22 @@ namespace CRT
         // CheckInContract keeps the form they have always sent, so both arrive alike.
         public const string CheckInUrl = CrtServerBaseUrl + "/" + CheckInContract.PathUnderApi;
 
+        // How often a running CRT looks whether the server's day has moved on since its last check-in, and checks in again if so -
+        // so a CRT left open, or woken from sleep, counts on every day it is in use (owner request, 2026-12-12). A computer woken
+        // from sleep checks in within this long of waking: the timer counts only the time it is awake.
+        // Used by: OnlineServices.CheckInEachDayWhileRunningAsync
+        public static readonly TimeSpan CheckInLooksAgainEvery = TimeSpan.FromMinutes(15);
+
+        // How long either side of midnight in Denmark - the server's day, by this computer's clock, never the computer's own
+        // midnight - no look of a running CRT checks in (code review loop, 2026-12-12, rounds 1 to 4): the server counts a check-in
+        // on its own day, and a clock some minutes fast sent the first look after midnight while the server was still on the old
+        // day - every night - so the installation counted twice on one day and not at all on the next; a slow clock did the same
+        // the other way. A clock up to this far off no longer straddles midnight. A launch is not held back by it.
+        // Used by: OnlineServices.CheckInIfDueAsync
+        public static readonly TimeSpan CheckInLooksKeepFromMidnight = TimeSpan.FromMinutes(30);
+
         // The LIVE CRT.Server host with NO path. Its "/api" twin below is where every CRT sends its
-        // launch check-in, its feedback and its board views - a pre-release too, so the usage
+        // daily check-in, its feedback and its board views - a pre-release too, so the usage
         // numbers and the feedback mail always reach the live service (2026-10-25; see
         // ContributionServerRootUrl for what a pre-release sends elsewhere). A release's contribution
         // service is this one too.
@@ -924,8 +938,9 @@ namespace CRT
                 Logger.Info(startupTimeline.Record("Main window shown", DateTime.Now));
                 Logger.Info("Application UI opened");
 
-                // UI has finished loading, so we can do a check-in
+                // UI has finished loading, so we can do a check-in - and again on each later day CRT is left open
                 _ = OnlineServices.CheckInVersionAsync();
+                _ = OnlineServices.CheckInEachDayWhileRunningAsync();
 
                 // ...and send the board views an earlier run could not (no network, or closed
                 // before its send). Never throws; nothing waits on it.

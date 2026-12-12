@@ -405,7 +405,7 @@
                        Opacity="0.7"
                        Margin="0,2,0,0" />
 
-			<!-- What CRT sends home to count its use - the launch check-in and the board views - only while checked, checked until
+			<!-- What CRT sends home to count its use - the daily check-in and the board views - only while checked, checked until
 			     unchecked (owner request, 2026-12-12: "make this data collection as an opt-out in the application, like I need to do
 			     for the iPhone app ... at the bottom, but before the buttons with folders"; UserSettings.SendUsageStatistics).
 			     "Anonymous" since the service stores no address (owner request, the same day: "when this is now fully anonymous,
@@ -435,7 +435,7 @@
 			</Grid>
 
 			<TextBlock x:Name="SendUsageStatisticsText"
-                       Text="Once a day when CRT starts, a check-in - its version, the operating system, the CPU and a random number made new each day - and which boards are viewed. The server stores nothing that says who you are: no name, email address, IP address or that number. Unchecked, CRT sends neither."
+                       Text="Once a day - when CRT starts, and on every later day it is left open - a check-in with its version, the operating system, the CPU and a random number made new each day. Apart from that, which boards are viewed. The server stores nothing that says who you are: no name, email address, IP address or that number. Unchecked, CRT sends neither."
                        TextWrapping="Wrap"
                        Opacity="0.7"
                        Margin="0,2,0,0" />

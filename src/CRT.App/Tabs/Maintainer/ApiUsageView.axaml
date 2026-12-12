@@ -9,7 +9,7 @@
 
     Every route the server maps, grouped by who uses it, the least-called first in each group, with
     the CRT versions that called it in the days chosen; and, above them, how many installations
-    launched each CRT version (the launch check-ins). It decides nothing - retiring a route is the
+    ran each CRT version (the daily check-ins). It decides nothing - retiring a route is the
     project owner's decision, made in the server's code (CLAUDE.md, "Installed CRTs keep working").
 
     The words and the order are ApiUsageDisplay's. The routes sit in a ScrollViewer: a list of about a

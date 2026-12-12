@@ -125,7 +125,7 @@ namespace Handlers.MaintainerHandling
                 return
                 [
                     [
-                        new ReviewNoteRun("No CRT checked in at launch in the last [", IsCount: false),
+                        new ReviewNoteRun("No CRT checked in during the last [", IsCount: false),
                         new ReviewNoteRun(answer.Days.ToString(CultureInfo.InvariantCulture), IsCount: true),
                         new ReviewNoteRun("] days", IsCount: false)
                     ]
@@ -144,7 +144,7 @@ namespace Handlers.MaintainerHandling
                 .ToList();
         }
 
-        public const string InstallationsHeading = "CRT versions in use (from the launch check-ins, at most one an installation a day)";
+        public const string InstallationsHeading = "CRT versions in use (from the daily check-ins, at most one an installation a day)";
 
         public static string VersionLabel(string version) =>
             version switch

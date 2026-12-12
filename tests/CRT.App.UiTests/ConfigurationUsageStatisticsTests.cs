@@ -104,4 +104,36 @@ public sealed class ConfigurationUsageStatisticsTests : IDisposable
         BoardViewReporter.Record("Commodore/C64/250407", false, DateTimeOffset.UtcNow);
         Assert.True(BoardViewReporter.HasWaiting);
     }
+
+    // ###########################################################################################
+    // Unchecked in another copy of CRT on this computer, and taken here by the daily look (code review loop, 2026-12-12, round 5):
+    // the box - read once as the tab was made - showed it checked. It shows the setting each time the tab is shown, and showing it
+    // changes nothing: no setting is written, so no marker file appears beside the settings.
+    // ###########################################################################################
+    [Fact]
+    public void Shown_again_the_check_box_says_what_another_copy_of_CRT_unchecked()
+    {
+        UiTest.Run(() =>
+        {
+            var tab = new TabConfiguration();
+            CheckBox send = tab.GetControl<CheckBox>("SendUsageStatisticsCheckBox");
+            Assert.True(send.IsChecked);
+
+            Assert.True(UserSettings.TakeUsageStatisticsUnchecked());
+
+            var window = new Window { Content = tab, Width = 900, Height = 700 };
+            window.Show();
+
+            try
+            {
+                Assert.False(send.IsChecked);
+                Assert.False(UserSettings.SendUsageStatistics);
+                Assert.False(File.Exists(UserSettings.UsageStatisticsOffMarkerPath));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
 }

@@ -4,7 +4,7 @@ What CRT sends home, and what it does not.
 
 ---
 
-I want to be transparent here, and inform that I am gathering anonymous information about your setup: once a day, when the application is started, it does a "check-in" once its window has opened - unless you turn it off (see [Turning it off](#turning-it-off) below). It sends:
+I want to be transparent here, and inform that I am gathering anonymous information about your setup: once a day the application does a "check-in" - when it is started, once its window has opened, and again on every later day it is left open - unless you turn it off (see [Turning it off](#turning-it-off) below). While it is open it looks every 15 minutes whether a new day has begun - the server's day, Danish time. While it is left open it sends nothing in the half hour either side of midnight, so a computer whose clock runs a little fast or slow is not counted on the wrong day (starting it then still checks in at once). A computer left on overnight checks in for the new day shortly after half past midnight, and one woken from sleep within 15 minutes of waking - or, woken round midnight, shortly after half past. It sends:
 
 - CRT version
   - Ex. `CRT 3.0.0`
