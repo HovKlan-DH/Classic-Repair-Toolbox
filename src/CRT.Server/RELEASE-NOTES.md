@@ -15,6 +15,10 @@ next push. The sections from 10.4.1 down to 1.0.0 were written from VERSION.md's
 - Plain ASCII punctuation.
 -->
 
+# 23.3.0, 2026-December-12
+--------------------------
+- A launch check-in from CRT 4.1 carries a random number made new each day, so two identical computers on the same internet connection count as two installations, and a check-in sent again the same day counts once - the number is never stored
+
 # 23.2.0, 2026-December-12
 --------------------------
 - A launch check-in no longer stores the sender's IP address - only CRT's version, the operating system, the CPU and the country

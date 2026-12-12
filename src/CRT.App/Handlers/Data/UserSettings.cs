@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.Tasks;
 
 namespace Handlers.DataHandling
 {
@@ -34,6 +35,17 @@ namespace Handlers.DataHandling
         [JsonPropertyName("lastCheckInDay")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? LastCheckInDay { get; set; }
+
+        // The day number the launch check-in sends on CheckInDayNumberDay (CRT.Data's CheckInContract.DayNumberField) - kept so a
+        // check-in sent again that day, its answer lost, is the same installation to the service; a new one each day, and none
+        // kept once the service answered (NoteCheckedIn) or usage statistics are unchecked.
+        [JsonPropertyName("checkInDayNumber")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? CheckInDayNumber { get; set; }
+
+        [JsonPropertyName("checkInDayNumberDay")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? CheckInDayNumberDay { get; set; }
 
         [JsonPropertyName("showDevelopmentVersionNotification")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -701,6 +713,14 @@ namespace Handlers.DataHandling
                 _data.SendUsageStatistics = value;
                 Logger.Info($"Setting changed: [SendUsageStatistics] [{value}]");
                 UserSettings.MarkUsageStatisticsOff(!value);
+
+                // Nothing is sent from now on, so the day number has nothing left to do here (code review, 2026-12-12).
+                if (!value)
+                {
+                    _data.CheckInDayNumber = null;
+                    _data.CheckInDayNumberDay = null;
+                }
+
                 Save();
             }
         }
@@ -749,14 +769,72 @@ namespace Handlers.DataHandling
 
         // The day of the last launch check-in the service answered, as the server counts it ("2026-12-12"), or null -
         // OnlineServices.CheckInVersionAsync
-        // sends none on a day it already has. Written only as an answer comes, so a launch with no connection tries again.
-        public static string? LastCheckInDay
+        // sends none on a day it already has. Written only as an answer comes (NoteCheckedIn), so a launch with no connection tries again.
+        public static string? LastCheckInDay => _data.LastCheckInDay;
+
+        // ###########################################################################################
+        // The service answered the check-in of `day`: no other is sent that day, and the day number is let go of - it was kept only
+        // to be sent again unanswered (code review, 2026-12-12: kept on, it stood in the settings file, which feedback can attach).
+        // ###########################################################################################
+        public static void NoteCheckedIn(string day)
         {
-            get => _data.LastCheckInDay;
-            set
+            ArgumentNullException.ThrowIfNull(day);
+
+            _data.LastCheckInDay = day;
+            _data.CheckInDayNumber = null;
+            _data.CheckInDayNumberDay = null;
+            Save();
+        }
+
+        // ###########################################################################################
+        // The day number the launch check-in sends on `day` ("2026-12-12", the server's day): the one kept for that day, else a new
+        // one - so a check-in sent again the same day, its answer lost, sends the same number and the service counts it once
+        // (OnlineServices.CheckInVersionAsync). The next day makes a new one, so nothing links the days.
+        //
+        // *** A NEW NUMBER IS ON THE DISK BEFORE IT IS HANDED OUT, OR NONE IS (code review, 2026-12-12). *** A number not kept is
+        // a new one at every launch, and the service counts each as another installation; with none it counts the check-in by
+        // connection and setup, as an older CRT's. So null when the settings are not kept this session (a file that could not be
+        // read) or the write fails (a read-only file) - written off the UI thread, as every settings write is.
+        // ###########################################################################################
+        public static async Task<string?> CheckInDayNumberForAsync(string day)
+        {
+            ArgumentNullException.ThrowIfNull(day);
+
+            if (string.Equals(_data.CheckInDayNumberDay, day, StringComparison.Ordinal) && CheckInContract.IsDayNumber(_data.CheckInDayNumber))
+                return _data.CheckInDayNumber;
+
+            if (string.IsNullOrEmpty(_settingsFilePath))
+                return null;
+
+            string number = CheckInContract.NewDayNumber();
+            _data.CheckInDayNumber = number;
+            _data.CheckInDayNumberDay = day;
+
+            // Not even queued (the settings could not be serialized - code review, 2026-12-12): nothing will reach the disk, and
+            // the writer, holding nothing, would answer as if it had.
+            bool kept = Save() && await Task.Run(UserSettings.WriteWaitingNow);
+
+            if (kept)
+                return number;
+
+            _data.CheckInDayNumber = null;
+            _data.CheckInDayNumberDay = null;
+            Save();
+
+            return null;
+        }
+
+        // The settings waiting to be written, written now - false when the write did not reach the disk.
+        private static bool WriteWaitingNow()
+        {
+            try
             {
-                _data.LastCheckInDay = value;
-                Save();
+                return UserSettings.Writer.Flush();
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning($"The settings waiting to be written could not be written - [{ex.Message}]");
+                return false;
             }
         }
 
@@ -2300,6 +2378,7 @@ namespace Handlers.DataHandling
                 Logger.Info($"        [CheckVersionOnLaunch] [{CheckVersionOnLaunch}]");
                 Logger.Info($"        [SendUsageStatistics] [{SendUsageStatistics}]");
                 Logger.Info($"        [LastCheckInDay] [{LastCheckInDay ?? "never"}]");
+                Logger.Info($"        [CheckInDayNumberDay] [{_data.CheckInDayNumberDay ?? "none"}]");
                 Logger.Info($"        [AllowBetaNotification] [{ShowDevelopmentVersionNotification}]");
                 Logger.Info($"        [AllowAlphaVersionNotification] [{AllowAlphaVersionNotification}]");
                 Logger.Info($"    Various other settings:");
@@ -2487,15 +2566,20 @@ namespace Handlers.DataHandling
         // (DeferredTextFile). Flush writes what waits at once: every way out calls it (Program.Main, the
         // crash handlers, the update's restart, ProcessExit), and so does loading another file.
         // ###########################################################################################
-        private static void Save()
+        // Queues the settings to be written a moment later - false when there is nowhere to write them this session or they could
+        // not be serialized, so nothing was queued (UserSettings.CheckInDayNumberForAsync asks; every other caller need not).
+        private static bool Save()
         {
             if (string.IsNullOrEmpty(_settingsFilePath))
-                return;
+                return false;
 
             if (AtomicJsonFile.TrySerialize(_settingsFilePath, _data, SaveJsonOptions, "settings", out string json))
             {
                 UserSettings.Writer.Queue(_settingsFilePath, json);
+                return true;
             }
+
+            return false;
         }
 
         // ###########################################################################################

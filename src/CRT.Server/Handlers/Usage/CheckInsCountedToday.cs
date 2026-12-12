@@ -14,7 +14,9 @@ namespace CRT.Server.Handlers.Usage
     // SENDER - its internet connection and the SETUP it says it is (version, operating system, CPU) -
     // and its repeats that day are answered and not stored. Two installations behind one connection
     // that say the same of themselves count as one, as they did while every chart counted distinct
-    // addresses.
+    // addresses - unless each sends a DAY NUMBER (CRT 4.1 and later; owner request, 2026-12-12:
+    // CheckInContract.DayNumberField), a random number made new each day: then the number is the
+    // sender, and two identical computers at home are two.
     //
     // *** THE CONNECTION IS A HOUSEHOLD'S: AN IPv4 ADDRESS, OR AN IPv6 ADDRESS'S /56 *** (code reviews,
     // 2026-12-12, Security; OscilloscopeModelFlows.ConnectionOf with Ipv6NetworkBits, the width the
@@ -24,12 +26,13 @@ namespace CRT.Server.Handlers.Usage
     // installation several times. The site has no AAAA record, but Apache listens on every address the box
     // has, so an IPv6 sender is never ruled out.
     //
-    // *** AT MOST MostSetupsPerConnection SETUPS FROM ONE CONNECTION A DAY (code review, 2026-12-12,
+    // *** AT MOST MostSendersPerConnection SENDERS FROM ONE CONNECTION A DAY (code review, 2026-12-12,
     // Security). *** What a check-in says of itself is the sender's to choose, so with the setup alone
     // telling senders apart one connection could store a row - an "installation" on every chart - for
-    // each version or operating system it made up, up to the rate limit's 60 an hour. While every
-    // chart counted distinct addresses one address was one installation a day; now it is at most a
-    // household's few machines, and a check-in past them is answered and not stored, as a repeat is.
+    // each version or operating system it made up, up to the rate limit's 60 an hour - and a day number
+    // is as easily made up. While every chart counted distinct addresses one address was one installation
+    // a day; now it is at most a household's few machines, setups and day numbers together, and a
+    // check-in past them is answered and not stored, as a repeat is.
     //
     // *** IN MEMORY ONLY, AND NEVER AS AN ADDRESS. *** What is kept is a keyed hash of the sender and
     // of its connection (HMAC-SHA256 under a key made as the service starts and never written
@@ -41,16 +44,28 @@ namespace CRT.Server.Handlers.Usage
     //
     // *** FULL, IT COUNTS NOBODY NEW RATHER THAN FORGET (code reviews, 2026-12-12, Security). *** Past
     // MostRemembered senders in one day a new sender is answered and not stored - emptied instead, as
-    // it was, every connection had its few setups again the same day, which reopened what the limit
+    // it was, every connection had its few senders again the same day, which reopened what the limit
     // above shuts. Real days have 15-30 senders (2026); reaching it takes some 17,000 connections, and
     // that day's real check-ins are then lost from the statistics - so it is said in the journal, once a
     // day, to be noticed.
     //
     // *** A RESTART COUNTS AN OLDER CRT TWICE THAT DAY. *** The memory is the process's, so after a restart
     // - every automatic update is one - a CRT before 4.1 launched again the same day is a new sender and a
-    // second row, which every chart counts as a second installation (CRT 4.1 checks in once a day itself,
-    // so never). Accepted: kept on disk, the day's hashes would need their key beside them, and with the
-    // key every IPv4 address can be tried against them in minutes - an address list by another name.
+    // second row, which every chart counts as a second installation. CRT 4.1 checks in once a day itself,
+    // so only its check-in sent again after a lost answer can be - the restart falling between the two -
+    // or a CRT 4.1 whose settings cannot be kept (a file held or read-only): it sends no day number and
+    // remembers no day, so it checks in at every launch and is counted as an older CRT is.
+    // Accepted: kept on disk, the day's hashes would need their key beside them, and with the key every
+    // IPv4 address can be tried against them in minutes - an address list by another name.
+    //
+    // *** A DAY NUMBER CAN COUNT ONE INSTALLATION TWICE ON A DAY, IN EDGE CASES (code review, 2026-12-12). ***
+    // A check-in with a number is counted by the number alone, so one installation sending two numbers on one
+    // server day is two rows where connection and setup would have made one: a check-in sent in the last
+    // moment of CRT's day that reaches the server in its next (or every day, a computer's clock some minutes
+    // behind and CRT started just after midnight), two copies of CRT started at the same moment - both read the
+    // settings before either kept its number - and CRT 3.x or 4.0 run the same day, which drops 4.1's settings
+    // as it saves. Accepted: each is rare, and catching them by connection and setup would count two identical
+    // computers at home as one again, which is what the number is for.
     //
     // The DAY is the server's local day, handed in - the day crt_update's createDateTime (the
     // database's NOW(), on the same box) and every Fun facts chart's DATE() put a row on. It only
@@ -67,7 +82,7 @@ namespace CRT.Server.Handlers.Usage
         public const int MostRemembered = 50_000;
 
         // A household's machines behind one connection - see the header.
-        public const int MostSetupsPerConnection = 3;
+        public const int MostSendersPerConnection = 3;
 
         // How wide an IPv6 network counts as one connection - a household's, as the collections count it.
         public const int Ipv6NetworkBits = 56;
@@ -78,7 +93,7 @@ namespace CRT.Server.Handlers.Usage
 
         // The senders counted today, and how many of them each connection is.
         private readonly HashSet<ulong> thisCounted = [];
-        private readonly Dictionary<ulong, int> thisSetupsOfConnection = [];
+        private readonly Dictionary<ulong, int> thisSendersOfConnection = [];
 
         private DateOnly thisDay;
 
@@ -99,18 +114,23 @@ namespace CRT.Server.Handlers.Usage
         }
 
         // ###########################################################################################
-        // True the first time a sender - `connection` (OscilloscopeModelFlows.ConnectionOf) saying it is
-        // `setup` - checks in on `today`, while its connection has fewer than MostSetupsPerConnection
-        // senders counted that day and the day fewer than MostRemembered; it is then remembered as
+        // True the first time a sender checks in on `today`, while its connection (OscilloscopeModelFlows.ConnectionOf) has fewer
+        // than MostSendersPerConnection senders counted that day and the day fewer than MostRemembered; it is then remembered as
         // counted. `countedOn` is the day it was counted in - `today`, or the day already begun.
+        //
+        // The sender is `dayNumber` when the check-in carries one (CRT.Data's CheckInContract.DayNumberField - CRT 4.1 and later,
+        // owner request, 2026-12-12): so two identical computers behind one connection, each with a number of its own, count as
+        // two, and a check-in sent again that day with the same number counts once from whatever connection. Null - every CRT
+        // before 4.1 - the sender is `connection` saying it is `setup`. Either way at most MostSendersPerConnection from one
+        // connection a day, so a sender making up numbers counts no more often than one making up setups.
         // ###########################################################################################
-        public bool TryCount(string connection, string setup, DateOnly today, out DateOnly countedOn)
+        public bool TryCount(string connection, string setup, string? dayNumber, DateOnly today, out DateOnly countedOn)
         {
             ArgumentNullException.ThrowIfNull(connection);
             ArgumentNullException.ThrowIfNull(setup);
 
             ulong connectionKey = this.KeyOf("connection\n" + connection);
-            ulong senderKey = this.KeyOf("sender\n" + connection + "\n" + setup);
+            ulong senderKey = this.SenderKeyOf(connection, setup, dayNumber);
 
             bool isCounted = false;
             bool sayFull = false;
@@ -120,7 +140,7 @@ namespace CRT.Server.Handlers.Usage
                 if (today > this.thisDay)
                 {
                     this.thisCounted.Clear();
-                    this.thisSetupsOfConnection.Clear();
+                    this.thisSendersOfConnection.Clear();
                     this.thisDay = today;
                 }
 
@@ -136,12 +156,12 @@ namespace CRT.Server.Handlers.Usage
                 }
                 else
                 {
-                    this.thisSetupsOfConnection.TryGetValue(connectionKey, out int setups);
+                    this.thisSendersOfConnection.TryGetValue(connectionKey, out int senders);
 
-                    if (setups < CheckInsCountedToday.MostSetupsPerConnection)
+                    if (senders < CheckInsCountedToday.MostSendersPerConnection)
                     {
                         this.thisCounted.Add(senderKey);
-                        this.thisSetupsOfConnection[connectionKey] = setups + 1;
+                        this.thisSendersOfConnection[connectionKey] = senders + 1;
                         isCounted = true;
                     }
                 }
@@ -158,24 +178,25 @@ namespace CRT.Server.Handlers.Usage
         }
 
         // A check-in counted but never stored (the database refused it): its sender's next check-in
-        // that day is counted after all. `countedOn` is the day TryCount said it was counted in.
-        public void Forget(string connection, string setup, DateOnly countedOn)
+        // that day is counted after all. `countedOn` is the day TryCount said it was counted in, and the
+        // other arguments are those TryCount was handed.
+        public void Forget(string connection, string setup, string? dayNumber, DateOnly countedOn)
         {
             ArgumentNullException.ThrowIfNull(connection);
             ArgumentNullException.ThrowIfNull(setup);
 
             ulong connectionKey = this.KeyOf("connection\n" + connection);
-            ulong senderKey = this.KeyOf("sender\n" + connection + "\n" + setup);
+            ulong senderKey = this.SenderKeyOf(connection, setup, dayNumber);
 
             lock (this.thisGate)
             {
                 if (countedOn != this.thisDay || !this.thisCounted.Remove(senderKey))
                     return;
 
-                if (this.thisSetupsOfConnection.TryGetValue(connectionKey, out int setups) && setups > 1)
-                    this.thisSetupsOfConnection[connectionKey] = setups - 1;
+                if (this.thisSendersOfConnection.TryGetValue(connectionKey, out int senders) && senders > 1)
+                    this.thisSendersOfConnection[connectionKey] = senders - 1;
                 else
-                    this.thisSetupsOfConnection.Remove(connectionKey);
+                    this.thisSendersOfConnection.Remove(connectionKey);
             }
         }
 
@@ -188,6 +209,12 @@ namespace CRT.Server.Handlers.Usage
                     return this.thisCounted.Count;
             }
         }
+
+        // The sender a check-in is: its day number when it has one, else its connection and the setup it says it is.
+        private ulong SenderKeyOf(string connection, string setup, string? dayNumber) =>
+            dayNumber is null
+                ? this.KeyOf("sender\n" + connection + "\n" + setup)
+                : this.KeyOf("day number\n" + dayNumber);
 
         private ulong KeyOf(string text) =>
             BinaryPrimitives.ReadUInt64LittleEndian(HMACSHA256.HashData(this.thisKey, Encoding.UTF8.GetBytes(text)));

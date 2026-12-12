@@ -30,6 +30,13 @@ namespace Handlers.OnlineHandling
         // CheckInContract.DayOf) - is kept (UserSettings.LastCheckInDay), so a launch with no connection tries again at the next
         // launch. The service counts a sender's repeats once a day too (CRT.Server's CheckInFlow), for the CRTs from before this
         // that check in at every launch.
+        //
+        // *** WITH THE DAY'S NUMBER (owner request, 2026-12-12). *** A random number made new each day and kept until the service
+        // answers (UserSettings.CheckInDayNumberForAsync, NoteCheckedIn; CheckInContract.DayNumberField) - none when the settings
+        // cannot keep it, as a new one at every launch would count as a new installation each time: two identical computers behind
+        // one internet connection send different ones and count as two, and a check-in sent again that day, its answer lost, sends
+        // the same one and counts once. Never logged - the log is sent with feedback - and let go of once answered, as the settings
+        // file can be sent with feedback too.
         // ###########################################################################################
         public static Task CheckInVersionAsync() => OnlineServices.CheckInVersionAsync(OnlineServices.PostCheckInAsync, DateTimeOffset.UtcNow);
 
@@ -56,18 +63,31 @@ namespace Handlers.OnlineHandling
             try
             {
                 (string osHighLevel, string osVersion, string cpu) = OnlineServices.DescribeMachine();
+                // None when it could not be kept: the service then counts the check-in by connection and setup.
+                string? dayNumber = await UserSettings.CheckInDayNumberForAsync(today);
 
-                using FormUrlEncodedContent form = CheckInContract.BuildForm(osHighLevel, osVersion, cpu);
+                // Unchecked while the number was being written (code review, 2026-12-12): nothing is sent after all.
+                if (!UserSettings.SendUsageStatistics)
+                {
+                    Logger.Info("No online check-in - \"Send anonymous usage statistics\" was unchecked as it was about to be sent");
+                    return false;
+                }
+
+                using FormUrlEncodedContent form = CheckInContract.BuildForm(osHighLevel, osVersion, cpu, dayNumber);
                 int status = await post(form);
                 Logger.Info($"Online check-in completed:");
                 Logger.Info($"    HTTP:[{status}]");
                 Logger.Info($"    Sent:[{osHighLevel}]");
                 Logger.Info($"    Sent:[{osVersion}]");
                 Logger.Info($"    Sent:[{cpu}]");
+                Logger.Info(dayNumber is null
+                    ? "    Sent:[no day number - the settings could not be kept]"
+                    : $"    Sent:[the day number of {today}]");
 
-                // Answered: today's is done. Anything else (the service down, a proxy's error page) is tried again next launch.
+                // Answered: today's is done, and its day number let go of. Anything else (the service down, a proxy's error page)
+                // is tried again next launch, with the same number.
                 if (status is >= 200 and < 300)
-                    UserSettings.LastCheckInDay = today;
+                    UserSettings.NoteCheckedIn(today);
 
                 return true;
             }

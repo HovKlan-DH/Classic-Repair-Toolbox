@@ -15,12 +15,15 @@ I want to be transparent here, and inform that I am gathering anonymous informat
 - CPU architecture
   - Ex. `64-bit` or `ARM 64-bit`
   - Used for knowing which builds are worth making
+- A random number, made new every day
+  - Ex. `3f9c0a5e71b24d8e9a06c4f1d27b5e83`
+  - Used for counting two computers on the same internet connection as two installations, not one. The server never stores it, and as it is new every day it cannot connect one day to the next. Your computer keeps it only until the server has answered, so a check-in sent again after a lost answer counts once
 
-Nothing in it says who you are. The server stores it with the date and the country it came from, and nothing else - not your IP address, and no user or installation ID.
+Nothing in it says who you are. The server stores it with the date and the country it came from, and nothing else - not your IP address, not the random number, and no user or installation ID.
 
 The IP address the check-in arrives from is used for one thing only: looking up its country in a list of countries kept on the server itself ([IP to Country Lite](https://db-ip.com) by DB-IP), for pinning countries on a worldmap. The address is then forgotten - it is never stored, and never sent anywhere else.
 
-Each installation is counted once a day: CRT checks in only once a day, and the server leaves out a second check-in from the same IP address and the same setup on the same day - older CRT versions check in at every launch - and counts at most three different setups from one IP address a day. To tell them apart the server remembers a scrambled value of each in its memory only, and forgets them all when the day is over.
+Each installation is counted once a day: CRT checks in only once a day, and the server leaves out a second check-in with the same random number on the same day - one sent again because the first answer was lost. Older CRT versions check in at every launch and send no number, so for them the server leaves out a second check-in from the same IP address and the same setup on the same day. Either way it counts at most three installations from one IP address a day. To tell them apart the server remembers a scrambled value of each in its memory only, and forgets them all when the day is over.
 
 Check-ins that reached the server before CRT 4.1 was released were stored with the IP address, and their country was asked of [ip-api.com](https://ip-api.com/), an outside service.
 

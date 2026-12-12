@@ -8,7 +8,7 @@ namespace CRT.Server.Handlers.Usage
     // (CheckInContract.BuildForm) and the one older CRTs send, and so the field names are proved on
     // both ends at once.
     //
-    // ASP.NET's own form reading, unlike feedback's: the form is four short fields under the
+    // ASP.NET's own form reading, unlike feedback's: the form is four short fields (five from CRT 4.1 on, with its day number) under the
     // default 64 KB body limit, so nothing large is ever buffered. A multipart form is read too,
     // as the old check-in address read both; CRT has always sent a URL-encoded one.
     // ###########################################################################################
@@ -37,13 +37,17 @@ namespace CRT.Server.Handlers.Usage
                 return CheckInFormRead.Refused(ex.StatusCode, "The form could not be read.");
             }
 
+            // The day number only CRT 4.1 and later send: null when the form has none, as every older CRT's.
+            string dayNumber = form[CheckInContract.DayNumberField].ToString();
+
             return new CheckInFormRead(
                 new CheckInRequest(
                     request.Headers.UserAgent.ToString(),
                     form[CheckInContract.ControlField].ToString(),
                     form[CheckInContract.OsHighlevelField].ToString(),
                     form[CheckInContract.OsVersionField].ToString(),
-                    form[CheckInContract.CpuField].ToString()),
+                    form[CheckInContract.CpuField].ToString(),
+                    dayNumber.Length == 0 ? null : dayNumber),
                 0,
                 string.Empty);
         }

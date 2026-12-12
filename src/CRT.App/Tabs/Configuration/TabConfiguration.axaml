@@ -435,7 +435,7 @@
 			</Grid>
 
 			<TextBlock x:Name="SendUsageStatisticsText"
-                       Text="Once a day when CRT starts, a check-in - its version, the operating system and the CPU - and which boards are viewed. Nothing that says who you are: no name, email address or IP address is kept. Unchecked, CRT sends neither."
+                       Text="Once a day when CRT starts, a check-in - its version, the operating system, the CPU and a random number made new each day - and which boards are viewed. The server stores nothing that says who you are: no name, email address, IP address or that number. Unchecked, CRT sends neither."
                        TextWrapping="Wrap"
                        Opacity="0.7"
                        Margin="0,2,0,0" />

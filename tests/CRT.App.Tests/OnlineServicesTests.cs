@@ -650,6 +650,60 @@ public class OnlineServicesTests
         }
     }
 
+    // ###########################################################################################
+    // *** THE DAY NUMBER (owner request, 2026-12-12). *** Every check-in carries a random number made new each day, so the service
+    // tells two identical computers behind one connection apart. A check-in nobody answered is sent again with the SAME number that
+    // day - after a restart too, the number being a setting - so if its answer was only lost it still counts once; the next day the
+    // number is new, so nothing links the days.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_check_in_sends_the_days_number_the_same_all_day_and_a_new_one_the_next()
+    {
+        using var workspace = new TempWorkspace();
+        var numbersSent = new List<string>();
+
+        async Task<int> Post(FormUrlEncodedContent form)
+        {
+            string body = await form.ReadAsStringAsync();
+            string field = CheckInContract.DayNumberField + "=";
+            numbersSent.Add(body.Split('&').Single(part => part.StartsWith(field, StringComparison.Ordinal))[field.Length..]);
+
+            // The first is not answered (the service down), so it is sent again at the next launch.
+            return numbersSent.Count == 1 ? 503 : 200;
+        }
+
+        try
+        {
+            string settings = workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}");
+            UserSettings.LoadFrom(settings);
+
+            await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon);
+
+            // Unanswered, the number is kept - in the file, so a restart sends it again.
+            UserSettings.Flush();
+            Assert.Contains(numbersSent[0], File.ReadAllText(settings), StringComparison.Ordinal);
+            UserSettings.LoadFrom(settings);
+            await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon.AddHours(2));
+
+            // Answered, it is let go of (code review, 2026-12-12): the settings file can be sent with feedback.
+            UserSettings.Flush();
+            Assert.DoesNotContain(numbersSent[0], File.ReadAllText(settings), StringComparison.Ordinal);
+            Assert.DoesNotContain("checkInDayNumber", File.ReadAllText(settings), StringComparison.Ordinal);
+
+            // Past midnight in Denmark it is another day, and another number.
+            await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon.AddHours(11));
+
+            Assert.Equal(3, numbersSent.Count);
+            Assert.All(numbersSent, number => Assert.True(CheckInContract.IsDayNumber(number)));
+            Assert.Equal(numbersSent[0], numbersSent[1]);
+            Assert.NotEqual(numbersSent[1], numbersSent[2]);
+        }
+        finally
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+        }
+    }
+
     // The day is the server's - Danish time - whatever the clock's own zone (code review, 2026-12-12): counted by the UTC day, a launch
     // at 23:30 UTC and one at 00:10 UTC were two days to CRT and one to the server. CRT.Data's CheckInContractTests hold the rule.
     [Fact]

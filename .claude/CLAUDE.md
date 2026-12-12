@@ -4915,9 +4915,14 @@ Load-bearing, and easy to undo by accident:
   **but with NO ADDRESS since server 23.2.0** (owner decision, 2026-12-12: option C - "remove the IP
   address from the 'ping home' feature"): `ipaddr` empty, CRT 4.1 checking in once a day
   (`UserSettings.LastCheckInDay` - the SERVER's day, Danish time, `CheckInContract.DayOf`) and the server counting a
-  sender's repeats once a day in memory, and at most `MostSetupsPerConnection` (3) setups from one internet connection (an
+  sender's repeats once a day in memory, and at most `MostSendersPerConnection` (3) senders from one internet connection (an
   IPv4 address, an IPv6 /56 - a household's, as the collections count it) a day
   (`CheckInsCountedToday` - code review, 2026-12-12, Security: what a check-in says of itself is the sender's to choose),
+  **a CRT 4.1 check-in counted by its DAY NUMBER** (owner request, 2026-12-12, server 23.3.0: `CheckInContract.DayNumberField`,
+  random, new each day, kept in CRT's settings by `UserSettings.CheckInDayNumberForAsync` so a retry sends the same - none when
+  the settings cannot keep it - and let go of once the service answers (`NoteCheckedIn`) or usage statistics are unchecked, as
+  the settings file can go out with feedback; NEVER stored by the server), so two identical computers behind one connection are
+  two, an older CRT's by connection and setup,
   so a row is one installation in use on its day - the Fun facts page
   (`UNIQUE_CHECKINS` in its `charts.php`) and the `crt_statistics` job (`/root/scripts/crt_updatestat.php`,
   every five minutes) count a row with no address as one and an older row by its distinct address per

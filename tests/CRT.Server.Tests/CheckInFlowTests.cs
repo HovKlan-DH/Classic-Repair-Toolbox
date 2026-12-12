@@ -28,8 +28,9 @@ namespace CRT.Server.Tests
             string? control = CheckInContract.ControlValue,
             string? os = "Windows",
             string? osVersion = "Microsoft Windows 10.0.19045",
-            string? cpu = "64-bit") =>
-            new(userAgent, control, os, osVersion, cpu);
+            string? cpu = "64-bit",
+            string? dayNumber = null) =>
+            new(userAgent, control, os, osVersion, cpu, dayNumber);
 
         private static Task<CheckInOutcome> RecordAsync(
             CheckInRequest request,
@@ -163,17 +164,17 @@ namespace CRT.Server.Tests
             var countries = new FakeCountryLookup(CheckInFlowTests.Denmark);
             var counted = new CheckInsCountedToday();
 
-            for (int made = 1; made <= CheckInsCountedToday.MostSetupsPerConnection + 5; made++)
+            for (int made = 1; made <= CheckInsCountedToday.MostSendersPerConnection + 5; made++)
             {
                 CheckInOutcome outcome = await CheckInFlowTests.RecordAsync(
                     CheckInFlowTests.Request(osVersion: $"Microsoft Windows 10.0.{made}"), store, countries, counted: counted);
 
                 Assert.False(outcome.IsRefused);
-                Assert.Equal(made <= CheckInsCountedToday.MostSetupsPerConnection, outcome.IsStored);
+                Assert.Equal(made <= CheckInsCountedToday.MostSendersPerConnection, outcome.IsStored);
             }
 
-            Assert.Equal(CheckInsCountedToday.MostSetupsPerConnection, store.Rows.Count);
-            Assert.Equal(CheckInsCountedToday.MostSetupsPerConnection, countries.Asked.Count);
+            Assert.Equal(CheckInsCountedToday.MostSendersPerConnection, store.Rows.Count);
+            Assert.Equal(CheckInsCountedToday.MostSendersPerConnection, countries.Asked.Count);
         }
 
         // A home holds a whole IPv6 /64 and is given a /56 (code reviews, 2026-12-12, Security): counted by address, a sender took a
@@ -193,7 +194,7 @@ namespace CRT.Server.Tests
             Assert.True(first.IsStored);
             Assert.True(sameInstallation.IsAlreadyCountedToday);
 
-            for (int made = 1; made <= CheckInsCountedToday.MostSetupsPerConnection + 5; made++)
+            for (int made = 1; made <= CheckInsCountedToday.MostSendersPerConnection + 5; made++)
             {
                 await CheckInFlowTests.RecordAsync(
                     CheckInFlowTests.Request(osVersion: $"Microsoft Windows 10.0.{made}"),
@@ -202,7 +203,7 @@ namespace CRT.Server.Tests
                     counted: counted);
             }
 
-            Assert.Equal(CheckInsCountedToday.MostSetupsPerConnection, store.Rows.Count);
+            Assert.Equal(CheckInsCountedToday.MostSendersPerConnection, store.Rows.Count);
 
             // Another /56 is another connection.
             CheckInOutcome otherNetwork = await CheckInFlowTests.RecordAsync(
@@ -210,18 +211,86 @@ namespace CRT.Server.Tests
             Assert.True(otherNetwork.IsStored);
         }
 
-        // A check-in the database refused was never stored, so it was never counted either: the sender's
-        // next check-in that day is stored.
+        // ###########################################################################################
+        // *** CRT 4.1's DAY NUMBER (owner request, 2026-12-12). *** Two identical computers behind one connection - the same
+        // version, operating system and CPU - were one sender and one row; each sending a day number of its own they are two
+        // rows, and the same number again that day is answered and not stored.
+        // ###########################################################################################
         [Fact]
-        public async Task A_check_in_the_database_refused_does_not_count_as_the_days()
+        public async Task Two_identical_computers_behind_one_connection_are_two_rows_by_their_day_numbers()
+        {
+            var store = new FakeCheckInStore();
+            var counted = new CheckInsCountedToday();
+            string first = CheckInContract.NewDayNumber();
+
+            CheckInOutcome one = await CheckInFlowTests.RecordAsync(
+                CheckInFlowTests.Request(userAgent: "CRT 4.1.0", dayNumber: first), store, counted: counted);
+            CheckInOutcome other = await CheckInFlowTests.RecordAsync(
+                CheckInFlowTests.Request(userAgent: "CRT 4.1.0", dayNumber: CheckInContract.NewDayNumber()), store, counted: counted);
+            CheckInOutcome sentAgain = await CheckInFlowTests.RecordAsync(
+                CheckInFlowTests.Request(userAgent: "CRT 4.1.0", dayNumber: first), store, counted: counted);
+
+            Assert.True(one.IsStored);
+            Assert.True(other.IsStored);
+            Assert.True(sentAgain.IsAlreadyCountedToday);
+            Assert.Equal(2, store.Rows.Count);
+        }
+
+        // A day number not shaped as CRT makes one is no day number (CheckInContract.IsDayNumber): the check-in is counted as an
+        // older CRT's, by connection and setup - so writing anything there counts a sender no more often than leaving it out.
+        [Theory]
+        [InlineData("not a day number")]
+        [InlineData("0123456789ABCDEF0123456789ABCDEF")]
+        [InlineData("0123456789abcdef")]
+        public async Task A_day_number_not_shaped_as_CRT_makes_one_counts_as_none(string madeUp)
+        {
+            var store = new FakeCheckInStore();
+            var counted = new CheckInsCountedToday();
+
+            CheckInOutcome first = await CheckInFlowTests.RecordAsync(CheckInFlowTests.Request(dayNumber: madeUp), store, counted: counted);
+            CheckInOutcome again = await CheckInFlowTests.RecordAsync(CheckInFlowTests.Request(dayNumber: madeUp + "x"), store, counted: counted);
+            CheckInOutcome without = await CheckInFlowTests.RecordAsync(CheckInFlowTests.Request(), store, counted: counted);
+
+            Assert.True(first.IsStored);
+            Assert.True(again.IsAlreadyCountedToday);
+            Assert.True(without.IsAlreadyCountedToday);
+            Assert.Single(store.Rows);
+        }
+
+        // The number counts the sender and nothing more: the row has no field for it, and none of its fields holds it.
+        [Fact]
+        public async Task The_day_number_is_never_stored()
+        {
+            Assert.DoesNotContain(
+                typeof(CheckInRow).GetProperties(),
+                property => property.Name.Contains("Day", StringComparison.OrdinalIgnoreCase) ||
+                            property.Name.Contains("Number", StringComparison.OrdinalIgnoreCase));
+
+            var store = new FakeCheckInStore();
+            string number = CheckInContract.NewDayNumber();
+            await CheckInFlowTests.RecordAsync(CheckInFlowTests.Request(dayNumber: number), store);
+
+            CheckInRow row = Assert.Single(store.Rows);
+            Assert.DoesNotContain(
+                new[] { row.Version, row.OsHighlevel, row.OsVersion, row.Cpu, row.CountryCode, row.CountryName, row.ApiJson },
+                text => text.Contains(number, StringComparison.Ordinal));
+        }
+
+        // A check-in the database refused was never stored, so it was never counted either: the sender's
+        // next check-in that day is stored - with CRT 4.1's day number as without one.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task A_check_in_the_database_refused_does_not_count_as_the_days(bool withDayNumber)
         {
             var store = new FakeCheckInStore { RecordFailure = new InvalidOperationException("The database is down") };
             var counted = new CheckInsCountedToday();
+            CheckInRequest request = CheckInFlowTests.Request(dayNumber: withDayNumber ? CheckInContract.NewDayNumber() : null);
 
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => CheckInFlowTests.RecordAsync(CheckInFlowTests.Request(), store, counted: counted));
+                () => CheckInFlowTests.RecordAsync(request, store, counted: counted));
 
-            CheckInOutcome again = await CheckInFlowTests.RecordAsync(CheckInFlowTests.Request(), store, counted: counted);
+            CheckInOutcome again = await CheckInFlowTests.RecordAsync(request, store, counted: counted);
 
             Assert.True(again.IsStored);
             Assert.Single(store.Rows);

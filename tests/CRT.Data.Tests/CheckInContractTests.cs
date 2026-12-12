@@ -32,6 +32,51 @@ public sealed class CheckInContractTests
         Assert.Equal("control=CRT&osHighlevel=&osVersion=&cpu=", await form.ReadAsStringAsync());
     }
 
+    // ###########################################################################################
+    // *** CRT 4.1's DAY NUMBER (owner request, 2026-12-12), ADDED LAST. *** The four fields stay as every installed CRT sends
+    // them; the number goes after them, only when there is one.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_day_number_goes_after_the_four_fields()
+    {
+        string number = CheckInContract.NewDayNumber();
+        using FormUrlEncodedContent form = CheckInContract.BuildForm("Windows", "Microsoft Windows 10.0.19045", "64-bit", number);
+
+        Assert.Equal(
+            "control=CRT&osHighlevel=Windows&osVersion=Microsoft+Windows+10.0.19045&cpu=64-bit&dayNumber=" + number,
+            await form.ReadAsStringAsync());
+    }
+
+    // A day number is 32 lower-case hexadecimal digits, new every time - and only that is one.
+    [Fact]
+    public void A_new_day_number_is_32_lower_case_hex_digits_and_never_the_same()
+    {
+        var made = new HashSet<string>(StringComparer.Ordinal);
+
+        for (int number = 0; number < 1000; number++)
+        {
+            string dayNumber = CheckInContract.NewDayNumber();
+
+            Assert.Equal(CheckInContract.DayNumberLength, dayNumber.Length);
+            Assert.True(CheckInContract.IsDayNumber(dayNumber));
+            Assert.True(made.Add(dayNumber));
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("0123456789abcdef")]
+    [InlineData("0123456789abcdef0123456789abcdef0")]
+    [InlineData("0123456789ABCDEF0123456789ABCDEF")]
+    [InlineData("0123456789abcdef0123456789abcdeg")]
+    [InlineData("0123456789abcdef 123456789abcdef")]
+    public void Only_a_day_number_as_CRT_makes_one_is_one(string? value)
+    {
+        Assert.False(CheckInContract.IsDayNumber(value));
+        Assert.True(CheckInContract.IsDayNumber("0123456789abcdef0123456789abcdef"));
+    }
+
     [Fact]
     public void The_route_sits_under_usage_beside_board_views()
     {

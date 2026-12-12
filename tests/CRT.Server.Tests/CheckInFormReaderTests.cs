@@ -46,6 +46,20 @@ namespace CRT.Server.Tests
                 read.Request);
         }
 
+        // CRT 4.1's day number (owner request, 2026-12-12) is read from the form CRT builds - a name moved on one side fails here.
+        [Fact]
+        public async Task The_day_number_CRT_sends_is_read()
+        {
+            string number = CheckInContract.NewDayNumber();
+            using FormUrlEncodedContent form = CheckInContract.BuildForm("Windows", "Microsoft Windows 10.0.19045", "64-bit", number);
+
+            CheckInFormRead read = await CheckInFormReaderTests.ReadAsync(form, "CRT 4.1.0");
+
+            Assert.Equal(
+                new CheckInRequest("CRT 4.1.0", "CRT", "Windows", "Microsoft Windows 10.0.19045", "64-bit", number),
+                read.Request);
+        }
+
         // ###########################################################################################
         // *** WHAT EVERY INSTALLED CRT SENDS, BY HAND. *** Its names are the ones CRT has always sent;
         // if this fails, the contract moved and older CRTs' check-ins would silently stop counting.

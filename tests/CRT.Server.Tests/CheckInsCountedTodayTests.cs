@@ -1,4 +1,5 @@
 using CRT.Server.Handlers.Usage;
+using Handlers.DataHandling;
 using Microsoft.Extensions.Logging;
 
 namespace CRT.Server.Tests
@@ -16,8 +17,9 @@ namespace CRT.Server.Tests
 
         private const string Connection = "85.184.162.75";
 
+        // A check-in with no day number - every CRT before 4.1 - counted by connection and setup.
         private static bool Count(CheckInsCountedToday counted, string connection, string setup, DateOnly today) =>
-            counted.TryCount(connection, setup, today, out _);
+            counted.TryCount(connection, setup, dayNumber: null, today, out _);
 
         [Fact]
         public void A_sender_counts_the_first_time_a_day_only()
@@ -38,7 +40,7 @@ namespace CRT.Server.Tests
         {
             var counted = new CheckInsCountedToday();
 
-            for (int setup = 0; setup < CheckInsCountedToday.MostSetupsPerConnection; setup++)
+            for (int setup = 0; setup < CheckInsCountedToday.MostSendersPerConnection; setup++)
                 Assert.True(Count(counted, CheckInsCountedTodayTests.Connection, $"CRT 4.1.0\nWindows\n10.0.{setup}", CheckInsCountedTodayTests.Today));
 
             Assert.False(Count(counted, CheckInsCountedTodayTests.Connection, "CRT 4.1.0\nWindows\n10.0.999", CheckInsCountedTodayTests.Today));
@@ -72,7 +74,7 @@ namespace CRT.Server.Tests
             DateOnly tomorrow = CheckInsCountedTodayTests.Today.AddDays(1);
 
             Assert.True(Count(counted, "a", "setup", tomorrow));
-            Assert.True(counted.TryCount("b", "setup", CheckInsCountedTodayTests.Today, out DateOnly countedOn));
+            Assert.True(counted.TryCount("b", "setup", dayNumber: null, CheckInsCountedTodayTests.Today, out DateOnly countedOn));
             Assert.Equal(tomorrow, countedOn);
             Assert.Equal(2, counted.Remembered);
 
@@ -85,13 +87,13 @@ namespace CRT.Server.Tests
         {
             var counted = new CheckInsCountedToday();
 
-            counted.TryCount("a", "setup", CheckInsCountedTodayTests.Today, out DateOnly countedOn);
-            counted.Forget("a", "setup", countedOn);
+            counted.TryCount("a", "setup", dayNumber: null, CheckInsCountedTodayTests.Today, out DateOnly countedOn);
+            counted.Forget("a", "setup", dayNumber: null, countedOn);
 
             Assert.True(Count(counted, "a", "setup", CheckInsCountedTodayTests.Today));
 
             // Forgetting for a day that is over changes nothing of today's.
-            counted.Forget("a", "setup", CheckInsCountedTodayTests.Today.AddDays(-1));
+            counted.Forget("a", "setup", dayNumber: null, CheckInsCountedTodayTests.Today.AddDays(-1));
             Assert.False(Count(counted, "a", "setup", CheckInsCountedTodayTests.Today));
         }
 
@@ -105,8 +107,8 @@ namespace CRT.Server.Tests
             DateOnly tomorrow = CheckInsCountedTodayTests.Today.AddDays(1);
 
             Count(counted, "someone else", "setup", tomorrow);
-            counted.TryCount("a", "setup", CheckInsCountedTodayTests.Today, out DateOnly countedOn);
-            counted.Forget("a", "setup", countedOn);
+            counted.TryCount("a", "setup", dayNumber: null, CheckInsCountedTodayTests.Today, out DateOnly countedOn);
+            counted.Forget("a", "setup", dayNumber: null, countedOn);
 
             Assert.True(Count(counted, "a", "setup", tomorrow));
         }
@@ -118,13 +120,13 @@ namespace CRT.Server.Tests
         {
             var counted = new CheckInsCountedToday();
 
-            for (int setup = 0; setup < CheckInsCountedToday.MostSetupsPerConnection; setup++)
+            for (int setup = 0; setup < CheckInsCountedToday.MostSendersPerConnection; setup++)
                 Count(counted, CheckInsCountedTodayTests.Connection, $"setup {setup}", CheckInsCountedTodayTests.Today);
 
-            counted.Forget(CheckInsCountedTodayTests.Connection, "setup 0", CheckInsCountedTodayTests.Today);
+            counted.Forget(CheckInsCountedTodayTests.Connection, "setup 0", dayNumber: null, CheckInsCountedTodayTests.Today);
 
             // Forgetting one never counted takes nothing more.
-            counted.Forget(CheckInsCountedTodayTests.Connection, "never counted", CheckInsCountedTodayTests.Today);
+            counted.Forget(CheckInsCountedTodayTests.Connection, "never counted", dayNumber: null, CheckInsCountedTodayTests.Today);
 
             Assert.True(Count(counted, CheckInsCountedTodayTests.Connection, "another setup", CheckInsCountedTodayTests.Today));
             Assert.False(Count(counted, CheckInsCountedTodayTests.Connection, "one more setup", CheckInsCountedTodayTests.Today));
@@ -155,6 +157,81 @@ namespace CRT.Server.Tests
 
             Assert.True(Count(counted, "one more", "setup", CheckInsCountedTodayTests.Today.AddDays(1)));
             Assert.Equal(1, counted.Remembered);
+        }
+
+        // ###########################################################################################
+        // *** A DAY NUMBER IS THE SENDER (owner request, 2026-12-12: "Will that day-number fix, fix that it can differentiate
+        // between two computers behind same IP/connection?" - "OK, do it"). *** Two identical computers behind one connection
+        // say the same setup and were one sender; with a day number each, CRT 4.1's, they are two - and a number counted once
+        // is not counted again that day. A check-in without one keeps the connection-and-setup rule beside them.
+        // ###########################################################################################
+        [Fact]
+        public void Two_identical_computers_behind_one_connection_count_as_two_by_their_day_numbers()
+        {
+            var counted = new CheckInsCountedToday();
+            string first = CheckInContract.NewDayNumber();
+            string second = CheckInContract.NewDayNumber();
+
+            Assert.True(counted.TryCount(CheckInsCountedTodayTests.Connection, "CRT 4.1.0", first, CheckInsCountedTodayTests.Today, out _));
+            Assert.True(counted.TryCount(CheckInsCountedTodayTests.Connection, "CRT 4.1.0", second, CheckInsCountedTodayTests.Today, out _));
+            Assert.False(counted.TryCount(CheckInsCountedTodayTests.Connection, "CRT 4.1.0", first, CheckInsCountedTodayTests.Today, out _));
+
+            // An older CRT of that setup, sending no number, is counted by connection and setup - once.
+            Assert.True(Count(counted, CheckInsCountedTodayTests.Connection, "CRT 4.1.0", CheckInsCountedTodayTests.Today));
+            Assert.False(Count(counted, CheckInsCountedTodayTests.Connection, "CRT 4.1.0", CheckInsCountedTodayTests.Today));
+
+            // The next day the same number - which CRT never sends again - would count afresh.
+            Assert.True(counted.TryCount(CheckInsCountedTodayTests.Connection, "CRT 4.1.0", first, CheckInsCountedTodayTests.Today.AddDays(1), out _));
+        }
+
+        // A check-in sent again the same day - its answer lost - carries the same number, and may come from another connection
+        // (the laptop moved): it is the same installation, counted once.
+        [Fact]
+        public void A_day_number_counts_once_whatever_connection_it_comes_from()
+        {
+            var counted = new CheckInsCountedToday();
+            string number = CheckInContract.NewDayNumber();
+
+            Assert.True(counted.TryCount("85.184.162.75", "CRT 4.1.0", number, CheckInsCountedTodayTests.Today, out _));
+            Assert.False(counted.TryCount("93.176.82.11", "CRT 4.1.0", number, CheckInsCountedTodayTests.Today, out _));
+            Assert.Equal(1, counted.Remembered);
+        }
+
+        // A sender making up a new number for every check-in counts no more often than one making up setups (code review,
+        // 2026-12-12, Security): a household's few from one connection a day, while another connection still counts.
+        [Fact]
+        public void Made_up_day_numbers_count_no_more_than_a_households_few()
+        {
+            var counted = new CheckInsCountedToday();
+
+            for (int made = 1; made <= CheckInsCountedToday.MostSendersPerConnection + 5; made++)
+            {
+                Assert.Equal(
+                    made <= CheckInsCountedToday.MostSendersPerConnection,
+                    counted.TryCount(CheckInsCountedTodayTests.Connection, "CRT 4.1.0", CheckInContract.NewDayNumber(), CheckInsCountedTodayTests.Today, out _));
+            }
+
+            // An older CRT behind that connection is one of its few too.
+            Assert.False(Count(counted, CheckInsCountedTodayTests.Connection, "CRT 4.0.0", CheckInsCountedTodayTests.Today));
+            Assert.True(counted.TryCount("85.184.162.76", "CRT 4.1.0", CheckInContract.NewDayNumber(), CheckInsCountedTodayTests.Today, out _));
+        }
+
+        // A check-in with a number the database then refused was never stored: its number counts at the next try, and its place
+        // among the connection's few is given back.
+        [Fact]
+        public void A_day_number_forgotten_counts_again_and_gives_its_place_back()
+        {
+            var counted = new CheckInsCountedToday();
+            string number = CheckInContract.NewDayNumber();
+
+            Assert.True(counted.TryCount(CheckInsCountedTodayTests.Connection, "CRT 4.1.0", number, CheckInsCountedTodayTests.Today, out DateOnly countedOn));
+            counted.Forget(CheckInsCountedTodayTests.Connection, "CRT 4.1.0", number, countedOn);
+            Assert.Equal(0, counted.Remembered);
+
+            for (int other = 1; other < CheckInsCountedToday.MostSendersPerConnection; other++)
+                Assert.True(counted.TryCount(CheckInsCountedTodayTests.Connection, "CRT 4.1.0", CheckInContract.NewDayNumber(), CheckInsCountedTodayTests.Today, out _));
+
+            Assert.True(counted.TryCount(CheckInsCountedTodayTests.Connection, "CRT 4.1.0", number, CheckInsCountedTodayTests.Today, out _));
         }
 
         // The warnings logged, as written.

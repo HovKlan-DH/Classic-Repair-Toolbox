@@ -36,9 +36,11 @@ namespace CRT.Server.Handlers.Usage
     // count a sender once a day (CheckInsCountedToday), then forgotten. So a row stands for one
     // installation in use on its day: CRT 4.1 checks in at most once a day, and a sender's repeats
     // that day - every older CRT checks in at every launch - are answered and not stored, as is a
-    // setup past the few one connection may count a day (CheckInsCountedToday.MostSetupsPerConnection). The Fun
+    // sender past the few one connection may count a day (CheckInsCountedToday.MostSendersPerConnection). The Fun
     // facts charts and the statistics job count a row with no address as one, and an older row by
-    // its distinct address per day as before.
+    // its distinct address per day as before. A CRT 4.1 check-in is counted by its DAY NUMBER
+    // (CheckInContract.DayNumberField, owner request, 2026-12-12), so two identical computers behind one
+    // connection are two installations; the number is never stored.
     //
     // *** apiJson. *** It once held ip-api.com's WHOLE answer - city, region, postcode,
     // coordinates, internet provider. Nothing reads that column (checked on both sites' pages,
@@ -82,13 +84,16 @@ namespace CRT.Server.Handlers.Usage
             string osVersion = CheckInRules.Text(request.OsVersion, BoardViewRules.OsVersionLength);
             string cpu = CheckInRules.Text(request.Cpu, BoardViewRules.CpuLength);
 
-            // The sender, as CheckInsCountedToday tells one from another: its internet connection - an IPv6
-            // address's /56, a household's - and the setup it says it is (see its header).
+            // The sender, as CheckInsCountedToday tells one from another: the day number CRT 4.1 sends, else its internet
+            // connection - an IPv6 address's /56, a household's - and the setup it says it is (see its header). A day number not
+            // shaped as CRT makes one is no day number: such a check-in is counted as an older CRT's, by connection and setup, so
+            // nothing a sender writes there counts it more often than leaving it out would.
             string connection =
                 Submissions.OscilloscopeModelFlows.ConnectionOf(address.ToString(), CheckInsCountedToday.Ipv6NetworkBits) ?? address.ToString();
             string setup = string.Join('\n', version, os, osVersion, cpu);
+            string? dayNumber = CheckInContract.IsDayNumber(request.DayNumber) ? request.DayNumber : null;
 
-            if (!counted.TryCount(connection, setup, today, out DateOnly countedOn))
+            if (!counted.TryCount(connection, setup, dayNumber, today, out DateOnly countedOn))
                 return CheckInOutcome.AlreadyCountedToday;
 
             try
@@ -109,10 +114,11 @@ namespace CRT.Server.Handlers.Usage
             catch
             {
                 // Not stored, so not counted: the sender's next check-in today is. (Two of one sender's check-ins
-                // at the same moment - two CRTs of one setup behind one connection launched together - and this
-                // one refused by the database: the other was answered as counted, so neither is stored and that
-                // installation has no row that day. Accepted - it takes both at once AND the database failing.)
-                counted.Forget(connection, setup, countedOn);
+                // at the same moment - two CRTs before 4.1 of one setup behind one connection launched together, or
+                // a CRT 4.1's check-in and its sending again with the same day number - and this one refused by the
+                // database: the other was answered as counted, so neither is stored and that installation has no row
+                // that day. Accepted - it takes both at once AND the database failing.)
+                counted.Forget(connection, setup, dayNumber, countedOn);
                 throw;
             }
 
@@ -120,8 +126,8 @@ namespace CRT.Server.Handlers.Usage
         }
     }
 
-    // The check-in as the form and its headers carried it, before any rule is applied.
-    public sealed record CheckInRequest(string? UserAgent, string? Control, string? OsHighlevel, string? OsVersion, string? Cpu);
+    // The check-in as the form and its headers carried it, before any rule is applied. DayNumber is null from every CRT before 4.1.
+    public sealed record CheckInRequest(string? UserAgent, string? Control, string? OsHighlevel, string? OsVersion, string? Cpu, string? DayNumber = null);
 
     // ###########################################################################################
     // What became of a check-in. Refused carries why; Stored is a row written; NotStoredFromLocalNetwork

@@ -115,6 +115,54 @@ public sealed class UserSettingsTests : IDisposable
         Assert.True(UserSettings.SendUsageStatistics);
     }
 
+    // ###########################################################################################
+    // THE CHECK-IN'S DAY NUMBER (owner request, 2026-12-12) is the same all day until the service answers, and a new one the next
+    // day - and it is let go of once the service answered or usage statistics are unchecked (code review, 2026-12-12): nothing more
+    // is sent with it, and the settings file can be sent with feedback.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_check_in_day_number_is_kept_for_its_day_until_answered_or_unchecked()
+    {
+        string path = this.LoadSettings("{}");
+
+        string? number = await UserSettings.CheckInDayNumberForAsync("2026-12-12");
+        Assert.True(CheckInContract.IsDayNumber(number));
+        Assert.Equal(number, await UserSettings.CheckInDayNumberForAsync("2026-12-12"));
+        Assert.Equal(number, ReadJson(path)["checkInDayNumber"]!.GetValue<string>());
+        Assert.NotEqual(number, await UserSettings.CheckInDayNumberForAsync("2026-12-13"));
+
+        UserSettings.SendUsageStatistics = false;
+        Assert.Null(ReadJson(path)["checkInDayNumber"]);
+        Assert.Null(ReadJson(path)["checkInDayNumberDay"]);
+
+        UserSettings.SendUsageStatistics = true;
+        await UserSettings.CheckInDayNumberForAsync("2026-12-13");
+        UserSettings.NoteCheckedIn("2026-12-13");
+        Assert.Equal("2026-12-13", UserSettings.LastCheckInDay);
+        Assert.Null(ReadJson(path)["checkInDayNumber"]);
+        Assert.Null(ReadJson(path)["checkInDayNumberDay"]);
+    }
+
+    // A number the settings cannot keep would be a new one at every launch, and the service counts each new number as another
+    // installation (code review, 2026-12-12): so when the write fails - here a settings file in a folder that does not exist -
+    // there is none, and the service counts the check-in by connection and setup, as an older CRT's.
+    [Fact]
+    public async Task No_day_number_is_handed_out_that_the_settings_could_not_keep()
+    {
+        this.LoadSettings("{}");
+        string missingFolder = Path.Combine(this.thisWorkspace.Root, "no such folder");
+        UserSettings.LoadFrom(Path.Combine(missingFolder, "settings.json"));
+
+        Assert.Null(await UserSettings.CheckInDayNumberForAsync("2026-12-12"));
+        Assert.Null(await UserSettings.CheckInDayNumberForAsync("2026-12-12"));
+
+        // The failed write waits to be tried again (code review, 2026-12-12): let it land now, or its retry would log a failure
+        // during whichever test runs next - and one of them counts such lines.
+        Directory.CreateDirectory(missingFolder);
+        UserSettings.Flush();
+        Assert.False(UserSettings.IsWritePendingForTests);
+    }
+
     [Fact]
     public void An_empty_settings_file_yields_documented_defaults()
     {
