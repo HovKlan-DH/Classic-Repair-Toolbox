@@ -346,6 +346,15 @@ namespace Handlers.Tours
                         ["TabConfiguration/CataloguePanelBorder"],
                         "Hide what you do not need",
                         "Uncheck a hardware, a board or a schematic image you never use, and it is hidden from the lists."),
+
+                    // Owner request, 2026-12-12: the check-in and the board views an opt-out ("like I need to do for the iPhone app").
+                    new TourStep(
+                        Crt41,
+                        ["TabConfiguration/SendUsageStatisticsCheckBox", "TabConfiguration/SendUsageStatisticsHelpButton", "TabConfiguration/SendUsageStatisticsText"],
+                        "Usage statistics",
+                        "Once a day when CRT starts it sends a check-in - its version, your operating system and CPU - and later which boards you view, for the statistics on CRT's website. Nothing in it says who you are.\n\n" +
+                        "Uncheck <b>Send anonymous usage statistics</b>, and it sends neither.",
+                        Stage: TourStage.ScrolledIntoView),
                     new TourStep(
                         Crt4,
                         ["TabConfiguration/TakeToursAgainButton", "TabConfiguration/ShowProblemsButton", "TabConfiguration/OpenDataFolderButton", "TabConfiguration/OpenWorkbooksFolderButton", "TabConfiguration/OpenLogsFolderButton"],

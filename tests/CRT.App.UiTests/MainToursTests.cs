@@ -1201,7 +1201,9 @@ public sealed class MainToursTests : IDisposable
 
     // ###########################################################################################
     // A step about something further down a page that scrolls brings it into view, and scrolls the page back as it was once
-    // left: the "Configuration" tab's buttons for the tours, the problems and the folders.
+    // left: the "Configuration" tab's buttons for the tours, the problems and the folders - and, before them, "Send usage
+    // statistics" (4.1.0, owner request 2026-12-12), framed alone: the buttons' step frames its group as one box, so the section
+    // stands above it, never inside it.
     // ###########################################################################################
     [Fact]
     public async Task A_step_further_down_a_page_scrolls_it_into_view_and_back()
@@ -1214,7 +1216,24 @@ public sealed class MainToursTests : IDisposable
 
             Assert.True(Offered(main), main.TourWaitReasonForTests());
             TourOverlay overlay = Overlay(main);
-            int step = TourCatalogue.Of(TourTab.Configuration).Steps.ToList().FindIndex(each => each.Stage == TourStage.ScrolledIntoView);
+            List<TourStep> steps = TourCatalogue.Of(TourTab.Configuration).Steps.ToList();
+            int usage = steps.FindIndex(each => each.Headline == "Usage statistics");
+            int step = steps.FindIndex(each => each.Headline == "Help when you need it");
+
+            Assert.True(usage >= 0 && usage < step, $"\"Usage statistics\" is step {usage}, \"Help when you need it\" step {step}");
+
+            while (overlay.StepShown < usage)
+            {
+                overlay.Next();
+            }
+
+            MainToursTests.Settle(main);
+            Rect usageHole = Assert.NotNull(overlay.HoleShown);
+            Control send = main.TabConfiguration.GetControl<CheckBox>("SendUsageStatisticsCheckBox");
+            Control tours = main.TabConfiguration.GetControl<Button>("TakeToursAgainButton");
+
+            Assert.True(usageHole.Contains(new Rect(send.TranslatePoint(new Point(0, 0), overlay)!.Value, send.Bounds.Size)), $"the hole {usageHole} does not hold [SendUsageStatisticsCheckBox]");
+            Assert.False(usageHole.Intersects(new Rect(tours.TranslatePoint(new Point(0, 0), overlay)!.Value, tours.Bounds.Size)), $"the hole {usageHole} takes in [TakeToursAgainButton]");
 
             while (overlay.StepShown < step)
             {
@@ -1223,6 +1242,7 @@ public sealed class MainToursTests : IDisposable
 
             MainToursTests.Settle(main);
             Rect hole = Assert.NotNull(overlay.HoleShown);
+            Assert.False(hole.Intersects(new Rect(send.TranslatePoint(new Point(0, 0), overlay)!.Value, send.Bounds.Size)), $"the hole {hole} takes in [SendUsageStatisticsCheckBox]");
 
             // The group whole: its first button and its last.
             foreach (string name in (string[])["TakeToursAgainButton", "OpenLogsFolderButton"])

@@ -22,6 +22,19 @@ namespace Handlers.DataHandling
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? CheckDataOnLaunch { get; set; }
 
+        // Whether CRT sends usage statistics - the launch check-in and the board views (owner request, 2026-12-12: an opt-out, "like I
+        // need to do for the iPhone app"). On until unchecked; null in a file from before it reads as on.
+        [JsonPropertyName("sendUsageStatistics")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? SendUsageStatistics { get; set; }
+
+        // The day of the last launch check-in the service answered, as the server counts it (Danish time), "2026-12-12" - so CRT checks
+        // in at most once a day (owner
+        // decision, 2026-12-12: option C, no address stored, so a check-in a day stands for an installation in use that day).
+        [JsonPropertyName("lastCheckInDay")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? LastCheckInDay { get; set; }
+
         [JsonPropertyName("showDevelopmentVersionNotification")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? ShowDevelopmentVersionNotification { get; set; }
@@ -666,6 +679,83 @@ namespace Handlers.DataHandling
             {
                 _data.CheckVersionOnLaunch = value;
                 Logger.Info($"Setting changed: [CheckVersionOnLaunch] [{value}]");
+                Save();
+            }
+        }
+
+        // ###########################################################################################
+        // "Send anonymous usage statistics" on the "Configuration" tab: the launch check-in (OnlineServices.CheckInVersionAsync) and
+        // the board views (BoardViewReporter) are sent only while it is checked - checked until unchecked (owner request, 2026-12-12).
+        //
+        // *** UNCHECKED IS ALSO KEPT IN A FILE OF ITS OWN BESIDE THE SETTINGS (code review, 2026-12-12). *** CRT 3.x and 4.0 read and
+        // write the same settings file and keep only the settings they know, so one save of theirs dropped "sendUsageStatistics" -
+        // and the next CRT 4.1 read a missing value as checked and sent again, without a word; so did one starting on defaults
+        // after an unreadable settings file. No CRT before 4.1 touches "<settings>.no-usage-statistics", so while it is there a
+        // missing value reads as unchecked. A value in the settings file wins over it either way.
+        // ###########################################################################################
+        public static bool SendUsageStatistics
+        {
+            get => _data.SendUsageStatistics ?? !_usageStatisticsOffMarked;
+            set
+            {
+                _data.SendUsageStatistics = value;
+                Logger.Info($"Setting changed: [SendUsageStatistics] [{value}]");
+                UserSettings.MarkUsageStatisticsOff(!value);
+                Save();
+            }
+        }
+
+        // Whether "<settings>.no-usage-statistics" was there as the settings were read - see SendUsageStatistics.
+        private static bool _usageStatisticsOffMarked;
+
+        // The file saying usage statistics are unchecked, beside the settings file - or null with no settings file chosen.
+        internal static string? UsageStatisticsOffMarkerPath =>
+            string.IsNullOrEmpty(_settingsFilePath) ? null : Path.ChangeExtension(_settingsFilePath, ".no-usage-statistics");
+
+        private static bool IsUsageStatisticsOffMarked()
+        {
+            try
+            {
+                return UserSettings.UsageStatisticsOffMarkerPath is string marker && File.Exists(marker);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning($"Could not tell whether usage statistics are unchecked in their own file: [{ex.Message}]");
+                return false;
+            }
+        }
+
+        // The marker written (unchecked) or taken away (checked). A failure is logged and changes nothing else: the settings file
+        // holds the value as well.
+        private static void MarkUsageStatisticsOff(bool isOff)
+        {
+            _usageStatisticsOffMarked = isOff;
+
+            if (UserSettings.UsageStatisticsOffMarkerPath is not string marker)
+                return;
+
+            try
+            {
+                if (isOff)
+                    File.WriteAllText(marker, "CRT sends no usage statistics while this file is here - \"Send anonymous usage statistics\" is unchecked on the \"Configuration\" tab.\n");
+                else
+                    File.Delete(marker);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning($"Could not {(isOff ? "write" : "delete")} [{marker}]: [{ex.Message}]");
+            }
+        }
+
+        // The day of the last launch check-in the service answered, as the server counts it ("2026-12-12"), or null -
+        // OnlineServices.CheckInVersionAsync
+        // sends none on a day it already has. Written only as an answer comes, so a launch with no connection tries again.
+        public static string? LastCheckInDay
+        {
+            get => _data.LastCheckInDay;
+            set
+            {
+                _data.LastCheckInDay = value;
                 Save();
             }
         }
@@ -2125,6 +2215,7 @@ namespace Handlers.DataHandling
             {
                 _settingsFilePath = settingsFilePath;
                 UnreadableSettings = null;
+                _usageStatisticsOffMarked = UserSettings.IsUsageStatisticsOffMarked();
 
                 // Get and log system information completely independently of the configuration state
                 var os = RuntimeInformation.OSDescription;
@@ -2207,6 +2298,8 @@ namespace Handlers.DataHandling
                 Logger.Info($"        [AllowDeletionOfOrphanAndNonUsedFiles] [{AllowDeletionOfOrphanAndNonUsedFiles}]");
                 Logger.Info($"        [DownloadOscilloscopeRecordings] [{DownloadOscilloscopeRecordings}]");
                 Logger.Info($"        [CheckVersionOnLaunch] [{CheckVersionOnLaunch}]");
+                Logger.Info($"        [SendUsageStatistics] [{SendUsageStatistics}]");
+                Logger.Info($"        [LastCheckInDay] [{LastCheckInDay ?? "never"}]");
                 Logger.Info($"        [AllowBetaNotification] [{ShowDevelopmentVersionNotification}]");
                 Logger.Info($"        [AllowAlphaVersionNotification] [{AllowAlphaVersionNotification}]");
                 Logger.Info($"    Various other settings:");

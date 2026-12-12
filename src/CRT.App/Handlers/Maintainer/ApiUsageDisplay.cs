@@ -108,8 +108,13 @@ namespace Handlers.MaintainerHandling
         }
 
         // ###########################################################################################
-        // The launches per version from the check-ins - "3.0.0: [42] installations, [305] launches" -
-        // or, with none, a line saying so for the days shown.
+        // The check-ins per version - "3.0.0: [42] installations on its busiest day, [305] check-ins" - or, with none, a line
+        // saying so for the days shown.
+        //
+        // *** NO ADDRESS IS STORED SINCE 2026-12-12 (owner decision: option C), so nothing tells two installations apart over the
+        // days shown. *** A check-in comes at most once a day per installation (CRT 4.1 sends one a day, and the service counts a
+        // sender's repeats once a day), so the server answers the most check-ins of a day as the installations and every check-in
+        // as the launches - which this says as what it is.
         // ###########################################################################################
         public static IReadOnlyList<IReadOnlyList<ReviewNoteRun>> InstallationLines(ApiUsageAnswer answer)
         {
@@ -132,14 +137,14 @@ namespace Handlers.MaintainerHandling
                 [
                     new ReviewNoteRun(ApiUsageDisplay.VersionLabel(installation.Version) + ": [", IsCount: false),
                     new ReviewNoteRun(installation.Installations.ToString("N0", CultureInfo.InvariantCulture), IsCount: true),
-                    new ReviewNoteRun("] " + (installation.Installations == 1 ? "installation" : "installations") + ", [", IsCount: false),
+                    new ReviewNoteRun("] " + (installation.Installations == 1 ? "installation" : "installations") + " on its busiest day, [", IsCount: false),
                     new ReviewNoteRun(installation.Launches.ToString("N0", CultureInfo.InvariantCulture), IsCount: true),
-                    new ReviewNoteRun("] " + (installation.Launches == 1 ? "launch" : "launches"), IsCount: false)
+                    new ReviewNoteRun("] " + (installation.Launches == 1 ? "check-in" : "check-ins"), IsCount: false)
                 ])
                 .ToList();
         }
 
-        public const string InstallationsHeading = "CRT versions launched (from the launch check-ins)";
+        public const string InstallationsHeading = "CRT versions in use (from the launch check-ins, at most one an installation a day)";
 
         public static string VersionLabel(string version) =>
             version switch

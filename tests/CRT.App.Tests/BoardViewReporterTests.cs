@@ -15,9 +15,10 @@ namespace ClassicRepairToolbox.Tests;
 //
 // DRIVES THE REAL STATIC STATE through LoadFrom, its test seam, with the SENDING handed in - no
 // network (rule 6). NEVER call BoardViewReporter.Load() from a test: it resolves the user's real
-// AppData folder. Static state, so the class has a collection of its own.
+// AppData folder. It reads UserSettings too ("Send anonymous usage statistics", 2026-12-12), so the class is in
+// that static's collection, with settings of its own - checked - for every test.
 // ###########################################################################################
-[Collection("BoardViewReporter")]
+[Collection("UserSettings")]
 public sealed class BoardViewReporterTests : IDisposable
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
@@ -30,15 +31,62 @@ public sealed class BoardViewReporterTests : IDisposable
 
     public BoardViewReporterTests()
     {
+        UserSettings.LoadFrom(this.thisWorkspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
         this.thisFile = this.thisWorkspace.Path_(BoardViewReporter.FileName);
         BoardViewReporter.LoadFrom(this.thisFile);
     }
 
     public void Dispose()
     {
-        // Leave the static state pointing nowhere, so nothing later writes into a deleted folder.
+        // Leave the static state pointing nowhere, so nothing later writes into a deleted folder - the settings an empty file's
+        // (LoadFrom keeps what it holds when there is no file).
         BoardViewReporter.LoadFrom(string.Empty);
+        UserSettings.LoadFrom(this.thisWorkspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
         this.thisWorkspace.Dispose();
+    }
+
+    // ###########################################################################################
+    // "SEND USAGE STATISTICS" UNCHECKED (owner request, 2026-12-12: an opt-out, "like I need to do for the iPhone app"): no view is
+    // recorded, and what waits from before is thrown away at the next send - never handed to the sender - and out of the file.
+    // ###########################################################################################
+    [Fact]
+    public void With_usage_statistics_unchecked_no_view_is_recorded()
+    {
+        UserSettings.SendUsageStatistics = false;
+
+        BoardViewReporter.Record("Commodore/C64/250407", false, BoardViewReporterTests.Now);
+
+        Assert.False(BoardViewReporter.OutboxForTests.HasAnything);
+        Assert.False(File.Exists(this.thisFile));
+    }
+
+    [Fact]
+    public async Task Views_waiting_when_usage_statistics_are_unchecked_are_thrown_away_unsent()
+    {
+        BoardViewReporter.Record("Commodore/C64/250407", false, BoardViewReporterTests.Now);
+        Assert.True(BoardViewReporter.HasWaiting);
+
+        UserSettings.SendUsageStatistics = false;
+        var sender = new ScriptedSender(BoardViewDelivery.Done);
+
+        Assert.Equal(0, await BoardViewReporterTests.SendAsync(sender));
+        Assert.Empty(sender.Sent);
+        Assert.False(BoardViewReporter.HasWaiting);
+        Assert.False(BoardViewOutbox.FromJson(File.ReadAllText(this.thisFile)).HasAnything);
+    }
+
+    // Unchecked on the "Configuration" tab: what waits goes at once, the file with it - a restart finds nothing to send.
+    [Fact]
+    public void Forgetting_what_waits_empties_the_file()
+    {
+        BoardViewReporter.Record("Commodore/C64/250407", false, BoardViewReporterTests.Now);
+        BoardViewReporter.Record("Commodore/VIC-20/250403", true, BoardViewReporterTests.Now);
+
+        BoardViewReporter.ForgetWaiting();
+
+        Assert.False(BoardViewReporter.HasWaiting);
+        BoardViewReporter.LoadFrom(this.thisFile);
+        Assert.False(BoardViewReporter.OutboxForTests.HasAnything);
     }
 
     // A sender answering from a script, and remembering every report it was given.

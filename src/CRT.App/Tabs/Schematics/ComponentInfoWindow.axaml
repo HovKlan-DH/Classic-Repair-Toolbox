@@ -424,7 +424,9 @@
 				     preview of the popup, nor once another board is shown (Main.ComponentPopup.cs). Beside it, while the
 				     "Oscilloscope" tab is turned on, "Capture new baseline for pin [15]" (owner requests, 2026-12-06 and 2026-12-08;
 				     ComponentInfoWindow.CaptureButtons.cs) - its words in a TextBlock of their own, the pin number bold, greyed out with
-				     the button as the template's presenter is. -->
+				     the button as the template's presenter is. Found up the VISUAL tree (owner report, 2026-12-12): "$parent" walks the
+				     logical tree, where the words' parent is the button, so it never reached the presenter, and App.axaml's style for every
+				     TextBlock kept the words in the window's text color - greyed out, the button looked as pressable as "Edit component". -->
 				<WrapPanel Grid.Column="2"
 						   x:Name="TitleButtons"
 						   HorizontalAlignment="Left"
@@ -435,7 +437,8 @@
 							IsVisible="False"
 							ToolTip.ShowOnDisabled="True"
 							Click="OnCaptureBaselineClick">
-						<TextBlock x:Name="CaptureBaselineText" Foreground="{Binding $parent[ContentPresenter].Foreground}" />
+						<TextBlock x:Name="CaptureBaselineText"
+								   Foreground="{Binding Foreground, RelativeSource={RelativeSource FindAncestor, AncestorType=ContentPresenter, Tree=Visual}}" />
 					</Button>
 					<Button x:Name="EditComponentButton"
 							IsVisible="False"

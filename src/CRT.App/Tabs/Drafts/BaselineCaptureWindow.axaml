@@ -152,11 +152,14 @@
 							  ToolTip.Tip="Say the next pin to probe out loud (&quot;Pin 14&quot;) in place of the long beep, &quot;Redo&quot; and the pin when the same pin is to be probed again, and &quot;Done&quot; when it is over. Unchecked, the beeps alone" />
 					<!-- Not green: it opens the virtual oscilloscope, where each capture is taken. Its words in a TextBlock of their own,
 					     the pin number bold (ComponentPaneWording.CaptureBaselineFor) - greyed out with the button, as the template's
-					     presenter is: App.axaml's style for every TextBlock would keep it in the window's text color. -->
+					     presenter is: App.axaml's style for every TextBlock would keep it in the window's text color. The presenter is found
+					     up the VISUAL tree - "$parent" walks the logical one, where the words' parent is the button, and never reached it
+					     (2026-12-12: greyed out, the button looked pressable). -->
 					<Button x:Name="RunButton"
 							ToolTip.Tip="Capture the checked pins - or, with none checked, the pin selected - in the virtual oscilloscope, one after the other: each capture is the pin's baseline in your draft at once (Enter)"
 							Click="OnRunClick">
-						<TextBlock x:Name="RunButtonText" Foreground="{Binding $parent[ContentPresenter].Foreground}" />
+						<TextBlock x:Name="RunButtonText"
+								   Foreground="{Binding Foreground, RelativeSource={RelativeSource FindAncestor, AncestorType=ContentPresenter, Tree=Visual}}" />
 					</Button>
 				</WrapPanel>
 			</Border>

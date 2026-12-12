@@ -390,12 +390,13 @@ namespace CRT.Server
 
             // ---------------------------------------------------------------------------------
             // Board views (owner request, 2026-09-27): which boards CRT users look at, and in which
-            // country - see CRT.Data's BoardViewContract. The country lookup is the one network call
-            // the service makes on a request (ip-api.com, as the launch check-in uses); it keeps
-            // addresses in memory for an hour and writes none of them anywhere.
+            // country - see CRT.Data's BoardViewContract. The country comes from a list on this
+            // server, helligsoe.ip_country (owner decision, 2026-12-12 - ip-api.com until then): no
+            // address leaves the box, and none is kept or written anywhere.
             // ---------------------------------------------------------------------------------
             services.AddSingleton<IBoardViewStore, MySqlBoardViewStore>();
-            services.AddSingleton<ICountryLookup, IpApiCountryLookup>();
+            services.AddSingleton<ICountryTable, MySqlCountryTable>();
+            services.AddSingleton<ICountryLookup, CountryTableLookup>();
             services.AddSingleton<BoardViewNameDirectory>();
             services.AddBoardViewRateLimit();
 
@@ -406,8 +407,10 @@ namespace CRT.Server
             services.AddSingleton(new FeedbackStorage(() => FeedbackFlow.StoredBytesUnder(options.FeedbackRoot!)));
 
             // CRT's launch check-in (2026-10-03), into the crt_update table check-ins have always
-            // been written to. Shares the board views' country lookup.
+            // been written to. Shares the board views' country lookup. No address is stored since
+            // 2026-12-12; a sender's repeats count once a day, remembered in memory only.
             services.AddSingleton<ICheckInStore, MySqlCheckInStore>();
+            services.AddSingleton<CheckInsCountedToday>();
             services.AddCheckInRateLimit();
 
             // CRT 2.x's contribution upload (2026-10-04), answered "please update" - anonymous,

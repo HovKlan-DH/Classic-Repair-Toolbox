@@ -564,4 +564,136 @@ public class OnlineServicesTests
 
         Assert.Equal("manifest file path is empty", failureReason);
     }
+
+    // ###########################################################################################
+    // THE LAUNCH CHECK-IN ONLY WHILE "Send anonymous usage statistics" IS CHECKED (owner request, 2026-12-12: an opt-out, "like I
+    // need to do for the iPhone app"). The sending is handed in - no network (rule 6): unchecked, nothing is handed to it;
+    // checked, the form CRT has always sent, once.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_launch_check_in_is_sent_only_while_usage_statistics_are_checked()
+    {
+        using var workspace = new TempWorkspace();
+        var sent = new List<Dictionary<string, string>>();
+
+        async Task<int> Post(FormUrlEncodedContent form)
+        {
+            string body = await form.ReadAsStringAsync();
+            sent.Add(body.Split('&').Select(pair => pair.Split('=')).ToDictionary(pair => Uri.UnescapeDataString(pair[0]), pair => Uri.UnescapeDataString(pair[1].Replace('+', ' '))));
+            return 200;
+        }
+
+        try
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+
+            UserSettings.SendUsageStatistics = false;
+            Assert.False(await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon));
+            Assert.Empty(sent);
+
+            UserSettings.SendUsageStatistics = true;
+            Assert.True(await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon));
+
+            Dictionary<string, string> form = Assert.Single(sent);
+            Assert.Equal(CheckInContract.ControlValue, form[CheckInContract.ControlField]);
+            Assert.Equal(OnlineServices.DescribeMachine().OsHighLevel, form[CheckInContract.OsHighlevelField]);
+        }
+        finally
+        {
+            // An empty file, never a missing one: LoadFrom keeps the settings in memory when there is no file.
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+        }
+    }
+
+    private static readonly DateTimeOffset Noon = new(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+
+    // ###########################################################################################
+    // AT MOST ONCE A DAY (owner decision, 2026-12-12: option C - the service stores no address, so one check-in a day is what lets
+    // a day's check-ins count the installations in use). The day is the server's, Danish time (CheckInContract.DayOf), kept only
+    // once the service ANSWERED: another
+    // launch that day sends nothing, the next day sends again, and the day survives CRT closing (it is a setting).
+    // ###########################################################################################
+    [Fact]
+    public async Task The_check_in_is_sent_once_a_day_and_again_the_next_day()
+    {
+        using var workspace = new TempWorkspace();
+        int sent = 0;
+
+        Task<int> Post(FormUrlEncodedContent form)
+        {
+            sent++;
+            return Task.FromResult(200);
+        }
+
+        try
+        {
+            string settings = workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}");
+            UserSettings.LoadFrom(settings);
+
+            Assert.True(await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon));
+            Assert.Equal("2026-12-12", UserSettings.LastCheckInDay);
+
+            // Later the same day in Denmark, 23:59 there (22:59 UTC) - and after a restart, the settings read again from the file.
+            UserSettings.Flush();
+            UserSettings.LoadFrom(settings);
+            Assert.False(await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon.AddHours(10).AddMinutes(59)));
+            Assert.Equal(1, sent);
+
+            // Past midnight in Denmark (23:00 UTC) it is another day.
+            Assert.True(await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon.AddHours(11)));
+            Assert.Equal(2, sent);
+            Assert.Equal("2026-12-13", UserSettings.LastCheckInDay);
+        }
+        finally
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+        }
+    }
+
+    // The day is the server's - Danish time - whatever the clock's own zone (code review, 2026-12-12): counted by the UTC day, a launch
+    // at 23:30 UTC and one at 00:10 UTC were two days to CRT and one to the server. CRT.Data's CheckInContractTests hold the rule.
+    [Fact]
+    public void A_check_in_counts_for_the_servers_day()
+    {
+        Assert.Equal("2026-12-12", OnlineServices.CheckInDayOf(new DateTimeOffset(2026, 12, 12, 23, 30, 0, TimeSpan.FromHours(1))));
+        Assert.Equal("2026-12-13", OnlineServices.CheckInDayOf(new DateTimeOffset(2026, 12, 12, 23, 30, 0, TimeSpan.Zero)));
+        Assert.Equal("2026-12-13", OnlineServices.CheckInDayOf(new DateTimeOffset(2026, 12, 13, 0, 30, 0, TimeSpan.FromHours(-1))));
+    }
+
+    // A check-in nobody answered is not today's: the service down, an error page, or no connection at all - the next launch, the
+    // same day, sends it again.
+    [Theory]
+    [InlineData(503)]
+    [InlineData(404)]
+    [InlineData(0)]
+    public async Task A_check_in_the_service_did_not_answer_is_sent_again_at_the_next_launch(int status)
+    {
+        using var workspace = new TempWorkspace();
+        int sent = 0;
+
+        Task<int> Post(FormUrlEncodedContent form)
+        {
+            sent++;
+
+            // 0: no connection - the request throws, as HttpClient does.
+            return status == 0
+                ? Task.FromException<int>(new HttpRequestException("No route to host"))
+                : Task.FromResult(sent == 1 ? status : 200);
+        }
+
+        try
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+
+            await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon);
+            Assert.Null(UserSettings.LastCheckInDay);
+
+            await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon.AddMinutes(5));
+            Assert.Equal(2, sent);
+        }
+        finally
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+        }
+    }
 }

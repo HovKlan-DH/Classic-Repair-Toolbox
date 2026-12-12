@@ -8,7 +8,8 @@ namespace CRT.Server.Handlers.Usage
     // CheckInFlow and nothing else.
     //
     //   POST /api/usage/check-in   CRT's launch check-in -> 200 "Thanks for checking :-)" (stored,
-    //                                                       or from a local network: not stored),
+    //                                                       or not stored: from a local network,
+    //                                                       or the sender's repeat that day),
     //                                                       400 not a CRT check-in,
     //                                                       415 not a form,
     //                                                       429 too many from this address.
@@ -42,6 +43,7 @@ namespace CRT.Server.Handlers.Usage
             HttpContext context,
             ICountryLookup countries,
             ICheckInStore store,
+            CheckInsCountedToday counted,
             ILoggerFactory loggers,
             CancellationToken cancellationToken)
         {
@@ -50,11 +52,14 @@ namespace CRT.Server.Handlers.Usage
             if (read.IsRefused)
                 return Results.Text(read.RefusalReason, "text/plain", Encoding.UTF8, read.RefusalStatus);
 
+            // The server's local day - the day the database's NOW() puts the row on (CheckInsCountedToday).
             CheckInOutcome outcome = await CheckInFlow.RecordAsync(
                 read.Request!,
                 context.Connection.RemoteIpAddress,
                 countries,
                 store,
+                counted,
+                DateOnly.FromDateTime(DateTime.Now),
                 cancellationToken);
 
             if (outcome.IsRefused)

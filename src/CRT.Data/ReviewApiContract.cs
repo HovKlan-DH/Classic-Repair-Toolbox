@@ -1021,9 +1021,11 @@ namespace Handlers.DataHandling
     // Versions: per CRT version that called it in the window - the version a User-Agent names, or
     // ApiUsageVersion.NotCrt for a request naming none (a browser, an uptime check).
     //
-    // Installations: per CRT version, how many installations launched it in the window (distinct
-    // addresses in the launch check-ins) and how many launches - so "who still runs 3.0.0" can be
-    // read beside "who still calls this route". The addresses never leave the server.
+    // Installations: per CRT version, how many installations launched it in the window and how many
+    // launches - so "who still runs 3.0.0" can be read beside "who still calls this route". Since
+    // 2026-12-12 no address is stored (owner decision: option C) and a check-in comes at most once a
+    // day per installation, so Installations is the most check-ins of that version on one day of the
+    // window and Launches every check-in of it - the names kept, as CRT 3.0.0 and up read them.
     // ###########################################################################################
     public sealed record ApiUsageAnswer(
         int Days,

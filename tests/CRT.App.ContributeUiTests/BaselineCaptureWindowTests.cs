@@ -34,6 +34,46 @@ public sealed class BaselineCaptureWindowTests : IDisposable
     private DraftSession OpenDraft(byte[]? earlier = null) => this.thisDraft.Open(earlier);
 
     // ###########################################################################################
+    // GREYED OUT IS SEEN: the capture button's words - a TextBlock of their own, for the bold number - take the template presenter's
+    // color, which Fluent greys out with the button (owner report, 2026-12-12, of the component info window's "Capture new baseline",
+    // whose words were bound the same way: "$parent[ContentPresenter]" walks the LOGICAL tree, never reached the presenter, and App.axaml's
+    // style for every TextBlock kept them in the window's text color - the button looked pressable while greyed out).
+    // ###########################################################################################
+    [Fact]
+    public void The_words_of_the_capture_button_grey_out_with_it()
+    {
+        DraftSession session = this.OpenDraft();
+        var scope = new FakeBaselineScope();
+
+        UiTest.Run(() =>
+        {
+            (ComponentPane pane, Window host) = Shown(session, scope);
+            BaselineCaptureWindow window = OpenPage(pane);
+
+            Button capture = In<Button>(window, "RunButton");
+            TextBlock words = In<TextBlock>(window, "RunButtonText");
+            Avalonia.Controls.Presenters.ContentPresenter presenter = capture.GetVisualDescendants()
+                .OfType<Avalonia.Controls.Presenters.ContentPresenter>()
+                .Single(part => part.Name == "PART_ContentPresenter");
+
+            // Nothing checked or selected: greyed out, its words with it.
+            Assert.False(capture.IsEnabled);
+            Assert.Same(presenter.Foreground, words.Foreground);
+            var greyedOut = presenter.Foreground;
+
+            Click(In<Button>(window, "PickEveryPinButton"));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(capture.IsEnabled);
+            Assert.NotSame(greyedOut, presenter.Foreground);
+            Assert.Same(presenter.Foreground, words.Foreground);
+
+            window.LetGo();
+            host.Close();
+        });
+    }
+
+    // ###########################################################################################
     // Offered while the oscilloscope is connected, it opens ONE window: every pin a line, NONE CHECKED (owner request, 2026-12-05: "select
     // "No pins" as default") AND NONE SELECTED - so the capture button, naming no pin, is greyed out (owner request, 2026-12-06: "If no pin
     // is selected then disable this capture button") - the oscilloscope connected said in the title (owner request, 2026-12-05) and

@@ -55,6 +55,7 @@ namespace CRT
             this.EnableMaintainerTabCheckBox.IsChecked = UserSettings.EnableMaintainerTab;
             this.ShowMaintainerTabOnlyWhenWorkWaitingCheckBox.IsChecked = UserSettings.ShowMaintainerTabOnlyWhenWorkWaiting;
             this.ViewOfficialPublishedOnlyCheckBox.IsChecked = UserSettings.ViewOfficialPublishedOnly;
+            this.SendUsageStatisticsCheckBox.IsChecked = UserSettings.SendUsageStatistics;
 
             string scope = UserSettings.WorkbooksScope;
             this.WorkbooksScopeAllBoardsRadioButton.IsChecked = scope == MyDevicesScope.AllBoards;
@@ -95,6 +96,7 @@ namespace CRT
             this.EnableMaintainerTabCheckBox.IsCheckedChanged += this.OnEnableMaintainerTabChanged;
             this.ShowMaintainerTabOnlyWhenWorkWaitingCheckBox.IsCheckedChanged += this.OnShowMaintainerTabOnlyWhenWorkWaitingChanged;
             this.ViewOfficialPublishedOnlyCheckBox.IsCheckedChanged += this.OnViewOfficialPublishedOnlyChanged;
+            this.SendUsageStatisticsCheckBox.IsCheckedChanged += this.OnSendUsageStatisticsChanged;
             this.WorkbooksScopeAllBoardsRadioButton.IsCheckedChanged += this.OnWorkbooksScopeChanged;
             this.WorkbooksScopeCurrentHardwareRadioButton.IsCheckedChanged += this.OnWorkbooksScopeChanged;
             this.WorkbooksScopeCurrentBoardRadioButton.IsCheckedChanged += this.OnWorkbooksScopeChanged;
@@ -522,6 +524,25 @@ namespace CRT
 
             ExternalTargetLauncher.OpenOrSay(helpUrl);
         }
+
+        // ###########################################################################################
+        // "Send anonymous usage statistics" (owner request, 2026-12-12): the launch check-in and the board views only while checked.
+        // Unchecked, the views still waiting to be sent go at once - nothing recorded before is sent after.
+        // ###########################################################################################
+        private void OnSendUsageStatisticsChanged(object? sender, RoutedEventArgs e)
+        {
+            bool isEnabled = this.SendUsageStatisticsCheckBox.IsChecked == true;
+            UserSettings.SendUsageStatistics = isEnabled;
+
+            if (!isEnabled)
+            {
+                Handlers.OnlineHandling.BoardViewReporter.ForgetWaiting();
+            }
+        }
+
+        // The Wiki page saying what CRT sends home and what is kept of it.
+        private void OnSendUsageStatisticsHelpClick(object? sender, RoutedEventArgs e) =>
+            ExternalTargetLauncher.OpenOrSay(AppConfig.WikiPageUrl(AppConfig.WikiPageInformationCollected));
 
         // ###########################################################################################
         // Opens the help page describing the Maintainer tab - same shape as the Workbooks help above.

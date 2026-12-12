@@ -24,17 +24,26 @@ namespace CRT.Server.Handlers.Usage
     //     Unlike board views there is no setting to count them: the charts would drop them anyway.
     //     The outcome says so, so the endpoint can log it - the way the project owner sees their own
     //     test reach the server;
-    //   - the ADDRESS is stored (every chart counts DISTINCT ipaddr) with the COUNTRY looked up at
-    //     ip-api.com - the lookup board views use, which the check-in has always used. A failed
-    //     lookup costs the country (""), never the row - the charts then leave the row out, as
-    //     they always have for a row with no country;
+    //   - the COUNTRY is looked up in the list of countries on this server (CountryTableLookup) -
+    //     the lookup board views use. A failed lookup costs the country (""), never the row - the
+    //     charts then leave the row out, as they always have for a row with no country;
     //   - the operating system fields lose any markup, as they always have (the Fun facts page
     //     prints them), and are cut to the lengths board views keep.
     //
-    // *** WHAT IS DIFFERENT: apiJson. *** It used to hold ip-api.com's WHOLE answer - city,
-    // region, postcode, coordinates, internet provider. Nothing reads that column (checked on both
-    // sites' pages, 2026-10-03), and the shared lookup asks only for the country, so a row now
-    // holds only that: {"status":"success","countryCode":"DK","country":"Denmark"}, or "{}".
+    // *** NO ADDRESS IS STORED (owner decision, 2026-12-12: option C - "How can we remove the IP
+    // address from the 'ping home' feature, as this will make the explanation of privacy somehow
+    // easier"). *** ipaddr is written empty; the address is used only to look up the country and to
+    // count a sender once a day (CheckInsCountedToday), then forgotten. So a row stands for one
+    // installation in use on its day: CRT 4.1 checks in at most once a day, and a sender's repeats
+    // that day - every older CRT checks in at every launch - are answered and not stored, as is a
+    // setup past the few one connection may count a day (CheckInsCountedToday.MostSetupsPerConnection). The Fun
+    // facts charts and the statistics job count a row with no address as one, and an older row by
+    // its distinct address per day as before.
+    //
+    // *** apiJson. *** It once held ip-api.com's WHOLE answer - city, region, postcode,
+    // coordinates, internet provider. Nothing reads that column (checked on both sites' pages,
+    // 2026-10-03), so a row holds only the country, in the shape it always had:
+    // {"status":"success","countryCode":"DK","country":"Denmark"}, or "{}".
     // ###########################################################################################
     public static class CheckInFlow
     {
@@ -47,11 +56,14 @@ namespace CRT.Server.Handlers.Usage
             IPAddress? sender,
             ICountryLookup countries,
             ICheckInStore store,
+            CheckInsCountedToday counted,
+            DateOnly today,
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(request);
             ArgumentNullException.ThrowIfNull(countries);
             ArgumentNullException.ThrowIfNull(store);
+            ArgumentNullException.ThrowIfNull(counted);
 
             string? version = CheckInRules.VersionFrom(request.UserAgent);
 
@@ -66,19 +78,43 @@ namespace CRT.Server.Handlers.Usage
             if (address is null)
                 return CheckInOutcome.NotStoredFromLocalNetwork;
 
-            CountryAnswer? country = await countries.LookupAsync(address, cancellationToken);
+            string os = CheckInRules.Text(request.OsHighlevel, BoardViewRules.OsHighlevelLength);
+            string osVersion = CheckInRules.Text(request.OsVersion, BoardViewRules.OsVersionLength);
+            string cpu = CheckInRules.Text(request.Cpu, BoardViewRules.CpuLength);
 
-            var row = new CheckInRow(
-                address.ToString(),
-                version,
-                CheckInRules.Text(request.OsHighlevel, BoardViewRules.OsHighlevelLength),
-                CheckInRules.Text(request.OsVersion, BoardViewRules.OsVersionLength),
-                CheckInRules.Text(request.Cpu, BoardViewRules.CpuLength),
-                country?.Code ?? string.Empty,
-                country?.Name ?? string.Empty,
-                CheckInRules.ApiJson(country));
+            // The sender, as CheckInsCountedToday tells one from another: its internet connection - an IPv6
+            // address's /56, a household's - and the setup it says it is (see its header).
+            string connection =
+                Submissions.OscilloscopeModelFlows.ConnectionOf(address.ToString(), CheckInsCountedToday.Ipv6NetworkBits) ?? address.ToString();
+            string setup = string.Join('\n', version, os, osVersion, cpu);
 
-            await store.RecordAsync(row, cancellationToken);
+            if (!counted.TryCount(connection, setup, today, out DateOnly countedOn))
+                return CheckInOutcome.AlreadyCountedToday;
+
+            try
+            {
+                CountryAnswer? country = await countries.LookupAsync(address, cancellationToken);
+
+                var row = new CheckInRow(
+                    version,
+                    os,
+                    osVersion,
+                    cpu,
+                    country?.Code ?? string.Empty,
+                    country?.Name ?? string.Empty,
+                    CheckInRules.ApiJson(country));
+
+                await store.RecordAsync(row, cancellationToken);
+            }
+            catch
+            {
+                // Not stored, so not counted: the sender's next check-in today is. (Two of one sender's check-ins
+                // at the same moment - two CRTs of one setup behind one connection launched together - and this
+                // one refused by the database: the other was answered as counted, so neither is stored and that
+                // installation has no row that day. Accepted - it takes both at once AND the database failing.)
+                counted.Forget(connection, setup, countedOn);
+                throw;
+            }
 
             return CheckInOutcome.Stored;
         }
@@ -89,13 +125,16 @@ namespace CRT.Server.Handlers.Usage
 
     // ###########################################################################################
     // What became of a check-in. Refused carries why; Stored is a row written; NotStoredFromLocalNetwork
-    // is one from the server's own network, accepted and not written (see CheckInFlow's header).
+    // is one from the server's own network, accepted and not written; AlreadyCountedToday is a
+    // sender's repeat on the same day, accepted and not written (see CheckInFlow's header).
     // ###########################################################################################
-    public sealed record CheckInOutcome(bool IsRefused, string? Reason, bool IsStored, bool IsFromLocalNetwork)
+    public sealed record CheckInOutcome(bool IsRefused, string? Reason, bool IsStored, bool IsFromLocalNetwork, bool IsAlreadyCountedToday = false)
     {
         public static readonly CheckInOutcome Stored = new(false, null, true, false);
 
         public static readonly CheckInOutcome NotStoredFromLocalNetwork = new(false, null, false, true);
+
+        public static readonly CheckInOutcome AlreadyCountedToday = new(false, null, false, false, IsAlreadyCountedToday: true);
 
         public static CheckInOutcome Refused(string reason) => new(true, reason, false, false);
     }

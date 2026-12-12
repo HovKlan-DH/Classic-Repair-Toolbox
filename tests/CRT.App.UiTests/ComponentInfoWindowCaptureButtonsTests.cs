@@ -183,6 +183,81 @@ public sealed class ComponentInfoWindowCaptureButtonsTests : IDisposable
     }
 
     // ###########################################################################################
+    // GREYED OUT IS SEEN (owner report, 2026-12-12: "when I do NOT view a specific pin, then I want the "Capture new baseline" button
+    // disabled - it should only be enabled when it is actually possible to do this"). It WAS disabled off a pin, and looked as pressable as
+    // "Edit component" beside it: its words - a TextBlock of their own, for the bold pin - were bound to "$parent[ContentPresenter]", and
+    // $parent walks the LOGICAL tree, where the words' parent is the button; the binding never held, and App.axaml's style for every
+    // TextBlock painted them in the window's text color whatever the button's state. They take the template presenter's color, which
+    // Fluent greys out with the button - on a shown window, where the styles are applied.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_words_of_Capture_new_baseline_grey_out_with_the_button()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            ComponentInfoWindow window = await this.PopupAsync([Pin12, Picture], session: true);
+            window.OfferEdit(_ => { }, string.Empty);
+            window.OfferBaselineCapture((_, _, _) => { });
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Button capture = Button(window);
+            TextBlock words = window.FindControl<TextBlock>("CaptureBaselineText")!;
+            Avalonia.Controls.Presenters.ContentPresenter presenter = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(capture)
+                .OfType<Avalonia.Controls.Presenters.ContentPresenter>()
+                .Single(part => part.Name == "PART_ContentPresenter");
+
+            Assert.True(capture.IsEnabled);
+            Assert.Same(presenter.Foreground, words.Foreground);
+            var enabledColor = presenter.Foreground;
+
+            // A picture of no pin: greyed out - and its words with it.
+            Thumbnails(window).SelectedIndex = 1;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(capture.IsEnabled);
+            Assert.NotSame(enabledColor, presenter.Foreground);
+            Assert.Same(presenter.Foreground, words.Foreground);
+
+            window.Close();
+        });
+    }
+
+    // ###########################################################################################
+    // A COMPONENT WITH NO IMAGE SHOWN AFTER ONE ON A PIN GREYS BOTH WAYS OUT (owner report, 2026-12-12, above).
+    // ###########################################################################################
+    [Fact]
+    public async Task A_component_with_no_image_shown_after_one_on_a_pin_greys_out_both_ways_to_capture()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            ComponentInfoWindow window = await this.PopupAsync([Pin12], session: true);
+            window.OfferEdit(_ => { }, string.Empty);
+            window.OfferBaselineCapture((_, _, _) => { });
+
+            Button capture = Button(window);
+            Grid collectionRow = window.FindControl<Grid>("CollectionRowGrid")!;
+            Assert.True(capture.IsEnabled);
+
+            window.SetComponent("U9", "U9", [new ComponentEntry { BoardLabel = "U9", Category = "IC" }], [], [], [], "PAL", this.thisRoot, [], string.Empty, string.Empty);
+
+            for (int attempt = 0; attempt < 100 && Thumbnails(window).ItemsSource is not null; attempt++)
+            {
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(10);
+            }
+
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Null(Thumbnails(window).ItemsSource);
+            Assert.Equal("Capture new baseline", Label(window));
+            Assert.False(capture.IsEnabled);
+            Assert.Equal(ComponentInfoWindow.CaptureNeedsPinTip, ToolTip.GetTip(capture));
+            Assert.False(collectionRow.IsEnabled);
+        });
+    }
+
+    // ###########################################################################################
     // THE TITLE KEEPS ITS ROOM: THE BUTTONS BESIDE IT, OR UNDER IT WHERE THEY WOULD TAKE IT (owner report, 2026-12-10, CRT's first launch
     // on a Mac: "U28 | Bilateral switch | 4066" stood one letter a line). The title had only what the buttons left, and at the popup's
     // first size - 680 wide, halved - "Capture new baseline" and "Edit component" left it some 15 px; a popup made wider, as on Windows,

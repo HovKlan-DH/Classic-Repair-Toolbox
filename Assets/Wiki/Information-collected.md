@@ -4,7 +4,7 @@ What CRT sends home, and what it does not.
 
 ---
 
-I want to be transparent here, and inform that I am gathering information about your setup, at every application launch, where the application does a mandatory "check-in" once its window has opened. It sends:
+I want to be transparent here, and inform that I am gathering anonymous information about your setup: once a day, when the application is started, it does a "check-in" once its window has opened - unless you turn it off (see [Turning it off](#turning-it-off) below). It sends:
 
 - CRT version
   - Ex. `CRT 3.0.0`
@@ -16,13 +16,19 @@ I want to be transparent here, and inform that I am gathering information about 
   - Ex. `64-bit` or `ARM 64-bit`
   - Used for knowing which builds are worth making
 
-The server stores this together with the date and your IP address (ex. `85.184.162.75`). The IP address is used for counting how many different installations there are, and for pinning countries on a worldmap: the server asks [ip-api.com](https://ip-api.com/), an outside service, which country the address belongs to, and stores the country with it.
+Nothing in it says who you are. The server stores it with the date and the country it came from, and nothing else - not your IP address, and no user or installation ID.
+
+The IP address the check-in arrives from is used for one thing only: looking up its country in a list of countries kept on the server itself ([IP to Country Lite](https://db-ip.com) by DB-IP), for pinning countries on a worldmap. The address is then forgotten - it is never stored, and never sent anywhere else.
+
+Each installation is counted once a day: CRT checks in only once a day, and the server leaves out a second check-in from the same IP address and the same setup on the same day - older CRT versions check in at every launch - and counts at most three different setups from one IP address a day. To tell them apart the server remembers a scrambled value of each in its memory only, and forgets them all when the day is over.
+
+Check-ins that reached the server before CRT 4.1 was released were stored with the IP address, and their country was asked of [ip-api.com](https://ip-api.com/), an outside service.
 
 I am allowing myself to gather this data for me to build the [CRT Fun facts](https://classic-repair-toolbox.dk/funfacts/) page, which is some statistics on usage. As a developer, this is a personal motivational point to see countries using my application and of course one always hope for that "upwards trend usage"... which never happens 🤣 I find this limited data a fair amount to "pay" for using this application, taking in consideration for the effort being put in to this.
 
 ## Board views
 
-CRT also counts which boards are being used. Every time a published board has been on screen for at least 10 seconds, that counts as one view of that board - every time, so going to another board and back counts again. A board that exists only as your own draft is never counted. This is mandatory too, just like the check-in.
+CRT also counts which boards are being used. Every time a published board has been on screen for at least 10 seconds, that counts as one view of that board - every time, so going to another board and back counts again. A board that exists only as your own draft is never counted. It is turned off together with the check-in (below).
 
 The views are collected on your computer and sent home in small batches, about a minute after they are counted. Without an internet connection they simply wait, and are sent the next time CRT can reach the server (views older than 30 days are dropped).
 
@@ -37,9 +43,15 @@ Each view sends:
 - Whether CRT is downloading data from the BETA source
   - That is mostly maintainers checking their own work, so those views are kept apart in the statistics
 
-When the views arrive, the server asks ip-api.com which country your IP address belongs to, and then forgets the IP address - it is not stored with the views. There is no user or installation ID either, so the views cannot be connected to you. Each batch carries a random number of its own, kept apart from the views for 60 days, only so that a batch sent twice is counted once.
+When the views arrive, the server looks up which country your IP address belongs to, in the same list of countries on the server, and then forgets the IP address - it is not stored with the views, and not sent anywhere. There is no user or installation ID either, so the views cannot be connected to you. Each batch carries a random number of its own, kept apart from the views for 60 days, only so that a batch sent twice is counted once.
 
 I use this for the [CRT Fun facts](https://classic-repair-toolbox.dk/funfacts/) page, to see which boards are used and in which countries, and it shows the maintainers of each board how much their board is used.
+
+## Turning it off
+
+The check-in and the board views are on by default. Uncheck "Send anonymous usage statistics" on the "Configuration" tab, under "Usage statistics", and CRT sends neither - and board views counted before and not sent yet are thrown away, never sent. Check it again, and both start again from then on.
+
+Everything else on this page is sent only when you do something yourself - submit, share, send feedback - or is needed for CRT to work at all, such as checking for a new version or downloading the data, each with its own setting.
 
 ## When you submit a contribution
 
@@ -141,6 +153,10 @@ With "Check for new version at application launch" checked in the "Configuration
 ## Downloading the data
 
 With "Check for new or updated data at application launch" checked in the "Configuration" tab (it is by default), CRT fetches the list of data files from `classic-repair-toolbox.dk` at launch and downloads what is new or changed. Those requests carry the CRT version and nothing else.
+
+## The web server's own log
+
+Like every website's, the web server in front of my server notes each request it serves in its log - the IP address, the time, what was asked and the name CRT gives itself (ex. `CRT 4.1.0`) - and deletes it after about five weeks. It is used only for running the site: finding faults and stopping misuse. The check-in and the board views are left out of it. Only a request that cannot reach my server at all - while it is down - is noted with its IP address, in the web server's error log, kept as long.
 
 ## Which CRT versions use which part of the server
 

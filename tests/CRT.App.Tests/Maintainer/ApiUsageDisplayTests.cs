@@ -89,13 +89,15 @@ public sealed class ApiUsageDisplayTests
         Assert.Equal("GET /api/future/thing", Assert.Single(group.Routes).Title);
     }
 
+    // No address is stored since 2026-12-12, so the installations are those of the busiest day and the rest are check-ins - said
+    // as what they are, never as installations over the days shown.
     [Fact]
     public void The_launches_are_a_line_per_version_or_one_line_saying_there_were_none()
     {
         var answer = new ApiUsageAnswer(90, [], [new ApiUsageInstallations("3.0.0", 42, 305), new ApiUsageInstallations("2.5.0", 1, 1)]);
 
         Assert.Equal(
-            ["3.0.0: [42] installations, [305] launches", "2.5.0: [1] installation, [1] launch"],
+            ["3.0.0: [42] installations on its busiest day, [305] check-ins", "2.5.0: [1] installation on its busiest day, [1] check-in"],
             ApiUsageDisplay.InstallationLines(answer).Select(ApiUsageDisplayTests.Text));
 
         Assert.Equal(

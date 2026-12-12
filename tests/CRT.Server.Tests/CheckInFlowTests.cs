@@ -9,16 +9,19 @@ namespace CRT.Server.Tests
     // Covers CheckInFlow - storing CRT's launch check-in in crt_update, the service's job since
     // 2026-10-03.
     //
-    // WHAT MUST HOLD: a row the Fun facts page counts exactly as it counted every earlier one - the
-    // sender's public address as text (every chart counts DISTINCT ipaddr and filters
-    // "192.168.%"), the version, the operating system and a two-letter country; nothing stored
-    // from the server's own network; and anything not from CRT refused without a lookup.
+    // WHAT MUST HOLD: a row the Fun facts page counts as it counted every earlier one - the
+    // version, the operating system and a two-letter country - and, since 2026-12-12 (owner
+    // decision: option C), NO ADDRESS, and at most one row per sender a day, so a row with no address
+    // stands for one installation in use on its day; nothing stored from the server's own network;
+    // and anything not from CRT refused without a lookup.
     // ###########################################################################################
     public sealed class CheckInFlowTests
     {
         private static readonly IPAddress Sender = IPAddress.Parse("85.184.162.75");
 
         private static readonly CountryAnswer Denmark = new("DK", "Denmark");
+
+        private static readonly DateOnly Today = new(2026, 12, 12);
 
         private static CheckInRequest Request(
             string? userAgent = "CRT 2026.10.0",
@@ -32,12 +35,16 @@ namespace CRT.Server.Tests
             CheckInRequest request,
             FakeCheckInStore store,
             FakeCountryLookup? countries = null,
-            IPAddress? sender = null) =>
+            IPAddress? sender = null,
+            CheckInsCountedToday? counted = null,
+            DateOnly? today = null) =>
             CheckInFlow.RecordAsync(
                 request,
                 sender ?? CheckInFlowTests.Sender,
                 countries ?? new FakeCountryLookup(CheckInFlowTests.Denmark),
-                store);
+                store,
+                counted ?? new CheckInsCountedToday(),
+                today ?? CheckInFlowTests.Today);
 
         [Fact]
         public async Task A_check_in_is_one_row_as_check_ins_have_always_been_written()
@@ -50,23 +57,174 @@ namespace CRT.Server.Tests
             Assert.False(outcome.IsRefused);
 
             CheckInRow row = Assert.Single(store.Rows);
-            Assert.Equal("85.184.162.75", row.IpAddress);
             Assert.Equal("CRT 2026.10.0", row.Version);
             Assert.Equal(("Windows", "Microsoft Windows 10.0.19045", "64-bit"), (row.OsHighlevel, row.OsVersion, row.Cpu));
             Assert.Equal(("DK", "Denmark"), (row.CountryCode, row.CountryName));
             Assert.Equal("""{"status":"success","countryCode":"DK","country":"Denmark"}""", row.ApiJson);
         }
 
-        // An IPv4 sender seen through an IPv6 socket is stored as the plain IPv4 address - "::ffff:..."
-        // would count as a second user in every DISTINCT ipaddr, and slip past "NOT LIKE '192.168.%'".
+        // ###########################################################################################
+        // *** NO ADDRESS IS STORED (owner decision, 2026-12-12: "remove the IP address from the 'ping
+        // home' feature"). *** A row has nowhere to put one - the store writes ipaddr empty - and
+        // nothing the row holds is the sender's address in another field.
+        // ###########################################################################################
         [Fact]
-        public async Task An_ipv4_address_carried_in_ipv6_is_stored_as_ipv4()
+        public async Task A_check_in_row_holds_no_address()
+        {
+            Assert.DoesNotContain(
+                typeof(CheckInRow).GetProperties(),
+                property => property.Name.Contains("Ip", StringComparison.OrdinalIgnoreCase) ||
+                            property.Name.Contains("Address", StringComparison.OrdinalIgnoreCase));
+
+            var store = new FakeCheckInStore();
+            await CheckInFlowTests.RecordAsync(CheckInFlowTests.Request(), store);
+
+            CheckInRow row = Assert.Single(store.Rows);
+            Assert.DoesNotContain(
+                new[] { row.Version, row.OsHighlevel, row.OsVersion, row.Cpu, row.CountryCode, row.CountryName, row.ApiJson },
+                text => text.Contains("85.184.162.75", StringComparison.Ordinal));
+        }
+
+        // An IPv4 sender seen through an IPv6 socket is looked up as the plain IPv4 address - the list of
+        // countries is IPv4 only - and counted as the same sender either way.
+        [Fact]
+        public async Task An_ipv4_address_carried_in_ipv6_is_looked_up_and_counted_as_ipv4()
         {
             var store = new FakeCheckInStore();
+            var countries = new FakeCountryLookup(CheckInFlowTests.Denmark);
+            var counted = new CheckInsCountedToday();
 
-            await CheckInFlowTests.RecordAsync(CheckInFlowTests.Request(), store, sender: IPAddress.Parse("::ffff:85.184.162.75"));
+            await CheckInFlowTests.RecordAsync(CheckInFlowTests.Request(), store, countries, IPAddress.Parse("::ffff:85.184.162.75"), counted);
+            CheckInOutcome again = await CheckInFlowTests.RecordAsync(CheckInFlowTests.Request(), store, countries, CheckInFlowTests.Sender, counted);
 
-            Assert.Equal("85.184.162.75", Assert.Single(store.Rows).IpAddress);
+            Assert.Equal([CheckInFlowTests.Sender], countries.Asked);
+            Assert.True(again.IsAlreadyCountedToday);
+            Assert.Single(store.Rows);
+        }
+
+        // ###########################################################################################
+        // *** A SENDER COUNTS ONCE A DAY. *** Every CRT before 4.1 checks in at every launch, and with no
+        // address in the rows each launch would count as an installation: the second check-in of a
+        // sender - its address and all it says of itself - on the same day is answered, so CRT is
+        // content, and neither looked up nor stored. The next day it counts again.
+        // ###########################################################################################
+        [Fact]
+        public async Task A_senders_second_check_in_of_the_day_is_answered_and_not_stored()
+        {
+            var store = new FakeCheckInStore();
+            var countries = new FakeCountryLookup(CheckInFlowTests.Denmark);
+            var counted = new CheckInsCountedToday();
+
+            CheckInOutcome first = await CheckInFlowTests.RecordAsync(CheckInFlowTests.Request(), store, countries, counted: counted);
+            CheckInOutcome second = await CheckInFlowTests.RecordAsync(CheckInFlowTests.Request(), store, countries, counted: counted);
+
+            Assert.True(first.IsStored);
+            Assert.False(second.IsRefused);
+            Assert.False(second.IsStored);
+            Assert.False(second.IsFromLocalNetwork);
+            Assert.True(second.IsAlreadyCountedToday);
+            Assert.Single(store.Rows);
+            Assert.Single(countries.Asked);
+
+            CheckInOutcome nextDay = await CheckInFlowTests.RecordAsync(
+                CheckInFlowTests.Request(), store, countries, counted: counted, today: CheckInFlowTests.Today.AddDays(1));
+
+            Assert.True(nextDay.IsStored);
+            Assert.Equal(2, store.Rows.Count);
+        }
+
+        // Another installation the same day is another sender: another address, or the same address saying
+        // something else of itself - another version, operating system or CPU (two machines at home).
+        [Theory]
+        [InlineData("85.184.162.76", "CRT 2026.10.0", "Windows", "64-bit")]
+        [InlineData("85.184.162.75", "CRT 4.1.0", "Windows", "64-bit")]
+        [InlineData("85.184.162.75", "CRT 2026.10.0", "Linux", "64-bit")]
+        [InlineData("85.184.162.75", "CRT 2026.10.0", "Windows", "ARM64")]
+        public async Task Another_sender_the_same_day_is_counted(string address, string version, string os, string cpu)
+        {
+            var store = new FakeCheckInStore();
+            var counted = new CheckInsCountedToday();
+
+            await CheckInFlowTests.RecordAsync(CheckInFlowTests.Request(), store, counted: counted);
+            CheckInOutcome other = await CheckInFlowTests.RecordAsync(
+                CheckInFlowTests.Request(userAgent: version, os: os, cpu: cpu), store, sender: IPAddress.Parse(address), counted: counted);
+
+            Assert.True(other.IsStored);
+            Assert.Equal(2, store.Rows.Count);
+        }
+
+        // What a check-in says of itself is the sender's to choose (code review, 2026-12-12, Security): one address making up a
+        // new operating system version for every check-in stored a row for each - an installation on every chart, up to the
+        // rate limit's 60 an hour. Past a household's few machines it is answered, and neither looked up nor stored.
+        [Fact]
+        public async Task One_address_making_up_setups_stores_no_more_than_a_households_few()
+        {
+            var store = new FakeCheckInStore();
+            var countries = new FakeCountryLookup(CheckInFlowTests.Denmark);
+            var counted = new CheckInsCountedToday();
+
+            for (int made = 1; made <= CheckInsCountedToday.MostSetupsPerConnection + 5; made++)
+            {
+                CheckInOutcome outcome = await CheckInFlowTests.RecordAsync(
+                    CheckInFlowTests.Request(osVersion: $"Microsoft Windows 10.0.{made}"), store, countries, counted: counted);
+
+                Assert.False(outcome.IsRefused);
+                Assert.Equal(made <= CheckInsCountedToday.MostSetupsPerConnection, outcome.IsStored);
+            }
+
+            Assert.Equal(CheckInsCountedToday.MostSetupsPerConnection, store.Rows.Count);
+            Assert.Equal(CheckInsCountedToday.MostSetupsPerConnection, countries.Asked.Count);
+        }
+
+        // A home holds a whole IPv6 /64 and is given a /56 (code reviews, 2026-12-12, Security): counted by address, a sender took a
+        // new one for every check-in and the limit above never held. A connection is a household's - an IPv6 address's /56 - so
+        // new addresses in one /56 are one connection, and the same installation under a phone's changing addresses one sender.
+        [Fact]
+        public async Task New_IPv6_addresses_in_one_households_network_are_one_connection()
+        {
+            var store = new FakeCheckInStore();
+            var counted = new CheckInsCountedToday();
+
+            CheckInOutcome first = await CheckInFlowTests.RecordAsync(
+                CheckInFlowTests.Request(), store, sender: IPAddress.Parse("2a00:1450:4001:80b::1"), counted: counted);
+            CheckInOutcome sameInstallation = await CheckInFlowTests.RecordAsync(
+                CheckInFlowTests.Request(), store, sender: IPAddress.Parse("2a00:1450:4001:80b:9d3e::77"), counted: counted);
+
+            Assert.True(first.IsStored);
+            Assert.True(sameInstallation.IsAlreadyCountedToday);
+
+            for (int made = 1; made <= CheckInsCountedToday.MostSetupsPerConnection + 5; made++)
+            {
+                await CheckInFlowTests.RecordAsync(
+                    CheckInFlowTests.Request(osVersion: $"Microsoft Windows 10.0.{made}"),
+                    store,
+                    sender: IPAddress.Parse($"2a00:1450:4001:8{made:x2}::1"),
+                    counted: counted);
+            }
+
+            Assert.Equal(CheckInsCountedToday.MostSetupsPerConnection, store.Rows.Count);
+
+            // Another /56 is another connection.
+            CheckInOutcome otherNetwork = await CheckInFlowTests.RecordAsync(
+                CheckInFlowTests.Request(), store, sender: IPAddress.Parse("2a00:1450:4001:90b::1"), counted: counted);
+            Assert.True(otherNetwork.IsStored);
+        }
+
+        // A check-in the database refused was never stored, so it was never counted either: the sender's
+        // next check-in that day is stored.
+        [Fact]
+        public async Task A_check_in_the_database_refused_does_not_count_as_the_days()
+        {
+            var store = new FakeCheckInStore { RecordFailure = new InvalidOperationException("The database is down") };
+            var counted = new CheckInsCountedToday();
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => CheckInFlowTests.RecordAsync(CheckInFlowTests.Request(), store, counted: counted));
+
+            CheckInOutcome again = await CheckInFlowTests.RecordAsync(CheckInFlowTests.Request(), store, counted: counted);
+
+            Assert.True(again.IsStored);
+            Assert.Single(store.Rows);
         }
 
         [Fact]
@@ -123,7 +281,7 @@ namespace CRT.Server.Tests
             var store = new FakeCheckInStore();
 
             CheckInOutcome outcome = await CheckInFlow.RecordAsync(
-                CheckInFlowTests.Request(), sender: null, new FakeCountryLookup(CheckInFlowTests.Denmark), store);
+                CheckInFlowTests.Request(), sender: null, new FakeCountryLookup(CheckInFlowTests.Denmark), store, new CheckInsCountedToday(), CheckInFlowTests.Today);
 
             Assert.True(outcome.IsFromLocalNetwork);
             Assert.Empty(store.Rows);

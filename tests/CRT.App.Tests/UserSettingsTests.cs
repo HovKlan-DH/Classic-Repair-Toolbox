@@ -57,6 +57,64 @@ public sealed class UserSettingsTests : IDisposable
 
     // ---------------------------------------------------------------------- defaults
 
+    // ###########################################################################################
+    // "SEND USAGE STATISTICS" IS AN OPT-OUT (owner request, 2026-12-12: "make this data collection as an opt-out in the application"):
+    // checked in a file from before it, and with nothing said; unchecked it is written as "sendUsageStatistics": false and read back.
+    // ###########################################################################################
+    [Fact]
+    public void Usage_statistics_are_sent_until_unchecked_and_the_choice_is_kept()
+    {
+        string path = this.LoadSettings("{}");
+        Assert.True(UserSettings.SendUsageStatistics);
+        Assert.Null(ReadJson(path)["sendUsageStatistics"]);
+
+        UserSettings.SendUsageStatistics = false;
+        Assert.False(ReadJson(path)["sendUsageStatistics"]!.GetValue<bool>());
+
+        UserSettings.LoadFrom(path);
+        Assert.False(UserSettings.SendUsageStatistics);
+
+        this.LoadSettings("""{ "sendUsageStatistics": true }""");
+        Assert.True(UserSettings.SendUsageStatistics);
+    }
+
+    // ###########################################################################################
+    // AN OLDER CRT'S SAVE NEVER CHECKS IT AGAIN (code review, 2026-12-12). CRT 3.x and 4.0 read and write the same settings file and
+    // keep only the settings they know, so their save drops "sendUsageStatistics" - which read as checked, and CRT 4.1 sent again
+    // without a word. Unchecked is also kept in "<settings>.no-usage-statistics", which no older CRT touches; checked again takes
+    // it away, and a value in the settings file wins over it.
+    // ###########################################################################################
+    [Fact]
+    public void Unchecked_survives_an_older_CRT_saving_the_settings_without_it()
+    {
+        string path = this.LoadSettings("{}");
+
+        UserSettings.SendUsageStatistics = false;
+        string marker = UserSettings.UsageStatisticsOffMarkerPath!;
+        Assert.Equal(Path.GetDirectoryName(path), Path.GetDirectoryName(marker));
+        Assert.True(File.Exists(marker));
+
+        // CRT 4.0 saves the settings as it knows them: the value is gone.
+        UserSettings.Flush();
+        File.WriteAllText(path, "{}");
+        UserSettings.LoadFrom(path);
+        Assert.False(UserSettings.SendUsageStatistics);
+
+        // Checked again: the file goes, and a missing value reads as checked once more.
+        UserSettings.SendUsageStatistics = true;
+        Assert.False(File.Exists(marker));
+        UserSettings.Flush();
+        File.WriteAllText(path, "{}");
+        UserSettings.LoadFrom(path);
+        Assert.True(UserSettings.SendUsageStatistics);
+
+        // The settings file's own value wins over the marker.
+        File.WriteAllText(marker, string.Empty);
+        File.WriteAllText(path, """{ "sendUsageStatistics": true }""");
+        UserSettings.LoadFrom(path);
+        Assert.True(UserSettings.SendUsageStatistics);
+    }
+
     [Fact]
     public void An_empty_settings_file_yields_documented_defaults()
     {

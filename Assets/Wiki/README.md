@@ -124,8 +124,8 @@ project owner asking.
 
 ## The in-app help links
 
-These six Wiki pages are opened by seven buttons in the shipped application - "?" icons up to CRT
-3, **Learn more** from CRT 4:
+These nine Wiki pages are opened by buttons in the shipped application - "?" icons up to CRT 3,
+**Learn more** from CRT 4:
 
 | Page | Opened from |
 | --- | --- |
@@ -135,11 +135,15 @@ These six Wiki pages are opened by seven buttons in the shipped application - "?
 | `Synchronize-oscilloscope` | Component popup, beside "Synchronize oscilloscope" |
 | `Maintainer-tab` | Configuration tab, beside "Enable Maintainer tab" |
 | `View-boards-from-online-source` | Configuration tab, beside "View boards as published online (hide my draft changes)" |
+| `Table-view` | The table view's toolbar, beside "Replace" (CRT 4.0) |
+| `Oscilloscope-model` | The "Oscilloscope" tab's model editor, beside every value - each opening its section (CRT 4.1) |
+| `Information-collected` | Configuration tab, beside "Send anonymous usage statistics" (CRT 4.1) |
 
 Renaming or deleting one of those pages breaks a button in a released build, which no update can
 fix for versions already installed.
 
 The page names live in `AppConfig` (`WikiPageWorkbooks`, `WikiPageMiniPro`, `WikiPageScopeKeyboard`,
-`WikiPageScopeSync`, `WikiPageMaintainer`, `WikiPageViewOnlineSource`), so there is one place to
+`WikiPageScopeSync`, `WikiPageMaintainer`, `WikiPageViewOnlineSource`, `WikiPageTableView`,
+`WikiPageOscilloscopeModel`, `WikiPageInformationCollected`), so there is one place to
 change and one place to grep. `WikiHelpPageNamesTests` asserts each of them still matches a file in
 this folder - so a rename that forgets a button fails the suite instead of shipping.

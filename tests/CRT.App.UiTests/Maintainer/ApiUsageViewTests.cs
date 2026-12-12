@@ -66,7 +66,7 @@ public sealed class ApiUsageViewTests
             Assert.Equal(
                 [
                     ApiUsageDisplay.InstallationsHeading,
-                    "3.0.0: [42] installations, [305] launches",
+                    "3.0.0: [42] installations on its busiest day, [305] check-ins",
                     ApiUsageDisplay.MaintainerHeading,
                     "POST /api/review/boards/edit",
                     "No calls in the last [90] days",

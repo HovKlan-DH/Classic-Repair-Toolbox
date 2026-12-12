@@ -231,7 +231,29 @@ CREATE TABLE crt_review.crt_update (
 ```
 
 (When moving to a new box, take the real definition from the old one instead:
-`SHOW CREATE TABLE crt_review.crt_update;`.)
+`SHOW CREATE TABLE crt_review.crt_update;`.) Since server 23.2.0 the service writes `ipaddr` empty: a
+check-in stores no address, and a sender's repeats on the same day are not stored, so each row is one
+installation in use on its day. The old Commodore Repair Toolbox's check-ins still fill it.
+
+**A country for each sender (server 23.2.0 and up).** The country of a launch check-in and of a board
+view is looked up in `helligsoe.ip_country` - DB-IP's "IP to Country Lite" list, its IPv4 part, which
+dennis.dk's cron job `/mydir/http/dennis.dk/cron/ipcountry_getData.php` loads every month (the table is
+made by `/mydir/http/dennis.dk/include/ipcountry.sql`). No address is sent anywhere. The service reads
+that one table and nothing else of `helligsoe`:
+
+```sql
+GRANT SELECT ON helligsoe.ip_country TO 'crt_review'@'127.0.0.1';
+```
+
+**Check** - as the service connects:
+
+```bash
+mysql -u crt_review -p -h 127.0.0.1 -e "SELECT country, countryName FROM helligsoe.ip_country WHERE ipFrom <= INET_ATON('8.8.8.8') ORDER BY ipFrom DESC LIMIT 1;"
+```
+
+Expect `US` and `United States`. Without the grant the service still stores every check-in and board
+view, with no country, and logs at most every five minutes that looking up a sender's country failed.
+DB-IP's licence (CC BY 4.0) asks for credit wherever the countries are shown - the Fun facts page does.
 
 ## 5. Build and copy the program
 
@@ -419,6 +441,38 @@ RequestHeader set X-Forwarded-Proto "https" "expr=%{HTTPS} == 'on'"
   `.../crt-test/account/` (its own lines, "A test instance for pre-releases", step 7). The site has no
   `account` folder of its own, so nothing there is hidden by this.
 
+**The access log leaves the usage statistics out (server 23.2.0 and up).** CRT says on its "Configuration" tab, and the
+Wiki's "Information collected" page, that no IP address is kept of a launch check-in or a board view - and the service
+keeps none since 23.2.0. Apache's access log would still keep every one of them for some five weeks (`logrotate`: weekly,
+four kept) with its address, its time and the CRT version, so the vhost leaves their paths out of it, as dennis.dk's
+vhost leaves out `/tracker`. In the `classic-repair-toolbox.dk` vhost, put the `SetEnvIf` line above the `CustomLog` line
+and add `env=!crt_usage_statistics` to the end of it:
+
+```apache
+SetEnvIf Request_URI "^/(crt-test/)?api/usage/|^/app-checkin/" crt_usage_statistics
+CustomLog /var/log/httpd/classic-repair-toolbox.log combined env=!crt_usage_statistics
+```
+
+```bash
+sudo apachectl configtest && sudo systemctl reload httpd
+curl -s -m 10 -o /dev/null -w '%{http_code}\n' --resolve classic-repair-toolbox.dk:443:127.0.0.1 \
+  -X POST -d '' https://classic-repair-toolbox.dk/api/usage/check-in
+curl -s -m 10 -o /dev/null -w '%{http_code}\n' --resolve classic-repair-toolbox.dk:443:127.0.0.1 \
+  https://classic-repair-toolbox.dk/api/health
+tail -n 3 /var/log/httpd/classic-repair-toolbox.log
+```
+
+- **What it says:** `Syntax OK`; `400` for the check-in (curl names no CRT version, so it is refused and nothing is
+  stored), `200` for the health check; and the last lines of the log hold the `GET /api/health` and NOT the `POST /api/usage/check-in` -
+  it is in effect. Both in the log: Apache was not reloaded, or the `env=` is on another `CustomLog` line.
+- **What it leaves out:** `/api/usage/` (the check-in and the board views), the test instance's `/crt-test/api/usage/`,
+  and `/app-checkin/`, where every CRT before 3.0.0 checks in. Everything else is logged as before - the data
+  downloads, submissions, a collection's page - which the Wiki page says too.
+- **What it cannot leave out:** a request Apache could not pass on to the service at all (the service down) is noted in
+  the error log with its address - `ErrorLog` takes no `env=`. Kept as long, and rare.
+- **What was logged before stays** in the rotated copies (`classic-repair-toolbox.log-YYYYMMDD`) until `logrotate`
+  removes them, about five weeks later.
+
 **The account web pages, on a box set up before 13.0.0** - add the two `/account/` lines above to the
 vhost (and the test instance's two), then check and reload:
 
@@ -588,7 +642,8 @@ add yourself too. An account is a maintainer only once it is in a board's pool.
    in CRT with "Download data from the BETA source instead of the stable source" checked.
 4. Publish it under **Queue: Awaiting push from BETA to stable**. The stable data and its
    `dataChecksums.json` change.
-5. Restart CRT: the launch check-in is a new row in `crt_review.crt_update`.
+5. Restart CRT: the launch check-in is a new row in `crt_review.crt_update` - the first launch of the
+   day only (CRT 4.1 checks in once a day, and the service stores a sender's repeats that day no more).
 
 ---
 
@@ -978,6 +1033,9 @@ changing it (`sudo systemctl restart crt-server`).
   network (your CRTs at home), marked `fromLocalNetwork = 1`; `false` stops storing them. Those
   already stored stay until you delete them:
   `DELETE FROM crt_review.crt_board_views WHERE fromLocalNetwork = 1;`
+- **`ServerCountryCode`** - the country the box stands in, as its two-letter code (`"DK"`): the country
+  those board views from your own network are stored with, its name taken from `helligsoe.ip_country`.
+  Left out, they are stored with no country.
 - **`MinimumFreeDiskBytes`** - contributions pause while the disk holding the uploads has less than
   this free (5 GB by default; `0` turns it off).
 - **`FeedbackMaxStoredBytes`** - the most the saved feedback may take all together (20 GB by default;
@@ -1387,8 +1445,12 @@ What it publishes is test data, seen by CRT's alphas and betas only.
    CREATE DATABASE crt_review_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
    CREATE USER 'crt_review_test'@'127.0.0.1' IDENTIFIED BY '<make one up on the box>';
    GRANT ALL PRIVILEGES ON crt_review_test.* TO 'crt_review_test'@'127.0.0.1';
+   GRANT SELECT ON helligsoe.ip_country TO 'crt_review_test'@'127.0.0.1';
    FLUSH PRIVILEGES;
    ```
+
+   The second grant is the list of countries ("A country for each sender" in step 4): no CRT sends its
+   check-in or board views here, but a test of either finds its country as the live service would.
 
 4. **The program** - publish as in step 5 and copy it into `crt-server-test/app` with the same
    `chown -R root:crt-data` and `chmod -R 0750` (then "Automatic updates from GitHub" moves it into
@@ -1567,4 +1629,5 @@ mysql -u root -e "SELECT createDateTime, version, osHighlevel, countryCode FROM 
 ```
 
 CRT's Maintainer tab shows the same, worded: each board's **Statistics** view, and Account > **API
-usage**. No address or account is stored with a board view or an API call.
+usage**. No address or account is stored with a board view, an API call or - since server 23.2.0 - a
+launch check-in.

@@ -15,6 +15,15 @@ next push. The sections from 10.4.1 down to 1.0.0 were written from VERSION.md's
 - Plain ASCII punctuation.
 -->
 
+# 23.2.0, 2026-December-12
+--------------------------
+- A launch check-in no longer stores the sender's IP address - only CRT's version, the operating system, the CPU and the country
+- A sender's country - for check-ins and board views alike - is looked up in a list of countries on the server itself, so no address is sent to another service any more
+- A sender's repeated check-ins on the same day are answered and not stored, so each day counts every installation in use once
+- At most three different setups are stored from one address a day, so one sender can no longer count as many installations
+- Board views from the server's own network take the country named in the new setting "ServerCountryCode" - one not set, or not a known country, is said once in the log
+- "API usage" counts each CRT version's installations on its busiest day, and its check-ins
+
 # 23.1.1, 2026-December-9
 -------------------------
 - A deep capture's replay on a collection's page marks 0V with a flag saying "0V", as large as the other volts on its scale, still dragged up and down to move it

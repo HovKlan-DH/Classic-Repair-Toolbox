@@ -93,7 +93,8 @@ namespace CRT.Server.Handlers.Usage
         // address), which is never retired (owner decision, 2026-10-04).
         //
         // Launches by the same version written two ways ("CRT 3.0.0", "CRT/3.0.0") are added up, so
-        // an installation that used both counts twice - CRT has only ever sent the first.
+        // an installation that used both counts twice - CRT has only ever sent the first. (Their
+        // busiest days are added up too, which may be two different days - the same reason.)
         // ###########################################################################################
         public static ApiUsageAnswer Build(
             int days,
@@ -167,9 +168,9 @@ namespace CRT.Server.Handlers.Usage
     public sealed record ApiUsageRow(string Method, string Route, string Version, long Calls, DateTimeOffset LastUtc);
 
     // ###########################################################################################
-    // Launches of one version text in the launch check-ins (crt_update): how many installations -
-    // distinct addresses - and how many launches. VersionText is the column as stored, the User-Agent
-    // ("CRT 3.0.0").
+    // Launches of one version text in the launch check-ins (crt_update): the installations of its
+    // busiest day and every check-in (ICheckInStore.CountLaunchesAsync says how, since no address is
+    // stored). VersionText is the column as stored, the User-Agent ("CRT 3.0.0").
     // ###########################################################################################
     public sealed record CheckInLaunchRow(string VersionText, int Installations, int Launches);
 }

@@ -237,11 +237,21 @@ namespace CRT.Server.Configuration
         //
         // A request arriving from a local-network address is the project owner's own machines -
         // see SenderAddress. ON, their views are stored like anybody's, with the country of the
-        // server's own public address, and each row is marked `fromLocalNetwork = 1` so they can be
+        // server itself (ServerCountryCode, below), and each row is marked `fromLocalNetwork = 1` so they can be
         // told apart or deleted later. OFF, such a batch is accepted and nothing of it is stored -
         // the launch check-in's own rule. Tuning, not safety, so it has a default: on, "for now".
         // -----------------------------------------------------------------------------------
         public bool CountLocalNetworkBoardViews { get; set; } = true;
+
+        // -----------------------------------------------------------------------------------
+        // The country this server stands in, as its two-letter code ("DK") - the country board
+        // views from its own network are stored with (above). Since 2026-12-12 a sender's country
+        // comes from a list on this server (CountryTableLookup) instead of ip-api.com, which could
+        // tell the server's own country by asking about its address; the list cannot, as the server
+        // does not know its public address. Its name comes from the list. Not set, or not a code:
+        // such views are stored with no country.
+        // -----------------------------------------------------------------------------------
+        public string? ServerCountryCode { get; set; }
 
         // -----------------------------------------------------------------------------------
         // Whether Account > "Reset contribution data" may delete (owner request, 2026-10-04: a clean

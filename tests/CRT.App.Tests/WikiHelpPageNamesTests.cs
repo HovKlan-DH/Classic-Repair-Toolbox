@@ -35,6 +35,7 @@ public class WikiHelpPageNamesTests
         new object[] { AppConfig.WikiPageViewOnlineSource, "Configuration tab, \"?\" beside \"View boards as published online\"" },
         new object[] { AppConfig.WikiPageTableView, "The table view's toolbar, \"Learn more\" beside \"Replace\"" },
         new object[] { AppConfig.WikiPageOscilloscopeModel, "The \"Oscilloscope\" tab's model editor, \"Learn more\" beside every value" },
+        new object[] { AppConfig.WikiPageInformationCollected, "Configuration tab, \"Learn more\" beside \"Send anonymous usage statistics\"" },
     };
 
     // ###########################################################################################

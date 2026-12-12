@@ -23,7 +23,8 @@ namespace Handlers.OnlineHandling
         [JsonPropertyName("url")] public string Url { get; init; } = string.Empty;
     }
 
-    public static class OnlineServices
+    // The launch check-in is a part of its own, OnlineServices.CheckIn.cs.
+    public static partial class OnlineServices
     {
         private static readonly string UserAgent;
 
@@ -94,35 +95,6 @@ namespace Handlers.OnlineHandling
 
             failureReason = string.Empty;
             return true;
-        }
-
-        // ###########################################################################################
-        // The launch check-in (CRT.Data's CheckInContract): the app version - as the User-Agent -
-        // and the OS details, to CRT.Server, which stores them for the Fun facts page. Runs
-        // silently - failures are only logged, and the answer is not used.
-        // ###########################################################################################
-        public static async Task CheckInVersionAsync()
-        {
-            try
-            {
-                (string osHighLevel, string osVersion, string cpu) = OnlineServices.DescribeMachine();
-
-                using var http = new HttpClient { Timeout = AppConfig.ApiTimeout };
-                http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", OnlineServices.UserAgent);
-
-                using FormUrlEncodedContent form = CheckInContract.BuildForm(osHighLevel, osVersion, cpu);
-                using var response = await http.PostAsync(AppConfig.CheckInUrl, form);
-                _ = await response.Content.ReadAsStringAsync();
-                Logger.Info($"Online check-in completed:");
-                Logger.Info($"    HTTP:[{(int)response.StatusCode}]");
-                Logger.Info($"    Sent:[{osHighLevel}]");
-                Logger.Info($"    Sent:[{osVersion}]");
-                Logger.Info($"    Sent:[{cpu}]");
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning($"Online check-in failed: [{ex.Message}]");
-            }
         }
 
         // ###########################################################################################

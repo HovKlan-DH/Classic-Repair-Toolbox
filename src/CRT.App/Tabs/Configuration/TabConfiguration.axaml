@@ -1,4 +1,4 @@
-﻿<UserControl xmlns="https://github.com/avaloniaui"
+<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="using:CRT"
              xmlns:data="clr-namespace:Handlers.DataHandling;assembly=CRT.Data"
@@ -401,6 +401,41 @@
 					  ToolTip.Tip="The tab appears only while its badge shows a number - a submission to review, or a board waiting to go from BETA to stable. A tab you are already on stays until you leave it" />
 
 			<TextBlock Text="The &quot;Maintainer&quot; tab requires a maintainer account, given by the administrator through an invitation."
+                       TextWrapping="Wrap"
+                       Opacity="0.7"
+                       Margin="0,2,0,0" />
+
+			<!-- What CRT sends home to count its use - the launch check-in and the board views - only while checked, checked until
+			     unchecked (owner request, 2026-12-12: "make this data collection as an opt-out in the application, like I need to do
+			     for the iPhone app ... at the bottom, but before the buttons with folders"; UserSettings.SendUsageStatistics).
+			     "Anonymous" since the service stores no address (owner request, the same day: "when this is now fully anonymous,
+			     then please change text ... to "Send anonymous usage statistics""). "Learn more" opens the Wiki page that says what is
+			     sent and what is kept. Above "Introduction tours", never between it and the files' buttons: the tour's "Help when you
+			     need it" frames those as one box, which would take this in. -->
+			<Border Classes="SectionHeading">
+				<TextBlock Text="Usage statistics" />
+			</Border>
+
+			<Grid ColumnDefinitions="*,Auto"
+				  ColumnSpacing="4"
+				  HorizontalAlignment="Left">
+				<CheckBox x:Name="SendUsageStatisticsCheckBox"
+						  Content="Send anonymous usage statistics"
+						  VerticalAlignment="Center" />
+				<Button x:Name="SendUsageStatisticsHelpButton"
+						Grid.Column="1"
+						Classes="LearnMore"
+						VerticalAlignment="Center"
+						ToolTip.Tip="Opens the &quot;Information collected&quot; page of CRT's Wiki in your web browser"
+						Click="OnSendUsageStatisticsHelpClick">
+						<TextBlock Text="Learn more"
+						           FontSize="12"
+						           TextDecorations="Underline" />
+				</Button>
+			</Grid>
+
+			<TextBlock x:Name="SendUsageStatisticsText"
+                       Text="Once a day when CRT starts, a check-in - its version, the operating system and the CPU - and which boards are viewed. Nothing that says who you are: no name, email address or IP address is kept. Unchecked, CRT sends neither."
                        TextWrapping="Wrap"
                        Opacity="0.7"
                        Margin="0,2,0,0" />

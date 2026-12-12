@@ -382,6 +382,10 @@ namespace CRT
         // and then have some elaborative information there, instead of having so much text in the UI"; ScopeModelField.WikiAnchor).
         public const string WikiPageOscilloscopeModel = "Oscilloscope-model";
 
+        // What CRT sends home and what is kept of it - "Learn more" beside the "Configuration" tab's "Send anonymous usage statistics" (owner
+        // request, 2026-12-12).
+        public const string WikiPageInformationCollected = "Information-collected";
+
         // A section of a Wiki page, by its heading's anchor (WikiAnchors).
         public static string WikiSectionUrl(string pageName, string anchor) => $"{WikiPageUrl(pageName)}#{anchor}";
 

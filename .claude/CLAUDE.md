@@ -159,7 +159,8 @@ ready to be pasted.
 document them and names any whose code changed while the page did not. It WARNS (whether a change
 is user-visible is a judgement call). When a page starts documenting new code, add it to the `MAP`.
 
-**Eight Wiki pages are opened by buttons in the shipped app**:
+**Nine Wiki pages are opened by buttons in the shipped app**:
+`Information-collected` (a 4.1 page - "Learn more" beside the "Configuration" tab's "Send anonymous usage statistics", owner request 2026-12-12),
 `Workbooks-tab`, `MiniPro-programmer` (two buttons), `Controlling-oscilloscope-with-keyboard` (the component info window's
 "Learn more" beside "Numpad controls oscilloscope" in CRT 4.0; since 2026-12-06 the virtual oscilloscope's, beside its keys -
 `BaselineRunWindow.KeysHelpButton` - the popup having no oscilloscope keys),
@@ -516,6 +517,11 @@ reflection) and `UpdateChannelFilter` (which release stages a user opted into).
 - **A `PastingFromClipboard` handler reads the clipboard the event names** (`PastingFromClipboardEventArgs.Clipboard`, Avalonia
   12.2.0): a middle click on Linux pastes the primary selection and raises it too - the Feedback tab's composer catches only
   the window's own clipboard and leaves the rest to the TextBox (`FeedbackComposer.OnPartPasting`).
+- **A button's words in a TextBlock of their own take the presenter's color through the VISUAL tree** -
+  `Foreground="{Binding Foreground, RelativeSource={RelativeSource FindAncestor, AncestorType=ContentPresenter, Tree=Visual}}"`,
+  never `$parent[ContentPresenter]` (owner report, 2026-12-12: the component info window's "Capture new baseline" was greyed out
+  off a pin and looked pressable): `$parent` walks the LOGICAL tree, where the words' parent is the button, so the binding never
+  held and App.axaml's style for every TextBlock kept them in the window's text color whatever the button's state.
 - **A sentence says its own bold pieces as `<b>...</b>`** (2026-11-03; `BoldRuns.ShowMarked`, the one parser - `Marked`,
   `Plain` for a test) wherever a wording class holds no control: Board status's explanations, the picture tools' help (the keys in
   bold), the KiCad summary. A block showing one has `Text == null` - read it with `BoldRuns.TextOf`.
@@ -4906,8 +4912,25 @@ Load-bearing, and easy to undo by accident:
   no address or identifier; local-network views counted while `CountLocalNetworkBoardViews`), API
   usage (`crt_api_calls`, per day/route pattern/version, counted before the version gate), and the
   launch check-in (`crt_update`, a table no migration creates, written as CRT 2.x always had it -
-  including the sender's address). Feedback is saved under `FeedbackRoot` (group-writable, capped by
-  `FeedbackMaxStoredBytes`) and mailed from the service with Reply-To the sender.
+  **but with NO ADDRESS since server 23.2.0** (owner decision, 2026-12-12: option C - "remove the IP
+  address from the 'ping home' feature"): `ipaddr` empty, CRT 4.1 checking in once a day
+  (`UserSettings.LastCheckInDay` - the SERVER's day, Danish time, `CheckInContract.DayOf`) and the server counting a
+  sender's repeats once a day in memory, and at most `MostSetupsPerConnection` (3) setups from one internet connection (an
+  IPv4 address, an IPv6 /56 - a household's, as the collections count it) a day
+  (`CheckInsCountedToday` - code review, 2026-12-12, Security: what a check-in says of itself is the sender's to choose),
+  so a row is one installation in use on its day - the Fun facts page
+  (`UNIQUE_CHECKINS` in its `charts.php`) and the `crt_statistics` job (`/root/scripts/crt_updatestat.php`,
+  every five minutes) count a row with no address as one and an older row by its distinct address per
+  day; a new reader of `crt_update` counts the same way, never `COUNT(DISTINCT ipaddr)`). **Every sender's country comes
+  from `helligsoe.ip_country` on the box** (`CountryTableLookup`; dennis.dk's monthly DB-IP list, IPv4
+  only, a `SELECT` grant on that one table) - never an outside service, so no address leaves the
+  box; DB-IP's CC BY 4.0 asks for credit where countries are shown. **"Send anonymous usage statistics" (CRT 4.1, the
+  "Configuration" tab) is an opt-out** - unchecked, neither the check-in nor a board view is sent - kept in the settings AND
+  in `<settings>.no-usage-statistics` beside them (`UserSettings.SendUsageStatistics`): CRT 3.x and 4.0 drop a setting they
+  do not know as they save. **The promise that no address is kept needs Apache's access log to leave out `/api/usage/` and
+  `/app-checkin/`** (INSTALLING.md, step 8) - a new usage route goes in that `SetEnvIf` too. Feedback is saved under
+  `FeedbackRoot` (group-writable, capped by `FeedbackMaxStoredBytes`) and mailed from the service with
+  Reply-To the sender.
 - **The data reset** (Account > "Reset contribution data", `DataResetFlow`): one transaction, DELETE
   never TRUNCATE, never the data trees, `crt_update` or feedback; only while `AllowDataReset` is true.
 - **Database migrations are append-only code** (`Migrations/*.sql`, copied with the publish): the

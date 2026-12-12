@@ -11,8 +11,11 @@ namespace Handlers.OnlineHandling
 {
     // ###########################################################################################
     // SENDS BOARD VIEWS HOME (owner request, 2026-09-27) - see CRT.Data's BoardViewContract for what
-    // a view is, and the Wiki's "Information collected" page for what users are told. Mandatory,
-    // like the launch check-in: there is no setting to turn it off (owner decision).
+    // a view is, and the Wiki's "Information collected" page for what users are told.
+    //
+    // *** ONLY WHILE "Send anonymous usage statistics" IS CHECKED (owner request, 2026-12-12: an opt-out in the "Configuration" tab, "like I
+    // need to do for the iPhone app") - mandatory until then, as the launch check-in was. *** Unchecked, no view is recorded, and
+    // what waits from before is thrown away, never sent: at the next send, and at once as it is unchecked (ForgetWaiting).
     //
     // The file half and the network half of BoardViewOutbox:
     //
@@ -102,10 +105,10 @@ namespace Handlers.OnlineHandling
             }
         }
 
-        // A board counted as viewed, and when.
+        // A board counted as viewed, and when - nothing while "Send anonymous usage statistics" is unchecked.
         public static void Record(string boardId, bool fromBeta, DateTimeOffset viewedUtc)
         {
-            if (string.IsNullOrWhiteSpace(boardId))
+            if (string.IsNullOrWhiteSpace(boardId) || !UserSettings.SendUsageStatistics)
                 return;
 
             lock (BoardViewReporter.Gate)
@@ -150,6 +153,13 @@ namespace Handlers.OnlineHandling
         {
             ArgumentNullException.ThrowIfNull(send);
 
+            // Unchecked since they were recorded: they go, unsent.
+            if (!UserSettings.SendUsageStatistics)
+            {
+                BoardViewReporter.ForgetWaiting();
+                return 0;
+            }
+
             if (Interlocked.Exchange(ref _sending, 1) == 1)
                 return 0;
 
@@ -190,6 +200,24 @@ namespace Handlers.OnlineHandling
             }
 
             return finished;
+        }
+
+        // ###########################################################################################
+        // Every view waiting thrown away, unsent - "Send anonymous usage statistics" unchecked. A send under way finishes the report it
+        // holds; nothing after it is sent.
+        // ###########################################################################################
+        public static void ForgetWaiting()
+        {
+            lock (BoardViewReporter.Gate)
+            {
+                if (!_outbox.HasAnything)
+                    return;
+
+                _outbox = new BoardViewOutbox();
+                BoardViewReporter.Save();
+            }
+
+            Logger.Info("Board views waiting to be sent thrown away - \"Send anonymous usage statistics\" is unchecked");
         }
 
         // One report to CRT.Server. Any failure to get an answer is "try later".

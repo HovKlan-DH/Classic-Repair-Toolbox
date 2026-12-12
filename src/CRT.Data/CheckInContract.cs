@@ -34,6 +34,35 @@ namespace Handlers.DataHandling
         // What the server answers, as the whole body, to a check-in it accepted.
         public const string ThanksAnswer = "Thanks for checking :-)";
 
+        // ###########################################################################################
+        // *** THE DAY A CHECK-IN COUNTS FOR: THE SERVER'S OWN DAY (code review, 2026-12-12). *** CRT
+        // checks in at most once a day, and the server counts a sender once a day - on ITS local day,
+        // the day the database's NOW() puts the row on and every Fun facts chart counts by. The box
+        // keeps Danish time (CET, and CEST from the last Sunday of March to the last Sunday of October,
+        // each change at 01:00 UTC - its zone file says "CET-1CEST,M3.5.0,M10.5.0/3"), so CRT works out
+        // that day by the same rule rather than the UTC day: counted by the UTC day, a launch at 23:30
+        // UTC and one at 00:10 UTC were two days to CRT and one to the server. Worked out here, not by
+        // the time zones of the machine CRT runs on, which may know no Danish time.
+        // ###########################################################################################
+        public static DateOnly DayOf(DateTimeOffset moment)
+        {
+            DateTime utc = moment.UtcDateTime;
+
+            bool isSummerTime =
+                utc >= CheckInContract.LastSundayAtOneUtc(utc.Year, 3) &&
+                utc < CheckInContract.LastSundayAtOneUtc(utc.Year, 10);
+
+            return DateOnly.FromDateTime(utc.AddHours(isSummerTime ? 2 : 1));
+        }
+
+        // 01:00 UTC on the last Sunday of a month - when the EU's summer time starts (March) and ends (October).
+        private static DateTime LastSundayAtOneUtc(int year, int month)
+        {
+            var lastDay = new DateTime(year, month, DateTime.DaysInMonth(year, month), 1, 0, 0, DateTimeKind.Utc);
+
+            return lastDay.AddDays(-(int)lastDay.DayOfWeek);
+        }
+
         // The form CRT sends - URL-encoded, as it always was.
         public static FormUrlEncodedContent BuildForm(string osHighlevel, string osVersion, string cpu) =>
             new(new List<KeyValuePair<string, string>>

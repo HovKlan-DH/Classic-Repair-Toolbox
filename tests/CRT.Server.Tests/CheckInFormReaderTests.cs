@@ -116,12 +116,14 @@ namespace CRT.Server.Tests
                 read.Request!,
                 IPAddress.Parse("85.184.162.75"),
                 new FakeCountryLookup(new CountryAnswer("DK", "Denmark")),
-                store);
+                store,
+                new CheckInsCountedToday(),
+                new DateOnly(2026, 12, 12));
 
             Assert.True(outcome.IsStored);
             Assert.Equal(
                 new CheckInRow(
-                    "85.184.162.75", "CRT 2026.10.0", "Windows", "Microsoft Windows 10.0.19045", "64-bit", "DK", "Denmark",
+                    "CRT 2026.10.0", "Windows", "Microsoft Windows 10.0.19045", "64-bit", "DK", "Denmark",
                     """{"status":"success","countryCode":"DK","country":"Denmark"}"""),
                 Assert.Single(store.Rows));
         }

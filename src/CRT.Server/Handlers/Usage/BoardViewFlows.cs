@@ -22,8 +22,9 @@ namespace CRT.Server.Handlers.Usage
     // *** A REPORT FROM A LOCAL NETWORK IS THE PROJECT OWNER'S OWN *** (SenderAddress says why).
     // With `countLocalNetwork` (ServerOptions.CountLocalNetworkBoardViews - owner request,
     // 2026-09-27: "For now I would like my own home usage also to count") its views are stored like
-    // anybody's, each marked FromLocalNetwork, with the country of the server's own address - a
-    // private address places nobody, and the sender is on the server's network. Without it the
+    // anybody's, each marked FromLocalNetwork, with the country of the server itself
+    // (ServerOptions.ServerCountryCode) - a private address places nobody, and the sender is on the
+    // server's network. Without it the
     // report is accepted, so CRT stops sending it, and nothing is stored. Either way the outcome says
     // it came from a local network, so the endpoint can log it - the way the project owner sees their
     // own test reach the server.
