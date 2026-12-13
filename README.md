@@ -212,6 +212,7 @@ There are several ways to get in contact with the developer:
 - Direct communication via [Retro Hardware Discord](https://discord.gg/kVTtdvZtzE) channel (accept invite on page)
 - CRT "Feedback" tab
 - GitHub [Issues](https://github.com/HovKlan-DH/Classic-Repair-Toolbox/issues)
+- Helper page, [https://classic-repair-toolbox.dk/support/](https://classic-repair-toolbox.dk/support/)
 
 
 ## Screenshots
