@@ -65,9 +65,11 @@
                         Spacing="16"
                         VerticalAlignment="Center">
 
-				<Image Source="avares://Classic-Repair-Toolbox/Assets/CRT_icon.png"
+				<!-- 512 px drawn at 96: HighQuality, or the screen's scanlines shrink into moire (CRT.App.csproj says more). -->
+				<Image Source="avares://Classic-Repair-Toolbox/Assets/CRT-icon-512.png"
                        Width="96"
-                       Height="96" />
+                       Height="96"
+                       RenderOptions.BitmapInterpolationMode="HighQuality" />
 
 				<StackPanel VerticalAlignment="Center"
                             Spacing="4">

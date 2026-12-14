@@ -228,7 +228,7 @@ jobs:
             --mainExe ${{ env.EXE_WINDOWS }} `
             --runtime win-x64 `
             --noPortable `
-            --icon "Assets/CRT_icon.ico" `
+            --icon "Assets/CRT-icons/CRT.ico" `
             --packTitle "Classic Repair Toolbox" `
             --outputDir velopack-output
 
@@ -309,6 +309,7 @@ jobs:
       # "--runtime linux-x64" only silences vpk's "No architecture specified" warning: on Linux it
       # already defaulted to the x64 updater, and the channel stays "linux" either way. macOS is
       # left without one on purpose - vpk raises no warning there and ships one universal updater.
+      # The icon becomes the AppImage's .DirIcon: 512 px, the largest size of the Linux icon themes.
       - name: Pack with Velopack
         run: |
           vpk pack \
@@ -318,7 +319,7 @@ jobs:
             --packDir publish/linux-x64 \
             --mainExe ${{ env.EXE_UNIX }} \
             --runtime linux-x64 \
-            --icon "Assets/CRT_icon.png" \
+            --icon "Assets/CRT-icons/PNG/CRT-icon-512.png" \
             --outputDir velopack-output
 
       - name: Upload Velopack artifacts
@@ -438,6 +439,8 @@ jobs:
       # from its package) - "Compare Info.plist with Velopack's" keeps it so. The two version keys
       # are the X.Y.Z Apple asks for, where Velopack wrote the full version ("3.0.1-alpha.1") and
       # "3.0.0.0"; nothing reads them (Velopack takes the version from its own sq.version).
+      # CFBundleIconFile is the icon's file name, as vpk bundle writes it from its --icon: the .icns
+      # copied into the bundle below and the --icon of "Compare Info.plist with Velopack's" are that file.
       - name: Write Info.plist
         run: |
           cat > "$RUNNER_TEMP/Info.plist" <<EOF
@@ -458,7 +461,7 @@ jobs:
             <key>CFBundleExecutable</key>
             <string>${{ env.EXE_UNIX }}</string>
             <key>CFBundleIconFile</key>
-            <string>CRT_icon.icns</string>
+            <string>CRT-icon-mac.icns</string>
             <key>CFBundleShortVersionString</key>
             <string>${VERSION%%-*}</string>
             <key>NSPrincipalClass</key>
@@ -489,7 +492,7 @@ jobs:
             APP="publish/macos-$arch/$MAC_APP"
             mkdir -p "$APP/Contents/Resources"
             cp "$RUNNER_TEMP/Info.plist" "$APP/Contents/Info.plist"
-            cp Assets/CRT_icon.icns "$APP/Contents/Resources/"
+            cp Assets/CRT-icons/Mac/CRT-icon-mac.icns "$APP/Contents/Resources/"
             cp -R Assets/Data "$APP/Contents/Resources/Data"
             UUID=$(python3 .github/workflows/macos-macho-uuid.py set "$APP/Contents/MacOS/${{ env.EXE_UNIX }}" "$MAC_BUNDLE_ID/$VERSION/osx-$arch")
             echo "$arch: LC_UUID $UUID"
@@ -513,7 +516,7 @@ jobs:
             --packVersion "$VERSION" \
             --packDir "$RUNNER_TEMP/vpk-bundle-in" \
             --mainExe ${{ env.EXE_UNIX }} \
-            --icon "Assets/CRT_icon.icns" \
+            --icon "Assets/CRT-icons/Mac/CRT-icon-mac.icns" \
             --outputDir "$RUNNER_TEMP/vpk-bundle-out"
           GENERATED=("$RUNNER_TEMP"/vpk-bundle-out/*.app/Contents/Info.plist)
           if [ ${#GENERATED[@]} -ne 1 ]; then

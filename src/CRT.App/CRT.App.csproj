@@ -71,8 +71,8 @@
         -->
         <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
         <PackageProjectUrl>https://github.com/HovKlan-DH/Classic-Repair-Toolbox</PackageProjectUrl>
-        <PackageIcon>CRT_icon.png</PackageIcon>
-        <ApplicationIcon>..\..\Assets\CRT_icon.ico</ApplicationIcon>
+        <PackageIcon>CRT-icon-512.png</PackageIcon>
+        <ApplicationIcon>..\..\Assets\CRT-icons\CRT.ico</ApplicationIcon>
         <FileVersion>$(AssemblyVersion)</FileVersion>
         <Version>$(InformationalVersion)</Version>
         <Description>A utility tool for classic and retro hardware repairing, troubleshooting and diagnosing.</Description>
@@ -169,15 +169,21 @@
     "../../Assets/..." since Assets/ sits two levels above this project - and every hardcoded
     avares:// URI in the app (Splash.axaml, TabAbout.axaml, App.axaml, WorkbookPdfExporter.cs) would
     silently stop resolving. This is what "FileNotFoundException: the resource avares://.../Assets/
-    CRT_icon.png could not be found" looks like when it happens.
+    CRT-icon-512.png could not be found" looks like when it happens.
+
+    The application icon is Assets/CRT-icons/ (2026-12-14): CRT.ico for the program file (every size
+    16 to 256 px), and the 512 px PNG for the splash (128) and the "About" tab (96), so they stay sharp
+    up to 400% display scaling. Both images draw it with RenderOptions.BitmapInterpolationMode
+    "HighQuality": Avalonia's default shrinks it four or five times with moire in the screen's scanlines
+    (rendered and compared that day). The link keeps the file's own name, so PackageIcon names it too.
     -->
     <ItemGroup>
-	    <AvaloniaResource Include="../../Assets/CRT_icon.png" Link="Assets/CRT_icon.png" />
+	    <AvaloniaResource Include="../../Assets/CRT-icons/PNG/CRT-icon-512.png" Link="Assets/CRT-icon-512.png" />
 	    <AvaloniaResource Include="../../Assets/Fonts/*.otf" Link="Assets/Fonts/%(Filename)%(Extension)" />
     </ItemGroup>
 
     <ItemGroup>
-        <Content Include="../../Assets/CRT_icon.ico" />
+        <Content Include="../../Assets/CRT-icons/CRT.ico" />
     </ItemGroup>
 
     <!--
@@ -226,7 +232,7 @@
   </ItemGroup>
 
     <ItemGroup>
-	    <AvaloniaResource Update="../../Assets/CRT_icon.png">
+	    <AvaloniaResource Update="../../Assets/CRT-icons/PNG/CRT-icon-512.png">
 		    <Pack>True</Pack>
 		    <PackagePath>\</PackagePath>
 	    </AvaloniaResource>
