@@ -33,8 +33,8 @@ namespace Handlers.DataHandling
     // ###########################################################################################
     public static class BoardViewContract
     {
-        // The route under the API base: CRT posts to "<CrtServerBaseUrl>/usage/board-views", the
-        // server maps "/api/usage/board-views".
+        // The route under the API base: CRT posts to "<the service's /api>/usage/board-views" - the live service's for a release,
+        // the test instance's for an alpha or a beta (CRT's AppConfig.BoardViewsUrl) - the server maps "/api/usage/board-views".
         public const string PathUnderApi = "usage/board-views";
 
         // The body CRT sends. The server reads it with ReviewApiContract.WireSettings too.

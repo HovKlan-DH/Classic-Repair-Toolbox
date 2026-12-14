@@ -71,8 +71,6 @@ public partial class TabSchematics
     // ###########################################################################################
     private const string WorklogCategoryNote = "Note";
 
-    private const string WorklogStateClosed = "Closed";
-
     private readonly string thisWorklogEntrySelectedCategory = WorklogCategoryNote;
 
     // ###########################################################################################
@@ -94,7 +92,7 @@ public partial class TabSchematics
     // rescales these same controls in place - see that method for why a full rebuild on every
     // pointer-move frame was wasteful (re-reading entries.json and recreating every control).
     // ###########################################################################################
-    private readonly List<(Border Badge, Rect PixelRect, WorklogEntryRecord Entry, Color Color)> thisWorklogEntriesListBadges = new();
+    private readonly List<(Border Badge, Rect PixelRect, WorklogEntryRecord Entry)> thisWorklogEntriesListBadges = new();
 
     // ###########################################################################################
     // The pills of entries whose "Show marked area" is unticked. They have no marked area to sit
@@ -598,7 +596,7 @@ public partial class TabSchematics
     // ###########################################################################################
     private void RefreshWorklogEntriesListOverlay()
     {
-        foreach (var (badge, _, _, _) in this.thisWorklogEntriesListBadges)
+        foreach (var (badge, _, _) in this.thisWorklogEntriesListBadges)
         {
             this.SchematicsWorklogEntriesBadgeCanvas.Children.Remove(badge);
         }
@@ -646,19 +644,19 @@ public partial class TabSchematics
         foreach (var entry in entries)
         {
             var pixelRect = new Rect(entry.AreaX, entry.AreaY, entry.AreaWidth, entry.AreaHeight);
-            Color color = this.ResolveWorklogCategoryColor(entry.Category);
 
             // "Show marked area" unticked: no coloured rectangle and no anchored badge. The pill is
             // parked in the corner instead - see LayOutWorklogParkedBadges.
             if (!entry.ShowMarkedArea)
             {
-                this.CreateWorklogParkedBadge(entry, color);
+                this.CreateWorklogParkedBadge(entry);
                 continue;
             }
 
-            overlayEntries.Add(new WorklogEntriesOverlay.Entry(pixelRect, color, entry.Id));
+            // By its category: the overlay looks its color up as it draws, in its own theme (2026-12-14).
+            overlayEntries.Add(new WorklogEntriesOverlay.Entry(pixelRect, entry.Category, entry.Id));
 
-            this.CreateWorklogEntriesListBadge(entry, color, pixelRect, contentRect, inverseScale);
+            this.CreateWorklogEntriesListBadge(entry, pixelRect, contentRect, inverseScale);
         }
 
         this.LayOutWorklogParkedBadges();
@@ -1104,7 +1102,7 @@ public partial class TabSchematics
 
         for (int i = 0; i < this.thisWorklogEntriesListBadges.Count; i++)
         {
-            var (badge, _, badgeEntry, color) = this.thisWorklogEntriesListBadges[i];
+            var (badge, _, badgeEntry) = this.thisWorklogEntriesListBadges[i];
 
             if (badgeEntry.Id != entryId)
             {
@@ -1121,7 +1119,7 @@ public partial class TabSchematics
             // The cache carries each badge's anchor rect, and RescaleWorklogEntriesListBadges
             // repositions from it on every zoom/pan tick. Left stale, a wheel-zoom mid-drag would
             // snap the badge back to the pre-resize corner and strand it there until release.
-            this.thisWorklogEntriesListBadges[i] = (badge, pixelRect, badgeEntry, color);
+            this.thisWorklogEntriesListBadges[i] = (badge, pixelRect, badgeEntry);
             break;
         }
     }
@@ -1137,7 +1135,7 @@ public partial class TabSchematics
     // ###########################################################################################
     public void ResetWorklogOverlays()
     {
-        foreach (var (badge, _, _, _) in this.thisWorklogEntriesListBadges)
+        foreach (var (badge, _, _) in this.thisWorklogEntriesListBadges)
         {
             this.SchematicsWorklogEntriesBadgeCanvas.Children.Remove(badge);
         }
@@ -1213,7 +1211,7 @@ public partial class TabSchematics
 
                 pills.Add(new ThumbnailWorklogPillsOverlay.Pill(
                     center,
-                    this.ResolveWorklogCategoryColor(entry.Category),
+                    entry.Category,
                     entry.Id,
                     IsParked: !entry.ShowMarkedArea));
             }
@@ -1229,7 +1227,7 @@ public partial class TabSchematics
     // ###########################################################################################
     private Color ResolveWorklogCategoryColor(string category)
     {
-        var brush = this.ResolveThemeBrush($"Worklog_Category_{category}", new SolidColorBrush(Colors.IndianRed));
+        var brush = this.ResolveThemeBrush(WorklogInfoPillBuilder.CategoryColorKey(category), new SolidColorBrush(Colors.IndianRed));
         return brush is ISolidColorBrush solidBrush ? solidBrush.Color : Colors.IndianRed;
     }
 
@@ -1241,17 +1239,14 @@ public partial class TabSchematics
     // showing them in different colours would imply a distinction that does not exist.
     //
     // Anything unrecognised falls through to Open: state is a free-form string in entries.json, so
-    // a hand-edited or future value must still render rather than throw.
+    // a hand-edited or future value must still render rather than throw. *** THE KEY IS THE PILLS' AND
+    // BADGES' OWN, WorklogInfoPillBuilder.StateColorKey (code review, 2026-12-14). *** This copy matched
+    // "Closed" exactly while the badge's disc trims and ignores capitals (WorklogManager.IsResolvedState),
+    // so a hand-edited "closed" showed a green badge under a red disc in the hover label.
     // ###########################################################################################
     private Color ResolveWorklogStateColor(string state)
     {
-        string stateColorResourceKey = state switch
-        {
-            WorklogStateClosed => "Worklog_Status_Closed",
-            _ => "Worklog_Status_Open",
-        };
-
-        var brush = this.ResolveThemeBrush(stateColorResourceKey, new SolidColorBrush(Colors.IndianRed));
+        var brush = this.ResolveThemeBrush(WorklogInfoPillBuilder.StateColorKey(state), new SolidColorBrush(Colors.IndianRed));
         return brush is ISolidColorBrush solidBrush ? solidBrush.Color : Colors.IndianRed;
     }
 
@@ -1261,12 +1256,12 @@ public partial class TabSchematics
     // constant screen size across zoom via a ScaleTransform, the same technique
     // RefreshWorklogEntryBadge uses for the single in-progress draft badge.
     // ###########################################################################################
-    private void CreateWorklogEntriesListBadge(WorklogEntryRecord entry, Color color, Rect pixelRect, Rect contentRect, double inverseScale)
+    private void CreateWorklogEntriesListBadge(WorklogEntryRecord entry, Rect pixelRect, Rect contentRect, double inverseScale)
     {
-        var badge = this.CreateWorklogBadgeControl(entry, color, inverseScale);
+        var badge = this.CreateWorklogBadgeControl(entry, inverseScale);
 
         this.SchematicsWorklogEntriesBadgeCanvas.Children.Add(badge);
-        this.thisWorklogEntriesListBadges.Add((badge, pixelRect, entry, color));
+        this.thisWorklogEntriesListBadges.Add((badge, pixelRect, entry));
 
         this.PositionWorklogEntriesListBadge(badge, pixelRect, contentRect, inverseScale);
     }
@@ -1280,9 +1275,9 @@ public partial class TabSchematics
     // The parked canvas has no such transform, so the same compensation would shrink or magnify
     // these pills for no reason.
     // ###########################################################################################
-    private void CreateWorklogParkedBadge(WorklogEntryRecord entry, Color color)
+    private void CreateWorklogParkedBadge(WorklogEntryRecord entry)
     {
-        var badge = this.CreateWorklogBadgeControl(entry, color, 1.0);
+        var badge = this.CreateWorklogBadgeControl(entry, 1.0);
 
         this.SchematicsWorklogParkedBadgeCanvas.Children.Add(badge);
         this.thisWorklogParkedBadges.Add((badge, entry));
@@ -1412,12 +1407,12 @@ public partial class TabSchematics
     // never drift apart visually. An entry that is merely parked must still look like the same
     // worklog it was when its area was showing.
     // ###########################################################################################
-    private Border CreateWorklogBadgeControl(WorklogEntryRecord entry, Color color, double inverseScale)
+    private Border CreateWorklogBadgeControl(WorklogEntryRecord entry, double inverseScale)
     {
         // The visual comes from WorklogBadgeBuilder, shared with the Workbooks tab's board pane -
         // the two used to be line-for-line copies of one another, each conceding the duplication and
         // asserting the two "must look the same" with nothing enforcing it.
-        var badge = WorklogBadgeBuilder.Build(entry, color, this.ResolveWorklogStateColor(entry.State));
+        var badge = WorklogBadgeBuilder.Build(entry);
 
         // What is genuinely this tab's own: these badges sit on a canvas carrying the view matrix, so
         // a centred inverse scale cancels it out and keeps them a constant size on screen while the
@@ -1547,10 +1542,9 @@ public partial class TabSchematics
     // the counter-example but is not - the rect it translates is already in the space of the
     // overlay it calls TranslatePoint on.
     // ###########################################################################################
-    private bool TryGetHoveredWorklogEntry(Point pointerInContainer, out WorklogEntryRecord entry, out Color color)
+    private bool TryGetHoveredWorklogEntry(Point pointerInContainer, out WorklogEntryRecord entry)
     {
         entry = null!;
-        color = default;
 
         if (!this.thisIsShowingWorklogEntriesList || this.thisWorklogEntriesListBadges.Count == 0)
         {
@@ -1559,7 +1553,7 @@ public partial class TabSchematics
 
         for (int i = this.thisWorklogEntriesListBadges.Count - 1; i >= 0; i--)
         {
-            var (badge, _, candidateEntry, candidateColor) = this.thisWorklogEntriesListBadges[i];
+            var (badge, _, candidateEntry) = this.thisWorklogEntriesListBadges[i];
 
             Point? topLeft = badge.TranslatePoint(new Point(0, 0), this.SchematicsContainer);
             Point? bottomRight = badge.TranslatePoint(new Point(badge.Bounds.Width, badge.Bounds.Height), this.SchematicsContainer);
@@ -1573,7 +1567,6 @@ public partial class TabSchematics
             if (badgeRect.Contains(pointerInContainer))
             {
                 entry = candidateEntry;
-                color = candidateColor;
                 return true;
             }
         }
@@ -1609,7 +1602,7 @@ public partial class TabSchematics
         double scale = this.schematicsMatrix.M11;
         double inverseScale = scale > 0 ? 1.0 / scale : 1.0;
 
-        foreach (var (badge, pixelRect, _, _) in this.thisWorklogEntriesListBadges)
+        foreach (var (badge, pixelRect, _) in this.thisWorklogEntriesListBadges)
         {
             this.PositionWorklogEntriesListBadge(badge, pixelRect, contentRect, inverseScale);
         }

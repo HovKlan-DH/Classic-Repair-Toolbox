@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Handlers.DataHandling;
+using Handlers.Theming;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -321,13 +322,15 @@ namespace CRT
             // does, and for the same reason - see WorklogEntryEditorWindow.axaml's own comment.
             var outline = new Avalonia.Controls.Shapes.Rectangle
             {
-                Stroke = ResolveThemeBrushStatic("Text_Fail_Fg"),
                 StrokeThickness = 2,
                 StrokeDashArray = new Avalonia.Collections.AvaloniaList<double> { 4, 3 },
                 RadiusX = 3,
                 RadiusY = 3,
-                Fill = ResolveThemeBrushStatic("Bg")
             };
+
+            // In the theme's colors, through a switch too (code review, 2026-12-14).
+            ThemeResources.Paint(outline, Avalonia.Controls.Shapes.Shape.StrokeProperty, "Text_Fail_Fg");
+            ThemeResources.Paint(outline, Avalonia.Controls.Shapes.Shape.FillProperty, "Bg");
 
             // The same instruction the editor's photo placeholder carries, worded for a schematic.
             // The gesture is not discoverable from the gap alone, and this is the moment the user

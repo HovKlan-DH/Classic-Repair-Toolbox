@@ -1383,8 +1383,10 @@ does not mix data with the real server"), so nothing changes in CRT on a release
 its own program, settings, database, port AND data trees: nothing it publishes ever reaches a CRT release,
 and nothing changes in the live data when a test submission is approved. Until CRT 4.0 is released, the live
 service keeps serving CRT 3.x from the Excel trees, and the test instance runs the newest build - server 4.0.0
-and up. Only submissions, the Maintainer tab and the data go there: a pre-release sends its launch check-in,
-its feedback and its board views to the live service, like every CRT.
+and up. Submissions, the Maintainer tab, the data and - since 2026-12-14 - the usage statistics go there: a
+pre-release sends its daily check-in and its board views to the test instance (owner decision: "Send pre-release
+check-ins and board views to the test server"), so they are counted in `crt_review_test` and never on the Fun
+facts page, which reads `crt_review`. Only its feedback goes to the live service, like every CRT's.
 
 |  | Live service | Test instance |
 | --- | --- | --- |
@@ -1438,8 +1440,8 @@ What it publishes is test data, seen by CRT's alphas and betas only.
    sudo chown crt-server:crt-server $S/feedback && sudo chmod 2775 $S/feedback
    ```
 
-3. **Its database** - as step 4, with its own name and user (no `crt_update` table: check-ins go to
-   the live service):
+3. **Its database** - as step 4, with its own name and user, and a `crt_update` table of its own made
+   like the live one (no migration makes it - step 4), for the pre-releases' check-ins:
 
    ```sql
    CREATE DATABASE crt_review_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
@@ -1447,10 +1449,27 @@ What it publishes is test data, seen by CRT's alphas and betas only.
    GRANT ALL PRIVILEGES ON crt_review_test.* TO 'crt_review_test'@'127.0.0.1';
    GRANT SELECT ON helligsoe.ip_country TO 'crt_review_test'@'127.0.0.1';
    FLUSH PRIVILEGES;
+   CREATE TABLE crt_review_test.crt_update LIKE crt_review.crt_update;
    ```
 
-   The second grant is the list of countries ("A country for each sender" in step 4): no CRT sends its
-   check-in or board views here, but a test of either finds its country as the live service would.
+   The second grant is the list of countries ("A country for each sender" in step 4), which the
+   pre-releases' check-ins and board views are looked up in as the live service's are.
+
+   **On a box whose test instance was set up before 2026-12-14** the table is missing - until then
+   check-ins went to the live service - and a pre-release's check-in fails until it is made (its board
+   views are stored, `crt_board_views` being a migration's). Make it once, then check it:
+
+   ```bash
+   mysql -u root -e "CREATE TABLE crt_review_test.crt_update LIKE crt_review.crt_update;"
+   mysql -u root -e "SHOW TABLES FROM crt_review_test LIKE 'crt_update';"
+   ```
+
+   Expect `crt_update` listed. Once a pre-release has run, its row is there - `ipaddr` empty, as every
+   check-in since server 23.2.0:
+
+   ```bash
+   mysql -u root -e "SELECT createDateTime, version, osHighlevel, countryCode FROM crt_review_test.crt_update ORDER BY id DESC LIMIT 5;"
+   ```
 
 4. **The program** - publish as in step 5 and copy it into `crt-server-test/app` with the same
    `chown -R root:crt-data` and `chmod -R 0750` (then "Automatic updates from GitHub" moves it into

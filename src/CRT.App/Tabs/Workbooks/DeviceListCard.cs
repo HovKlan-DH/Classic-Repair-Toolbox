@@ -77,20 +77,23 @@ namespace CRT
             }
         }
 
-        // The dashed slot - the look of every placeholder ListRowDrag shows (ComponentPane.axaml's rows).
+        // The dashed slot - the look of every placeholder ListRowDrag shows (ComponentPane.axaml's rows). Its colors are
+        // painted, so they follow a theme switch (code review, 2026-12-14): the slot is made once and kept for every drag,
+        // and with its colors taken once it showed the theme of the first drag.
         private static Panel BuildPlaceholder()
         {
             var slot = new Panel();
 
-            slot.Children.Add(new Rectangle
+            var outline = new Rectangle
             {
-                Stroke = ThemeResources.ResolveBrush("Text_Fail_Fg", Brushes.IndianRed),
                 StrokeThickness = 2,
                 StrokeDashArray = [4, 3],
                 RadiusX = 3,
                 RadiusY = 3,
-                Fill = ThemeResources.ResolveBrush("Bg", Brushes.Transparent),
-            });
+            };
+            ThemeResources.Paint(outline, Shape.StrokeProperty, "Text_Fail_Fg");
+            ThemeResources.Paint(outline, Shape.FillProperty, "Bg");
+            slot.Children.Add(outline);
 
             slot.Children.Add(new TextBlock
             {

@@ -69,15 +69,35 @@ public sealed class ContributionServerTests
     }
 
     // ###########################################################################################
-    // *** ONLY THE CONTRIBUTION SERVICE MOVES. *** The launch check-in, feedback and board views go
-    // to the live service from a pre-release too: they are the usage numbers (the Fun facts page
-    // reads them from the live database) and the project owner's feedback mail.
+    // *** THE USAGE STATISTICS FOLLOW THE VERSION TOO (owner decision, 2026-12-14). *** The check-in and the board views of an
+    // alpha or a beta go to the test instance, a release's to the live service - whose database the Fun facts page reads, so a
+    // pre-release's use is no longer counted there (until then they went to the live service from a pre-release too, which a
+    // pre-release can be ahead of: CRT 4.1's anonymous check-in reached a live service still storing addresses).
     // ###########################################################################################
+    [Theory]
+    [InlineData("4.1.0", ContributionServerTests.Live)]
+    [InlineData("4.1.0+7f3a2c1", ContributionServerTests.Live)]
+    [InlineData("4.1.0-alpha.5", ContributionServerTests.Test)]
+    [InlineData("4.1.0-beta.1+7f3a2c1", ContributionServerTests.Test)]
+    [InlineData(null, ContributionServerTests.Test)]
+    public void A_releases_usage_statistics_go_to_the_live_service_and_a_pre_releases_to_the_test_instance(string? version, string root)
+    {
+        Assert.Equal(root + "/api/usage/check-in", ContributionServer.CheckInUrlFor(version));
+        Assert.Equal(root + "/api/usage/board-views", ContributionServer.BoardViewsUrlFor(version));
+    }
+
     [Fact]
-    public void The_check_in_and_feedback_always_go_to_the_live_service()
+    public void This_build_sends_its_usage_statistics_where_its_own_version_says()
+    {
+        Assert.Equal(ContributionServer.CheckInUrlFor(AppConfig.AppDisplayVersionString), AppConfig.CheckInUrl);
+        Assert.Equal(ContributionServer.BoardViewsUrlFor(AppConfig.AppDisplayVersionString), AppConfig.BoardViewsUrl);
+    }
+
+    // Feedback is the project owner's mail, from a pre-release too: it always goes to the live service.
+    [Fact]
+    public void Feedback_always_goes_to_the_live_service()
     {
         Assert.Equal(ContributionServerTests.Live, AppConfig.CrtServerRootUrl);
-        Assert.StartsWith(ContributionServerTests.Live + "/api/", AppConfig.CheckInUrl);
         Assert.StartsWith(ContributionServerTests.Live + "/api/", TabFeedback.FeedbackUrl);
     }
 
@@ -100,6 +120,9 @@ public sealed class ContributionServerTests
     [InlineData("submissions.json", false, "submissions.json")]
     [InlineData("submissions.json", true, "submissions-test.json")]
     [InlineData("maintainer-session.json", true, "maintainer-session-test.json")]
+    // The board views waiting to be sent (2026-12-14): an alpha's or a beta's go to the test instance.
+    [InlineData("board-views.json", false, "board-views.json")]
+    [InlineData("board-views.json", true, "board-views-test.json")]
     public void What_CRT_remembers_of_the_test_instance_is_kept_in_files_of_its_own(string fileName, bool testServer, string expected)
     {
         Assert.Equal(expected, ContributionServer.FileNameFor(fileName, testServer));

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Tabs.TabSchematics;
 
@@ -64,7 +65,7 @@ public class ThumbnailWorklogPillsTests
     }
 
     private static ThumbnailWorklogPillsOverlay.Pill Pill(double x, double y, int id, bool isParked) =>
-        new(new Point(x, y), Colors.IndianRed, id, isParked);
+        new(new Point(x, y), "Note", id, isParked);
 
     [Fact]
     public void No_pills_lays_out_nothing()
@@ -198,16 +199,16 @@ public class ThumbnailWorklogPillsTests
             height: 200);
     }
 
-    // A pill's colour and id come straight from the caller and must survive both branches - the
+    // A pill's category and id come straight from the caller and must survive both branches - the
     // parked path builds its own FormattedText, and getting the id from the wrong entry there would
     // mislabel the pill without moving it.
     [Fact]
-    public void A_parked_pill_keeps_its_own_id_and_colour()
+    public void A_parked_pill_keeps_its_own_id_and_category()
     {
         var pills = new[]
         {
-            new ThumbnailWorklogPillsOverlay.Pill(new Point(0, 0), Colors.SteelBlue, 7, IsParked: true),
-            new ThumbnailWorklogPillsOverlay.Pill(new Point(0, 0), Colors.Goldenrod, 12, IsParked: true)
+            new ThumbnailWorklogPillsOverlay.Pill(new Point(0, 0), "Issue", 7, IsParked: true),
+            new ThumbnailWorklogPillsOverlay.Pill(new Point(0, 0), "Cosmetic", 12, IsParked: true)
         };
 
         WithOverlay(pills, placed =>
@@ -217,8 +218,8 @@ public class ThumbnailWorklogPillsTests
             var seven = placed.Single(p => p.Pill.EntryId == 7);
             var twelve = placed.Single(p => p.Pill.EntryId == 12);
 
-            Assert.Equal(Colors.SteelBlue, seven.Pill.Color);
-            Assert.Equal(Colors.Goldenrod, twelve.Pill.Color);
+            Assert.Equal("Issue", seven.Pill.Category);
+            Assert.Equal("Cosmetic", twelve.Pill.Category);
 
             // FormattedText exposes no way to read its string back, so the label is checked by its
             // laid-out WIDTH instead: "#12" is a digit longer than "#7" and therefore wider. That is
@@ -228,6 +229,49 @@ public class ThumbnailWorklogPillsTests
                 twelve.Text.Width > seven.Text.Width,
                 $"#12 laid out {twelve.Text.Width}px wide and #7 laid out {seven.Text.Width}px - the two pills are not carrying their own ids");
         });
+    }
+
+    // ###########################################################################################
+    // A pill is drawn in its category's color of the theme the thumbnail is in, and through a theme switch (2026-12-14): handed
+    // a color, the pills kept the theme it was looked up in. Switched by the window's own theme, started in the one the
+    // application is NOT in - never the application's, which no test may change.
+    // ###########################################################################################
+    [Fact]
+    public void A_pill_is_drawn_in_its_categorys_color_of_the_theme_the_thumbnail_is_in()
+    {
+        UiTest.Run(() =>
+        {
+            var pill = new ThumbnailWorklogPillsOverlay.Pill(new Point(10, 10), "Cosmetic", 3);
+            var overlay = new ThumbnailWorklogPillsOverlay { BitmapPixelSize = BitmapSize, Pills = new[] { pill } };
+
+            ThemeVariant application = Application.Current!.ActualThemeVariant;
+            ThemeVariant other = application == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark;
+            Assert.NotEqual(CategoryColor(application), CategoryColor(other));
+
+            var window = new Window { Width = OverlaySize, Height = OverlaySize, Content = overlay, RequestedThemeVariant = other };
+            window.Show();
+
+            try
+            {
+                foreach (ThemeVariant variant in new[] { other, application, other })
+                {
+                    window.RequestedThemeVariant = variant;
+                    Dispatcher.UIThread.RunJobs();
+
+                    Assert.Equal(CategoryColor(variant), overlay.ColorOf(pill));
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+        static Color CategoryColor(ThemeVariant variant)
+        {
+            Assert.True(Application.Current!.TryGetResource("Worklog_Category_Cosmetic", variant, out object? resource));
+            return Assert.IsAssignableFrom<ISolidColorBrush>(resource).Color;
+        }
     }
 
     // A zero-sized bitmap has no content rect to map into, so nothing is placed rather than a

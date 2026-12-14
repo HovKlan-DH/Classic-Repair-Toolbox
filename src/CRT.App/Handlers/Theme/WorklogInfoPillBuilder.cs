@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Handlers.DataHandling;
 using Handlers.Geometry;
 
@@ -86,9 +87,7 @@ namespace Handlers.Theming
             // glance which categories/states actually have entries. Only a COUNTED zero is muted;
             // an uncounted pill (a workbook card, an entry card) always names a real record's own
             // status and must never be grey.
-            IBrush stateBrush = count == 0
-                ? MutedPillBrush
-                : new SolidColorBrush(ResolveStateColor(state));
+            Ink stateInk = count == 0 ? MutedInk : StateInk(state);
 
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
 
@@ -98,7 +97,7 @@ namespace Handlers.Theming
             // summary the numbers are the content and the words merely label them.
             if (count.HasValue)
             {
-                content.Children.Add(BuildCountLabel(count.Value, fontSize, stateBrush, isMuted: count == 0));
+                content.Children.Add(BuildCountLabel(count.Value, fontSize, stateInk, isMuted: count == 0));
             }
             else
             {
@@ -108,7 +107,7 @@ namespace Handlers.Theming
                 // only thing distinguishing Open from Closed at a glance, so it stays.
                 //
                 // Resolved HERE rather than at the top of the method: it picks the padlock, which
-                // only this branch draws, and a zero-count pill takes MutedPillBrush regardless of
+                // only this branch draws, and a zero-count pill takes MutedInk regardless of
                 // state - computing it up there was dead work that also read as though the state
                 // colour were still in play on a muted pill.
                 bool isResolved = WorklogManager.IsResolvedState(state);
@@ -118,21 +117,12 @@ namespace Handlers.Theming
                     ThemeResources.ResolveFontAwesomeSolid(),
                     WorklogGlyphs.CodepointFor(isResolved),
                     fontSize,
-                    stateBrush));
+                    stateInk));
             }
 
-            content.Children.Add(BuildLabel(state, fontSize, stateBrush));
+            content.Children.Add(BuildLabel(state, fontSize, stateInk));
 
-            return new Border
-            {
-                Background = ThemeResources.ResolveBrush("Form_Bg", Brushes.Transparent),
-                BorderBrush = stateBrush,
-                BorderThickness = InfoBorderThickness,
-                CornerRadius = PillCornerRadius,
-                Padding = new Thickness(10, 2),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = content
-            };
+            return Outlined(content, stateInk, PillCornerRadius, new Thickness(10, 2));
         }
 
         // ###########################################################################################
@@ -150,9 +140,7 @@ namespace Handlers.Theming
 
             // See BuildStatePill's own note on why a COUNTED zero is muted and an uncounted chip
             // never is.
-            IBrush categoryBrush = count == 0
-                ? MutedPillBrush
-                : new SolidColorBrush(ResolveCategoryColor(category));
+            Ink categoryInk = count == 0 ? MutedInk : CategoryInk(category);
 
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
 
@@ -160,7 +148,7 @@ namespace Handlers.Theming
             // is" into "how many of these the workbook holds", which is what the summary needs.
             if (count.HasValue)
             {
-                content.Children.Add(BuildCountLabel(count.Value, fontSize, categoryBrush, isMuted: count == 0));
+                content.Children.Add(BuildCountLabel(count.Value, fontSize, categoryInk, isMuted: count == 0));
             }
             else
             {
@@ -171,21 +159,12 @@ namespace Handlers.Theming
                     isRegular ? ThemeResources.ResolveFontAwesomeRegular() : ThemeResources.ResolveFontAwesomeSolid(),
                     codepoint,
                     fontSize,
-                    categoryBrush));
+                    categoryInk));
             }
 
-            content.Children.Add(BuildLabel(category, fontSize, categoryBrush));
+            content.Children.Add(BuildLabel(category, fontSize, categoryInk));
 
-            return new Border
-            {
-                Background = ThemeResources.ResolveBrush("Form_Bg", Brushes.Transparent),
-                BorderBrush = categoryBrush,
-                BorderThickness = InfoBorderThickness,
-                CornerRadius = ChipCornerRadius,
-                Padding = new Thickness(8, 3),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = content
-            };
+            return Outlined(content, categoryInk, ChipCornerRadius, new Thickness(8, 3));
         }
 
         // ###########################################################################################
@@ -196,18 +175,9 @@ namespace Handlers.Theming
         // ###########################################################################################
         public static Border BuildDeviceStatusPill(string status, double fontSize = 11.0)
         {
-            IBrush brush = ThemeResources.ResolveBrush(OwnedDeviceStatus.ColourKeyOf(status), Brushes.Gray);
+            var ink = new Ink(OwnedDeviceStatus.ColourKeyOf(status), Brushes.Gray);
 
-            return new Border
-            {
-                Background = ThemeResources.ResolveBrush("Form_Bg", Brushes.Transparent),
-                BorderBrush = brush,
-                BorderThickness = InfoBorderThickness,
-                CornerRadius = PillCornerRadius,
-                Padding = new Thickness(10, 2),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = BuildLabel(OwnedDeviceStatus.Normalise(status), fontSize, brush),
-            };
+            return Outlined(BuildLabel(OwnedDeviceStatus.Normalise(status), fontSize, ink), ink, PillCornerRadius, new Thickness(10, 2));
         }
 
         // ###########################################################################################
@@ -218,18 +188,9 @@ namespace Handlers.Theming
         // ###########################################################################################
         public static Border BuildCountPill(int count, double fontSize = 11.0)
         {
-            IBrush brush = count == 0 ? MutedPillBrush : ThemeResources.ResolveBrush("Workbooks_Muted_Fg", Brushes.Gray);
+            Ink ink = count == 0 ? MutedInk : MutedTextInk;
 
-            return new Border
-            {
-                Background = ThemeResources.ResolveBrush("Form_Bg", Brushes.Transparent),
-                BorderBrush = brush,
-                BorderThickness = InfoBorderThickness,
-                CornerRadius = PillCornerRadius,
-                Padding = new Thickness(7, 2),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = BuildCountLabel(count, fontSize, brush, isMuted: count == 0),
-            };
+            return Outlined(BuildCountLabel(count, fontSize, ink, isMuted: count == 0), ink, PillCornerRadius, new Thickness(7, 2));
         }
 
         // ###########################################################################################
@@ -240,21 +201,10 @@ namespace Handlers.Theming
         // ###########################################################################################
         public static Border BuildDeviceNamePill(string name, double fontSize = 11.0)
         {
-            IBrush brush = ThemeResources.ResolveBrush("Workbooks_Muted_Fg", Brushes.Gray);
-
-            TextBlock label = BuildLabel(name.Trim(), fontSize, brush);
+            TextBlock label = BuildLabel(name.Trim(), fontSize, MutedTextInk);
             label.TextTrimming = TextTrimming.CharacterEllipsis;
 
-            return new Border
-            {
-                Background = ThemeResources.ResolveBrush("Form_Bg", Brushes.Transparent),
-                BorderBrush = brush,
-                BorderThickness = InfoBorderThickness,
-                CornerRadius = PillCornerRadius,
-                Padding = new Thickness(7, 2),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = label,
-            };
+            return Outlined(label, MutedTextInk, PillCornerRadius, new Thickness(7, 2));
         }
 
         // ###########################################################################################
@@ -269,15 +219,15 @@ namespace Handlers.Theming
         public static void ApplyStatePillVisual(Border pill, TextBlock glyph, TextBlock label, string state)
         {
             bool isResolved = WorklogManager.IsResolvedState(state);
-            var stateBrush = new SolidColorBrush(ResolveStateColor(state));
+            Ink stateInk = StateInk(state);
 
-            pill.Background = ThemeResources.ResolveBrush("Form_Bg", Brushes.Transparent);
-            pill.BorderBrush = stateBrush;
+            PaintGround(pill);
+            stateInk.Paint(pill, Border.BorderBrushProperty);
             pill.BorderThickness = InfoBorderThickness;
             pill.CornerRadius = PillCornerRadius;
 
             glyph.Text = WorklogGlyphs.GlyphFor(isResolved);
-            glyph.Foreground = stateBrush;
+            stateInk.Paint(glyph, TextBlock.ForegroundProperty);
 
             // Recomputed rather than set once at construction: the two padlocks overshoot their
             // font's declared ascent by different amounts, so a fixed padding is right for only one
@@ -286,45 +236,91 @@ namespace Handlers.Theming
                 WorklogGlyphs.CodepointFor(isResolved), glyph.FontSize);
 
             label.Text = state;
-            label.Foreground = stateBrush;
+            stateInk.Paint(label, TextBlock.ForegroundProperty);
             label.FontWeight = FontWeight.SemiBold;
         }
 
-        // Closed is green, anything else - including an unrecognised future value - reads as
-        // open/red, matching TabSchematics.Worklog.cs's own ResolveWorklogStateColor.
-        public static Color ResolveStateColor(string state) =>
-            ThemeResources.ResolveColor(
-                WorklogManager.IsResolvedState(state) ? "Worklog_Status_Closed" : "Worklog_Status_Open",
-                Colors.IndianRed);
+        // ###########################################################################################
+        // The theme's key for a state's and a category's color. Closed is green, anything else - including an unrecognised
+        // future value - reads as open/red. The ONE place either key is spelt: the pills, the "#N" badges (WorklogBadgeBuilder),
+        // the marked areas and thumbnail pills drawn on a schematic image (WorklogEntriesOverlay, ThumbnailWorklogPillsOverlay),
+        // the "Schematics" tab's hover label and the worklog editor's chips and pills (code review, 2026-12-14 - they spelt
+        // them themselves, and the hover label's state disc matched "Closed" exactly where the badge's did not).
+        // ###########################################################################################
+        public static string StateColorKey(string? state) =>
+            WorklogManager.IsResolvedState(state) ? "Worklog_Status_Closed" : "Worklog_Status_Open";
 
-        public static Color ResolveCategoryColor(string category) =>
-            ThemeResources.ResolveColor($"Worklog_Category_{category}", Colors.IndianRed);
+        public static string CategoryColorKey(string? category) => $"Worklog_Category_{category}";
+
+        // A category's color in a theme named - a drawn control's own as it draws.
+        public static Color CategoryColorIn(string category, ThemeVariant variant) =>
+            ThemeResources.ResolveColor(CategoryColorKey(category), Colors.IndianRed, variant);
+
+        // ###########################################################################################
+        // *** EVERY COLOR OF A PILL IS PAINTED BY ITS THEME KEY, so it follows a theme switch (2026-12-14). *** Each was taken
+        // once as the pill was built, and nothing builds the bar's drop-downs or the "Workbooks" tab again for a switch, so the
+        // pills kept the theme they were made in. An Ink is the key a pill's edge and words are painted with, and the color for a
+        // key the theme lacks (ThemeResources.Paint's fallback).
+        // ###########################################################################################
+        private readonly record struct Ink(string Key, IBrush Fallback)
+        {
+            public void Paint(StyledElement target, AvaloniaProperty<IBrush?> property) =>
+                ThemeResources.Paint(target, property, this.Key, this.Fallback);
+        }
+
+        private static Ink StateInk(string state) => new(StateColorKey(state), Brushes.IndianRed);
+
+        private static Ink CategoryInk(string category) => new(CategoryColorKey(category), Brushes.IndianRed);
 
         // The neutral grey a COUNTED pill/chip takes when its count is zero - see BuildStatePill's
         // own note. Its OWN dedicated token, Workbooks_ZeroCount_Fg, rather than either of the
         // tab's body-text greys (Muted_Fg, then Faint_Fg, were each tried here and both reported as
         // "still looks black" on a small pill) - a zero count needs to read as washed-out/disabled,
-        // a different and lighter register than muted PROSE needs to stay readable at. Resolved
-        // fresh on every call rather than cached, matching every other brush here - ResolveBrush's
-        // own two-step Application.Current + ThemeVariant lookup is what lets this follow a live
-        // theme switch.
-        private static IBrush MutedPillBrush =>
-            ThemeResources.ResolveBrush("Workbooks_ZeroCount_Fg", Brushes.LightGray);
+        // a different and lighter register than muted PROSE needs to stay readable at.
+        private static readonly Ink MutedInk = new("Workbooks_ZeroCount_Fg", Brushes.LightGray);
 
-        private static TextBlock BuildGlyph(string text, FontFamily family, int codepoint, double fontSize, IBrush brush) => new()
+        // A count's and a device name's - no state, the muted text color.
+        private static readonly Ink MutedTextInk = new("Workbooks_Muted_Fg", Brushes.Gray);
+
+        // The informational visual around `child`: the form's ground, a 1px edge in `ink`.
+        private static Border Outlined(Control child, Ink ink, CornerRadius cornerRadius, Thickness padding)
         {
-            Text = text,
-            FontFamily = family,
-            FontSize = fontSize,
+            var pill = new Border
+            {
+                BorderThickness = InfoBorderThickness,
+                CornerRadius = cornerRadius,
+                Padding = padding,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = child
+            };
 
-            // See FontAwesomeGlyphMetrics: several of these glyphs are drawn taller than the font's
-            // declared ascent, so without a reserved row their top pixel row is clipped. Computed
-            // from the caller's own font size rather than hardcoded.
-            Padding = FontAwesomeGlyphMetrics.GetTopOverflowThickness(codepoint, fontSize),
+            PaintGround(pill);
+            ink.Paint(pill, Border.BorderBrushProperty);
+            return pill;
+        }
 
-            Foreground = brush,
-            VerticalAlignment = VerticalAlignment.Center
-        };
+        private static void PaintGround(Border pill) =>
+            ThemeResources.Paint(pill, Border.BackgroundProperty, "Form_Bg", Brushes.Transparent);
+
+        private static TextBlock BuildGlyph(string text, FontFamily family, int codepoint, double fontSize, Ink ink)
+        {
+            var glyph = new TextBlock
+            {
+                Text = text,
+                FontFamily = family,
+                FontSize = fontSize,
+
+                // See FontAwesomeGlyphMetrics: several of these glyphs are drawn taller than the font's
+                // declared ascent, so without a reserved row their top pixel row is clipped. Computed
+                // from the caller's own font size rather than hardcoded.
+                Padding = FontAwesomeGlyphMetrics.GetTopOverflowThickness(codepoint, fontSize),
+
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            ink.Paint(glyph, TextBlock.ForegroundProperty);
+            return glyph;
+        }
 
         // Bold, unlike the label beside it: across the whole summary strip the numbers are what is
         // being reported and the words merely name them, so the numbers carry the weight.
@@ -333,22 +329,32 @@ namespace Handlers.Theming
         // and a BOLD zero in that same light grey still reads as solid/dark at this pill's small
         // size - reported as "the zero counts still look black". Regular weight lets the lighter
         // colour actually read as light.
-        private static TextBlock BuildCountLabel(int count, double fontSize, IBrush brush, bool isMuted = false) => new()
+        private static TextBlock BuildCountLabel(int count, double fontSize, Ink ink, bool isMuted = false)
         {
-            Text = count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            FontSize = fontSize,
-            FontWeight = isMuted ? FontWeight.Normal : FontWeight.Bold,
-            Foreground = brush,
-            VerticalAlignment = VerticalAlignment.Center
-        };
+            var label = new TextBlock
+            {
+                Text = count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                FontSize = fontSize,
+                FontWeight = isMuted ? FontWeight.Normal : FontWeight.Bold,
+                VerticalAlignment = VerticalAlignment.Center
+            };
 
-        private static TextBlock BuildLabel(string text, double fontSize, IBrush brush) => new()
+            ink.Paint(label, TextBlock.ForegroundProperty);
+            return label;
+        }
+
+        private static TextBlock BuildLabel(string text, double fontSize, Ink ink)
         {
-            Text = text,
-            FontSize = fontSize,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = brush,
-            VerticalAlignment = VerticalAlignment.Center
-        };
+            var label = new TextBlock
+            {
+                Text = text,
+                FontSize = fontSize,
+                FontWeight = FontWeight.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            ink.Paint(label, TextBlock.ForegroundProperty);
+            return label;
+        }
     }
 }

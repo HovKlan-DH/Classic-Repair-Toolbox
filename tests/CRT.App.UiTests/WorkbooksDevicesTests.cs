@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CRT;
@@ -725,6 +726,64 @@ public sealed class WorkbooksDevicesTests : IDisposable
     }
 
     // ###########################################################################################
+    // A right press with the left button held is no click on a link or a photo of the page (code review, 2026-12-14) - the
+    // press OF the left button is, as TextLinkRenderer's links: IsLeftButtonPressed said yes to every press while the left was
+    // down, and the right button opened the web browser or the viewer.
+    // ###########################################################################################
+    [Fact]
+    public void A_right_press_with_the_left_button_held_opens_neither_a_link_nor_a_photo()
+    {
+        OwnedDeviceRecord device = this.AddDevice();
+        OwnedDeviceStore.AddLink(device.Id, "Service manual", "https://zimmers.net");
+        OwnedDeviceStore.AddPhotos(device.Id, [new OwnedDevicePhotoSource(this.Picture("front.jpg"), "The front")]);
+
+        UiTest.Run(() =>
+        {
+            TabWorkbooks tab = this.BuildTab();
+            var opened = new List<string>();
+            tab.OpenLinkOverrideForTests = opened.Add;
+            WorklogPhotoViewerWindow? shown = null;
+            tab.ShowPhotoViewerOverrideForTests = viewer => shown = viewer;
+            var window = new Window { Content = tab, Width = 1200, Height = 1400 };
+            window.Show();
+
+            try
+            {
+                tab.SelectDevice(device.Id);
+                Image photo = tab.GetControl<WrapPanel>("DevicePhotosPanel").GetVisualDescendants().OfType<Image>().Single();
+
+                // The photo decoded and drawn first - see A_photo_on_the_page_clicked_opens_the_viewer_on_it.
+                for (int attempt = 0; attempt < 500 && photo.Source is null; attempt++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    Thread.Sleep(10);
+                }
+
+                Assert.NotNull(photo.Source);
+                window.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+
+                Control link = Assert.Single(tab.GetControl<StackPanel>("DeviceLinksPanel").Children);
+
+                foreach (Control control in new[] { link, photo })
+                {
+                    Point at = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+                    window.MouseDown(at, Avalonia.Input.MouseButton.Right, Avalonia.Input.RawInputModifiers.LeftMouseButton);
+                    window.MouseUp(at, Avalonia.Input.MouseButton.Right, Avalonia.Input.RawInputModifiers.LeftMouseButton);
+                }
+
+                Assert.Empty(opened);
+                Assert.Null(shown);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    // ###########################################################################################
     // THE PAGE, A HEADLINE PER PART (owner request, 2026-11-06: '"Photos" should sit just above the photos'): Links of
     // interest, Comments, Photos in that order (Notes went on 2026-11-07, owner request); a link
     // clicked opens its address; each photo in a panel of its own, its comment under it ("I want each photo to have its
@@ -775,6 +834,68 @@ public sealed class WorkbooksDevicesTests : IDisposable
                 window.Close();
             }
         });
+    }
+
+    // ###########################################################################################
+    // The page's link, comment and photo frames, and a link's words, in the colors of the theme they are shown in - and again
+    // after a switch (code review, 2026-12-14): their brushes were taken once, by the application's theme, and the page kept
+    // them - a white box of blue words on the dark page. Switched by a ThemeVariantScope of the test's own, never the
+    // application's theme, which no test may change; started in the theme the application is NOT in.
+    // ###########################################################################################
+    [Fact]
+    public void The_pages_frames_and_link_words_follow_the_theme_they_are_shown_in()
+    {
+        OwnedDeviceRecord device = this.AddDevice();
+        OwnedDeviceStore.AddLink(device.Id, "Service manual", "https://zimmers.net");
+        OwnedDeviceStore.AddComment(device.Id, "Recapped", new DateTime(2026, 11, 7, 9, 0, 0));
+        OwnedDeviceStore.AddPhotos(device.Id, [new OwnedDevicePhotoSource(this.Picture("front.jpg"), "The front")]);
+
+        UiTest.Run(() =>
+        {
+            TabWorkbooks tab = this.BuildTab();
+            ThemeVariant application = Application.Current!.ActualThemeVariant;
+            ThemeVariant other = application == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark;
+            var scope = new ThemeVariantScope { RequestedThemeVariant = other, Child = tab };
+            var window = new Window { Content = scope, Width = 1200, Height = 1400 };
+            window.Show();
+
+            try
+            {
+                tab.SelectDevice(device.Id);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.NotEqual(Resolved("Form_Bg", application), Resolved("Form_Bg", other));
+
+                foreach (ThemeVariant variant in new[] { other, application, other })
+                {
+                    scope.RequestedThemeVariant = variant;
+                    Dispatcher.UIThread.RunJobs();
+
+                    var link = Assert.IsType<Border>(Assert.Single(tab.GetControl<StackPanel>("DeviceLinksPanel").Children));
+                    var comment = Assert.IsType<Border>(Assert.Single(tab.GetControl<StackPanel>("DeviceCommentsPanel").Children));
+                    var photo = Assert.IsType<Border>(Assert.Single(tab.GetControl<WrapPanel>("DevicePhotosPanel").Children));
+
+                    foreach (Border frame in new[] { link, comment, photo })
+                    {
+                        Assert.Equal(Resolved("Form_Bg", variant), ColorOf(frame.Background));
+                        Assert.Equal(Resolved("Form_Border", variant), ColorOf(frame.BorderBrush));
+                    }
+
+                    Assert.Equal(Resolved("Link_Fg", variant), ColorOf(Assert.IsType<TextBlock>(link.Child).Foreground));
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+        static Color ColorOf(IBrush? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+
+        static Color Resolved(string key, ThemeVariant variant) =>
+            Application.Current!.TryGetResource(key, variant, out object? value) && value is ISolidColorBrush brush
+                ? brush.Color
+                : throw new InvalidOperationException($"No brush [{key}] in [{variant}]");
     }
 
     // ###########################################################################################

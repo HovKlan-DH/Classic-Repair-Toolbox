@@ -25,6 +25,20 @@
 		<Setter Property="BorderBrush" Value="{DynamicResource Form_Border}" />
 	</Style>
 
+	<!-- A framed entry of a device's page - a link, a comment, a photo - and a link's words (code review, 2026-12-14): their
+	     brushes were taken once in code (TabWorkbooks.Devices.cs), and a theme switch left them in the theme they were drawn in
+	     - a white box of blue words on the dark page. The tab never draws the page again for a switch. -->
+	<Style Selector="Border.DevicePageEntry">
+		<Setter Property="Background" Value="{DynamicResource Form_Bg}" />
+		<Setter Property="BorderBrush" Value="{DynamicResource Form_Border}" />
+		<Setter Property="BorderThickness" Value="1" />
+		<Setter Property="CornerRadius" Value="3" />
+	</Style>
+
+	<Style Selector="TextBlock.DevicePageLink">
+		<Setter Property="Foreground" Value="{DynamicResource Link_Fg}" />
+	</Style>
+
 	<Style Selector="TextBlock.WorkbooksMuted">
 		<Setter Property="FontSize" Value="10" />
 		<Setter Property="Foreground" Value="{DynamicResource Workbooks_Muted_Fg}" />

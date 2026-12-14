@@ -233,13 +233,19 @@ namespace CRT
         public static string ChecksumsUrl => Handlers.Online.ContributionServer.ChecksumsUrlFor(AppDisplayVersionString, betaSource: false);
         public static string ChecksumsUrl_test => Handlers.Online.ContributionServer.ChecksumsUrlFor(AppDisplayVersionString, betaSource: true);
 
-        // URL for the daily check-in, at launch and on each later day CRT stays open.
+        // URL for the daily check-in, at launch and on each later day CRT stays open - the live service's for a release, the
+        // test instance's for an alpha or a beta (owner decision, 2026-12-14; ContributionServer.CheckInUrlFor). A property for
+        // AppDisplayVersionString's sake, as ContributionServerRootUrl is.
         // Used by: OnlineServices.CheckInVersionAsync
         //
         // CRT.SERVER'S ROUTE SINCE 2026-10-03, not the old check-in address older CRTs post to.
         // CRTs already installed still post there, and Apache forwards it to the same route -
         // CheckInContract keeps the form they have always sent, so both arrive alike.
-        public const string CheckInUrl = CrtServerBaseUrl + "/" + CheckInContract.PathUnderApi;
+        public static string CheckInUrl => Handlers.Online.ContributionServer.CheckInUrlFor(AppDisplayVersionString);
+
+        // URL the board views are sent to, by the same rule (ContributionServer.BoardViewsUrlFor).
+        // Used by: BoardViewReporter
+        public static string BoardViewsUrl => Handlers.Online.ContributionServer.BoardViewsUrlFor(AppDisplayVersionString);
 
         // How often a running CRT looks whether the server's day has moved on since its last check-in, and checks in again if so -
         // so a CRT left open, or woken from sleep, counts on every day it is in use (owner request, 2026-12-12). A computer woken
@@ -256,20 +262,24 @@ namespace CRT
         public static readonly TimeSpan CheckInLooksKeepFromMidnight = TimeSpan.FromMinutes(30);
 
         // The LIVE CRT.Server host with NO path. Its "/api" twin below is where every CRT sends its
-        // daily check-in, its feedback and its board views - a pre-release too, so the usage
-        // numbers and the feedback mail always reach the live service (2026-10-25; see
-        // ContributionServerRootUrl for what a pre-release sends elsewhere). A release's contribution
-        // service is this one too.
+        // feedback - a pre-release too, so the feedback mail always reaches the live service
+        // (2026-10-25). A release's contribution service and usage statistics are this one too; a
+        // pre-release sends those to the test instance (ContributionServerRootUrl, CheckInUrl - the
+        // usage statistics since 2026-12-14).
         public const string CrtServerRootUrl = "https://classic-repair-toolbox.dk";
 
-        // Base URL of the LIVE CRT.Server API: the check-in (CheckInUrl), feedback
-        // (TabFeedback.FeedbackUrl) and board views (BoardViewReporter).
+        // Base URL of the LIVE CRT.Server API: feedback (TabFeedback.FeedbackUrl), from every CRT.
         //
         // *** IT CARRIES "/api", AND THE ROOT DOES NOT - ON PURPOSE. *** SubmissionClient appends
         // only "/submissions", while the review routes append "/api/review/...". A base ending in
         // "/api" handed to the review client would request "/api/api/..." - a 404 on the first
         // request. ReviewApiRoutesTests pins the review side.
         public const string CrtServerBaseUrl = CrtServerRootUrl + "/api";
+
+        // The website's "Fun facts" page - what the usage statistics are for. Linked from the "About" tab, and from the
+        // "Configuration" tab's "Usage statistics" text (owner request, 2026-12-13).
+        // Used by: TabAbout, TabConfiguration
+        public const string FunFactsPageUrl = "https://classic-repair-toolbox.dk/funfacts/";
 
         // ###########################################################################################
         // *** THE CONTRIBUTION SERVICE THIS CRT SUBMITS TO, SIGNS IN TO AND ASKS THE API REVISION OF,

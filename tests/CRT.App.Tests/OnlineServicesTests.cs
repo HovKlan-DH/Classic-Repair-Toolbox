@@ -32,12 +32,25 @@ namespace ClassicRepairToolbox.Tests;
 // UserSettings.DownloadDataFromTestSource, so this class joins the "UserSettings" collection per
 // the CLAUDE.md rule about test classes that touch that static.
 [Collection("UserSettings")]
-public class OnlineServicesTests
+public class OnlineServicesTests : IDisposable
 {
     // Every test starts with nothing the check-in remembers for the run (code review loop, 2026-12-12, round 3): xunit makes the
     // class anew for each test, and a day an earlier test left in OnlineServices' statics - the day a failure was said, or a day
     // number not kept - changed what the next check-in test in the random order logged and sent.
-    public OnlineServicesTests() => OnlineServices.ForgetCheckInRunStateForTests();
+    //
+    // And checks in as a release does, to the live service, whatever this build's version is (2026-12-14): an alpha or a beta
+    // keeps its check-in under names of its own, and the tests below read and write the settings file's names.
+    public OnlineServicesTests()
+    {
+        OnlineServices.ForgetCheckInRunStateForTests();
+        UserSettings.CheckInsGoToTestServerForTests = false;
+    }
+
+    public void Dispose()
+    {
+        UserSettings.CheckInsGoToTestServerForTests = null;
+        GC.SuppressFinalize(this);
+    }
 
     // Never created on disk - see the header. GetFullPath normalises it for the current platform
     // so the same assertions hold on Windows and on the Linux CI runner.
@@ -651,6 +664,84 @@ public class OnlineServicesTests
         }
         finally
         {
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+        }
+    }
+
+    // ###########################################################################################
+    // *** A PRE-RELEASE'S CHECK-IN AND A RELEASE'S ARE REMEMBERED APART (owner decision, 2026-12-14). *** An alpha or a beta checks
+    // in to the test instance, a release to the live service, and one settings file serves both: kept together, a computer that ran
+    // a pre-release first that day was never counted in the live database, nor the other way round.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_pre_releases_check_in_and_a_releases_are_remembered_apart()
+    {
+        using var workspace = new TempWorkspace();
+        int sent = 0;
+
+        Task<int> Post(FormUrlEncodedContent form)
+        {
+            sent++;
+            return Task.FromResult(200);
+        }
+
+        try
+        {
+            string settings = workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}");
+            UserSettings.LoadFrom(settings);
+
+            UserSettings.CheckInsGoToTestServerForTests = true;
+            Assert.True(await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon));
+
+            // The release's is still due that day, and goes.
+            UserSettings.CheckInsGoToTestServerForTests = false;
+            Assert.True(OnlineServices.IsCheckInDue(OnlineServicesTests.Noon.AddHours(1)));
+            Assert.True(await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon.AddHours(1)));
+            Assert.Equal(2, sent);
+
+            // Each under its own name - the release's under the names it had.
+            UserSettings.Flush();
+            System.Text.Json.Nodes.JsonObject file = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(settings))!.AsObject();
+            Assert.Equal("2026-12-12", (string?)file["lastCheckInDay"]);
+            Assert.Equal("2026-12-12", (string?)file["lastCheckInDayTest"]);
+
+            // And neither is sent again that day.
+            UserSettings.CheckInsGoToTestServerForTests = true;
+            Assert.False(await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon.AddHours(2)));
+            UserSettings.CheckInsGoToTestServerForTests = false;
+            Assert.False(await OnlineServices.CheckInVersionAsync(Post, OnlineServicesTests.Noon.AddHours(2)));
+            Assert.Equal(2, sent);
+        }
+        finally
+        {
+            UserSettings.CheckInsGoToTestServerForTests = false;
+            UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
+        }
+    }
+
+    // Another copy of CRT's check-in, read from the settings file, is taken only by a copy checking in to the same service: a
+    // release's done that day does not stop a pre-release's, nor its day number become the pre-release's (2026-12-14).
+    [Fact]
+    public void Another_copys_check_in_is_read_for_the_service_this_copy_checks_in_to()
+    {
+        using var workspace = new TempWorkspace();
+        string number = CheckInContract.NewDayNumber();
+
+        try
+        {
+            UserSettings.LoadFrom(workspace.WriteFile(
+                Guid.NewGuid().ToString("N") + ".json",
+                "{\"lastCheckInDay\":\"2026-12-12\",\"checkInDayNumberTest\":\"" + number + "\",\"checkInDayNumberDayTest\":\"2026-12-12\"}"));
+
+            UserSettings.CheckInsGoToTestServerForTests = false;
+            Assert.Equal(new UserSettings.CheckInOnDisk("2026-12-12", null, null, false), UserSettings.ReadCheckInOnDisk());
+
+            UserSettings.CheckInsGoToTestServerForTests = true;
+            Assert.Equal(new UserSettings.CheckInOnDisk(null, number, "2026-12-12", false), UserSettings.ReadCheckInOnDisk());
+        }
+        finally
+        {
+            UserSettings.CheckInsGoToTestServerForTests = false;
             UserSettings.LoadFrom(workspace.WriteFile(Guid.NewGuid().ToString("N") + ".json", "{}"));
         }
     }

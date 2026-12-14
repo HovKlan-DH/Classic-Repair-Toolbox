@@ -19,11 +19,16 @@ public sealed class UserSettingsTests : IDisposable
 {
     private readonly TempWorkspace thisWorkspace = new();
 
+    // The check-in kept as a release keeps it, whatever this build's version is (2026-12-14): an alpha or a beta keeps it under
+    // names of its own, and the tests below read the settings file's names.
+    public UserSettingsTests() => UserSettings.CheckInsGoToTestServerForTests = false;
+
     public void Dispose()
     {
         // Detach from the temp file so nothing written later can reach a real settings file.
         this.LoadSettings("{}");
         this.thisWorkspace.Dispose();
+        UserSettings.CheckInsGoToTestServerForTests = null;
     }
 
     /// <summary>Writes a settings file with the given JSON and loads it - and what loading saves, written.</summary>
@@ -141,6 +146,89 @@ public sealed class UserSettingsTests : IDisposable
         Assert.Equal("2026-12-13", UserSettings.LastCheckInDay);
         Assert.Null(ReadJson(path)["checkInDayNumber"]);
         Assert.Null(ReadJson(path)["checkInDayNumberDay"]);
+    }
+
+    // ###########################################################################################
+    // An alpha or a beta checks in to the test instance (owner decision, 2026-12-14) and keeps its day number under names of its own,
+    // the release's left as they are - and unchecked, nothing goes to either service, so neither's number is kept.
+    // ###########################################################################################
+    [Fact]
+    public async Task Each_services_day_number_is_its_own_and_unchecking_lets_go_of_both()
+    {
+        string path = this.LoadSettings("{}");
+
+        string? release = await UserSettings.CheckInDayNumberForAsync("2026-12-12");
+        UserSettings.CheckInsGoToTestServerForTests = true;
+        string? preRelease = await UserSettings.CheckInDayNumberForAsync("2026-12-12");
+
+        Assert.NotEqual(release, preRelease);
+        Assert.Equal(release, ReadJson(path)["checkInDayNumber"]!.GetValue<string>());
+        Assert.Equal(preRelease, ReadJson(path)["checkInDayNumberTest"]!.GetValue<string>());
+        Assert.Equal("2026-12-12", ReadJson(path)["checkInDayNumberDayTest"]!.GetValue<string>());
+
+        UserSettings.SendUsageStatistics = false;
+
+        foreach (string name in new[] { "checkInDayNumber", "checkInDayNumberDay", "checkInDayNumberTest", "checkInDayNumberDayTest" })
+            Assert.Null(ReadJson(path)[name]);
+    }
+
+    // ###########################################################################################
+    // A RELEASE AND AN ALPHA OR A BETA OPEN AT ONCE (code review, 2026-12-14): each writes the whole settings file, and neither ever
+    // changes the other's check-in - so a save writes the other service's check-in as the FILE holds it, never as this copy read
+    // it at launch. Written back stale, the other copy started again that day found no check-in and was counted a second time.
+    // ###########################################################################################
+    [Theory]
+    [InlineData(false, "lastCheckInDayTest", "checkInDayNumberTest", "checkInDayNumberDayTest")]
+    [InlineData(true, "lastCheckInDay", "checkInDayNumber", "checkInDayNumberDay")]
+    public void A_save_keeps_the_other_services_check_in_another_copy_of_CRT_did_meanwhile(
+        bool testServer, string otherDay, string otherNumber, string otherNumberDay)
+    {
+        UserSettings.CheckInsGoToTestServerForTests = testServer;
+        string path = this.LoadSettings("{}");
+        string number = Handlers.DataHandling.CheckInContract.NewDayNumber();
+
+        // The other copy checks in after this one read the file.
+        JsonObject file = ReadJson(path).AsObject();
+        file[otherDay] = "2026-12-14";
+        file[otherNumber] = number;
+        file[otherNumberDay] = "2026-12-14";
+        File.WriteAllText(path, file.ToJsonString());
+
+        UserSettings.Region = "NTSC";
+
+        JsonNode saved = ReadJson(path);
+        Assert.Equal("NTSC", (string?)saved["region"]);
+        Assert.Equal("2026-12-14", (string?)saved[otherDay]);
+        Assert.Equal(number, (string?)saved[otherNumber]);
+        Assert.Equal("2026-12-14", (string?)saved[otherNumberDay]);
+    }
+
+    // This copy's own check-in is its own, whatever the file says; and unchecked here, the other service's day number stays let
+    // go of (ForgetEveryDayNumber) - only its day is the file's.
+    [Fact]
+    public void The_other_services_check_in_is_taken_from_the_file_but_its_day_number_not_while_unchecked_here()
+    {
+        string onDisk = """{"lastCheckInDay":"2026-12-10","lastCheckInDayTest":"2026-12-14","checkInDayNumberTest":"n","checkInDayNumberDayTest":"2026-12-14"}""";
+
+        JsonNode sending = JsonNode.Parse(UserSettings.WithOtherServicesCheckIn("""{"lastCheckInDay":"2026-12-13"}""", onDisk, checkInsGoToTestServer: false))!;
+        Assert.Equal("2026-12-13", (string?)sending["lastCheckInDay"]);
+        Assert.Equal("2026-12-14", (string?)sending["lastCheckInDayTest"]);
+        Assert.Equal("n", (string?)sending["checkInDayNumberTest"]);
+
+        JsonNode unchecked_ = JsonNode.Parse(UserSettings.WithOtherServicesCheckIn("""{"sendUsageStatistics":false}""", onDisk, checkInsGoToTestServer: false))!;
+        Assert.Equal("2026-12-14", (string?)unchecked_["lastCheckInDayTest"]);
+        Assert.Null(unchecked_["checkInDayNumberTest"]);
+        Assert.Null(unchecked_["checkInDayNumberDayTest"]);
+    }
+
+    // Nothing differing, the text written is the very text serialized; a file that cannot be parsed changes nothing either.
+    [Fact]
+    public void A_save_with_nothing_of_the_other_service_to_take_writes_the_text_as_serialized()
+    {
+        const string text = "{\n  \"region\": \"PAL\",\n  \"lastCheckInDayTest\": \"2026-12-14\"\n}";
+
+        Assert.Same(text, UserSettings.WithOtherServicesCheckIn(text, """{"lastCheckInDayTest":"2026-12-14"}""", checkInsGoToTestServer: false));
+        Assert.Same(text, UserSettings.WithOtherServicesCheckIn(text, "{ not json", checkInsGoToTestServer: false));
     }
 
     // A number the settings cannot keep would be a new one at every launch, and the service counts each new number as another

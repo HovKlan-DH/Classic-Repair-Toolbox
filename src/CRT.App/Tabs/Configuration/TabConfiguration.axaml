@@ -434,11 +434,20 @@
 				</Button>
 			</Grid>
 
+			<!-- Its words are set in code, "Fun facts" a link in them (TabConfiguration.UsageStatisticsTextParts; owner request,
+			     2026-12-13). -->
 			<TextBlock x:Name="SendUsageStatisticsText"
-                       Text="Once a day - when CRT starts, and on every later day it is left open - a check-in with its version, the operating system, the CPU and a random number made new each day. Apart from that, which boards are viewed. The server stores nothing that says who you are: no name, email address, IP address or that number. Unchecked, CRT sends neither."
                        TextWrapping="Wrap"
                        Opacity="0.7"
                        Margin="0,2,0,0" />
+
+			<!-- Only in an alpha or a beta, whose usage statistics go to the test server and so never reach the Fun facts page
+			     the text above names (owner decision, 2026-12-14; ContributionServer.UsageStatisticsNote, set in code). -->
+			<TextBlock x:Name="SendUsageStatisticsTestServerNote"
+                       TextWrapping="Wrap"
+                       Opacity="0.7"
+                       IsVisible="False"
+                       Margin="0,4,0,0" />
 
 			<!-- The introduction tours (owner request, 2026-11-11; Main.Tours.cs): every tab's tour as never seen, each coming
 			     the next time its tab is opened - this tab stays shown (owner request, 2026-11-14). -->

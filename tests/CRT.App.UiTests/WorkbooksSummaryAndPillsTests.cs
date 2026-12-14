@@ -176,6 +176,13 @@ public sealed class WorkbooksSummaryAndPillsTests : IDisposable
     private static Color ColorOf(IBrush? brush) =>
         brush is ISolidColorBrush solid ? solid.Color : Colors.Transparent;
 
+    // A state's and a category's color in the application's theme, by the pills' own keys - resolved on the UI thread (below).
+    private static Color StateColor(string state) =>
+        ThemeResources.ResolveColor(WorklogInfoPillBuilder.StateColorKey(state), Colors.IndianRed);
+
+    private static Color CategoryColor(string category) =>
+        ThemeResources.ResolveColor(WorklogInfoPillBuilder.CategoryColorKey(category), Colors.IndianRed);
+
     private int CreateWorkbookWithEntry(string schematicName, string category, string state, out int workbookId)
     {
         var workbook = WorklogManager.CreateWorkbook(this.thisBoardKey, "Repair job", "Found at the tip");
@@ -261,8 +268,8 @@ public sealed class WorkbooksSummaryAndPillsTests : IDisposable
             // read through Application.Current, which exists only on the UI thread. Resolving them
             // on the test thread returns the fallback for both, so the assertion below would have
             // compared two fallbacks and passed while proving nothing.
-            var open = WorklogInfoPillBuilder.ResolveStateColor("Open");
-            var closed = WorklogInfoPillBuilder.ResolveStateColor("Closed");
+            var open = StateColor("Open");
+            var closed = StateColor("Closed");
 
             var openPill = WorklogInfoPillBuilder.BuildStatePill("Open");
             var closedPill = WorklogInfoPillBuilder.BuildStatePill("Closed");
@@ -288,7 +295,7 @@ public sealed class WorkbooksSummaryAndPillsTests : IDisposable
                 var chip = WorklogInfoPillBuilder.BuildCategoryChip(category);
 
                 Assert.Equal(new Thickness(1), chip.BorderThickness);
-                Assert.Equal(WorklogInfoPillBuilder.ResolveCategoryColor(category), ColorOf(chip.BorderBrush));
+                Assert.Equal(CategoryColor(category), ColorOf(chip.BorderBrush));
             }
         });
     }
@@ -637,7 +644,7 @@ public sealed class WorkbooksSummaryAndPillsTests : IDisposable
                 .OfType<Border>().Single(b => AllText(b).Contains("Issue", StringComparison.Ordinal));
 
             Assert.Equal(new Thickness(1), issuePill.BorderThickness);
-            Assert.Equal(WorklogInfoPillBuilder.ResolveCategoryColor("Issue"), ColorOf(issuePill.BorderBrush));
+            Assert.Equal(CategoryColor("Issue"), ColorOf(issuePill.BorderBrush));
         });
     }
 
@@ -689,7 +696,7 @@ public sealed class WorkbooksSummaryAndPillsTests : IDisposable
             // Note itself has a real count (1) and must keep its own category colour.
             var noteChip = tab.GetControl<WrapPanel>("WorkbookSummaryCategoryPanel").Children
                 .OfType<Border>().Single(b => AllText(b).Contains("Note", StringComparison.Ordinal));
-            Assert.Equal(WorklogInfoPillBuilder.ResolveCategoryColor("Note"), ColorOf(noteChip.BorderBrush));
+            Assert.Equal(CategoryColor("Note"), ColorOf(noteChip.BorderBrush));
 
             // Closed is zero (the one entry is Open) and must be muted the same way.
             var closedPill = tab.GetControl<WrapPanel>("WorkbookSummaryStatePanel").Children
@@ -699,7 +706,7 @@ public sealed class WorkbooksSummaryAndPillsTests : IDisposable
             // The workbook's own top-line status pill reports a REAL state (Open, uncounted) and
             // must not be muted just because BuildStatePill also serves the summary's zero counts.
             var topLineStatusPill = tab.GetControl<Border>("WorkbookHeaderStatusPill");
-            Assert.Equal(WorklogInfoPillBuilder.ResolveStateColor("Open"), ColorOf(topLineStatusPill.BorderBrush));
+            Assert.Equal(StateColor("Open"), ColorOf(topLineStatusPill.BorderBrush));
         });
     }
 
@@ -771,11 +778,11 @@ public sealed class WorkbooksSummaryAndPillsTests : IDisposable
             Assert.Equal(FontWeight.Normal, TextBlocksIn(zeroStatePill).First(b => b.Text == "0").FontWeight);
 
             var countedStatePill = WorklogInfoPillBuilder.BuildStatePill("Open", count: 3);
-            Assert.Equal(WorklogInfoPillBuilder.ResolveStateColor("Open"), ColorOf(countedStatePill.BorderBrush));
+            Assert.Equal(StateColor("Open"), ColorOf(countedStatePill.BorderBrush));
             Assert.Equal(FontWeight.Bold, TextBlocksIn(countedStatePill).First(b => b.Text == "3").FontWeight);
 
             var uncountedStatePill = WorklogInfoPillBuilder.BuildStatePill("Open");
-            Assert.Equal(WorklogInfoPillBuilder.ResolveStateColor("Open"), ColorOf(uncountedStatePill.BorderBrush));
+            Assert.Equal(StateColor("Open"), ColorOf(uncountedStatePill.BorderBrush));
 
             var zeroChip = WorklogInfoPillBuilder.BuildCategoryChip("Issue", count: 0);
             Assert.Equal(mutedFg, ColorOf(zeroChip.BorderBrush));
@@ -783,11 +790,11 @@ public sealed class WorkbooksSummaryAndPillsTests : IDisposable
             Assert.Equal(FontWeight.Normal, TextBlocksIn(zeroChip).First(b => b.Text == "0").FontWeight);
 
             var countedChip = WorklogInfoPillBuilder.BuildCategoryChip("Issue", count: 3);
-            Assert.Equal(WorklogInfoPillBuilder.ResolveCategoryColor("Issue"), ColorOf(countedChip.BorderBrush));
+            Assert.Equal(CategoryColor("Issue"), ColorOf(countedChip.BorderBrush));
             Assert.Equal(FontWeight.Bold, TextBlocksIn(countedChip).First(b => b.Text == "3").FontWeight);
 
             var uncountedChip = WorklogInfoPillBuilder.BuildCategoryChip("Issue");
-            Assert.Equal(WorklogInfoPillBuilder.ResolveCategoryColor("Issue"), ColorOf(uncountedChip.BorderBrush));
+            Assert.Equal(CategoryColor("Issue"), ColorOf(uncountedChip.BorderBrush));
         });
     }
 

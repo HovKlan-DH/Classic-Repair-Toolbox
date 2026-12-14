@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using CRT;
 using Handlers.DataHandling;
 using Handlers.OnlineHandling;
@@ -61,6 +62,67 @@ public sealed class ConfigurationUsageStatisticsTests : IDisposable
                 heading => heading.Classes.Contains("SectionHeading") && heading.Child is TextBlock { Text: "Usage statistics" });
 
             Assert.Equal(row, tab.GetControl<Button>("SendUsageStatisticsHelpButton").Parent);
+        });
+    }
+
+    // ###########################################################################################
+    // Under the check box what the data is for, the "Fun facts" page linked in it (owner request, 2026-12-13) - its words as
+    // TabConfiguration.UsageStatisticsTextParts says them, "Fun facts" alone the link and opening that page.
+    // ###########################################################################################
+    [Fact]
+    public void Its_text_says_what_the_data_is_for_and_links_the_Fun_facts_page()
+    {
+        UiTest.Run(() =>
+        {
+            var tab = new TabConfiguration();
+            var window = new Window { Content = tab, Width = 900, Height = 700 };
+            window.Show();
+
+            try
+            {
+                TextBlock text = tab.GetControl<TextBlock>("SendUsageStatisticsText");
+                text.BringIntoView();
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+                Assert.Null(text.Text);
+                Assert.Equal(
+                    string.Concat(TabConfiguration.UsageStatisticsTextParts.Select(part => part.Text)),
+                    string.Concat(text.Inlines!.OfType<Run>().Select(run => run.Text)));
+                Assert.StartsWith("The data is anonymous", text.Inlines!.OfType<Run>().First().Text, StringComparison.Ordinal);
+                Assert.Equal("Fun facts", Assert.Single(text.Inlines!.OfType<Run>(), run => run.TextDecorations != null).Text);
+
+                int link = TabConfiguration.UsageStatisticsTextParts[0].Text.Length;
+                // A click there would open the page - clicked, it opens the web browser (rule 6).
+                Assert.Equal(AppConfig.FunFactsPageUrl, LinkClicks.UrlAt(text, text.TextLayout!.HitTestTextPosition(link + 1).Center));
+                Assert.Null(LinkClicks.UrlAt(text, text.TextLayout!.HitTestTextPosition(1).Center));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    // ###########################################################################################
+    // An alpha's or a beta's usage statistics go to the test server (owner decision, 2026-12-14), so under the text naming the
+    // Fun facts page a line says they are not counted there - in a pre-release only: a release's ARE what the page counts.
+    // ###########################################################################################
+    [Fact]
+    public void A_pre_release_says_its_statistics_go_to_the_test_server()
+    {
+        UiTest.Run(() =>
+        {
+            var tab = new TabConfiguration();
+            TextBlock note = tab.GetControl<TextBlock>("SendUsageStatisticsTestServerNote");
+
+            Assert.Equal(AppConfig.UsesTestServer, note.IsVisible);
+            Assert.Equal(Handlers.Online.ContributionServer.UsageStatisticsNote, note.Text);
+            Assert.Contains("test server", note.Text, StringComparison.Ordinal);
+            Assert.Contains("Fun facts", note.Text, StringComparison.Ordinal);
+
+            // Right under the text it qualifies.
+            StackPanel settings = Assert.IsType<StackPanel>(note.Parent);
+            Assert.Equal(settings.Children.IndexOf(tab.GetControl<TextBlock>("SendUsageStatisticsText")) + 1, settings.Children.IndexOf(note));
         });
     }
 

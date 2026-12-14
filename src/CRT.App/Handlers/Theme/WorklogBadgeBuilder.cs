@@ -45,17 +45,25 @@ namespace Handlers.Theming
         // ThemeResources.TextOn the category's color, and the disc TextOn the state's - the dark theme's
         // categories are light enough to read as a pill's text there, and took white at 2:1 to 3:1. The
         // light theme's are dark, so they keep white.
+        //
+        // EVERY COLOR PAINTED BY ITS THEME KEY, so the badge follows a theme switch (2026-12-14) - the category's and the
+        // state's (WorklogInfoPillBuilder's keys) and the words and disc on them worked out again with them
+        // (ThemeResources.PaintTextOn). Taken once, a badge kept the theme it was drawn in.
         // ###########################################################################################
-        public static Border Build(WorklogEntryRecord entry, Color categoryColor, Color stateColor)
+        public static Border Build(WorklogEntryRecord entry)
         {
+            string categoryKey = WorklogInfoPillBuilder.CategoryColorKey(entry.Category);
+            string stateKey = WorklogInfoPillBuilder.StateColorKey(entry.State);
+
             var idText = new TextBlock
             {
                 Text = $"#{entry.Id}",
                 FontSize = 11,
                 FontWeight = FontWeight.Bold,
-                Foreground = ThemeResources.TextOn(categoryColor),
                 VerticalAlignment = VerticalAlignment.Center
             };
+
+            ThemeResources.PaintTextOn(idText, TextBlock.ForegroundProperty, categoryKey, Colors.IndianRed);
 
             bool isResolved = WorklogManager.IsResolvedState(entry.State);
 
@@ -64,7 +72,6 @@ namespace Handlers.Theming
                 Text = WorklogGlyphs.GlyphFor(isResolved),
                 FontFamily = ThemeResources.ResolveFontAwesomeSolid(),
                 FontSize = StateIconFontSize,
-                Foreground = new SolidColorBrush(stateColor),
 
                 // The padlocks are drawn taller than the font's declared ascent, so without a
                 // reserved row their top pixel row falls outside the line box and is clipped - see
@@ -77,28 +84,33 @@ namespace Handlers.Theming
                 VerticalAlignment = VerticalAlignment.Center
             };
 
+            ThemeResources.Paint(stateIcon, TextBlock.ForegroundProperty, stateKey, Brushes.IndianRed);
+
             var statePill = new Border
             {
                 Width = 16,
                 Height = 16,
                 CornerRadius = new CornerRadius(8),
-                Background = ThemeResources.TextOn(stateColor),
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = stateIcon
             };
+
+            ThemeResources.PaintTextOn(statePill, Border.BackgroundProperty, stateKey, Colors.IndianRed);
 
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
             content.Children.Add(idText);
             content.Children.Add(statePill);
 
-            return new Border
+            var badge = new Border
             {
-                Background = new SolidColorBrush(categoryColor),
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(8, 3),
                 Cursor = HandCursor,
                 Child = content
             };
+
+            ThemeResources.Paint(badge, Border.BackgroundProperty, categoryKey, Brushes.IndianRed);
+            return badge;
         }
     }
 }

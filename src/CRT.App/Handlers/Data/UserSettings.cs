@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 
@@ -25,27 +26,49 @@ namespace Handlers.DataHandling
 
         // Whether CRT sends usage statistics - the daily check-in and the board views (owner request, 2026-12-12: an opt-out, "like I
         // need to do for the iPhone app"). On until unchecked; null in a file from before it reads as on.
-        [JsonPropertyName("sendUsageStatistics")]
+        [JsonPropertyName(UserSettingsData.SendUsageStatisticsName)]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? SendUsageStatistics { get; set; }
 
         // The day of the last check-in the service answered - at launch, or on a later day CRT stayed open - as the server counts it
         // (Danish time), "2026-12-12" - so CRT checks in at most once a day (owner decision, 2026-12-12: option C, no address stored,
         // so a check-in a day stands for an installation in use that day).
-        [JsonPropertyName("lastCheckInDay")]
+        [JsonPropertyName(UserSettingsData.LastCheckInDayName)]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? LastCheckInDay { get; set; }
 
         // The day number the daily check-in sends on CheckInDayNumberDay (CRT.Data's CheckInContract.DayNumberField) - kept so a
         // check-in sent again that day, its answer lost, is the same installation to the service; a new one each day, and none
         // kept once the service answered (NoteCheckedIn) or usage statistics are unchecked.
-        [JsonPropertyName("checkInDayNumber")]
+        [JsonPropertyName(UserSettingsData.CheckInDayNumberName)]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? CheckInDayNumber { get; set; }
 
-        [JsonPropertyName("checkInDayNumberDay")]
+        [JsonPropertyName(UserSettingsData.CheckInDayNumberDayName)]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? CheckInDayNumberDay { get; set; }
+
+        // The same three for the test instance, which an alpha or a beta checks in to (owner decision, 2026-12-14) - kept apart
+        // from a release's, as the two count in two databases: one set for both, a pre-release's check-in of the day stopped the
+        // release's, and the release's the pre-release's (UserSettings.CheckInsGoToTestServer).
+        [JsonPropertyName(UserSettingsData.LastCheckInDayName + UserSettingsData.TestServiceSuffix)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? LastCheckInDayTest { get; set; }
+
+        [JsonPropertyName(UserSettingsData.CheckInDayNumberName + UserSettingsData.TestServiceSuffix)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? CheckInDayNumberTest { get; set; }
+
+        [JsonPropertyName(UserSettingsData.CheckInDayNumberDayName + UserSettingsData.TestServiceSuffix)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? CheckInDayNumberDayTest { get; set; }
+
+        // The check-in's names in the settings file, spelt once - UserSettings.WithOtherServicesCheckIn reads them as text.
+        internal const string SendUsageStatisticsName = "sendUsageStatistics";
+        internal const string LastCheckInDayName = "lastCheckInDay";
+        internal const string CheckInDayNumberName = "checkInDayNumber";
+        internal const string CheckInDayNumberDayName = "checkInDayNumberDay";
+        internal const string TestServiceSuffix = "Test";
 
         [JsonPropertyName("showDevelopmentVersionNotification")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -715,11 +738,11 @@ namespace Handlers.DataHandling
                 Logger.Info($"Setting changed: [SendUsageStatistics] [{value}]");
                 UserSettings.MarkUsageStatisticsOff(!value);
 
-                // Nothing is sent from now on, so the day number has nothing left to do here (code review, 2026-12-12).
+                // Nothing is sent from now on, so the day number has nothing left to do here (code review, 2026-12-12) - either
+                // service's.
                 if (!value)
                 {
-                    _data.CheckInDayNumber = null;
-                    _data.CheckInDayNumberDay = null;
+                    UserSettings.ForgetEveryDayNumber();
                 }
 
                 Save();
@@ -771,8 +794,71 @@ namespace Handlers.DataHandling
         // The day of the last check-in the service answered, as the server counts it ("2026-12-12"), or null -
         // OnlineServices.CheckInVersionAsync sends none on a day it already has, and the look every 15 minutes
         // (OnlineServices.CheckInEachDayWhileRunningAsync) checks in again once the day has moved on. Written only as an answer
-        // comes (NoteCheckedIn), so a check-in with no connection is tried again at the next look or launch.
-        public static string? LastCheckInDay => _data.LastCheckInDay;
+        // comes (NoteCheckedIn), so a check-in with no connection is tried again at the next look or launch. The service's this
+        // CRT checks in to - see CheckInsGoToTestServer.
+        public static string? LastCheckInDay => UserSettings.CheckedInDay;
+
+        // ###########################################################################################
+        // *** WHAT THE CHECK-IN REMEMBERS IS THE SERVICE'S IT GOES TO (owner decision, 2026-12-14: an alpha or a beta checks in to
+        // the test instance, a release to the live service - ContributionServer.CheckInUrlFor). *** The day of the check-in
+        // answered and the day number - a release's in "lastCheckInDay", "checkInDayNumber" and "checkInDayNumberDay", an alpha's or
+        // a beta's in their "...Test" twins. One settings file serves both, and one set for both made a pre-release's check-in
+        // stop the release's that day - the live database never counting a computer that ran both.
+        //
+        // A test names the service (CheckInsGoToTestServerForTests): left to the version, a test of the stored names would pass
+        // on a pre-release's build and fail on the release's. What waits to be written is written as it is switched, under the
+        // service it was queued under - the write carries the OTHER service's check-in over from the disk
+        // (WithOtherServicesCheckIn), and a write queued for one service and made for the other would lose what was just set.
+        // ###########################################################################################
+        internal static bool? CheckInsGoToTestServerForTests
+        {
+            get => _checkInsGoToTestServerForTests;
+            set
+            {
+                UserSettings.Flush();
+                _checkInsGoToTestServerForTests = value;
+            }
+        }
+
+        private static bool? _checkInsGoToTestServerForTests;
+
+        private static bool CheckInsGoToTestServer => UserSettings.CheckInsGoToTestServerForTests ?? CRT.AppConfig.UsesTestServer;
+
+        private static string? CheckedInDay
+        {
+            get => UserSettings.CheckInsGoToTestServer ? _data.LastCheckInDayTest : _data.LastCheckInDay;
+            set
+            {
+                if (UserSettings.CheckInsGoToTestServer)
+                    _data.LastCheckInDayTest = value;
+                else
+                    _data.LastCheckInDay = value;
+            }
+        }
+
+        // The day number kept, and the day it is for - the service's.
+        private static (string? Number, string? Day) KeptDayNumber
+        {
+            get => UserSettings.CheckInsGoToTestServer
+                ? (_data.CheckInDayNumberTest, _data.CheckInDayNumberDayTest)
+                : (_data.CheckInDayNumber, _data.CheckInDayNumberDay);
+            set
+            {
+                if (UserSettings.CheckInsGoToTestServer)
+                    (_data.CheckInDayNumberTest, _data.CheckInDayNumberDayTest) = value;
+                else
+                    (_data.CheckInDayNumber, _data.CheckInDayNumberDay) = value;
+            }
+        }
+
+        // Every day number kept, either service's - usage statistics unchecked, nothing is sent to either.
+        private static void ForgetEveryDayNumber()
+        {
+            _data.CheckInDayNumber = null;
+            _data.CheckInDayNumberDay = null;
+            _data.CheckInDayNumberTest = null;
+            _data.CheckInDayNumberDayTest = null;
+        }
 
         // ###########################################################################################
         // The service answered the check-in of `day`: no other is sent that day, and the day number is let go of - it was kept only
@@ -782,9 +868,8 @@ namespace Handlers.DataHandling
         {
             ArgumentNullException.ThrowIfNull(day);
 
-            _data.LastCheckInDay = day;
-            _data.CheckInDayNumber = null;
-            _data.CheckInDayNumberDay = null;
+            UserSettings.CheckedInDay = day;
+            UserSettings.KeptDayNumber = (null, null);
             Save();
         }
 
@@ -802,15 +887,14 @@ namespace Handlers.DataHandling
         {
             ArgumentNullException.ThrowIfNull(day);
 
-            if (string.Equals(_data.CheckInDayNumberDay, day, StringComparison.Ordinal) && CheckInContract.IsDayNumber(_data.CheckInDayNumber))
-                return _data.CheckInDayNumber;
+            if (UserSettings.KeepsDayNumberFor(day))
+                return UserSettings.KeptDayNumber.Number;
 
             if (string.IsNullOrEmpty(_settingsFilePath))
                 return null;
 
             string number = CheckInContract.NewDayNumber();
-            _data.CheckInDayNumber = number;
-            _data.CheckInDayNumberDay = day;
+            UserSettings.KeptDayNumber = (number, day);
 
             // Not even queued (the settings could not be serialized - code review, 2026-12-12): nothing will reach the disk, and
             // the writer, holding nothing, would answer as if it had.
@@ -819,8 +903,7 @@ namespace Handlers.DataHandling
             if (kept)
                 return number;
 
-            _data.CheckInDayNumber = null;
-            _data.CheckInDayNumberDay = null;
+            UserSettings.KeptDayNumber = (null, null);
             Save();
 
             return null;
@@ -868,7 +951,10 @@ namespace Handlers.DataHandling
 
                 bool sends = onDisk.SendUsageStatistics ?? !UserSettings.IsUsageStatisticsOffMarked();
 
-                return new CheckInOnDisk(onDisk.LastCheckInDay, onDisk.CheckInDayNumber, onDisk.CheckInDayNumberDay, UsageStatisticsUnchecked: !sends);
+                // The check-in of the service this copy checks in to - another copy of the other kind keeps its own.
+                return UserSettings.CheckInsGoToTestServer
+                    ? new CheckInOnDisk(onDisk.LastCheckInDayTest, onDisk.CheckInDayNumberTest, onDisk.CheckInDayNumberDayTest, UsageStatisticsUnchecked: !sends)
+                    : new CheckInOnDisk(onDisk.LastCheckInDay, onDisk.CheckInDayNumber, onDisk.CheckInDayNumberDay, UsageStatisticsUnchecked: !sends);
             }
             catch (Exception ex)
             {
@@ -891,8 +977,7 @@ namespace Handlers.DataHandling
 
             _data.SendUsageStatistics = false;
             _usageStatisticsOffMarked = true;
-            _data.CheckInDayNumber = null;
-            _data.CheckInDayNumberDay = null;
+            UserSettings.ForgetEveryDayNumber();
             Logger.Info("\"Send anonymous usage statistics\" was unchecked in another copy of CRT on this computer, and is unchecked here too from now on");
 
             return true;
@@ -906,29 +991,29 @@ namespace Handlers.DataHandling
 
             if (string.Equals(onDisk.AnsweredDay, today, StringComparison.Ordinal))
             {
-                if (!string.Equals(_data.LastCheckInDay, today, StringComparison.Ordinal))
+                if (!string.Equals(UserSettings.CheckedInDay, today, StringComparison.Ordinal))
                 {
-                    _data.LastCheckInDay = today;
-                    _data.CheckInDayNumber = null;
-                    _data.CheckInDayNumberDay = null;
+                    UserSettings.CheckedInDay = today;
+                    UserSettings.KeptDayNumber = (null, null);
                     Logger.Info($"No online check-in - another copy of CRT on this computer checked in already today [{today}]");
                 }
 
                 return;
             }
 
-            if (!string.Equals(_data.CheckInDayNumberDay, today, StringComparison.Ordinal)
+            if (!string.Equals(UserSettings.KeptDayNumber.Day, today, StringComparison.Ordinal)
                 && string.Equals(onDisk.KeptNumberDay, today, StringComparison.Ordinal)
                 && CheckInContract.IsDayNumber(onDisk.KeptNumber))
             {
-                _data.CheckInDayNumber = onDisk.KeptNumber;
-                _data.CheckInDayNumberDay = today;
+                UserSettings.KeptDayNumber = (onDisk.KeptNumber, today);
             }
         }
 
         // Whether a day number is kept for `day` - another copy's, taken from the file, or this copy's own.
         internal static bool KeepsDayNumberFor(string day) =>
-            string.Equals(_data.CheckInDayNumberDay, day, StringComparison.Ordinal) && CheckInContract.IsDayNumber(_data.CheckInDayNumber);
+            UserSettings.KeptDayNumber is { Number: var number, Day: var kept }
+            && string.Equals(kept, day, StringComparison.Ordinal)
+            && CheckInContract.IsDayNumber(number);
 
         // The settings waiting to be written, written now - false when the write did not reach the disk.
         private static bool WriteWaitingNow()
@@ -2483,8 +2568,8 @@ namespace Handlers.DataHandling
                 Logger.Info($"        [DownloadOscilloscopeRecordings] [{DownloadOscilloscopeRecordings}]");
                 Logger.Info($"        [CheckVersionOnLaunch] [{CheckVersionOnLaunch}]");
                 Logger.Info($"        [SendUsageStatistics] [{SendUsageStatistics}]");
-                Logger.Info($"        [LastCheckInDay] [{LastCheckInDay ?? "never"}]");
-                Logger.Info($"        [CheckInDayNumberDay] [{_data.CheckInDayNumberDay ?? "none"}]");
+                Logger.Info($"        [LastCheckInDay] [{LastCheckInDay ?? "never"}]{(CheckInsGoToTestServer ? " - the test server's" : string.Empty)}");
+                Logger.Info($"        [CheckInDayNumberDay] [{KeptDayNumber.Day ?? "none"}]");
                 Logger.Info($"        [AllowBetaNotification] [{ShowDevelopmentVersionNotification}]");
                 Logger.Info($"        [AllowAlphaVersionNotification] [{AllowAlphaVersionNotification}]");
                 Logger.Info($"    Various other settings:");
@@ -2707,13 +2792,92 @@ namespace Handlers.DataHandling
         // Whether settings wait to be written - for tests.
         internal static bool IsWritePendingForTests => UserSettings.Writer.IsPending;
 
+        // ###########################################################################################
+        // *** THE OTHER SERVICE'S CHECK-IN IS WRITTEN AS THE FILE HOLDS IT (code review, 2026-12-14). *** A release and an alpha
+        // or a beta open at the same time each write the whole settings file from what they read at launch - and neither ever
+        // changes the other's check-in ("lastCheckInDay", "checkInDayNumber", "checkInDayNumberDay", or their "...Test" twins;
+        // see CheckInsGoToTestServer). So every save of one wrote back the other's check-in as it was at its own launch, and the
+        // other, started again that day, found no check-in and checked in a second time with a new day number - counted as a
+        // second installation. Written a moment later on a pool thread (below), each write takes those three from the file on
+        // disk; only the day numbers this copy let go of - usage statistics unchecked here (ForgetEveryDayNumber) - stay let go.
+        // Nothing read (no file, one that cannot be read or parsed): the text goes as it is.
+        // ###########################################################################################
+        private static string WithOtherServicesCheckInOnDisk(string path, string text)
+        {
+            string onDisk;
+
+            try
+            {
+                if (!File.Exists(path))
+                    return text;
+
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+                onDisk = reader.ReadToEnd();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Logger.Info($"The settings file could not be read for the other service's check-in - written as this copy holds it: [{ex.Message}]");
+                return text;
+            }
+
+            return UserSettings.WithOtherServicesCheckIn(text, onDisk, UserSettings.CheckInsGoToTestServer);
+        }
+
+        // The settings `text` to be written with the other service's check-in as `onDisk` holds it - the same text when nothing
+        // differs, so a write that changes nothing stays byte for byte what was serialized.
+        internal static string WithOtherServicesCheckIn(string text, string onDisk, bool checkInsGoToTestServer)
+        {
+            try
+            {
+                if (JsonNode.Parse(text) is not JsonObject settings || JsonNode.Parse(onDisk) is not JsonObject disk)
+                    return text;
+
+                // Unchecked here, this copy let go of every day number, the other service's too, and that is what is written.
+                bool lettingGoOfDayNumbers =
+                    settings[UserSettingsData.SendUsageStatisticsName] is JsonValue sends && sends.TryGetValue(out bool isSending) && !isSending;
+
+                string suffix = checkInsGoToTestServer ? string.Empty : UserSettingsData.TestServiceSuffix;
+                bool changed = false;
+
+                foreach (string name in new[] { UserSettingsData.LastCheckInDayName, UserSettingsData.CheckInDayNumberName, UserSettingsData.CheckInDayNumberDayName })
+                {
+                    if (lettingGoOfDayNumbers && !string.Equals(name, UserSettingsData.LastCheckInDayName, StringComparison.Ordinal))
+                        continue;
+
+                    string key = name + suffix;
+                    string? there = UserSettings.StringOf(disk[key]);
+
+                    if (string.Equals(there, UserSettings.StringOf(settings[key]), StringComparison.Ordinal))
+                        continue;
+
+                    if (there is null)
+                        settings.Remove(key);
+                    else
+                        settings[key] = there;
+
+                    changed = true;
+                }
+
+                return changed ? settings.ToJsonString(UserSettings.SaveJsonOptions) : text;
+            }
+            catch (JsonException)
+            {
+                return text;
+            }
+        }
+
+        // A JSON string's value, or null for anything else.
+        private static string? StringOf(JsonNode? node) =>
+            node is JsonValue value && value.TryGetValue(out string? text) ? text : null;
+
         private static readonly DeferredTextFile Writer = UserSettings.NewWriter();
 
         private static DeferredTextFile NewWriter()
         {
             var writer = new DeferredTextFile(
                 AppConfig.SettingsWriteDelay,
-                (path, text) => AtomicJsonFile.WriteText(path, text, "settings"));
+                (path, text) => AtomicJsonFile.WriteText(path, UserSettings.WithOtherServicesCheckInOnDisk(path, text), "settings"));
 
             // Every way out - Velopack's restart and Environment.Exit included.
             AppDomain.CurrentDomain.ProcessExit += (_, _) => UserSettings.Flush();

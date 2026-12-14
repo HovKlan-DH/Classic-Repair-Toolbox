@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Handlers.DataHandling;
+using Handlers.Theming;
 using Handlers.Tours;
 using System;
 using System.Collections.Generic;
@@ -23,12 +24,33 @@ namespace CRT
         private Main? thisMainWindow;
         private List<ConfigurationCatalogueTree.Row> thisCatalogueHardwareRows = new();
 
+        // ###########################################################################################
+        // What "Usage statistics" says under its check box, "Fun facts" a link to that page (owner request, 2026-12-13: "Data
+        // collected is anonymous and cannot be traced back to you as an individual person. It will be used solely for the Fun
+        // facts web page ... (do rephrase this, if you think you can make it sound better)"; its last sentence the owner's own,
+        // "I would appreciate ..."). What is sent and what is kept is the Wiki page's, behind "Learn more" - and the tour's.
+        // *** NOT "ONLY" THE Fun facts PAGE (code review, 2026-12-14). *** A board's views also make its "Statistics" on the
+        // "Maintainer" tab (BoardOverviewFlow), as the Wiki page says - a sentence saying "only" told a user less than is so.
+        // ###########################################################################################
+        internal static readonly IReadOnlyList<(string Text, string? Url)> UsageStatisticsTextParts =
+        [
+            ("The data is anonymous and cannot be traced back to you. It is used for the ", null),
+            ("Fun facts", AppConfig.FunFactsPageUrl),
+            (" web page, which shows how much CRT is used and in which countries, and to show the maintainers of each board how much it is used. Seeing this is a big motivation for me to keep working on CRT, so if you can, then I would appreciate it if you would leave it checked 🙏", null),
+        ];
+
         public TabConfiguration()
         {
             this.InitializeComponent();
 
             // The tours' own name for it, written once (code review, 2026-11-12: the markup said it a second time).
             this.TakeToursAgainButton.Content = TourWording.TakeAgainButton;
+
+            // "Usage statistics"'s text, the "Fun facts" page linked in it - and, in an alpha or a beta, that its statistics go to
+            // the test server instead (owner decision, 2026-12-14).
+            TextLinkRenderer.ApplyParts(this.SendUsageStatisticsText, UsageStatisticsTextParts);
+            this.SendUsageStatisticsTestServerNote.Text = Handlers.Online.ContributionServer.UsageStatisticsNote;
+            this.SendUsageStatisticsTestServerNote.IsVisible = AppConfig.UsesTestServer;
 
             this.ApplyCatalogueSplitterWidth();
             this.WireCatalogueSplitterPersistence();

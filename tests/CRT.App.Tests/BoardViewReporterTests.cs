@@ -89,6 +89,53 @@ public sealed class BoardViewReporterTests : IDisposable
         Assert.False(BoardViewReporter.OutboxForTests.HasAnything);
     }
 
+    // ###########################################################################################
+    // BOTH SERVICES' VIEWS GO AS IT IS UNCHECKED (code review, 2026-12-14): a release keeps its waiting views in
+    // "board-views.json", a pre-release in "board-views-test.json" - unchecked in one, the other's were left, and sent once the
+    // box was checked again before that copy of CRT had run. Nothing waiting here, the other's still go.
+    // ###########################################################################################
+    [Fact]
+    public void Forgetting_what_waits_deletes_the_other_services_file_too()
+    {
+        string other = this.thisWorkspace.Path_("board-views-other-service.json");
+        var waitingThere = new BoardViewOutbox();
+        waitingThere.Add(new BoardView("Commodore/C64/250407", BoardViewReporterTests.Now, false));
+        File.WriteAllText(other, waitingThere.ToJson());
+        BoardViewReporter.LoadFrom(this.thisFile, other);
+
+        BoardViewReporter.ForgetWaiting();
+
+        Assert.False(File.Exists(other));
+    }
+
+    // And so does a send finding the box unchecked since.
+    [Fact]
+    public async Task A_send_with_usage_statistics_unchecked_deletes_the_other_services_file_too()
+    {
+        string other = this.thisWorkspace.Path_("board-views-other-service.json");
+        var waitingThere = new BoardViewOutbox();
+        waitingThere.Add(new BoardView("Commodore/C64/250407", BoardViewReporterTests.Now, false));
+        File.WriteAllText(other, waitingThere.ToJson());
+        BoardViewReporter.LoadFrom(this.thisFile, other);
+        UserSettings.SendUsageStatistics = false;
+
+        Assert.Equal(0, await BoardViewReporterTests.SendAsync(new ScriptedSender(BoardViewDelivery.Done)));
+        Assert.False(File.Exists(other));
+    }
+
+    // Whatever a caller names as the other service's file, this service's own is only ever emptied - never deleted by it.
+    [Fact]
+    public void This_services_own_file_named_as_the_other_is_emptied_not_deleted()
+    {
+        BoardViewReporter.LoadFrom(this.thisFile, this.thisFile);
+        BoardViewReporter.Record("Commodore/C64/250407", false, BoardViewReporterTests.Now);
+
+        BoardViewReporter.ForgetWaiting();
+
+        Assert.True(File.Exists(this.thisFile));
+        Assert.False(BoardViewOutbox.FromJson(File.ReadAllText(this.thisFile)).HasAnything);
+    }
+
     // A sender answering from a script, and remembering every report it was given.
     private sealed class ScriptedSender(params BoardViewDelivery[] answers)
     {

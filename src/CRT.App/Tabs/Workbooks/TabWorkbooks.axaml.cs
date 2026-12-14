@@ -1310,34 +1310,8 @@ namespace CRT
                 return;
             }
 
-            block.Inlines?.Clear();
-
-            if (segments == null || !segments.Any(s => s.IsMatch))
-            {
-                block.Text = text;
-                return;
-            }
-
-            var hitBackground = ThemeResources.ResolveBrush("Workbooks_SearchHit_Bg", Brushes.Yellow);
-            var hitForeground = ThemeResources.ResolveBrush("Workbooks_SearchHit_Fg", Brushes.Black);
-
-            // Text must be cleared before Inlines are added - a TextBlock carrying both renders the
-            // Text and ignores the Inlines entirely, which showed up as highlighting that silently
-            // did nothing on the markup-declared blocks.
-            block.Text = null;
-
-            foreach (var segment in segments)
-            {
-                var run = new Run(segment.Text);
-
-                if (segment.IsMatch)
-                {
-                    run.Background = hitBackground;
-                    run.Foreground = hitForeground;
-                }
-
-                block.Inlines!.Add(run);
-            }
+            // The marks alone, drawn by the renderer so their colors follow a theme switch (code review, 2026-12-14).
+            TextLinkRenderer.ApplyMarks(block, text, segments);
         }
 
         private Border BuildWorkbookCard(WorkbookRecord workbook, bool isSelected)

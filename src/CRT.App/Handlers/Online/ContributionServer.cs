@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using CRT;
+using Handlers.DataHandling;
 
 namespace Handlers.Online
 {
@@ -8,8 +9,11 @@ namespace Handlers.Online
     // THE CONTRIBUTION SERVICE'S TEST INSTANCE, AS CRT SEES IT (owner decisions, 2026-10-25: "We
     // need the test server"; and 2026-11-09: every pre-release talks to it, every release to the live
     // service). A CRT whose version is an alpha or a beta submits to it and signs in to it
-    // (RootUrlFor, AppConfig.ContributionServerRootUrl); the check-in, feedback and board views go to
-    // the live service all the same.
+    // (RootUrlFor, AppConfig.ContributionServerRootUrl) - and SENDS IT ITS USAGE STATISTICS TOO, the
+    // check-in and the board views (owner decision, 2026-12-14: they went to the live service until
+    // then, which a pre-release can be ahead of - CRT 4.1's anonymous check-in reached a live service
+    // still storing addresses - so a pre-release's use is no longer counted on the Fun facts page).
+    // Feedback still goes to the live service: it is the project owner's mail.
     //
     //   - WHAT CRT REMEMBERS OF A SERVICE IS KEPT PER SERVICE (FileNameFor). The Maintainer tab's
     //     sign-in (ReviewSessionStore) and the receipts of what was sent (SubmissionReceiptStore)
@@ -41,6 +45,18 @@ namespace Handlers.Online
         // ###########################################################################################
         public static string RootUrlFor(string? informationalVersion) =>
             ContributionServer.IsRelease(informationalVersion) ? AppConfig.CrtServerRootUrl : AppConfig.TestServerRootUrl;
+
+        // ###########################################################################################
+        // *** THE CHECK-IN AND THE BOARD VIEWS GO THE SAME WAY (owner decision, 2026-12-14). *** A release's to the live
+        // service, an alpha's or a beta's to the test instance - whose database counts them, never the live one the Fun facts
+        // page reads. What CRT remembers of them is kept per service too (UserSettings' check-in day, BoardViewReporter's
+        // file), as the two are one computer's in two databases.
+        // ###########################################################################################
+        public static string CheckInUrlFor(string? informationalVersion) =>
+            ContributionServer.RootUrlFor(informationalVersion) + "/api/" + CheckInContract.PathUnderApi;
+
+        public static string BoardViewsUrlFor(string? informationalVersion) =>
+            ContributionServer.RootUrlFor(informationalVersion) + "/api/" + BoardViewContract.PathUnderApi;
 
         // ###########################################################################################
         // *** AND THE DATA IT DOWNLOADS, BY THE SAME RULE (owner decisions, 2026-11-09: "we need to have a new
@@ -93,5 +109,10 @@ namespace Handlers.Online
         public const string SubmitNote =
             "This pre-release of CRT sends your changes to the test server. What is published there is " +
             "test data: everybody else keeps the live data.";
+
+        // Under the "Configuration" tab's "Usage statistics", while CRT talks to the test instance (2026-12-14) - the text above
+        // it says what they are for, which a pre-release's are not.
+        public const string UsageStatisticsNote =
+            "This pre-release of CRT sends the usage statistics to the test server, so they are not counted on the Fun facts page.";
     }
 }

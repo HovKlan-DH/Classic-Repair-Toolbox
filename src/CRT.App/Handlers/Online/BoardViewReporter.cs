@@ -31,6 +31,14 @@ namespace Handlers.OnlineHandling
     //
     // The Load/LoadFrom split is the test seam SubmissionReceiptStore and the other stores use:
     // NEVER call Load() from a test - it resolves the user's real AppData folder.
+    //
+    // *** A RELEASE SENDS THEM TO THE LIVE SERVICE, AN ALPHA OR A BETA TO THE TEST INSTANCE (owner decision, 2026-12-14;
+    // AppConfig.BoardViewsUrl), AND WHAT WAITS IS KEPT PER SERVICE: "board-views-test.json" for the test instance
+    // (ContributionServer.FileNameFor). *** One file for both, a view counted by a pre-release would reach the live database
+    // with the next release's send, and a release's the test instance's. *** SO UNCHECKED, BOTH FILES GO (code review,
+    // 2026-12-14): *** ForgetWaiting deletes the other service's file too - left, a release's views recorded before the
+    // opt-out were sent once the box was checked again in a pre-release, and the other way round. The settings forget both
+    // services' day numbers the same way (UserSettings.ForgetEveryDayNumber).
     // ###########################################################################################
     public static class BoardViewReporter
     {
@@ -42,6 +50,7 @@ namespace Handlers.OnlineHandling
         private static readonly object Gate = new();
 
         private static string _path = string.Empty;
+        private static string _otherServicePath = string.Empty;
         private static BoardViewOutbox _outbox = new();
         private static int _sending;
 
@@ -55,7 +64,9 @@ namespace Handlers.OnlineHandling
 
                 Directory.CreateDirectory(directory);
 
-                BoardViewReporter.LoadFrom(Path.Combine(directory, BoardViewReporter.FileName));
+                BoardViewReporter.LoadFrom(
+                    Path.Combine(directory, Handlers.Online.ContributionServer.FileNameFor(BoardViewReporter.FileName)),
+                    Path.Combine(directory, Handlers.Online.ContributionServer.FileNameFor(BoardViewReporter.FileName, !AppConfig.UsesTestServer)));
             }
             catch (Exception ex)
             {
@@ -63,12 +74,14 @@ namespace Handlers.OnlineHandling
             }
         }
 
-        // Loads from an explicit path and makes that path the save target - the test seam.
-        internal static void LoadFrom(string path)
+        // Loads from an explicit path and makes that path the save target - the test seam. The other service's file is only ever
+        // deleted, by ForgetWaiting; none named, nothing is.
+        internal static void LoadFrom(string path, string? otherServicePath = null)
         {
             lock (BoardViewReporter.Gate)
             {
                 _path = path ?? string.Empty;
+                _otherServicePath = otherServicePath ?? string.Empty;
                 _outbox = new BoardViewOutbox();
 
                 if (string.IsNullOrWhiteSpace(_path) || !File.Exists(_path))
@@ -204,20 +217,51 @@ namespace Handlers.OnlineHandling
 
         // ###########################################################################################
         // Every view waiting thrown away, unsent - "Send anonymous usage statistics" unchecked. A send under way finishes the report it
-        // holds; nothing after it is sent.
+        // holds; nothing after it is sent. The other service's file goes too (above); a copy of CRT running for that service and
+        // holding views of its own throws them away at its next look, as it takes the opt-out
+        // (OnlineServices.TakeUsageStatisticsUncheckedElsewhere).
         // ###########################################################################################
         public static void ForgetWaiting()
         {
+            bool forgotten = false;
+
             lock (BoardViewReporter.Gate)
             {
-                if (!_outbox.HasAnything)
-                    return;
+                if (_outbox.HasAnything)
+                {
+                    _outbox = new BoardViewOutbox();
+                    BoardViewReporter.Save();
+                    forgotten = true;
+                }
 
-                _outbox = new BoardViewOutbox();
-                BoardViewReporter.Save();
+                if (BoardViewReporter.DeleteOtherServicesFile())
+                    forgotten = true;
             }
 
-            Logger.Info("Board views waiting to be sent thrown away - \"Send anonymous usage statistics\" is unchecked");
+            if (forgotten)
+                Logger.Info("Board views waiting to be sent thrown away - \"Send anonymous usage statistics\" is unchecked");
+        }
+
+        // The other service's waiting views deleted, if there is such a file - and never this service's own, whatever a test names.
+        private static bool DeleteOtherServicesFile()
+        {
+            if (string.IsNullOrWhiteSpace(_otherServicePath) || !File.Exists(_otherServicePath))
+                return false;
+
+            if (!string.IsNullOrWhiteSpace(_path) &&
+                string.Equals(Path.GetFullPath(_otherServicePath), Path.GetFullPath(_path), StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            try
+            {
+                File.Delete(_otherServicePath);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Logger.Warning($"Failed to delete the other service's board views waiting to be sent [{_otherServicePath}]: [{ex.Message}]");
+                return false;
+            }
         }
 
         // One report to CRT.Server. Any failure to get an answer is "try later".
@@ -229,8 +273,7 @@ namespace Handlers.OnlineHandling
                 http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", OnlineServices.VersionForServer);
 
                 using var content = new StringContent(BoardViewContract.ToJson(report), Encoding.UTF8, "application/json");
-                using HttpResponseMessage response = await http.PostAsync(
-                    $"{AppConfig.CrtServerBaseUrl}/{BoardViewContract.PathUnderApi}", content, cancellationToken);
+                using HttpResponseMessage response = await http.PostAsync(AppConfig.BoardViewsUrl, content, cancellationToken);
 
                 BoardViewDelivery delivery = BoardViewContract.DeliveryFor((int)response.StatusCode);
 

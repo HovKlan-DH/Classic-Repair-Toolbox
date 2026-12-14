@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Reactive;
+using Avalonia.Styling;
 using CRT;
 using Handlers.DataHandling;
 using System;
@@ -374,14 +375,20 @@ namespace Handlers.Theming
         // Falls back to plain Text when nothing is being highlighted, which keeps TextTrimming
         // working for every render that is not part of an active search.
         // ###########################################################################################
-        public static void ApplyHighlightOnly(TextBlock block, string? text)
+        public static void ApplyHighlightOnly(TextBlock block, string? text) =>
+            ApplyMarks(block, text, SplitForActiveQuery(text));
+
+        // ###########################################################################################
+        // The same marks by segments a caller split by a query of its OWN - the "Workbooks" tab's titles, by the tab's search
+        // (TabWorkbooks.ApplyHighlightedText). Drawn here so they follow a theme switch as every mark does (code review,
+        // 2026-12-14: the tab took the colors once, and the marked words kept the theme they were drawn in).
+        // ###########################################################################################
+        public static void ApplyMarks(TextBlock block, string? text, IReadOnlyList<(string Text, bool IsMatch)>? segments)
         {
             if (block == null)
             {
                 return;
             }
-
-            var segments = SplitForActiveQuery(text);
 
             block.Inlines?.Clear();
 
@@ -395,21 +402,19 @@ namespace Handlers.Theming
             // silently ignores the Inlines.
             block.Text = null;
 
-            var hitBackground = ThemeResources.ResolveBrush("Workbooks_SearchHit_Bg", Brushes.Yellow);
-            var hitForeground = ThemeResources.ResolveBrush("Workbooks_SearchHit_Fg", Brushes.Black);
-
             foreach (var segment in segments)
             {
                 var run = new Run(segment.Text);
 
                 if (segment.IsMatch)
                 {
-                    run.Background = hitBackground;
-                    run.Foreground = hitForeground;
+                    run.Classes.Add(SearchHitRunClass);
                 }
 
                 block.Inlines!.Add(run);
             }
+
+            PaintRuns(block);
         }
 
         // ###########################################################################################
@@ -431,6 +436,61 @@ namespace Handlers.Theming
         public static void ApplyPlain(TextBlock block, string? text)
         {
             ApplySegments(block, text, SplitForActiveQuery(text), readsFormatting: false);
+        }
+
+        // ###########################################################################################
+        // A sentence of CRT's OWN with a link NAMED in it rather than spelled out - "used for the Fun facts web page", the two
+        // words the link (owner request, 2026-12-13: the "Configuration" tab's "Usage statistics" text). Each part is its text
+        // and, for a link, where it goes - null for prose. Drawn, clicked and colored again at a theme switch as a typed link
+        // is, by the same spans, handlers and PaintRuns.
+        //
+        // For a block of its OWN: never one whose LinkText, PlainLinkText or HighlightText is BOUND in markup ({Binding}) -
+        // ClearValue does not end a binding in Avalonia 12 (ThemeResources.Paint's note), so the binding's next value would
+        // draw over the parts (code review, 2026-12-14). A value SET is let go of, below.
+        // ###########################################################################################
+        public static void ApplyParts(TextBlock block, IReadOnlyList<(string Text, string? Url)> parts)
+        {
+            if (block == null)
+            {
+                return;
+            }
+
+            // The parts are the block's text from now on (code review, 2026-12-14): a text set on it before is let go of
+            // FIRST - its own change draws nothing that stays - or a search changed later drew that text again over the parts.
+            block.ClearValue(LinkTextProperty);
+            block.ClearValue(PlainLinkTextProperty);
+            block.ClearValue(HighlightTextProperty);
+
+            block.Inlines?.Clear();
+            block.SetValue(LinkSpansProperty, null);
+
+            // Text must be cleared before Inlines are added: a TextBlock carrying both renders the Text and ignores the
+            // Inlines entirely.
+            block.Text = null;
+
+            var spans = new List<TextLinkSpan>();
+            int position = 0;
+
+            foreach ((string text, string? url) in parts)
+            {
+                var run = new Run(text);
+
+                if (url != null)
+                {
+                    run.Classes.Add(LinkRunClass);
+                    run.TextDecorations = RichNoteTextPresenter.DecorationsOf(RichNoteStyle.Underline);
+                }
+
+                block.Inlines!.Add(run);
+                spans.Add(new TextLinkSpan(position, text.Length, url));
+                position += text.Length;
+            }
+
+            bool hasLink = spans.Exists(span => span.IsLink);
+
+            PaintRuns(block);
+            block.SetValue(LinkSpansProperty, hasLink ? spans : null);
+            EnsureHandler(block, hasLink);
         }
 
         // ###########################################################################################
@@ -533,10 +593,6 @@ namespace Handlers.Theming
             // Text and ignores the Inlines entirely.
             block.Text = null;
 
-            var linkForeground = ThemeResources.ResolveBrush("Link_Fg", Brushes.Blue);
-            var hitBackground = ThemeResources.ResolveBrush("Workbooks_SearchHit_Bg", Brushes.Yellow);
-            var hitForeground = ThemeResources.ResolveBrush("Workbooks_SearchHit_Fg", Brushes.Black);
-
             int position = 0;
 
             foreach (var (mergedText, isLink, isMatch) in MergeRuns(value, linkSpans, segments))
@@ -548,8 +604,7 @@ namespace Handlers.Theming
 
                     if (isMatch)
                     {
-                        run.Background = hitBackground;
-                        run.Foreground = hitForeground;
+                        run.Classes.Add(SearchHitRunClass);
                     }
 
                     if ((style & RichNoteStyle.Bold) != 0)
@@ -569,7 +624,7 @@ namespace Handlers.Theming
                     // the user WHY the record matched, and the underline already says it is a link.
                     if (isLink && !isMatch)
                     {
-                        run.Foreground = linkForeground;
+                        run.Classes.Add(LinkRunClass);
                     }
 
                     block.Inlines!.Add(run);
@@ -578,6 +633,7 @@ namespace Handlers.Theming
                 position += mergedText.Length;
             }
 
+            PaintRuns(block);
             block.SetValue(LinkSpansProperty, hasLink ? linkSpans : null);
             EnsureHandler(block, hasLink);
         }
@@ -696,6 +752,68 @@ namespace Handlers.Theming
         }
 
         // ###########################################################################################
+        // *** A LINK'S AND A SEARCH MARK'S COLORS FOLLOW A THEME SWITCH (code review, 2026-12-14). *** Each run says what it
+        // is by a class, and PaintRuns colors them - as a block is drawn, and again whenever the block's theme changes: colored
+        // once by the theme of the moment, a note's link drawn in "Dark" stayed its light blue on "Light"'s white, some 2:1,
+        // until something drew the block again. Set on the run, never bound: a block not shown yet has no theme of its own
+        // to look the colors up by, and a test reads them off a block no window holds.
+        // ###########################################################################################
+        private const string LinkRunClass = "TextLinkRun";
+        private const string SearchHitRunClass = "TextSearchHitRun";
+
+        private static readonly AttachedProperty<bool> FollowsThemeProperty =
+            AvaloniaProperty.RegisterAttached<TextBlock, bool>("FollowsTheme", typeof(TextLinkRenderer));
+
+        // The block's link and search runs in the theme's colors - the block's OWN theme, a ThemeVariantScope's included,
+        // once it is on screen (code review, 2026-12-14), the application's for a block not shown yet, which has none of its
+        // own - and the block from then on followed through every theme change.
+        private static void PaintRuns(TextBlock block, ThemeVariant? variant = null)
+        {
+            if (block.Inlines is null)
+            {
+                return;
+            }
+
+            variant ??= TopLevel.GetTopLevel(block) is not null ? block.ActualThemeVariant : null;
+
+            IBrush? link = null;
+            IBrush? hitBackground = null;
+            IBrush? hitForeground = null;
+
+            foreach (Run run in block.Inlines.OfType<Run>())
+            {
+                if (run.Classes.Contains(SearchHitRunClass))
+                {
+                    run.Background = hitBackground ??= ThemeBrush("Workbooks_SearchHit_Bg", Brushes.Yellow, variant);
+                    run.Foreground = hitForeground ??= ThemeBrush("Workbooks_SearchHit_Fg", Brushes.Black, variant);
+                }
+                else if (run.Classes.Contains(LinkRunClass))
+                {
+                    run.Foreground = link ??= ThemeBrush("Link_Fg", Brushes.Blue, variant);
+                }
+            }
+
+            if (!block.GetValue(FollowsThemeProperty))
+            {
+                block.SetValue(FollowsThemeProperty, true);
+                block.ActualThemeVariantChanged += OnBlockThemeChanged;
+            }
+        }
+
+        // Static and on the block's own event: nothing outside the block holds it.
+        private static void OnBlockThemeChanged(object? sender, EventArgs e)
+        {
+            if (sender is TextBlock block)
+            {
+                PaintRuns(block, block.ActualThemeVariant);
+            }
+        }
+
+        // A theme's brush - the application's theme of the moment with none named.
+        private static IBrush ThemeBrush(string key, IBrush fallback, ThemeVariant? variant) =>
+            variant is null ? ThemeResources.ResolveBrush(key, fallback) : ThemeResources.ResolveBrush(key, fallback, variant);
+
+        // ###########################################################################################
         // Wires (or unwires) the block's click handling and cursor.
         //
         // Subscribing once and leaving it attached would be simpler, but these blocks are rebuilt in
@@ -782,7 +900,7 @@ namespace Handlers.Theming
                 return;
             }
 
-            string? url = TryResolveUrlAt(block, e.GetPosition(block));
+            string? url = LinkPressed(block, e);
             if (url == null)
             {
                 return;
@@ -795,6 +913,18 @@ namespace Handlers.Theming
 
             ExternalTargetLauncher.OpenOrSay(url);
         }
+
+        // ###########################################################################################
+        // The link a press opens - a press OF the left button alone, as the "About" tab's changelog has it (code reviews,
+        // 2026-12-14): a right or middle press on a link opened the web browser, and being handled kept it from the row the
+        // block stands in. Which button WENT DOWN, never which is held: a right press with the left already held opened it too.
+        // Null for any other press, and for one over prose. Apart from the handler so a test can ask it: the handler opens
+        // the web browser (rule 6).
+        // ###########################################################################################
+        private static string? LinkPressed(TextBlock block, PointerPressedEventArgs e) =>
+            e.GetCurrentPoint(block).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed
+                ? TryResolveUrlAt(block, e.GetPosition(block))
+                : null;
 
         // ###########################################################################################
         // The URL of the link run under a point in the block's own coordinate space, or null when
@@ -816,8 +946,8 @@ namespace Handlers.Theming
         //
         // So containment is worked out here instead, per line, using ONLY properties TextLine itself
         // documents (Height, FirstTextSourceIndex, Length, Width/WidthIncludingTrailingWhitespace) -
-        // TextPosition from HitTestPoint stays trustworthy throughout and is still what is used to
-        // resolve the character index.
+        // HitTestPoint's character stays trustworthy throughout and is still what resolves the
+        // character index (CharacterUnder - the character, never TextPosition, the caret's place).
         // ###########################################################################################
         private static string? TryResolveUrlAt(TextBlock block, Point point)
         {
@@ -838,7 +968,7 @@ namespace Handlers.Theming
                 return null;
             }
 
-            int index = layout.HitTestPoint(point).TextPosition;
+            int index = CharacterUnder(layout, point);
 
             foreach (var span in spans)
             {
@@ -850,6 +980,15 @@ namespace Handlers.Theming
 
             return null;
         }
+
+        // ###########################################################################################
+        // The index of the character under a point - whichever half of it the point is on (code review, 2026-12-14). The hit
+        // test's TextPosition is where a CARET would go, the index after a character for a point on its right half: read as the
+        // character, the right half of a link's last letter opened nothing and the right half of the character before it opened
+        // the link. Internal: the "About" tab's changelog finds its links by the same rule.
+        // ###########################################################################################
+        internal static int CharacterUnder(TextLayout layout, Point point) =>
+            layout.HitTestPoint(point).CharacterHit.FirstCharacterIndex;
 
         // ###########################################################################################
         // Whether point falls within some line's own drawn area: vertically inside that line's height

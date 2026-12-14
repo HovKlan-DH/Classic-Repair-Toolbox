@@ -23,7 +23,8 @@ namespace Handlers.DataHandling
     // ###########################################################################################
     public static class CheckInContract
     {
-        // The route, under "/api" - the server maps "/api/" + this, CRT posts to CrtServerBaseUrl + "/" + this.
+        // The route, under "/api" - the server maps "/api/" + this, CRT posts to its service's "/api/" + this: the live service's for
+        // a release, the test instance's for an alpha or a beta (CRT's AppConfig.CheckInUrl).
         public const string PathUnderApi = "usage/check-in";
 
         public const string ControlField = "control";

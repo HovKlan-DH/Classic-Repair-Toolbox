@@ -725,7 +725,7 @@ public partial class TabSchematics
         // A saved worklog entry's marked area is frequently drawn right on top of the component it
         // concerns, so its pill takes priority over the component hover label underneath it -
         // checked first, before the component highlight hit-test below.
-        if (this.TryGetHoveredWorklogEntry(pointerInContainer, out var hoveredWorklogEntry, out var hoveredWorklogColor))
+        if (this.TryGetHoveredWorklogEntry(pointerInContainer, out var hoveredWorklogEntry))
         {
             // Clears all three hover sources, as the calibration branch above does. Without the
             // KiCad half the pad box kept showing a pin from the copper underneath the pill,
@@ -745,8 +745,10 @@ public partial class TabSchematics
                 this.SchematicsHoverLabelBorder.ClearValue(Border.BorderBrushProperty);
                 this.SchematicsHoverLabelText.ClearValue(TextBlock.ForegroundProperty);
 
-                // The words, and the edge, in white or black - whichever reads on the category's color (always white until
-                // 2026-11-12: the dark theme's lighter categories took it at 2:1 to 3:1).
+                // The category's color as the label appears - in the theme CRT is in NOW: one kept with the badge stayed the color of
+                // the theme it was drawn in (2026-12-14). The words, and the edge, in white or black - whichever reads on it (always
+                // white until 2026-11-12: the dark theme's lighter categories took it at 2:1 to 3:1).
+                Color hoveredWorklogColor = this.ResolveWorklogCategoryColor(hoveredWorklogEntry.Category);
                 IBrush onCategory = ThemeResources.TextOn(hoveredWorklogColor);
 
                 this.SchematicsHoverLabelIdText.Text = $"#{hoveredWorklogEntry.Id}";

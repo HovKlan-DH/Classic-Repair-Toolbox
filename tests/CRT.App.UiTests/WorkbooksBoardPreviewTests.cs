@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CRT;
@@ -954,7 +955,9 @@ public sealed class WorkbooksBoardPreviewTests : IDisposable
 
         UiTest.Run(() =>
         {
-            var tab = BuildTab(this.thisBoardKey, boardData, workbook.Id);
+            // Shown: a frame's edge is the theme's, looked up where it is shown (code review, 2026-12-14) - the pane is
+            // built only while the tab is shown in CRT, and a frame no window holds has no color yet.
+            var tab = BuildShownTab(this.thisBoardKey, boardData, workbook.Id);
 
             // "Sheet A" sorts first (RefreshBoardPreviews orders schematics alphabetically), so it
             // is the default selection.
@@ -988,13 +991,15 @@ public sealed class WorkbooksBoardPreviewTests : IDisposable
 
         UiTest.Run(() =>
         {
-            var tab = BuildTab(this.thisBoardKey, boardData, workbook.Id);
+            // Shown, for the frames' theme colors - see the test above.
+            var tab = BuildShownTab(this.thisBoardKey, boardData, workbook.Id);
             Assert.Contains("Sheet A", EntriesHeaderText(tab));
 
             var previews = PreviewPanel(tab).Children.Cast<Border>().ToList();
             var sheetA = previews.Single(p => (string)p.Tag! == "Sheet A");
             var sheetB = previews.Single(p => (string)p.Tag! == "Sheet B");
             var sheetABorderWhenSelected = sheetA.BorderBrush;
+            Assert.NotNull(sheetABorderWhenSelected);
 
             tab.SelectSchematicForTests("Sheet B");
 
@@ -1009,6 +1014,83 @@ public sealed class WorkbooksBoardPreviewTests : IDisposable
             Assert.NotEqual(sheetABorderWhenSelected, sheetA.BorderBrush);
             Assert.Equal(sheetABorderWhenSelected, sheetB.BorderBrush);
         });
+    }
+
+    // ###########################################################################################
+    // The board pane in the theme it is shown in - its schematic frames and their selected edge, a worklog's card and its edge,
+    // its "(no description)" and its stats - and again after a switch (code review, 2026-12-14): each color was taken once, and
+    // nothing draws the tab again for a switch, so the pane kept the theme it was drawn in. Switched by a ThemeVariantScope of
+    // the test's own - never the application's theme, which no test may change; started in the theme the application is NOT in.
+    // ###########################################################################################
+    [Fact]
+    public void The_board_pane_takes_the_colors_of_the_theme_it_is_shown_in()
+    {
+        this.LoadWorklog();
+        var workbook = WorklogManager.CreateWorkbook(this.thisBoardKey, "Theme", "")!;
+        WorklogManager.AddEntry(workbook.Id, "Sheet A", new Avalonia.Rect(0, 0, 10, 10), "Bad cap", "", "Note", "Open", Array.Empty<string>());
+        WorklogManager.AddEntry(workbook.Id, "Sheet B", new Avalonia.Rect(0, 0, 10, 10), "Bad chip", "", "Note", "Open", Array.Empty<string>());
+
+        var boardData = BuildBoardData(
+            new BoardSchematicEntry { SchematicName = "Sheet A", SchematicImageFile = this.WriteSchematicImage("sheet1.png") },
+            new BoardSchematicEntry { SchematicName = "Sheet B", SchematicImageFile = this.WriteSchematicImage("sheet2.png") });
+
+        UiTest.Run(() =>
+        {
+            var tab = BuildTab(this.thisBoardKey, boardData, workbook.Id);
+            ThemeVariant application = Application.Current!.ActualThemeVariant;
+            ThemeVariant other = application == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark;
+            var scope = new ThemeVariantScope { RequestedThemeVariant = other, Child = tab };
+            var window = new Window { Width = 800, Height = 600, Content = scope };
+            window.Show();
+
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                Assert.NotEqual(Resolved("Form_Bg", application), Resolved("Form_Bg", other));
+
+                foreach (ThemeVariant variant in new[] { other, application, other })
+                {
+                    scope.RequestedThemeVariant = variant;
+                    Dispatcher.UIThread.RunJobs();
+
+                    var previews = PreviewPanel(tab).Children.Cast<Border>().ToList();
+                    Border selected = previews.Single(p => (string)p.Tag! == "Sheet A");
+                    Border unselected = previews.Single(p => (string)p.Tag! == "Sheet B");
+
+                    Assert.Equal(Resolved("Form_Bg", variant), ColorOf(selected.Background));
+                    Assert.Equal(Resolved("Main_TabUnderline_Selected", variant), ColorOf(selected.BorderBrush));
+                    Assert.Equal(Resolved("Workbooks_RowSeparator", variant), ColorOf(unselected.BorderBrush));
+
+                    var card = (Border)EntriesPanel(tab).Children[0];
+                    var rows = ((StackPanel)card.Child!).Children;
+                    Assert.Equal(Resolved("Workbooks_Panel_Bg", variant), ColorOf(card.Background));
+                    Assert.Equal(Resolved("Workbooks_RowSeparator", variant), ColorOf(card.BorderBrush));
+
+                    // The card's "#N" in its category's color, the words on it white or black by it (the worklog is a Note).
+                    var titleRow = (WrapPanel)((Grid)rows[0]).Children[0];
+                    var idBadge = (Border)titleRow.Children[1];
+                    Assert.Equal(Resolved("Worklog_Category_Note", variant), ColorOf(idBadge.Background));
+                    Assert.Equal(
+                        ColorOf(ThemeResources.TextOn(Resolved("Worklog_Category_Note", variant))),
+                        ColorOf(((TextBlock)idBadge.Child!).Foreground));
+                    Assert.Equal(Resolved("Workbooks_Faint_Fg", variant), ColorOf(Assert.IsType<TextBlock>(rows[1]).Foreground));
+                    Assert.Equal(
+                        Resolved("Workbooks_Muted_Fg", variant),
+                        ColorOf(Assert.IsType<WrapPanel>(rows[3]).Children.OfType<TextBlock>().First().Foreground));
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+        static Color ColorOf(IBrush? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+
+        static Color Resolved(string key, ThemeVariant variant) =>
+            Application.Current!.TryGetResource(key, variant, out object? value) && value is ISolidColorBrush brush
+                ? brush.Color
+                : throw new InvalidOperationException($"No brush [{key}] in [{variant}]");
     }
 
     // ###########################################################################################

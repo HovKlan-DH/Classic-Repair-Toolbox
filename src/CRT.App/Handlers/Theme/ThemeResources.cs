@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Styling;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -34,14 +35,19 @@ namespace Handlers.Theming
         // renders what comes back, and the two sites that had no fallback left a control's Background
         // unset on a miss, which is invisible until someone notices the panel is the wrong colour.
         // ###########################################################################################
-        public static T Resolve<T>(string resourceKey, T fallback)
+        public static T Resolve<T>(string resourceKey, T fallback) =>
+            Application.Current == null ? fallback : Resolve(resourceKey, fallback, Application.Current.ActualThemeVariant);
+
+        // The same in a theme NAMED - a control's own (its ActualThemeVariant, a ThemeVariantScope's included) rather than the
+        // application's of the moment (code review, 2026-12-14: TextLinkRenderer had a second copy of this look-up for it).
+        public static T Resolve<T>(string resourceKey, T fallback, ThemeVariant variant)
         {
             if (Application.Current == null || string.IsNullOrWhiteSpace(resourceKey))
             {
                 return fallback;
             }
 
-            if (Application.Current.TryGetResource(resourceKey, Application.Current.ActualThemeVariant, out var resource) &&
+            if (Application.Current.TryGetResource(resourceKey, variant, out var resource) &&
                 resource is T typed)
             {
                 return typed;
@@ -80,10 +86,17 @@ namespace Handlers.Theming
         public static IBrush ResolveBrush(string resourceKey, IBrush fallback) =>
             Resolve(resourceKey, fallback);
 
+        public static IBrush ResolveBrush(string resourceKey, IBrush fallback, ThemeVariant variant) =>
+            Resolve(resourceKey, fallback, variant);
+
         // The Color behind a themed brush, for the callers that need to build their own brushes from
         // it (a badge fill plus a matching outline, say) rather than share one instance.
         public static Color ResolveColor(string resourceKey, Color fallback) =>
             Resolve<IBrush>(resourceKey, null!) is ISolidColorBrush solid ? solid.Color : fallback;
+
+        // The same in a theme named - a drawn control's own as it draws (WorklogEntriesOverlay, ThumbnailWorklogPillsOverlay).
+        public static Color ResolveColor(string resourceKey, Color fallback, ThemeVariant variant) =>
+            Resolve<IBrush>(resourceKey, null!, variant) is ISolidColorBrush solid ? solid.Color : fallback;
 
         // ###########################################################################################
         // `property` of `target` painted with the theme's `resourceKey` - now, and again whenever the theme changes, as
@@ -97,6 +110,31 @@ namespace Handlers.Theming
         public static void Paint(StyledElement target, AvaloniaProperty<IBrush?> property, string resourceKey)
         {
             ThemeResources.Keep(target, property, target.Bind(property, target.GetResourceObservable(resourceKey)));
+        }
+
+        // ###########################################################################################
+        // The same for a key the theme may not have - a worklog's category CRT does not know reads `fallback`, as every worklog color
+        // always has. And while `target` stands in no window yet, it has the color of the theme CRT is in (Resolve) - what it was
+        // given before it followed a switch (2026-12-14), so a pill read before it is shown has its color, and takes its own
+        // theme's as it is shown.
+        // ###########################################################################################
+        public static void Paint(StyledElement target, AvaloniaProperty<IBrush?> property, string resourceKey, IBrush fallback)
+        {
+            ThemeResources.Keep(target, property, target.Bind(property, target.GetResourceObservable(
+                resourceKey,
+                found => found as IBrush ?? ThemeResources.ResolveBrush(resourceKey, fallback))));
+        }
+
+        // ###########################################################################################
+        // Words on a fill of the theme's `resourceKey`, white or black by TextOn - worked out again as the theme changes, as the
+        // fill is (2026-12-14: a "#N" badge kept the color of the theme it was drawn in, and its words with it). `fallback` and a
+        // target in no window yet as Paint's above.
+        // ###########################################################################################
+        public static void PaintTextOn(StyledElement target, AvaloniaProperty<IBrush?> property, string resourceKey, Color fallback)
+        {
+            ThemeResources.Keep(target, property, target.Bind(property, target.GetResourceObservable(
+                resourceKey,
+                found => ThemeResources.TextOn(found is ISolidColorBrush solid ? solid.Color : ThemeResources.ResolveColor(resourceKey, fallback)))));
         }
 
         // A text in the theme's red - a refusal, a failure, something taken away: the call made in a dozen places, ONE here

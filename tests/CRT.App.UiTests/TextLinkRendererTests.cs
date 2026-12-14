@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Media;
 using Avalonia.Input;
+using Avalonia.Styling;
 using Handlers.DataHandling;
 using Handlers.Theming;
 using System.Reflection;
@@ -482,19 +483,18 @@ public class TextLinkRendererTests
     //
     // Needs a real Window (not just UiTest.Run's dispatcher) so Measure/Arrange actually run and
     // block.TextLayout reflects real wrapped geometry - a bare unattached TextBlock's TextLayout is
-    // null or stale.
-    private static string? ResolveUrlAt(TextBlock block, Point point)
-    {
-        var method = typeof(TextLinkRenderer).GetMethod("TryResolveUrlAt", BindingFlags.NonPublic | BindingFlags.Static);
-        return (string?)method!.Invoke(null, new object[] { block, point });
-    }
+    // null or stale. The reflection is LinkClicks', one copy for every class reaching it.
+    private static string? ResolveUrlAt(TextBlock block, Point point) => LinkClicks.UrlAt(block, point);
 
-    private static void WithLaidOutBlock(string text, double width, Action<TextBlock> body)
+    private static void WithLaidOutBlock(string text, double width, Action<TextBlock> body) =>
+        WithLaidOutBlock(block => TextLinkRenderer.Apply(block, text), width, body);
+
+    private static void WithLaidOutBlock(Action<TextBlock> fill, double width, Action<TextBlock> body)
     {
         UiTest.Run(() =>
         {
             var block = new TextBlock { TextWrapping = TextWrapping.Wrap };
-            TextLinkRenderer.Apply(block, text);
+            fill(block);
 
             var window = new Window { Width = width, SizeToContent = SizeToContent.Height, Content = block };
             try
@@ -514,8 +514,10 @@ public class TextLinkRendererTests
     }
 
     // Finds a point squarely inside the given (single-line) block's TEXT, by hit-testing along X
-    // until HitTestPoint reports a TextPosition within [charStart, charEnd) - font metrics vary by
+    // until the character under it lies within [charStart, charEnd) - font metrics vary by
     // machine, so a guessed pixel offset is not reliable, but walking to the character index is.
+    // The CHARACTER under the point, as a click reads it - never TextPosition, the caret's place,
+    // which is a character further on over a character's right half.
     private static Point FindPointForCharacterRange(TextBlock block, int charStart, int charEnd)
     {
         var layout = block.TextLayout!;
@@ -523,8 +525,8 @@ public class TextLinkRendererTests
 
         for (double x = 0; x <= layout.Width; x += 1)
         {
-            var hit = layout.HitTestPoint(new Point(x, y));
-            if (hit.TextPosition >= charStart && hit.TextPosition < charEnd)
+            int character = layout.HitTestPoint(new Point(x, y)).CharacterHit.FirstCharacterIndex;
+            if (character >= charStart && character < charEnd)
             {
                 return new Point(x, y);
             }
@@ -545,6 +547,138 @@ public class TextLinkRendererTests
             var point = FindPointForCharacterRange(block, urlStart, urlStart + "https://example.com".Length);
             Assert.Equal("https://example.com", ResolveUrlAt(block, point));
         });
+    }
+
+    // ###########################################################################################
+    // A click is on the CHARACTER under the pointer, whichever half of it (code review, 2026-12-14). The hit test's TextPosition
+    // is where a caret would go - the index AFTER a character for a point on its right half - so the right half of a link's last
+    // letter opened nothing, and the right half of the space before the link opened it.
+    // ###########################################################################################
+    [Fact]
+    public void A_click_on_either_half_of_a_character_is_on_that_character()
+    {
+        const string text = "See https://example.com for more";
+        int urlStart = text.IndexOf("https://", StringComparison.Ordinal);
+        int urlEnd = urlStart + "https://example.com".Length;
+
+        WithLaidOutBlock(text, 400, block =>
+        {
+            Rect lastOfLink = block.TextLayout!.HitTestTextPosition(urlEnd - 1);
+            Rect beforeLink = block.TextLayout!.HitTestTextPosition(urlStart - 1);
+
+            Assert.Equal("https://example.com", ResolveUrlAt(block, new Point(lastOfLink.Right - 1, lastOfLink.Center.Y)));
+            Assert.Equal("https://example.com", ResolveUrlAt(block, new Point(lastOfLink.Left + 1, lastOfLink.Center.Y)));
+            Assert.Null(ResolveUrlAt(block, new Point(beforeLink.Right - 1, beforeLink.Center.Y)));
+        });
+    }
+
+    // ###########################################################################################
+    // Only the LEFT button opens a link (code review, 2026-12-14): a right or middle press on one opened the web browser and,
+    // handled, never reached the row the text stands in. Asked of the step before opening - opening starts the browser (rule 6).
+    // ###########################################################################################
+    [Fact]
+    public void Only_a_left_press_on_a_link_opens_it()
+    {
+        const string text = "See https://example.com for more";
+        int urlStart = text.IndexOf("https://", StringComparison.Ordinal);
+
+        WithLaidOutBlock(text, 400, block =>
+        {
+            Point onLink = block.TextLayout!.HitTestTextPosition(urlStart + 2).Center;
+
+            Assert.Equal("https://example.com", LinkPressed(block, onLink, RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed));
+            Assert.Null(LinkPressed(block, onLink, RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed));
+            Assert.Null(LinkPressed(block, onLink, RawInputModifiers.MiddleMouseButton, PointerUpdateKind.MiddleButtonPressed));
+
+            // The button that WENT DOWN, never one held (code review, 2026-12-14): the right pressed with the left already down.
+            Assert.Null(LinkPressed(
+                block,
+                onLink,
+                RawInputModifiers.LeftMouseButton | RawInputModifiers.RightMouseButton,
+                PointerUpdateKind.RightButtonPressed));
+        });
+    }
+
+    // The link a press of these buttons at a point would open - the private step before the handler opens it.
+    private static string? LinkPressed(TextBlock block, Point point, RawInputModifiers buttons, PointerUpdateKind kind) =>
+        LinkClicks.LinkPressed(
+            block,
+            new PointerPressedEventArgs(
+                block,
+                new Avalonia.Input.Pointer(0, PointerType.Mouse, isPrimary: true),
+                block,
+                point,
+                0,
+                new PointerPointProperties(buttons, kind),
+                KeyModifiers.None));
+
+    // ###########################################################################################
+    // A link's and a search mark's colors follow a theme switch (code review, 2026-12-14): colored once, a note's link drawn in
+    // "Dark" kept its light blue on "Light"'s white until the block was drawn again. Switched by a ThemeVariantScope of the
+    // test's own - never the application's theme, which no test may change.
+    // ###########################################################################################
+    [Fact]
+    public void Links_and_search_marks_take_the_colors_of_a_theme_switched_to()
+    {
+        UiTest.Run(() =>
+        {
+            var link = new TextBlock();
+            var named = new TextBlock();
+            var marked = new TextBlock();
+
+            // The theme the application is NOT in: drawn on screen under it, a block takes its OWN theme's colors from the
+            // start (code review, 2026-12-14) - colored by the application's, it kept them until a switch.
+            ThemeVariant application = Application.Current!.ActualThemeVariant;
+            ThemeVariant other = application == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark;
+            var scope = new ThemeVariantScope
+            {
+                RequestedThemeVariant = other,
+                Child = new StackPanel { Children = { link, named, marked } },
+            };
+            var window = new Window { Content = scope, Width = 400, Height = 300 };
+            window.Show();
+
+            void ShowsColorsOf(ThemeVariant variant)
+            {
+                Assert.Equal(ThemeColor("Link_Fg", variant), ColorOf(RunOf(link, "https://example.com").Foreground));
+                Assert.Equal(ThemeColor("Link_Fg", variant), ColorOf(RunOf(named, "Fun facts").Foreground));
+                Assert.Equal(ThemeColor("Workbooks_SearchHit_Bg", variant), ColorOf(RunOf(marked, "socket").Background));
+                Assert.Equal(ThemeColor("Workbooks_SearchHit_Fg", variant), ColorOf(RunOf(marked, "socket").Foreground));
+            }
+
+            try
+            {
+                Assert.NotEqual(ThemeColor("Link_Fg", application), ThemeColor("Link_Fg", other));
+
+                TextLinkRenderer.SetActiveHighlightQuery(WorklogSearchQuery.Parse("socket"), "socket");
+                TextLinkRenderer.Apply(link, "See https://example.com now");
+                TextLinkRenderer.ApplyParts(named, NamedLinkParts);
+                TextLinkRenderer.ApplyHighlightOnly(marked, "CPU socket");
+                ShowsColorsOf(other);
+
+                foreach (ThemeVariant variant in new[] { application, other })
+                {
+                    scope.RequestedThemeVariant = variant;
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+                    ShowsColorsOf(variant);
+                }
+            }
+            finally
+            {
+                TextLinkRenderer.SetActiveHighlightQuery(WorklogSearchQuery.Parse(null), null);
+                window.Close();
+            }
+        });
+
+        static Run RunOf(TextBlock block, string text) => Assert.Single(block.Inlines!.OfType<Run>(), run => run.Text == text);
+
+        static Color ColorOf(IBrush? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+
+        static Color ThemeColor(string key, ThemeVariant variant) =>
+            Application.Current!.TryGetResource(key, variant, out object? value) && value is ISolidColorBrush brush
+                ? brush.Color
+                : throw new InvalidOperationException($"No brush [{key}] in [{variant}]");
     }
 
     // A click over plain prose - not over any link run - resolves nothing.
@@ -630,6 +764,79 @@ public class TextLinkRendererTests
             // WidthIncludingTrailingWhitespace is bounded by - never inside any run.
             var url = ResolveUrlAt(block, new Point(block.Bounds.Width + 50, y));
             Assert.Null(url);
+        });
+    }
+
+    // ------------------------------------------------------------- a link NAMED in CRT's own text (ApplyParts)
+
+    private static readonly IReadOnlyList<(string Text, string? Url)> NamedLinkParts =
+    [
+        ("It is used for the ", null),
+        ("Fun facts", "https://example.com/funfacts/"),
+        (" web page, which shows how much CRT is used and in which countries.", null),
+    ];
+
+    // The middle of the character at `index`, wherever the text wrapped it to.
+    private static Point PointOfCharacter(TextBlock block, int index) =>
+        block.TextLayout!.HitTestTextPosition(index).Center;
+
+    // The words of the link are the link, not an address spelled out: drawn whole, the link's words alone underlined - as a typed
+    // link is - and nothing left in Text, which would hide the Inlines.
+    [Fact]
+    public void A_named_link_is_drawn_underlined_among_its_prose()
+    {
+        UiTest.Run(() =>
+        {
+            var block = new TextBlock();
+            TextLinkRenderer.ApplyParts(block, NamedLinkParts);
+
+            Assert.Null(block.Text);
+            Assert.Equal(string.Concat(NamedLinkParts.Select(part => part.Text)), VisibleText(block));
+            Assert.Equal("Fun facts", Assert.Single(block.Inlines!.OfType<Run>(), run => run.TextDecorations != null).Text);
+        });
+    }
+
+    // ###########################################################################################
+    // A block bound to a text before keeps the parts once handed them (code review, 2026-12-14): its bound text stayed, and a
+    // search changed afterwards drew it again over the parts - the link gone with no word.
+    // ###########################################################################################
+    [Fact]
+    public void A_block_handed_parts_keeps_them_through_a_search_changed_later()
+    {
+        UiTest.Run(() =>
+        {
+            var block = new TextBlock();
+            TextLinkRenderer.SetLinkText(block, "Replaced the CPU socket today");
+            TextLinkRenderer.ApplyParts(block, NamedLinkParts);
+
+            try
+            {
+                TextLinkRenderer.SetActiveHighlightQuery(WorklogSearchQuery.Parse("socket"), "socket");
+
+                Assert.Equal(string.Concat(NamedLinkParts.Select(part => part.Text)), VisibleText(block));
+                Assert.Null(TextLinkRenderer.GetLinkText(block));
+            }
+            finally
+            {
+                TextLinkRenderer.SetActiveHighlightQuery(WorklogSearchQuery.Parse(null), null);
+            }
+        });
+    }
+
+    // A click on its words opens its address, and on the prose either side of it nothing - in a block narrow enough to wrap.
+    [Fact]
+    public void A_click_on_a_named_link_resolves_its_address_and_on_its_prose_nothing()
+    {
+        int linkStart = NamedLinkParts[0].Text.Length;
+        int linkEnd = linkStart + NamedLinkParts[1].Text.Length;
+
+        WithLaidOutBlock(block => TextLinkRenderer.ApplyParts(block, NamedLinkParts), 220, block =>
+        {
+            Assert.True(block.TextLayout!.TextLines.Count > 1, "the test text must wrap");
+
+            Assert.Equal("https://example.com/funfacts/", ResolveUrlAt(block, PointOfCharacter(block, linkStart + 1)));
+            Assert.Null(ResolveUrlAt(block, PointOfCharacter(block, 1)));
+            Assert.Null(ResolveUrlAt(block, PointOfCharacter(block, linkEnd + 2)));
         });
     }
     // ---------------------------------------------------------------------------------------------

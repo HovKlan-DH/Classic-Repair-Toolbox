@@ -283,6 +283,45 @@ public sealed class MarkdownRendererTests
         });
     }
 
+    // ###########################################################################################
+    // A click is on the CHARACTER under the pointer, whichever half of it (code review, 2026-12-14; TextLinkRenderer.CharacterUnder):
+    // read by the hit test's caret place, the right half of a link's last letter opened nothing and the right half of the space
+    // before the link opened it.
+    // ###########################################################################################
+    [Fact]
+    public void A_click_on_either_half_of_a_character_is_on_that_character()
+    {
+        UiTest.Run(() =>
+        {
+            var opened = new List<string>();
+            var host = new StackPanel();
+            var window = new Window { Content = host, Width = 600, Height = 200 };
+
+            foreach (var control in new MarkdownRenderer(14, opened.Add).Render(GitHubMarkdown.Parse("Read [the docs](https://x.example/a) now")))
+            {
+                host.Children.Add(control);
+            }
+
+            window.Show();
+
+            try
+            {
+                var text = (TextBlock)host.Children[0];
+
+                // "Read the docs now": the space before the link is 4, the "s" of "docs" 12.
+                ClickRightHalf(window, text, 4);
+                Assert.Empty(opened);
+
+                ClickRightHalf(window, text, 12);
+                Assert.Equal(new[] { "https://x.example/a" }, opened);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     // A link after a code piece lies past the code's padding too - the click must still find it.
     [Fact]
     public void A_link_after_code_lies_where_the_padded_code_ends()
@@ -467,6 +506,16 @@ public sealed class MarkdownRendererTests
     {
         var bounds = text.TextLayout.HitTestTextPosition(index);
         var point = text.TranslatePoint(bounds.Center, window)!.Value;
+
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+    }
+
+    // A left click a pixel inside the RIGHT edge of the character at index - its right half.
+    private static void ClickRightHalf(Window window, TextBlock text, int index)
+    {
+        var bounds = text.TextLayout.HitTestTextPosition(index);
+        var point = text.TranslatePoint(new Point(bounds.Right - 1, bounds.Center.Y), window)!.Value;
 
         window.MouseDown(point, MouseButton.Left);
         window.MouseUp(point, MouseButton.Left);

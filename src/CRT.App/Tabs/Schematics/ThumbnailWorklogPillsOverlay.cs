@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Handlers.Geometry;
+using Handlers.Theming;
 
 namespace Tabs.TabSchematics
 {
@@ -47,8 +48,16 @@ namespace Tabs.TabSchematics
         // Defaulted to false so the pill is drawn at its marker unless a caller says otherwise -
         // matching WorklogEntryRecord.ShowMarkedArea, which defaults to true for exactly the same
         // reason (an entry written before the setting existed keeps showing its area).
+        //
+        // Category, not a color: the color is looked up as the pill is drawn, in this control's own theme, and drawn again as
+        // that changes (2026-12-14) - see WorklogEntriesOverlay.
         // ###########################################################################################
-        public readonly record struct Pill(Point PixelCenter, Color Color, int EntryId, bool IsParked = false);
+        public readonly record struct Pill(Point PixelCenter, string Category, int EntryId, bool IsParked = false);
+
+        public ThumbnailWorklogPillsOverlay()
+        {
+            this.ActualThemeVariantChanged += (_, _) => this.InvalidateVisual();
+        }
 
         // ###########################################################################################
         // Gap from the image's edges, and between stacked parked pills.
@@ -109,9 +118,12 @@ namespace Tabs.TabSchematics
 
             foreach (var (pill, center, text) in this.LayOutPills())
             {
-                DrawPill(context, center, pill.Color, pill.EntryId, text);
+                DrawPill(context, center, this.ColorOf(pill), text);
             }
         }
+
+        // A pill's color as this control draws it - its category's, in its own theme.
+        internal Color ColorOf(Pill pill) => WorklogInfoPillBuilder.CategoryColorIn(pill.Category, this.ActualThemeVariant);
 
         // ###########################################################################################
         // Where every pill goes, in this control's own coordinate space - the placement decision on
@@ -262,7 +274,6 @@ namespace Tabs.TabSchematics
             DrawingContext context,
             Point center,
             Color color,
-            int entryId,
             FormattedText formattedText)
         {
             var pillSize = MeasurePill(formattedText);
@@ -294,7 +305,7 @@ namespace Tabs.TabSchematics
                 FlowDirection.LeftToRight,
                 new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Bold),
                 this.FontSize,
-                Handlers.Theming.ThemeResources.TextOn(pill.Color));
+                ThemeResources.TextOn(this.ColorOf(pill)));
 
         private static Size MeasurePill(FormattedText text) =>
             new(text.Width + (PillPaddingX * 2), text.Height + (PillPaddingY * 2));

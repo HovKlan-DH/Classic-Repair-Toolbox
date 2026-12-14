@@ -29,7 +29,7 @@ namespace CRT
 
         private Color ResolveCategoryColor(string category)
         {
-            var brush = this.ResolveThemeBrush($"Worklog_Category_{category}", new SolidColorBrush(Colors.IndianRed));
+            var brush = this.ResolveThemeBrush(WorklogInfoPillBuilder.CategoryColorKey(category), new SolidColorBrush(Colors.IndianRed));
             return brush is ISolidColorBrush solidBrush ? solidBrush.Color : Colors.IndianRed;
         }
 
@@ -115,7 +115,7 @@ namespace CRT
         // colour would either disappear into the fill or stay dark while its own label went white.
         private void ApplyCategoryChipVisualState(Border chip, TextBlock label, TextBlock icon, string category)
         {
-            var categoryBrush = this.ResolveThemeBrush($"Worklog_Category_{category}", new SolidColorBrush(Colors.IndianRed));
+            var categoryBrush = this.ResolveThemeBrush(WorklogInfoPillBuilder.CategoryColorKey(category), new SolidColorBrush(Colors.IndianRed));
 
             if (string.Equals(this.thisSelectedCategory, category, StringComparison.Ordinal))
             {
@@ -171,8 +171,8 @@ namespace CRT
         {
             ApplyFontAwesomeOverflowPadding(this.EditorStateOpenDot, this.EditorStateClosedDot);
 
-            this.ApplyStatePillVisualState(this.EditorStateOpenPill, this.EditorStateOpenText, this.EditorStateOpenDot, "Open", "Worklog_Status_Open");
-            this.ApplyStatePillVisualState(this.EditorStateClosedPill, this.EditorStateClosedText, this.EditorStateClosedDot, "Closed", "Worklog_Status_Closed");
+            this.ApplyStatePillVisualState(this.EditorStateOpenPill, this.EditorStateOpenText, this.EditorStateOpenDot, "Open");
+            this.ApplyStatePillVisualState(this.EditorStateClosedPill, this.EditorStateClosedText, this.EditorStateClosedDot, "Closed");
         }
 
         // The SELECTED pill is filled with its state colour and its label goes white and bold -
@@ -183,9 +183,10 @@ namespace CRT
         // The padlock keeps its state colour in the UNSELECTED pill (it is the state's identity, not
         // a selection cue) but turns white in the selected one, where the fill already carries the
         // colour and a coloured glyph on a same-coloured fill would simply vanish.
-        private void ApplyStatePillVisualState(Border pill, TextBlock label, TextBlock icon, string state, string colorResourceKey)
+        // Its color by the pills' and badges' own key for the state (WorklogInfoPillBuilder.StateColorKey - code review, 2026-12-14).
+        private void ApplyStatePillVisualState(Border pill, TextBlock label, TextBlock icon, string state)
         {
-            var stateBrush = this.ResolveThemeBrush(colorResourceKey, new SolidColorBrush(Colors.IndianRed));
+            var stateBrush = this.ResolveThemeBrush(WorklogInfoPillBuilder.StateColorKey(state), new SolidColorBrush(Colors.IndianRed));
 
             if (string.Equals(this.thisSelectedState, state, StringComparison.Ordinal))
             {

@@ -4,6 +4,7 @@ using Avalonia.Media;
 using System;
 using System.Collections.Generic;
 using Handlers.Geometry;
+using Handlers.Theming;
 
 namespace Tabs.TabSchematics
 {
@@ -13,10 +14,19 @@ namespace Tabs.TabSchematics
     // which both draw every rectangle in one shared color. Used by the top-bar "Show worklogs"
     // checkbox; the "#N" badge and state pill for each entry are separate controls placed on a
     // canvas by TabSchematics.Worklog.cs, the same way the single draft entry's badge is.
+    //
+    // AN ENTRY CARRIES ITS CATEGORY, ITS COLOR LOOKED UP AS IT IS DRAWN - in this control's own theme, and drawn again as that
+    // changes (2026-12-14): a color handed over kept the theme it was looked up in, and nothing draws the overlay again for a
+    // theme switch.
     // ###########################################################################################
     public sealed class WorklogEntriesOverlay : Control
     {
-        public readonly record struct Entry(Rect PixelRect, Color Color, int EntryId);
+        public readonly record struct Entry(Rect PixelRect, string Category, int EntryId);
+
+        public WorklogEntriesOverlay()
+        {
+            this.ActualThemeVariantChanged += (_, _) => this.InvalidateVisual();
+        }
 
         // ###########################################################################################
         // The entry whose resize markers are shown, or -1 for none. Set by TabSchematics as the
@@ -138,18 +148,22 @@ namespace Tabs.TabSchematics
                 var localRect = RectGeometry.PixelToLocalRect(entry.PixelRect, contentRect, this.BitmapPixelSize);
                 var borderRect = RectGeometry.InsetRectForStroke(localRect, borderThickness);
 
-                var fillBrush = new SolidColorBrush(entry.Color, fillOpacity);
-                var pen = new Pen(new SolidColorBrush(entry.Color, 1.0), borderThickness, dashStyle);
+                Color color = this.ColorOf(entry);
+                var fillBrush = new SolidColorBrush(color, fillOpacity);
+                var pen = new Pen(new SolidColorBrush(color, 1.0), borderThickness, dashStyle);
 
                 context.DrawRectangle(fillBrush, null, localRect);
                 context.DrawRectangle(null, pen, borderRect);
 
                 if (entry.EntryId >= 0 && entry.EntryId == this.HoveredEntryId)
                 {
-                    DrawResizeMarkers(context, borderRect, scale, entry.Color);
+                    DrawResizeMarkers(context, borderRect, scale, color);
                 }
             }
         }
+
+        // An entry's color as this control draws it - its category's, in its own theme.
+        internal Color ColorOf(Entry entry) => WorklogInfoPillBuilder.CategoryColorIn(entry.Category, this.ActualThemeVariant);
 
         // ###########################################################################################
         // Draws compact square marker segments at the 4 corners and 4 side centres of the hovered

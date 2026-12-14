@@ -50,6 +50,8 @@ When the views arrive, the server looks up which country your IP address belongs
 
 I use this for the [CRT Fun facts](https://classic-repair-toolbox.dk/funfacts/) page, to see which boards are used and in which countries, and it shows the maintainers of each board how much their board is used.
 
+A pre-release of CRT (an alpha or a beta) sends its check-in and its board views to the test server instead, so they are not counted on the Fun facts page.
+
 ## Turning it off
 
 The check-in and the board views are on by default. Uncheck "Send anonymous usage statistics" on the "Configuration" tab, under "Usage statistics", and CRT sends neither - and board views counted before and not sent yet are thrown away, never sent. Check it again, and both start again from then on.

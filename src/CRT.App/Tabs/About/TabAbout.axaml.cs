@@ -135,7 +135,7 @@ namespace CRT
         // ###########################################################################################
         private void OnFunFactsPageClick(object? sender, RoutedEventArgs e)
         {
-            OpenUrl("https://classic-repair-toolbox.dk/funfacts/");
+            OpenUrl(AppConfig.FunFactsPageUrl);
         }
 
         // ###########################################################################################

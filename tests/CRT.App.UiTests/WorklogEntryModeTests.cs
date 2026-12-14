@@ -72,6 +72,41 @@ public class WorklogEntryModeTests
         });
     }
 
+    // ------------------------------------------------------------- the hover label's state disc
+
+    // A worklog's hover label paints its state disc by the pills' and badges' own rule, WorklogInfoPillBuilder.StateColorKey (code
+    // review, 2026-12-14): it matched "Closed" exactly, so a hand-edited "closed" or "Closed " in entries.json showed a green
+    // "Closed" badge under a red disc. Private, so reached by reflection - the label is painted only under a hovered area.
+    [Theory]
+    [InlineData("Closed")]
+    [InlineData("closed")]
+    [InlineData(" Closed ")]
+    public void The_hover_labels_state_disc_reads_a_state_as_the_badge_does(string state)
+    {
+        UiTest.Run(() =>
+        {
+            var tab = new TabSchematics();
+            var window = new Window { Content = tab, Width = 400, Height = 300 };
+            window.Show();
+
+            try
+            {
+                System.Reflection.MethodInfo resolve = typeof(TabSchematics).GetMethod(
+                    "ResolveWorklogStateColor", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                    ?? throw new InvalidOperationException("TabSchematics has no private ResolveWorklogStateColor - rename it here too");
+
+                Color closed = Handlers.Theming.ThemeResources.ResolveColor("Worklog_Status_Closed", Colors.Transparent);
+                Assert.NotEqual(Colors.Transparent, closed);
+                Assert.Equal(closed, (Color)resolve.Invoke(tab, [state])!);
+                Assert.NotEqual(closed, (Color)resolve.Invoke(tab, ["Open"])!);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     // ------------------------------------------------------------- the mode hint
 
     // Clicking "Add worklog" leaves the user with a crosshair and no instruction, so the mode

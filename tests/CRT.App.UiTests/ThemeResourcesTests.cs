@@ -131,6 +131,104 @@ public class ThemeResourcesTests
         });
     }
 
+    // ###########################################################################################
+    // Paint with a fallback (2026-12-14, the worklog pills): before the control stands in a window it has the color of the
+    // theme CRT is in - as the pills were given before they followed a switch, and as a test reading a pill it never shows
+    // expects - then its window's, and follows it. Started in the theme the application is NOT in, so the window's theme is
+    // what decides once shown.
+    // ###########################################################################################
+    [Fact]
+    public void A_colour_painted_with_a_fallback_is_the_applications_until_shown_then_its_windows()
+    {
+        UiTest.Run(() =>
+        {
+            ThemeVariant application = Application.Current!.ActualThemeVariant;
+            ThemeVariant other = application == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark;
+
+            var text = new TextBlock { Text = "Closed" };
+            ThemeResources.Paint(text, TextBlock.ForegroundProperty, "Worklog_Status_Closed", Brushes.Blue);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(ThemeColour("Worklog_Status_Closed", application), ((ISolidColorBrush)text.Foreground!).Color);
+
+            var window = new Window { Content = text, RequestedThemeVariant = other };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            try
+            {
+                Assert.NotEqual(ThemeColour("Worklog_Status_Closed", application), ThemeColour("Worklog_Status_Closed", other));
+                Assert.Equal(ThemeColour("Worklog_Status_Closed", other), ((ISolidColorBrush)text.Foreground!).Color);
+
+                window.RequestedThemeVariant = application;
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal(ThemeColour("Worklog_Status_Closed", application), ((ISolidColorBrush)text.Foreground!).Color);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    // A key no theme has - a worklog category CRT does not know - paints the fallback, shown or not.
+    [Fact]
+    public void A_key_the_theme_lacks_paints_the_fallback()
+    {
+        UiTest.Run(() =>
+        {
+            var text = new TextBlock { Text = "Sticky" };
+            ThemeResources.Paint(text, TextBlock.ForegroundProperty, "Worklog_Category_NoSuchCategory", Brushes.Blue);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(Colors.Blue, ((ISolidColorBrush)text.Foreground!).Color);
+
+            var window = new Window { Content = text };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            try
+            {
+                Assert.Equal(Colors.Blue, ((ISolidColorBrush)text.Foreground!).Color);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    // The words on a fill, white or black, worked out again as the theme changes - a worklog's "#N" on its category's color
+    // (2026-12-14: they kept the theme the badge was drawn in).
+    [Fact]
+    public void Text_painted_on_a_fill_follows_the_fill_into_another_theme()
+    {
+        UiTest.Run(() =>
+        {
+            var text = new TextBlock { Text = "#7" };
+            ThemeResources.PaintTextOn(text, TextBlock.ForegroundProperty, "Worklog_Category_Note", Colors.IndianRed);
+
+            var window = new Window { Content = text, RequestedThemeVariant = ThemeVariant.Light };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            try
+            {
+                Assert.Equal(Colors.White, ((ISolidColorBrush)text.Foreground!).Color);
+
+                window.RequestedThemeVariant = ThemeVariant.Dark;
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal(Colors.Black, ((ISolidColorBrush)text.Foreground!).Color);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     [Theory]
     [InlineData("#000000", "#FFFFFF")]
     [InlineData("#FFFFFF", "#000000")]

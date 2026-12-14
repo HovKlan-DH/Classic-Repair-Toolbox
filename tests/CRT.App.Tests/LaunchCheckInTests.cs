@@ -1,4 +1,5 @@
 using CRT;
+using Handlers.Online;
 using Handlers.OnlineHandling;
 
 namespace ClassicRepairToolbox.Tests;
@@ -13,10 +14,14 @@ namespace ClassicRepairToolbox.Tests;
 // ###########################################################################################
 public sealed class LaunchCheckInTests
 {
+    // A release's to the live service, an alpha's or a beta's to the test instance (owner decision, 2026-12-14) - the same route
+    // under either; ContributionServerTests holds the rule.
     [Fact]
     public void The_check_in_goes_to_the_servers_check_in_route()
     {
-        Assert.Equal("https://classic-repair-toolbox.dk/api/usage/check-in", AppConfig.CheckInUrl);
+        Assert.Equal("https://classic-repair-toolbox.dk/api/usage/check-in", ContributionServer.CheckInUrlFor("4.1.0"));
+        Assert.Equal("https://classic-repair-toolbox.dk/crt-test/api/usage/check-in", ContributionServer.CheckInUrlFor("4.1.0-beta.1"));
+        Assert.EndsWith("/api/usage/check-in", AppConfig.CheckInUrl, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -496,7 +496,8 @@ namespace Handlers.Theming
 
             block.PointerPressed += (_, e) =>
             {
-                if (!e.GetCurrentPoint(block).Properties.IsLeftButtonPressed)
+                // A press OF the left button - never another with the left held (code review, 2026-12-14; TextLinkRenderer's).
+                if (e.GetCurrentPoint(block).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
                 {
                     return;
                 }
@@ -527,7 +528,7 @@ namespace Handlers.Theming
                 return null;
             }
 
-            return LinkAt(LinksOf(block), layout.HitTestPoint(point).TextPosition);
+            return LinkAt(LinksOf(block), TextLinkRenderer.CharacterUnder(layout, point));
         }
     }
 

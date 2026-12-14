@@ -109,9 +109,9 @@
 			<StackPanel Orientation="Horizontal"
             Margin="0,6,0,0"
             Spacing="6">
-				<TextBlock Text="Fun-facts page:"
+				<TextBlock Text="Fun facts page:"
 						   VerticalAlignment="Center" />
-				<Button Content="https://classic-repair-toolbox.dk/funfacts/"
+				<Button Content="{x:Static local:AppConfig.FunFactsPageUrl}"
 						Padding="0"
 						BorderThickness="0"
 						Cursor="Hand"

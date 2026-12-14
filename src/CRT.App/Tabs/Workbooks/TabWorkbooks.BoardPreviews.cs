@@ -546,23 +546,27 @@ namespace CRT
         private Border BuildEntryDetailCard(WorklogEntryRecord entry)
         {
             string title = string.IsNullOrWhiteSpace(entry.Title) ? "(untitled)" : entry.Title;
-            Color categoryColor = ResolveWorklogCategoryColor(entry.Category);
+            string categoryKey = WorklogInfoPillBuilder.CategoryColorKey(entry.Category);
+
+            var idText = new TextBlock
+            {
+                Text = $"#{entry.Id}",
+                FontSize = 13,
+                FontWeight = FontWeight.Bold
+            };
 
             var idBadge = new Border
             {
-                Background = new SolidColorBrush(categoryColor),
                 CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(10, 3),
                 VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock
-                {
-                    Text = $"#{entry.Id}",
-                    FontSize = 13,
-                    FontWeight = FontWeight.Bold,
-                    // White or black, whichever reads on the category's color (always white until 2026-11-12).
-                    Foreground = ThemeResources.TextOn(categoryColor)
-                }
+                Child = idText
             };
+
+            // In the category's color and, white or black, whichever reads on it (always white until 2026-11-12) - both following a
+            // theme switch (2026-12-14), as WorklogBadgeBuilder's badges do.
+            ThemeResources.Paint(idBadge, Border.BackgroundProperty, categoryKey, Brushes.IndianRed);
+            ThemeResources.PaintTextOn(idText, TextBlock.ForegroundProperty, categoryKey, Colors.IndianRed);
 
             var titleText = this.BuildHighlightedTextBlock(title, 13, TextWrapping.Wrap, block =>
             {
@@ -600,7 +604,7 @@ namespace CRT
                 block =>
                 {
                     if (!hasDescription)
-                        block.Foreground = ResolveThemeBrushStatic("Workbooks_Faint_Fg");
+                        ThemeResources.Paint(block, TextBlock.ForegroundProperty, "Workbooks_Faint_Fg");
                 },
                 // The description is prose the user typed, so a URL in it is clickable here. The
                 // title above deliberately is not - see ApplyHighlightedText's linkify note.
@@ -626,9 +630,6 @@ namespace CRT
 
             var card = new Border
             {
-                Background = ResolveThemeBrushStatic("Workbooks_Panel_Bg"),
-                BorderBrush = ResolveThemeBrushStatic("Workbooks_RowSeparator"),
-
                 // 2px at rest as well as on hover, matching the schematic previews for the same
                 // reason - see ApplySchematicPreviewSelectedBorder. Growing 1px to 2px on hover
                 // would reflow the card's contents by a pixel as the pointer crossed it.
@@ -644,6 +645,11 @@ namespace CRT
                 Child = stack
             };
 
+            // In the theme's colors, through a switch too (code review, 2026-12-14: taken once, the card kept the theme it
+            // was drawn in - nothing draws the tab again for a switch).
+            ThemeResources.Paint(card, Border.BackgroundProperty, "Workbooks_Panel_Bg");
+            ApplyEntryCardHoverBorder(card, isHovered: false);
+
             // ###########################################################################################
             // HOVER shows the same IndianRed accent a SELECTED schematic preview uses, so the whole
             // tab speaks one colour language: red outline = "this is the one you are acting on".
@@ -654,8 +660,7 @@ namespace CRT
             // stacked; the schematic previews beside them already made that clear with an outline.
             //
             // PointerEntered/Exited rather than a Style with a :pointerover selector: these cards
-            // are built in code (their brushes need the two-step theme lookup - see the class
-            // header), so there is no template for a selector to attach to.
+            // are built in code, so there is no template for a selector to attach to.
             // ###########################################################################################
             card.PointerEntered += (_, _) => ApplyEntryCardHoverBorder(card, isHovered: true);
             card.PointerExited += (_, _) => ApplyEntryCardHoverBorder(card, isHovered: false);
@@ -947,13 +952,18 @@ namespace CRT
             row.Children.Add(BuildEntryStatText(text));
         }
 
-        private static TextBlock BuildEntryStatText(string text) => new()
+        private static TextBlock BuildEntryStatText(string text)
         {
-            Text = text,
-            FontSize = 10,
-            Foreground = ResolveThemeBrushStatic("Workbooks_Muted_Fg"),
-            VerticalAlignment = VerticalAlignment.Center
-        };
+            var block = new TextBlock
+            {
+                Text = text,
+                FontSize = 10,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            ThemeResources.Paint(block, TextBlock.ForegroundProperty, "Workbooks_Muted_Fg");
+            return block;
+        }
 
 
         // ###########################################################################################
@@ -1023,8 +1033,7 @@ namespace CRT
 
             foreach (var entry in entries)
             {
-                Color color = ResolveWorklogCategoryColor(entry.Category);
-                var badge = BuildPreviewBadge(entry, color);
+                var badge = BuildPreviewBadge(entry);
                 badgeCanvas.Children.Add(badge);
 
                 // Captured entry id, not read back off Tag: Tag is already spoken for below (it
@@ -1052,7 +1061,7 @@ namespace CRT
                 if (entry.ShowMarkedArea)
                 {
                     var pixelRect = new Rect(entry.AreaX, entry.AreaY, entry.AreaWidth, entry.AreaHeight);
-                    overlayEntries.Add(new WorklogEntriesOverlay.Entry(pixelRect, color, entry.Id));
+                    overlayEntries.Add(new WorklogEntriesOverlay.Entry(pixelRect, entry.Category, entry.Id));
                     badge.Tag = pixelRect;
                 }
             }
@@ -1126,7 +1135,6 @@ namespace CRT
 
             var preview = new Border
             {
-                Background = ThemeResources.ResolveBrush("Form_Bg", Brushes.Transparent),
                 BorderThickness = new Thickness(2),
                 CornerRadius = new CornerRadius(4),
                 Padding = new Thickness(10),
@@ -1139,6 +1147,8 @@ namespace CRT
                 Child = body
             };
 
+            // In the theme's colors, through a switch too (code review, 2026-12-14).
+            ThemeResources.Paint(preview, Border.BackgroundProperty, "Form_Bg");
             ApplySchematicPreviewSelectedBorder(preview, isSelected);
 
             string schematicName = schematic.SchematicName;
@@ -1173,13 +1183,11 @@ namespace CRT
         // Main_TabUnderline_Selected accent a selected schematic preview takes, deliberately: both
         // mean "the thing you are about to act on", and two different reds for that would read as
         // two different meanings.
+        //
+        // Painted, so it follows a theme switch; painting the property again ends the earlier paint.
         // ###########################################################################################
-        private static void ApplyEntryCardHoverBorder(Border card, bool isHovered)
-        {
-            card.BorderBrush = isHovered
-                ? ResolveThemeBrushStatic("Main_TabUnderline_Selected")
-                : ResolveThemeBrushStatic("Workbooks_RowSeparator");
-        }
+        private static void ApplyEntryCardHoverBorder(Border card, bool isHovered) =>
+            ThemeResources.Paint(card, Border.BorderBrushProperty, isHovered ? "Main_TabUnderline_Selected" : "Workbooks_RowSeparator");
 
         // ###########################################################################################
         // Colours a schematic preview's own border to show whether it is the selected one - the
@@ -1189,14 +1197,10 @@ namespace CRT
         //
         // 2px thick either way, not 1px growing to 2px on selection: changing thickness on select
         // would shift the whole preview by a pixel and visibly nudge the image and its pills,
-        // which a colour change alone does not.
+        // which a colour change alone does not. Painted, so it follows a theme switch.
         // ###########################################################################################
-        private static void ApplySchematicPreviewSelectedBorder(Border preview, bool isSelected)
-        {
-            preview.BorderBrush = isSelected
-                ? ResolveThemeBrushStatic("Main_TabUnderline_Selected")
-                : ResolveThemeBrushStatic("Workbooks_RowSeparator");
-        }
+        private static void ApplySchematicPreviewSelectedBorder(Border preview, bool isSelected) =>
+            ThemeResources.Paint(preview, Border.BorderBrushProperty, isSelected ? "Main_TabUnderline_Selected" : "Workbooks_RowSeparator");
 
         // ###########################################################################################
         // Positions the overlay and every badge for one schematic preview against the image's
@@ -1422,31 +1426,7 @@ namespace CRT
         // badge is drawn at its natural size with no inverse-scale compensation. The click handler
         // that opens the entry's editor is wired up by the caller (BuildSchematicPreview).
         // ###########################################################################################
-        private static Border BuildPreviewBadge(WorklogEntryRecord entry, Color categoryColor) =>
-            WorklogBadgeBuilder.Build(entry, categoryColor, ResolveWorklogStateColor(entry.State));
-
-        // ###########################################################################################
-        // A saved entry's category and state colours.
-        //
-        // Both DELEGATE to WorklogInfoPillBuilder rather than resolving the theme keys again. Each
-        // used to be its own copy of the same two-line lookup, which is exactly the duplication
-        // that builder was introduced to end: the pills on this pane and the badges beside them
-        // read their colours from different code, so the two could drift while every comment
-        // claimed they matched.
-        //
-        // Kept as named methods rather than inlining the calls - they are used from several places
-        // here, and the names say which of the two colours a call site means.
-        // ###########################################################################################
-        private static Color ResolveWorklogCategoryColor(string category) =>
-            WorklogInfoPillBuilder.ResolveCategoryColor(category);
-
-        private static Color ResolveWorklogStateColor(string state) =>
-            WorklogInfoPillBuilder.ResolveStateColor(state);
-
-        // See ThemeResources for why a ThemeDictionaries-scoped key needs the two-step
-        // Application.Current + ActualThemeVariant lookup. Falls back to IndianRed, matching every
-        // other worklog colour resolver in this app when a key is somehow missing.
-        private static IBrush ResolveThemeBrushStatic(string resourceKey) =>
-            ThemeResources.ResolveBrush(resourceKey);
+        private static Border BuildPreviewBadge(WorklogEntryRecord entry) =>
+            WorklogBadgeBuilder.Build(entry);
     }
 }

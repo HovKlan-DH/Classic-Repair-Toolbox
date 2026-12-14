@@ -500,31 +500,33 @@ namespace CRT
             foreach (WorklogLinkRecord link in links)
             {
                 string headline = string.IsNullOrWhiteSpace(link.Headline) ? link.Url.Trim() : link.Headline.Trim();
+                // Its colors are the tab's DevicePageEntry and DevicePageLink styles, so a theme switch reaches them.
+                var words = new TextBlock
+                {
+                    Text = headline,
+                    FontSize = 12,
+                    FontWeight = FontWeight.SemiBold,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    TextDecorations = TextDecorations.Underline,
+                };
+                words.Classes.Add("DevicePageLink");
+
                 var row = new Border
                 {
                     Tag = link,
-                    Background = ThemeResources.ResolveBrush("Form_Bg", Brushes.Transparent),
-                    BorderBrush = ThemeResources.ResolveBrush("Form_Border", Brushes.Gray),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(3),
                     Padding = new Thickness(8, 6),
                     Cursor = TabWorkbooks.HandCursor,
-                    Child = new TextBlock
-                    {
-                        Text = headline,
-                        FontSize = 12,
-                        FontWeight = FontWeight.SemiBold,
-                        TextTrimming = TextTrimming.CharacterEllipsis,
-                        Foreground = ThemeResources.ResolveBrush("Link_Fg", Brushes.SteelBlue),
-                        TextDecorations = TextDecorations.Underline,
-                    },
+                    Child = words,
                 };
+                row.Classes.Add("DevicePageEntry");
 
                 ToolTip.SetTip(row, link.Url.Trim());
                 string url = link.Url.Trim();
+                // The press OF the left button (code review, 2026-12-14) - as TextLinkRenderer's links: IsLeftButtonPressed is
+                // also true for a right or middle press with the left held down.
                 row.PointerPressed += (_, e) =>
                 {
-                    if (e.GetCurrentPoint(row).Properties.IsLeftButtonPressed)
+                    if (e.GetCurrentPoint(row).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed)
                     {
                         this.OpenDeviceLink(url);
                     }
@@ -570,16 +572,14 @@ namespace CRT
                 body.Children.Add(date);
                 body.Children.Add(text);
 
-                this.DeviceCommentsPanel.Children.Add(new Border
+                var entry = new Border
                 {
                     Tag = comment,
-                    Background = ThemeResources.ResolveBrush("Form_Bg", Brushes.Transparent),
-                    BorderBrush = ThemeResources.ResolveBrush("Form_Border", Brushes.Gray),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(3),
                     Padding = new Thickness(8, 6),
                     Child = body,
-                });
+                };
+                entry.Classes.Add("DevicePageEntry");
+                this.DeviceCommentsPanel.Children.Add(entry);
             }
         }
 
@@ -684,7 +684,7 @@ namespace CRT
                 ShowDevicePhoto(image, path);
                 image.PointerPressed += (_, e) =>
                 {
-                    if (e.GetCurrentPoint(image).Properties.IsLeftButtonPressed)
+                    if (e.GetCurrentPoint(image).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed)
                     {
                         e.Handled = true;
                         this.ViewDevicePhoto(photo, path);
@@ -704,16 +704,14 @@ namespace CRT
                 body.Children.Add(image);
                 body.Children.Add(comment);
 
-                this.DevicePhotosPanel.Children.Add(new Border
+                var entry = new Border
                 {
                     Tag = photo,
-                    Background = ThemeResources.ResolveBrush("Form_Bg", Brushes.Transparent),
-                    BorderBrush = ThemeResources.ResolveBrush("Form_Border", Brushes.Gray),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(3),
                     Padding = new Thickness(6),
                     Child = body,
-                });
+                };
+                entry.Classes.Add("DevicePageEntry");
+                this.DevicePhotosPanel.Children.Add(entry);
             }
         }
 

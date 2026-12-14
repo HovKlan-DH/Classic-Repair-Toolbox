@@ -21,6 +21,10 @@ namespace Handlers.OnlineHandling
         // and the OS details, to CRT.Server, which stores them for the Fun facts page. Runs
         // silently - failures are only logged, and the answer is not used.
         //
+        // *** A RELEASE CHECKS IN TO THE LIVE SERVICE, AN ALPHA OR A BETA TO THE TEST INSTANCE (owner decision, 2026-12-14;
+        // AppConfig.CheckInUrl) *** - whose database the Fun facts page never reads. Each keeps its own day and day number
+        // (UserSettings.LastCheckInDay), so a computer running both checks in to both.
+        //
         // *** ONLY WHILE "Send anonymous usage statistics" IS CHECKED (owner request, 2026-12-12: an opt-out in the
         // "Configuration" tab, "like I need to do for the iPhone app"). *** Unchecked, nothing is sent - the board views neither
         // (BoardViewReporter).

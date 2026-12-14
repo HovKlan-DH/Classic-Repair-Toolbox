@@ -4014,12 +4014,19 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
   test BETA tree. Its unit can write those two and nothing of the live service's (`TestInstanceUnitTests`).
   So nothing is moved on release day, and the test instance stays after it. The local "Data" folder is
   shared, as the BETA source shares it: a release launched after a pre-release syncs it back by its manifest,
-  as switching the BETA source does. **Only the contribution service and the data move**: submissions, the
-  Maintainer tab, the health check and the data use the test instance's, while the check-in, feedback and
-  board views stay on `CrtServerRootUrl`, the live service - the usage numbers and the feedback mail. What CRT remembers of a service is kept
-  per service (`ContributionServer.FileNameFor`: `maintainer-session-test.json`, `submissions-test.json`)
-  - shared with the files a release reads, a pre-release would send the live token to the test
-  instance and forget it on the 401. The sign-in screen and the Submit dialog say it is the test server,
+  as switching the BETA source does. **Only feedback stays on the live service** (`CrtServerRootUrl` - the
+  project owner's mail): submissions, the Maintainer tab, the health check, the data **and since 2026-12-14 the
+  usage statistics, the check-in and the board views** (owner decision: "Send pre-release check-ins and board
+  views to the test server" - `ContributionServer.CheckInUrlFor`/`BoardViewsUrlFor`; until then a pre-release
+  counted on the live service, which it can be ahead of - CRT 4.1's anonymous check-in reached a live service
+  still storing addresses) use the test instance's, so **a pre-release's use is not on the Fun facts page**,
+  which reads the live database - the "Configuration" tab says so in a pre-release
+  (`ContributionServer.UsageStatisticsNote`), and the test instance's database needs a `crt_update` of its
+  own (INSTALLING.md). What CRT remembers of a service is kept per service (`ContributionServer.FileNameFor`:
+  `maintainer-session-test.json`, `submissions-test.json`, `board-views-test.json`; the check-in's day and day
+  number under `...Test` names in the settings, `UserSettings.CheckInsGoToTestServer` - one set for both, a
+  pre-release's check-in stopped the release's that day) - shared with the files a release reads, a
+  pre-release would send the live token to the test instance and forget it on the 401. The sign-in screen and the Submit dialog say it is the test server,
   in words naming no version of CRT.
 - **THE SERVER UPDATES ITSELF FROM GITHUB** (owner request, 2026-11-09: "The goal would be for me to not
   manually update this ... This should of course be as secure as possible"; owner decisions the same
@@ -4911,7 +4918,8 @@ Load-bearing, and easy to undo by accident:
 - **Usage data**: board views (`crt_board_views`, one row per view, names from the published master,
   no address or identifier; local-network views counted while `CountLocalNetworkBoardViews`), API
   usage (`crt_api_calls`, per day/route pattern/version, counted before the version gate), and the
-  launch check-in (`crt_update`, a table no migration creates, written as CRT 2.x always had it -
+  launch check-in (`crt_update`, a table no migration creates - so the test instance's database needs one made
+  by hand, as a pre-release checks in there since 2026-12-14 - written as CRT 2.x always had it -
   **but with NO ADDRESS since server 23.2.0** (owner decision, 2026-12-12: option C - "remove the IP
   address from the 'ping home' feature"): `ipaddr` empty, CRT 4.1 checking in once a day
   (`UserSettings.LastCheckInDay` - the SERVER's day, Danish time, `CheckInContract.DayOf`) **at launch and on every later
