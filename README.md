@@ -1,4 +1,4 @@
-﻿# Classic Repair Toolbox
+﻿# <img src="Assets/CRT-icons/PNG/CRT-icon-96.png" width="48" height="48" align="absmiddle" alt=""> Classic Repair Toolbox
 
 _Classic Repair Toolbox_ (or _CRT_ henceforward) is a cross-platform desktop application to assist hardware enthusiasts in diagnosing, troubleshooting, and repairing vintage computers and peripherals.
 
