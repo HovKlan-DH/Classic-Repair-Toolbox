@@ -67,9 +67,20 @@ namespace CRT
         private double thisLookTimeDiv;
         private long thisLookFrom;
 
+        // ###########################################################################################
+        // A quick look under way (ScoutThenCaptureAsync): the pin it set the longest time per division for, and the detail it goes back
+        // to - null with none. A round stopped meanwhile puts the detail back itself, before its volts (LeaveRun; CI, 2026-12-17: set by
+        // the look as it ended, it went to the oscilloscope after the round's own put-back).
+        // ###########################################################################################
+        private (BaselineCaptureTarget Pin, double Detail)? thisQuickLookAt;
+
         // A test holds the look open until it lets go, in place of the look's time - and sees how many screens it has taken - so that
         // what its screens show is the test's to say, one after the other.
         internal TaskCompletionSource? LookHeldForTests { get; set; }
+
+        // A test holds the screens at raised volts being read until it lets go, past VoltsScreensWithin (CI, 2026-12-17: a test stopping
+        // the round while they were read missed that 0.4 s on a loaded runner, and the round had gone on to wider volts and a look).
+        internal TaskCompletionSource? WideningHeldForTests { get; set; }
 
         internal int LookScreensTakenForTests => this.thisLookScreens?.Count ?? 0;
 
@@ -276,7 +287,9 @@ namespace CRT
 
                     clock.Restart();
 
-                    while (screens.Count < VoltsScreensEnough && clock.Elapsed < VoltsScreensWithin && this.IsLookStillWanted(run, shown))
+                    while (screens.Count < VoltsScreensEnough &&
+                           (clock.Elapsed < VoltsScreensWithin || this.WideningHeldForTests is { Task.IsCompleted: false }) &&
+                           this.IsLookStillWanted(run, shown))
                     {
                         await Task.Delay(PauseBetweenReadings);
                     }
@@ -450,6 +463,7 @@ namespace CRT
             {
                 this.ShowRun(VirtualScopeWording.RunQuickLook(at));
                 this.SetRunTimeDiv(shown, longest, null);
+                this.thisQuickLookAt = (shown, detail);
                 await this.thisScopeSet;
 
                 var clock = Stopwatch.StartNew();
@@ -474,13 +488,25 @@ namespace CRT
             }
             finally
             {
+                // A round over meanwhile let go of it already - and a round begun since may hold its own look.
+                if (ReferenceEquals(this.thisRun, run))
+                {
+                    this.thisQuickLookAt = null;
+                }
+
                 this.thisLookScreens = null;
                 this.thisLooking = false;
             }
 
+            // Another pin, the oscilloscope gone, a question asked: back at the detail. The round over: nothing - its end put the detail
+            // back already (LeaveRun), and set here it went to the oscilloscope after the round's own put-back.
             if (!this.IsLookStillWanted(run, shown))
             {
-                this.SetRunTimeDiv(shown, detail, null);
+                if (ReferenceEquals(this.thisRun, run))
+                {
+                    this.SetRunTimeDiv(shown, detail, null);
+                }
+
                 return;
             }
 

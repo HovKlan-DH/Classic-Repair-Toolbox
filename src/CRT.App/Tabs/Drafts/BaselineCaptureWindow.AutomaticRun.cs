@@ -528,6 +528,15 @@ namespace CRT
             }
 
             this.PutRoundSettingsBack();
+
+            // A quick look under way set the longest for its pin: the detail back as the look would have put it - here, so that nothing
+            // reaches the oscilloscope after the round's own put-back (the look, ending, sets nothing once its round is over).
+            if (this.thisQuickLookAt is { } look)
+            {
+                this.thisQuickLookAt = null;
+                this.SetRunTimeDiv(look.Pin, look.Detail, null);
+            }
+
             this.PutRoundVoltsBack();
             this.thisRun = null;
             this.thisRunSteady = null;

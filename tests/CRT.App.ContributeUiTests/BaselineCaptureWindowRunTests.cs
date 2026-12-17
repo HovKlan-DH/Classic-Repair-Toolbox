@@ -1108,7 +1108,9 @@ public sealed class BaselineCaptureWindowRunTests : IDisposable
 
     // *** STOPPED WHILE THE SCREENS AT THE RAISED VOLTS ARE READ, NOTHING IS WIDENED AGAIN (a third code review, 2026-12-11). *** The
     // round's volts were put back, and the next widening step took the raised volts for the round's and set wider ones over the ended
-    // round. Still cut off at 2 V, the screen is read up to 0.4 s - one screen, the very same again and again - and stopped in that time.
+    // round. Still cut off at 2 V, the screen is read up to 0.4 s - one screen, the very same again and again - and stopped in that time,
+    // held there (WideningHeldForTests; CI, 2026-12-17: on a loaded runner the test's poll missed the 0.4 s, and stopped the round only
+    // once it had gone on to 5 V and a quick look).
     [Fact]
     public async Task A_round_stopped_while_the_raised_volts_are_read_widens_nothing_more()
     {
@@ -1120,6 +1122,7 @@ public sealed class BaselineCaptureWindowRunTests : IDisposable
             (ComponentPane pane, Window host) = Shown(session, scope);
             BaselineCaptureWindow window = Open(pane);
             window.RunSaidLogForTests = [];
+            window.WideningHeldForTests = new TaskCompletionSource();
             window.StartRun();
             await SaidUntil(window, "touch pin 1");
 
@@ -1666,6 +1669,47 @@ public sealed class BaselineCaptureWindowRunTests : IDisposable
 
             look.SetResult();
             await window.RunWorkForTests;
+            Assert.Equal(0, scope.DeepCaptures);
+
+            await CloseAsync(pane, window, host);
+        });
+    }
+
+    // ###########################################################################################
+    // *** A ROUND STOPPED DURING A QUICK LOOK SENDS NOTHING AFTER ITS OWN PUT-BACK (CI, 2026-12-17). *** The look ended by the stop set
+    // the detail time per division itself - after the round's end had put its settings back, so the last thing the oscilloscope was sent
+    // came from a round that was over. The round's end sets the detail now, as the look would have, and the look sets nothing.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_round_stopped_during_a_quick_look_sends_nothing_after_its_own_put_back()
+    {
+        DraftSession session = this.thisDraft.Open();
+        FakeBaselineScope scope = LookedAtQuickly(Level(126, 2e-2));
+
+        await UiTest.RunAsync(async () =>
+        {
+            (ComponentPane pane, Window host) = Shown(session, scope);
+            BaselineCaptureWindow window = Open(pane);
+            var look = new TaskCompletionSource();
+            window.LookHeldForTests = look;
+            window.StartRun();
+            await SaidUntil(window, "touch pin 1");
+
+            await Until(() => window.IsProbeReadyForTests, "The round never sees the probe in the air.");
+            scope.Now = Level(126, 5e-5);
+            await Until(() => window.LookScreensTakenForTests >= 1, "The look takes no screen.");
+            Assert.Equal("20ms", scope.Applied[^1].TimeDiv);
+
+            Click(In<Button>(window, "RunButton"));
+            Assert.False(window.IsRunningForTests);
+            Assert.Equal("50us", scope.Applied[^1].TimeDiv);
+            int sent = scope.Applied.Count;
+
+            look.SetResult();
+            await window.RunWorkForTests;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(sent, scope.Applied.Count);
             Assert.Equal(0, scope.DeepCaptures);
 
             await CloseAsync(pane, window, host);
