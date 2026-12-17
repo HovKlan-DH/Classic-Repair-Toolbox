@@ -33,6 +33,16 @@ namespace Handlers.DataHandling
         public const string AttachmentFileName = "FeedbackPayload.zip";
 
         // ###########################################################################################
+        // The device a feedback came from - "iPhone 13 mini" and "26.6.2" - OPTIONAL, added beside the
+        // form every CRT has always sent: the CRT app for the iPhone and iPad sends them, and the mail
+        // shows them at its top, under "From:" (owner request, 2026-12-17). CRT's Feedback tab sends
+        // neither - its log says what it runs on - and a server that does not know them reads past
+        // them.
+        // ###########################################################################################
+        public const string HardwareField = "hardware";
+        public const string OsField = "os";
+
+        // ###########################################################################################
         // The width each picture in the text is shown at in the mail (2026-10-15,
         // FeedbackComposition.PictureWidthsText) - OPTIONAL, added beside the form every CRT has
         // always sent: a CRT without pictures never sends it, and a server that does not know it

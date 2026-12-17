@@ -802,11 +802,16 @@ namespace CRT.Server.Handlers.Email
         //
         // Reply goes to the sender when an address was given (the From is the service's own - see
         // EmailMessage). No greeting and no contact line: it goes to the contact. Wide, for the logs.
+        //
+        // The device the phone and tablet app came from ("Hardware: iPhone 13 mini", "OS: 26.6.2")
+        // under "From:", a line each, and "Feedback from user:" plain over the sender's words (owner
+        // request, 2026-12-17: the device was inside the words' panel, and the heading bold).
         // ###########################################################################################
         public static EmailMessage Feedback(
             string toAddress,
             string version,
             string? senderAddress,
+            FeedbackDevice device,
             string feedback,
             string? reference,
             IReadOnlyList<MailLinkedImage> pictures,
@@ -816,6 +821,7 @@ namespace CRT.Server.Handlers.Email
             IReadOnlyList<string> notes)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(toAddress);
+            ArgumentNullException.ThrowIfNull(device);
             ArgumentNullException.ThrowIfNull(pictures);
             ArgumentNullException.ThrowIfNull(shownFiles);
             ArgumentNullException.ThrowIfNull(savedFiles);
@@ -828,10 +834,16 @@ namespace CRT.Server.Handlers.Email
             else
                 body.Paragraph("From: ", MailText.Link(senderAddress, $"mailto:{senderAddress}"), " - replying to this mail answers there.");
 
+            if (!string.IsNullOrWhiteSpace(device.Hardware))
+                body.Paragraph("Hardware: ", device.Hardware);
+
+            if (!string.IsNullOrWhiteSpace(device.Os))
+                body.Paragraph("OS: ", device.Os);
+
             if (!string.IsNullOrWhiteSpace(reference))
                 body.Paragraph("Internal reference: ", MailText.Bold(reference));
 
-            body.Paragraph(MailText.Bold("Feedback from user:"));
+            body.Paragraph("Feedback from user:");
             EmailTemplates.FeedbackWords(body, feedback, pictures);
 
             foreach (FeedbackShownFile shown in shownFiles)
@@ -950,4 +962,8 @@ namespace CRT.Server.Handlers.Email
 
     // One of CRT's own text files, shown in the feedback mail under its heading ("Logfile").
     public sealed record FeedbackShownFile(string Title, string Text);
+
+    // The device a feedback came from, as the phone and tablet app names it ("iPhone 13 mini",
+    // "26.6.2") - empty from CRT's Feedback tab, which says neither.
+    public sealed record FeedbackDevice(string Hardware, string Os);
 }

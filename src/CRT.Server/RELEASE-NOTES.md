@@ -15,6 +15,11 @@ next push. The sections from 10.4.1 down to 1.0.0 were written from VERSION.md's
 - Plain ASCII punctuation.
 -->
 
+# 24.1.0, 2026-December-17
+--------------------------
+- Feedback from the CRT app for the iPhone and iPad shows the device it came from - its model and iOS version - at the top of the mail, under "From:", not in the sender's words
+- "Feedback from user:" over the sender's words is no longer bold
+
 # 24.0.0, 2026-December-17
 --------------------------
 - A submitted file or folder whose name Windows keeps for a device is refused whatever follows the name, as Windows judges it - "AUX.old.kicad_sch", "CON .png", "CONOUT$.png" and "COM1.png" written with a superscript one were taken until now

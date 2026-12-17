@@ -51,8 +51,9 @@ namespace CRT.Server.Tests
             return path;
         }
 
-        private Task<FeedbackOutcome> SendAsync(string email, string feedback, string? zip = null, string version = "2.6.0", FeedbackDestination? destination = null, string pictureWidths = "") =>
-            FeedbackFlow.HandleAsync(new FeedbackForm(email, feedback, version, zip, pictureWidths), destination ?? this.Destination(), this.thisMailer, CancellationToken.None);
+        private Task<FeedbackOutcome> SendAsync(
+            string email, string feedback, string? zip = null, string version = "2.6.0", FeedbackDestination? destination = null, string pictureWidths = "", string hardware = "", string os = "") =>
+            FeedbackFlow.HandleAsync(new FeedbackForm(email, feedback, version, zip, pictureWidths, hardware, os), destination ?? this.Destination(), this.thisMailer, CancellationToken.None);
 
         // A "PNG" of the given size: the signature the content check reads, then nothing.
         private static byte[] LargePng(int size)
@@ -489,6 +490,62 @@ namespace CRT.Server.Tests
             // No files, so no folder and no reference.
             Assert.Empty(Directory.EnumerateFileSystemEntries(this.FeedbackRoot));
             Assert.DoesNotContain("Internal reference", mail.Body, StringComparison.Ordinal);
+
+            // CRT's Feedback tab says no device, and the heading over the words is plain (2026-12-17).
+            Assert.DoesNotContain("Hardware:", mail.Body, StringComparison.Ordinal);
+            Assert.DoesNotContain("OS:", mail.Body, StringComparison.Ordinal);
+            Assert.Contains("Feedback from user:", mail.HtmlBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("<b>Feedback from user:</b>", mail.HtmlBody, StringComparison.Ordinal);
+        }
+
+        // ###########################################################################################
+        // THE DEVICE AT THE TOP (owner request, 2026-12-17: "it should sit at top, below 'From:' and
+        // before 'Feedback from user:'"). The phone and tablet app sends its model and OS beside the
+        // form; the mail shows each as a line of its own under "From:" - outside the sender's
+        // quoted words - as text, never markup, and without control characters.
+        // ###########################################################################################
+        [Fact]
+        public async Task The_device_the_app_sends_is_shown_under_from_and_over_the_senders_words()
+        {
+            await this.SendAsync("user@example.com", "The zoom jumps.", version: "mobile version 1.1.0", hardware: "iPad (8th generation)", os: "26.6.2\r\n<b>x</b>");
+
+            EmailMessage mail = Assert.Single(this.thisMailer.Sent);
+            Assert.Equal("Feedback from CRT mobile version 1.1.0", mail.Subject);
+
+            string html = mail.HtmlBody!;
+            int from = html.IndexOf("From: ", StringComparison.Ordinal);
+            int hardware = html.IndexOf("Hardware: iPad (8th generation)", StringComparison.Ordinal);
+            int os = html.IndexOf("OS: 26.6.2&lt;b&gt;x&lt;/b&gt;", StringComparison.Ordinal);
+            int heading = html.IndexOf("Feedback from user:", StringComparison.Ordinal);
+            int quote = html.IndexOf(MailBody.QuotePanelStart, StringComparison.Ordinal);
+            int words = html.IndexOf("The zoom jumps.", StringComparison.Ordinal);
+            Assert.True(from >= 0 && from < hardware && hardware < os && os < heading && heading < quote && quote < words, html);
+            Assert.DoesNotContain("<b>x</b>", html, StringComparison.Ordinal);
+
+            // The plain text the same, in the same order.
+            string text = mail.Body;
+            int textHardware = text.IndexOf("Hardware: iPad (8th generation)", StringComparison.Ordinal);
+            int textOs = text.IndexOf("OS: 26.6.2<b>x</b>", StringComparison.Ordinal);
+            Assert.True(text.IndexOf("From: ", StringComparison.Ordinal) < textHardware && textHardware < textOs && textOs < text.IndexOf("Feedback from user:", StringComparison.Ordinal), text);
+        }
+
+        // *** A DEVICE LINE CANNOT POSE AS MORE OF THE MAIL (code review, 2026-12-17, Security). ***
+        // It stands outside the quoted panel, where the mail speaks for itself, and anyone may post
+        // the form: a line or paragraph separator would start what reads as a line of the mail's own
+        // ("iPhone 13", then "Internal reference: ..."), a right-to-left override would turn the
+        // text around, and zero-width or tag characters would hide in it. Each is left out, as a
+        // control character is; a character outside the first 65,536 (an emoji) is kept, and never
+        // cut in half.
+        [Fact]
+        public void A_device_line_keeps_no_line_breaking_or_hidden_characters_and_is_cut_whole()
+        {
+            Assert.Equal("iPhone 13Internal reference: x", FeedbackFlow.CleanLine("iPhone 13\u2028Internal reference: x", 80));
+            Assert.Equal("iPad", FeedbackFlow.CleanLine("\u202EiPad\u200B\uFEFF\u2029", 80));
+            Assert.Equal("iPad", FeedbackFlow.CleanLine("iPad\U000E0041", 80));
+            Assert.Equal("iPad \U0001F600", FeedbackFlow.CleanLine("iPad \U0001F600", 80));
+            Assert.Equal("abc", FeedbackFlow.CleanLine("abc\U0001F600", 4));
+            Assert.Equal(string.Empty, FeedbackFlow.CleanLine(" \u2029 ", 80));
+            Assert.Equal("Unknown", FeedbackFlow.CleanVersion("\u202E"));
         }
 
         [Fact]
