@@ -91,6 +91,16 @@ namespace Handlers.DataHandling
             if (sheetFile.Length > KiCadSheetReferences.MaximumSheetFileLength)
                 return false;
 
+            return KiCadSheetReferences.ResolvedInside(schematicPath, sheetFile) is string resolved &&
+                   SubmissionPathRules.IsSafelyShaped(resolved, out _);
+        }
+
+        // ###########################################################################################
+        // The sheet's path as KiCad resolves it, while ".." climbs no further than StaysInKiCadFolder
+        // allows and no part is empty - not yet held to SubmissionPathRules' shape. Null otherwise.
+        // ###########################################################################################
+        private static string? ResolvedInside(string schematicPath, string sheetFile)
+        {
             string[] schematicSegments = schematicPath.Split('/');
             var folder = new List<string>(schematicSegments[..^1]);
 
@@ -103,7 +113,7 @@ namespace Handlers.DataHandling
             foreach (string segment in sheetFile.Split('/'))
             {
                 if (segment.Length == 0)
-                    return false;
+                    return null;
 
                 if (segment == ".")
                     continue;
@@ -111,7 +121,7 @@ namespace Handlers.DataHandling
                 if (segment == "..")
                 {
                     if (folder.Count <= floor)
-                        return false;
+                        return null;
 
                     folder.RemoveAt(folder.Count - 1);
                     continue;
@@ -120,7 +130,7 @@ namespace Handlers.DataHandling
                 folder.Add(segment);
             }
 
-            return SubmissionPathRules.IsSafelyShaped(string.Join('/', folder), out _);
+            return string.Join('/', folder);
         }
 
         // ###########################################################################################
@@ -157,6 +167,22 @@ namespace Handlers.DataHandling
                     reason =
                         $"It names a sheet by a path longer than {KiCadSheetReferences.MaximumSheetFileLength} characters: [{shown}]. " +
                         $"Keep every sheet of the project inside \"{DataTreeUsage.KiCadFolderName}\" and save it again from KiCad.";
+
+                    return false;
+                }
+
+                // *** A sheet inside the folder under a name a board cannot keep is said for what it
+                // is (code review loop, 2026-12-17, round 5) *** - "outside the folder" sent the
+                // contributor looking for a folder fault; the shape rule names the character or the
+                // device ("AUX.old.kicad_sch", "power|io.kicad_sch"). Only those: a backslash, a
+                // colon ("C:"), or a leading space reads as somewhere else on Windows, and IS outside.
+                if (KiCadSheetReferences.ResolvedInside(schematicPath, sheetFile) is string inside &&
+                    SubmissionPathRules.IsSafelyShaped(inside, windowsNames: false, out _) &&
+                    !SubmissionPathRules.IsSafelyShaped(inside, out string why))
+                {
+                    reason =
+                        $"It names a sheet whose file a board cannot keep - {why}. " +
+                        "Rename that sheet's file in KiCad and save the project again.";
 
                     return false;
                 }

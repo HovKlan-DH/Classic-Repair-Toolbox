@@ -8,9 +8,14 @@ namespace Handlers.DataHandling
     // ###########################################################################################
     // One walk of a folder an import is made from: the files taken (full paths), every other file
     // (relative to the folder, forward slashes), which of those an older KiCad wrote, and the KiCad files
-    // not taken because they hold no bytes (relative too).
+    // not taken because they hold no bytes, or because a board cannot keep their name (relative too).
     // ###########################################################################################
-    public sealed record KiCadFolderScan(IReadOnlyList<string> Taken, IReadOnlyList<string> LeftOut, IReadOnlyList<string> OlderKiCad, IReadOnlyList<string> Empty);
+    public sealed record KiCadFolderScan(
+        IReadOnlyList<string> Taken,
+        IReadOnlyList<string> LeftOut,
+        IReadOnlyList<string> OlderKiCad,
+        IReadOnlyList<string> Empty,
+        IReadOnlyList<string> Unportable);
 
     // What a dropped folder is (KiCadRawFileScanner.Probe): whether it holds a KiCad file CRT reads, and
     // if not its .sch and .brd files and which of them an older KiCad wrote.
@@ -159,12 +164,20 @@ namespace Handlers.DataHandling
         //
         // A KiCad file of no bytes is not taken, and is named: it could never be sent (owner decision,
         // 2026-11-02: "Refuse empty files"; SubmissionFileRules).
+        //
+        // *** NOR ONE WHOSE NAME A BOARD CANNOT KEEP (code review loop, 2026-12-17). *** It is copied in
+        // as "KiCad data/<its path>", and a name SubmissionPathRules refuses - a character Windows
+        // forbids, "power|io.kicad_sch", or a device's name, "AUX.old.kicad_sch", which a Mac or Linux
+        // folder can hold - was never taken into the draft, never removed by "Remove" and refused at
+        // every Submit. It cannot be renamed here: the project's other sheets name it. So it is left
+        // out and named (Unportable), to be renamed in KiCad.
         // ###########################################################################################
         public static KiCadFolderScan ScanSplit(string folder)
         {
             var taken = new List<string>();
             var leftOut = new List<string>();
             var empty = new List<string>();
+            var unportable = new List<string>();
 
             if (!string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder))
             {
@@ -177,6 +190,11 @@ namespace Handlers.DataHandling
                     else if (SubmissionFileRules.HoldsNoBytes(path))
                     {
                         empty.Add(path);
+                    }
+                    else if (!SubmissionPathRules.IsSafelyShaped(
+                                 DataTreeUsage.KiCadFolderName + "/" + KiCadRawFileScanner.RelativeOf(folder, path), out _))
+                    {
+                        unportable.Add(path);
                     }
                     else
                     {
@@ -199,10 +217,18 @@ namespace Handlers.DataHandling
                 others.Select(file => file.Relative).ToList(),
                 others.Where(file => KiCadRawFileScanner.IsOlderKiCadFile(file.Full)).Select(file => file.Relative).ToList(),
                 empty
-                    .Select(path => Path.GetRelativePath(folder, path).Replace(Path.DirectorySeparatorChar, '/'))
+                    .Select(path => KiCadRawFileScanner.RelativeOf(folder, path))
+                    .Order(StringComparer.OrdinalIgnoreCase)
+                    .ToList(),
+                unportable
+                    .Select(path => KiCadRawFileScanner.RelativeOf(folder, path))
                     .Order(StringComparer.OrdinalIgnoreCase)
                     .ToList());
         }
+
+        // A file's path under the folder walked, with forward slashes - as it is named in the draft.
+        private static string RelativeOf(string folder, string path) =>
+            Path.GetRelativePath(folder, path).Replace(Path.DirectorySeparatorChar, '/');
 
         // ###########################################################################################
         // What a folder DROPPED on the Contribute tab is, in ONE walk (second code review, 2026-10-28:

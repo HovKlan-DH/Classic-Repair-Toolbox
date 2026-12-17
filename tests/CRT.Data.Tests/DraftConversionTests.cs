@@ -221,6 +221,70 @@ public sealed class DraftConversionTests
         Assert.Equal("7406 pinout", File.ReadAllText(resolver.PathOf("Component images/7406.png")!));
     }
 
+    // A draft made on a Mac or Linux may cite files whose names Windows cannot keep (code review loop,
+    // 2026-12-17, round 5): their bytes are carried in under names it can, and the rows follow - left
+    // behind, the rows cited nothing. Such a file can only be made where the system allows it.
+    [Fact]
+    public void A_file_whose_name_windows_cannot_keep_is_carried_under_one_it_can()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows cannot make a file of such a name.");
+
+        using var situation = new Situation();
+        situation.Seed();
+        situation.WriteInDraft("Component images/U7 (rev?).png", "the board's own picture");
+        situation.WriteInDraft("Commodore/Shared files/Component images/AUX.old.png", "a shared picture");
+        situation.Edit(board => WithImagesAndComponents(
+            board,
+            [
+                .. board.ComponentImages,
+                new ComponentImageEntry { BoardLabel = "U7", Name = "Rev", File = BoardA + "/Component images/U7 (rev?).png" },
+                new ComponentImageEntry { BoardLabel = "U1", Name = "Aux", File = "Commodore/Shared files/Component images/AUX.old.png" },
+            ],
+            board.Components));
+
+        situation.Convert();
+
+        BoardDocument draft = situation.Draft();
+
+        Assert.Equal("Component images/U7 (rev_).png", draft.ComponentImages.Single(row => row.Name == "Rev").File);
+        Assert.Equal("Component images/_AUX.old.png", draft.ComponentImages.Single(row => row.Name == "Aux").File);
+
+        var resolver = new StoredFileResolver(draft, [situation.DraftFolder, situation.Content]);
+        Assert.Equal("the board's own picture", File.ReadAllText(resolver.PathOf("Component images/U7 (rev_).png")!));
+        Assert.Equal("a shared picture", File.ReadAllText(resolver.PathOf("Component images/_AUX.old.png")!));
+        Assert.All(draft.Files, file => Assert.True(SubmissionPathRules.IsSafelyShaped(file.Name, out _), file.Name));
+    }
+
+    // ###########################################################################################
+    // A row citing a file found nowhere is never given a name another file of the draft has (code review,
+    // 2026-12-17): its name made portable, a Mac draft's missing "U7 (rev?).png" read as the found
+    // "U7 (rev_).png", and the row showed that picture. It is numbered, citing nothing, as such a row
+    // always did. The missing file is never made, so this holds on Windows too.
+    // ###########################################################################################
+    [Fact]
+    public void A_row_citing_a_file_found_nowhere_is_not_given_another_file_s_name()
+    {
+        using var situation = new Situation();
+        situation.Seed();
+        situation.WriteInDraft("Component images/U7 (rev_).png", "the found picture");
+        situation.Edit(board => WithImagesAndComponents(
+            board,
+            [
+                .. board.ComponentImages,
+                new ComponentImageEntry { BoardLabel = "U7", Name = "Found", File = BoardA + "/Component images/U7 (rev_).png" },
+                new ComponentImageEntry { BoardLabel = "U7", Name = "Missing", File = BoardA + "/Component images/U7 (rev?).png" },
+            ],
+            board.Components));
+
+        situation.Convert();
+
+        BoardDocument draft = situation.Draft();
+
+        Assert.Equal("Component images/U7 (rev_).png", draft.ComponentImages.Single(row => row.Name == "Found").File);
+        Assert.Equal("Component images/U7 (rev_) (2).png", draft.ComponentImages.Single(row => row.Name == "Missing").File);
+        Assert.DoesNotContain(draft.Files, file => file.Name == "Component images/U7 (rev_) (2).png");
+    }
+
     [Fact]
     public void The_draft_s_own_changes_to_rows_are_carried()
     {

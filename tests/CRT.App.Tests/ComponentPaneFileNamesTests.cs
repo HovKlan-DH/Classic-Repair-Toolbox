@@ -84,4 +84,28 @@ public sealed class ComponentPaneFileNamesTests
         Assert.Equal("Component local files/hidden notes.txt", ComponentPaneFileNames.ForFile(Picked(".hidden notes.txt"), []));
         Assert.Equal("Component local files/file", ComponentPaneFileNames.ForFile(Picked("..."), []));
     }
+
+    // A name Windows keeps for a device, whatever follows it, is given a "_" before it (code review
+    // loop, 2026-12-17): copied in as "CON.png", the draft held a file every submission was refused for,
+    // and no Windows CRT could have it. Every name the server takes is one CRT makes.
+    [Fact]
+    public void A_device_name_is_given_a_mark_so_windows_can_keep_it_and_the_server_takes_it()
+    {
+        Assert.Equal("Component images/_CON.png", ComponentPaneFileNames.ForPicture(Picked("CON.png"), []));
+        Assert.Equal("Board local files/_aux.old.kicad_sch", ComponentPaneFileNames.ForBoardFile(Picked("aux.old.kicad_sch"), []));
+        Assert.Equal("_NUL .jpg", ComponentPaneFileNames.ForBoardPicture(Picked("NUL .jpg"), []));
+        Assert.Equal("Component images/power_io_.png", ComponentPaneFileNames.ForPicture(Picked("power|io?.png"), []));
+        Assert.Equal("Component images/CONSOLE.png", ComponentPaneFileNames.ForPicture(Picked("CONSOLE.png"), []));
+
+        foreach (string made in new[]
+        {
+            ComponentPaneFileNames.ForPicture(Picked("CON.png"), []),
+            ComponentPaneFileNames.ForBoardFile(Picked("aux.old.kicad_sch"), []),
+            ComponentPaneFileNames.ForBoardPicture(Picked("NUL .jpg"), []),
+            ComponentPaneFileNames.ForPicture(Picked("power|io?.png"), []),
+        })
+        {
+            Assert.True(SubmissionPathRules.IsSafelyShaped(made, out string why), $"[{made}] - {why}");
+        }
+    }
 }

@@ -376,5 +376,181 @@ namespace CRT.Data.Tests
             Assert.Equal(SubmissionContentRules.SampleBytes, SubmissionContentRules.BytesNeeded("a.txt"));
             Assert.Equal(SubmissionContentRules.SampleBytes, SubmissionContentRules.BytesNeeded("a.unknown"));
         }
+
+        // ###########################################################################################
+        // The tests below were written from a Stryker mutation run of CRT.Data (2026-12-16/17): each
+        // pins down something the rules do that no test held, so a change to it went unnoticed.
+        // ###########################################################################################
+
+        // Every image type needs only its signature, as a PNG does.
+        [Theory]
+        [InlineData("a.jpg")]
+        [InlineData("a.jpeg")]
+        [InlineData("a.gif")]
+        [InlineData("a.bmp")]
+        [InlineData("a.webp")]
+        public void Every_image_type_needs_as_few_bytes_as_a_png(string path)
+        {
+            Assert.Equal(SubmissionContentRules.BytesNeeded("a.png"), SubmissionContentRules.BytesNeeded(path));
+        }
+
+        // A file that matches carries no reason, so nothing reads it as a refusal.
+        [Fact]
+        public void A_match_says_no_reason()
+        {
+            Assert.True(SubmissionContentRules.Matches("a.png", SubmissionContentRulesTests.Png, out string reason));
+            Assert.Empty(reason);
+
+            Assert.True(SubmissionContentRules.Matches(RecordingScreen.FileName, SubmissionContentRulesTests.Screens(), out reason));
+            Assert.Empty(reason);
+        }
+
+        // The screens' head must be text AND open a JSON object - text alone, or a "{" with a NUL
+        // after it, is not the board's screens.
+        [Fact]
+        public void The_screens_head_must_be_text_opening_a_JSON_object()
+        {
+            Assert.False(SubmissionContentRules.Matches(RecordingScreen.FileName, Encoding.UTF8.GetBytes("[1, 2, 3]"), out string reason));
+            Assert.Contains("deep capture screens", reason, StringComparison.Ordinal);
+
+            Assert.False(SubmissionContentRules.Matches(RecordingScreen.FileName, [(byte)'{', 0, (byte)'}'], out reason));
+            Assert.Contains("deep capture screens", reason, StringComparison.Ordinal);
+        }
+
+        // Each refusal says what the file's name promised and its bytes are not - the contributor has
+        // to know whether to export it again, save it as text or rename it.
+        [Theory]
+        [InlineData("board.kicad_pcb", "KiCad file of that kind")]
+        [InlineData("board.kicad_sch", "KiCad file of that kind")]
+        [InlineData("board.kicad_pro", "KiCad file of that kind")]
+        [InlineData("notes.txt", "not look like a text file")]
+        [InlineData("page.html", "not look like a text file")]
+        [InlineData("page.htm", "not look like a text file")]
+        [InlineData("no-type", "no file type")]
+        [InlineData("a.crtrec", "not an oscilloscope recording")]
+        [InlineData("a.png", "not an image")]
+        [InlineData("a.jpg", "not an image")]
+        [InlineData("a.jpeg", "not an image")]
+        [InlineData("a.gif", "not an image")]
+        [InlineData("a.bmp", "not an image")]
+        [InlineData("a.webp", "not an image")]
+        [InlineData("a.pdf", "not a PDF file, although its name says it is.")]
+        public void Each_refusal_says_what_the_name_promised(string path, string phrase)
+        {
+            Assert.False(SubmissionContentRules.Matches(path, SubmissionContentRulesTests.WindowsExecutable, out string reason));
+
+            Assert.Contains(phrase, reason, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void The_whole_file_check_must_be_given_a_way_to_open_the_file()
+        {
+            Assert.Throws<ArgumentNullException>(() =>
+                SubmissionContentRules.MatchesWholeFile("a.png", SubmissionContentRulesTests.Png, null!, out _));
+        }
+
+        // A KiCad straggler passes untouched (its bytes are the published file's) - with no reason,
+        // and nothing opened.
+        [Fact]
+        public void A_KiCad_straggler_passes_with_no_reason_and_nothing_opened()
+        {
+            int opened = 0;
+
+            Assert.True(SubmissionContentRules.MatchesWholeFile(
+                "KiCad data/KiCad-traces.json", SubmissionContentRulesTests.WindowsExecutable, () => { opened++; return null; }, out string reason));
+
+            Assert.Empty(reason);
+            Assert.Equal(0, opened);
+        }
+
+        // The screens are read whole, but never more of them than any can be: one byte past the most
+        // is refused as too large - from a stream that knows its length and from one that does not.
+        [Fact]
+        public void Screens_larger_than_any_can_be_are_refused_unread_past_the_limit()
+        {
+            byte[] tooLarge = new byte[RecordingScreen.MaximumBytes + 1];
+            Array.Fill(tooLarge, (byte)' ');
+            tooLarge[0] = (byte)'{';
+
+            Assert.False(SubmissionContentRules.MatchesWholeFile(
+                RecordingScreen.FileName, tooLarge.AsSpan(0, 16), () => new MemoryStream(tooLarge), out string reason));
+            Assert.Contains("larger than any file of deep capture screens", reason, StringComparison.Ordinal);
+
+            Assert.False(SubmissionContentRules.MatchesWholeFile(
+                RecordingScreen.FileName, tooLarge.AsSpan(0, 16), () => new OneWayStream(tooLarge), out reason));
+            Assert.Contains("larger than any file of deep capture screens", reason, StringComparison.Ordinal);
+
+            // Within the limit, a stream that does not know its length is read whole as well.
+            byte[] screens = SubmissionContentRulesTests.Screens();
+            Assert.True(SubmissionContentRules.MatchesWholeFile(
+                RecordingScreen.FileName, screens, () => new OneWayStream(screens), out reason), reason);
+        }
+
+        // A file that is no screens says it is not the board's screens, and why.
+        [Fact]
+        public void Screens_that_cannot_be_read_say_they_are_not_the_boards_screens()
+        {
+            Assert.False(SubmissionContentRulesTests.WholeFileMatches(
+                RecordingScreen.FileName, Encoding.UTF8.GetBytes("{\"something\":\"else\"}"), out string reason));
+
+            Assert.StartsWith("It is not the board's deep capture screens: ", reason, StringComparison.Ordinal);
+            Assert.True(reason.Length > "It is not the board's deep capture screens: ".Length);
+        }
+
+        // Every image format at the fewest bytes its signature needs, and a WEBP marker with no RIFF
+        // before it is no image.
+        [Fact]
+        public void Each_image_signature_is_enough_at_its_shortest_and_only_whole()
+        {
+            Assert.True(SubmissionContentRulesTests.Matches("a.jpg", [0xFF, 0xD8, 0xFF]));
+            Assert.False(SubmissionContentRulesTests.Matches("a.jpg", [0xFF, 0xD8]));
+
+            Assert.True(SubmissionContentRulesTests.Matches("a.bmp", Encoding.ASCII.GetBytes("BM" + new string('x', 24))));
+            Assert.False(SubmissionContentRulesTests.Matches("a.bmp", Encoding.ASCII.GetBytes("BM" + new string('x', 23))));
+
+            Assert.True(SubmissionContentRulesTests.Matches("a.webp", Encoding.ASCII.GetBytes("RIFF1234WEBP")));
+            Assert.False(SubmissionContentRulesTests.Matches("a.webp", Encoding.ASCII.GetBytes("XXXX1234WEBP")));
+        }
+
+        // A KiCad file of nothing but whitespace opens with nothing at all.
+        [Fact]
+        public void A_KiCad_file_of_only_whitespace_is_refused()
+        {
+            Assert.False(SubmissionContentRulesTests.Matches("a.kicad_sch", Encoding.UTF8.GetBytes("  \r\n\t ")));
+            Assert.False(SubmissionContentRulesTests.Matches("a.kicad_pro", [0xEF, 0xBB, 0xBF]));
+        }
+
+        // A NUL is a NUL wherever it is - as the very first byte too.
+        [Fact]
+        public void A_text_file_opening_with_a_NUL_byte_is_refused()
+        {
+            Assert.False(SubmissionContentRulesTests.Matches("notes.txt", [0, (byte)'a', (byte)'b']));
+            Assert.False(SubmissionContentRulesTests.Matches("a.kicad_sch", [0, (byte)'(']));
+        }
+
+        // A stream that can only be read forward and does not know its length, as a network stream.
+        private sealed class OneWayStream(byte[] bytes) : Stream
+        {
+            private readonly MemoryStream inner = new(bytes);
+
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override int Read(byte[] buffer, int offset, int count) => this.inner.Read(buffer, offset, count);
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing)
+                    this.inner.Dispose();
+
+                base.Dispose(disposing);
+            }
+        }
     }
 }

@@ -15,6 +15,23 @@ next push. The sections from 10.4.1 down to 1.0.0 were written from VERSION.md's
 - Plain ASCII punctuation.
 -->
 
+# 24.0.0, 2026-December-17
+--------------------------
+- A submitted file or folder whose name Windows keeps for a device is refused whatever follows the name, as Windows judges it - "AUX.old.kicad_sch", "CON .png", "CONOUT$.png" and "COM1.png" written with a superscript one were taken until now
+- A submitted file or folder name holding a character Windows does not allow - < > " | ? * - is refused, the refusal naming the character
+- A draft made with CRT 4.0 on a Mac or Linux holding a picked file such as "aux.old.png" is refused at Submit, naming the file - delete it from the draft and add it again under another name
+- A refusal of a device's name says which part of the name is the device
+- A feedback attachment whose name Windows cannot keep is saved under one it can - "What?.png" as "What_.png" - and the mail says so, where a name Windows keeps for a device was not saved at all until now
+- A feedback attachment Windows' Explorer reads as it shows a folder - a ".url", ".lnk" or ".scf" file, a Windows theme, or a "desktop.ini" - is saved with ".txt" after its name, so opening the feedback folder from Windows contacts no other computer
+- Two feedback attachments whose names become the same are both saved, the second numbered, and the mail says a file was saved under another name only once it is saved
+- A feedback attachment not saved is named in the mail as it was sent, and as it was tried when that differs
+- The feedback mail quotes a long attachment name cut short, so very long names no longer push the mail's later notes out of it
+- A feedback ZIP holding many files of one name is saved as quickly as any other
+- Feedback attachments in folders whose names differ only in capitals are saved in one folder, the spelling it was first saved under
+- A feedback attachment whose name starts with its only dot, and is saved under a name taken already, is numbered after its whole name and saved
+- A KiCad schematic naming a sheet whose file name Windows cannot keep is refused saying so, no longer said to name a sheet outside the board's "KiCad data" folder
+- A new board whose name cannot be a folder is refused naming that name and where to change it, no longer said to be a fault in the application
+
 # 23.3.0, 2026-December-12
 --------------------------
 - A launch check-in from CRT 4.1 carries a random number made new each day, so two identical computers on the same internet connection count as two installations, and a check-in sent again the same day counts once - the number is never stored

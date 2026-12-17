@@ -55,6 +55,10 @@ namespace CRT
         {
             this.KiCadStateText.Text = KiCadImportedFiles.StateLine(snapshot.Imported.Count, snapshot.PublishedCount);
 
+            string refused = KiCadImportSummary.RefusedInDraft(snapshot.Refused, this.thisDraftFolder);
+            this.KiCadRefusedText.Text = refused;
+            this.KiCadRefusedText.IsVisible = refused.Length > 0;
+
             this.KiCadFiles.Clear();
 
             foreach ((string file, string size) in snapshot.Imported)
@@ -77,12 +81,16 @@ namespace CRT
         // NEVER made on the UI thread": the panel froze, its "please wait" unable to paint. One read
         // now brings everything the list and the report need: the copy, the draft's own files in it
         // with their sizes, every file in it, and how many the published board has.
+        //
+        // And the KiCad files lying in the draft that it cannot take in (DraftFiles.RefusedKiCadNames;
+        // code review, 2026-12-17) - named, as nothing else in CRT can take them away.
         // ###########################################################################################
         private sealed record KiCadSnapshot(
             string Copy,
             IReadOnlyList<(string Path, string Size)> Imported,
             IReadOnlyList<string> Files,
-            int PublishedCount);
+            int PublishedCount,
+            IReadOnlyList<string> Refused);
 
         private Task<KiCadSnapshot> ReadKiCadAsync()
         {
@@ -121,12 +129,13 @@ namespace CRT
             // How many KiCad files the published board has - for the report's source line, counted from
             // its list without copying them (code review, 2026-10-25: a second full copy, for a count).
             int publishedCount = BoardKiCadFolder.ListedNames(publishedBoardFile).Count;
+            List<string> refused = string.IsNullOrWhiteSpace(draftFolder) ? [] : DraftFiles.RefusedKiCadNames(draftFolder);
 
             string copy = BoardKiCadFolder.ForBoard(dataRoot, draftFolder, excelDataFile, AppConfig.KiCadCacheFolder);
 
             if (copy.Length == 0)
             {
-                return new KiCadSnapshot(string.Empty, [], [], publishedCount);
+                return new KiCadSnapshot(string.Empty, [], [], publishedCount, refused);
             }
 
             List<string> files = KiCadRawFileScanner.Scan(copy);
@@ -151,7 +160,7 @@ namespace CRT
                 .Select(path => (path, KiCadDataPanel.DescribeSize(path)))
                 .ToList();
 
-            return new KiCadSnapshot(copy, imported, files, publishedCount);
+            return new KiCadSnapshot(copy, imported, files, publishedCount, refused);
         }
 
         // The file path as it reads inside the "KiCad data" folder, with forward slashes so a
@@ -575,9 +584,10 @@ namespace CRT
                 if (sourceFiles.Count == 0)
                 {
                     // Said for what it is - an older KiCad's or another program's project is told how
-                    // to bring it in, and KiCad files that hold no bytes are named (2026-11-02).
+                    // to bring it in, and KiCad files that hold no bytes (2026-11-02), or whose names a
+                    // board cannot keep (2026-12-17), are named.
                     this.ShowStatus(
-                        scan.Empty.Count > 0 ? KiCadImportSummary.EmptyFiles(scan.Empty) : KiCadImportSummary.NothingToImport(scan.LeftOut, scan.OlderKiCad),
+                        KiCadImportSummary.NothingTaken(scan.Empty, scan.Unportable, scan.LeftOut, scan.OlderKiCad),
                         isError: true);
 
                     return;
@@ -784,7 +794,12 @@ namespace CRT
             this.KiCadFoundText.Text = found;
 
             string leftOut = this.thisLastImport is { } import
-                ? string.Join(" ", new[] { KiCadImportSummary.LeftOut(import.LeftOut, import.OlderKiCad), KiCadImportSummary.EmptyFiles(import.Empty) }.Where(line => line.Length > 0))
+                ? string.Join(" ", new[]
+                    {
+                        KiCadImportSummary.LeftOut(import.LeftOut, import.OlderKiCad),
+                        KiCadImportSummary.EmptyFiles(import.Empty),
+                        KiCadImportSummary.UnportableFiles(import.Unportable),
+                    }.Where(line => line.Length > 0))
                 : string.Empty;
 
             this.KiCadLeftOutText.Text = leftOut;

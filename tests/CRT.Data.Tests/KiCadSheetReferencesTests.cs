@@ -205,6 +205,31 @@ namespace CRT.Data.Tests
             Assert.Empty(reason);
         }
 
+        // ###########################################################################################
+        // A sheet INSIDE the folder whose name a board cannot keep - a device's name, a character Windows
+        // forbids - is refused saying so, naming the part (code review loop, 2026-12-17, round 5): "outside
+        // the folder" sent the contributor looking for a folder fault. A drive letter or a backslash
+        // still reads as somewhere else.
+        // ###########################################################################################
+        [Fact]
+        public void A_sheet_inside_whose_name_a_board_cannot_keep_is_refused_for_its_name()
+        {
+            Assert.False(KiCadSheetReferencesTests.Check(Root, KiCadSheetReferencesTests.SchematicNaming("Pages/AUX.old.kicad_sch"), out string reason));
+            Assert.Contains("a board cannot keep", reason, StringComparison.Ordinal);
+            Assert.Contains("starts with [AUX], a name Windows keeps for a device", reason, StringComparison.Ordinal);
+            Assert.DoesNotContain("outside", reason, StringComparison.Ordinal);
+
+            Assert.False(KiCadSheetReferencesTests.Check(Root, KiCadSheetReferencesTests.SchematicNaming("power|io.kicad_sch"), out reason));
+            Assert.Contains("holds [|], which Windows does not allow", reason, StringComparison.Ordinal);
+
+            Assert.False(KiCadSheetReferencesTests.Check(Root, KiCadSheetReferencesTests.SchematicNaming("C:/Users/x.kicad_sch"), out reason));
+            Assert.Contains("outside", reason, StringComparison.Ordinal);
+
+            // A backslash, escaped as KiCad writes it - "Pages\x.kicad_sch" once read.
+            Assert.False(KiCadSheetReferencesTests.Check(Root, KiCadSheetReferencesTests.SchematicNaming("Pages\\\\x.kicad_sch"), out reason));
+            Assert.Contains("outside", reason, StringComparison.Ordinal);
+        }
+
         // One bad sheet among good ones is enough.
         [Fact]
         public void One_sheet_outside_among_sheets_inside_refuses_the_file()

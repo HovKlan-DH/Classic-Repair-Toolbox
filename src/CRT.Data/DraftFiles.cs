@@ -152,8 +152,24 @@ namespace Handlers.DataHandling
         // ("KiCad data/Pages/vic.kicad_sch"), sorted - where the "KiCad data" window's import copies a
         // project. ListFor lists them, and a submission carries them even before a write has
         // (SubmissionKiCadFiles.Collect).
+        //
+        // *** ONLY THOSE A WRITE CAN TAKE IN (code review, 2026-12-17). *** A file there whose name a
+        // board cannot keep - a character Windows forbids, a device's name, a leading space - is never
+        // listed (ListFor asks TryArrivedPath), yet was sent with every Submit and refused, and "Remove",
+        // which works on the draft's list, could not take it away: copied in by CRT 4.0 just before it
+        // was updated, or put there by hand. It is left out here too - so Submit, the left column's
+        // count and the Schematics tab's drawing all go by what the draft lists - and named by
+        // RefusedKiCadNames, for the "KiCad data" panel to say.
         // ###########################################################################################
-        public static List<string> ArrivedKiCadNames(string draftFolder)
+        public static List<string> ArrivedKiCadNames(string draftFolder) =>
+            DraftFiles.KiCadNamesLyingIn(draftFolder).Where(name => DraftFiles.TryArrivedPath(draftFolder, name, out _)).ToList();
+
+        // The KiCad files lying in "<draft>/KiCad data" that no write can take in, by name, sorted (above).
+        public static List<string> RefusedKiCadNames(string draftFolder) =>
+            DraftFiles.KiCadNamesLyingIn(draftFolder).Where(name => !DraftFiles.TryArrivedPath(draftFolder, name, out _)).ToList();
+
+        // Every KiCad file lying in "<draft>/KiCad data" a data tree could sync, by name, sorted.
+        private static List<string> KiCadNamesLyingIn(string draftFolder)
         {
             if (string.IsNullOrWhiteSpace(draftFolder))
                 return [];

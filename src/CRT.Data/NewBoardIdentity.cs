@@ -35,17 +35,6 @@ namespace Handlers.DataHandling
         // them plus a file name stay clear of path-length limits on every platform.
         public const int MaxSegmentLength = 64;
 
-        // Windows refuses these as file OR folder names whatever the extension, and a folder that
-        // cannot be created would leave a registered board pointing at nothing. Checked on every
-        // platform, not just Windows: a draft folder created on Linux is meant to be readable after
-        // the same AppData folder is carried to a Windows machine.
-        private static readonly HashSet<string> ReservedDeviceNames = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "CON", "PRN", "AUX", "NUL",
-            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-        };
-
         // ###########################################################################################
         // The ExcelDataFile identity for a new board: "<Manufacturer>/<Hardware>/<Board>/board.json"
         // - in CRT 4.0 (2026-10-24) the identity every board has, its board file in the tree
@@ -139,14 +128,12 @@ namespace Handlers.DataHandling
             // applied to the segment that becomes a directory.
             //
             // The set is written out rather than derived, so it cannot change under the code when
-            // the host does. Path.GetInvalidFileNameChars is still unioned in, in case a platform
-            // refuses something not listed here.
-            var invalidChars = new HashSet<char>(Path.GetInvalidFileNameChars())
-            {
-                // Windows' reserved set. "/" and NUL are the only two Linux refuses, and both are
-                // already here.
-                '<', '>', ':', '"', '/', '\\', '|', '?', '*', '\0'
-            };
+            // the host does - Windows' own, WindowsFileNames.ForbiddenCharacters, the one list a
+            // submitted path is held to too, with NUL. "/" and NUL are the only two Linux refuses,
+            // and both are here. Path.GetInvalidFileNameChars is still unioned in, in case a
+            // platform refuses something not listed here.
+            var invalidChars = new HashSet<char>(Path.GetInvalidFileNameChars()) { '\0' };
+            invalidChars.UnionWith(WindowsFileNames.ForbiddenCharacters);
 
             // Control characters are refused everywhere and would break a log line or a manifest
             // entry even where the filesystem tolerated them.
@@ -176,12 +163,16 @@ namespace Handlers.DataHandling
                 return false;
             }
 
-            // A reserved name is refused with or without an extension, so test the part before the
-            // first dot as well as the whole string.
-            string beforeExtension = trimmed.Split('.')[0];
-            if (ReservedDeviceNames.Contains(trimmed) || ReservedDeviceNames.Contains(beforeExtension))
+            // Windows refuses its device names as file OR folder names whatever follows them, and a
+            // folder that cannot be created would leave a registered board pointing at nothing
+            // (WindowsFileNames, the one rule). Checked on every platform, not just Windows: a
+            // draft folder created on Linux is meant to be readable after the same AppData folder is
+            // carried to a Windows machine.
+            if (WindowsFileNames.IsDevice(trimmed, out string device))
             {
-                reason = $"cannot be [{trimmed}] - that name is reserved by the operating system";
+                reason = string.Equals(trimmed, device, StringComparison.Ordinal)
+                    ? $"cannot be [{trimmed}] - that name is reserved by the operating system"
+                    : $"cannot be [{trimmed}] - [{device}] before its first dot is a name reserved by the operating system";
                 return false;
             }
 

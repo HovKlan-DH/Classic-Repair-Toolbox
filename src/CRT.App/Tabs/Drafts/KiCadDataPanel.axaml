@@ -88,6 +88,15 @@
 							   TextWrapping="Wrap"
 							   Opacity="0.75" />
 
+					<!-- KiCad files lying in the draft's folder that it cannot take in - a name a board
+					     cannot keep (code review, 2026-12-17): nothing in CRT can take them away, so
+					     they are named with the folder they lie in. -->
+					<TextBlock x:Name="KiCadRefusedText"
+							   TextWrapping="Wrap"
+							   FontWeight="SemiBold"
+							   Foreground="{DynamicResource Text_Fail_Fg}"
+							   IsVisible="False" />
+
 					<!-- The files themselves. A count alone ("25 KiCad files imported") said nothing
 					     about WHICH project had been imported, so a contributor reopening this
 					     window could not tell the right folder from the wrong one.

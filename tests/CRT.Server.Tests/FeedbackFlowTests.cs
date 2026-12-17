@@ -565,6 +565,176 @@ namespace CRT.Server.Tests
             Assert.Contains("Not saved:", Assert.Single(this.thisMailer.Sent).Body, StringComparison.Ordinal);
         }
 
+        // An attachment is the sender's own file, and every CRT ever released sends feedback, so a name
+        // Windows cannot keep - which the path rule refuses for a board's files - is saved under one it
+        // can, and the mail says so (code review loop, 2026-12-17: a Mac's "What?.png" would have gone
+        // unsaved once the rule refused "?"). A name that was fine is saved as it is.
+        [Fact]
+        public async Task An_attachment_named_as_Windows_cannot_keep_it_is_saved_under_a_name_it_can()
+        {
+            string zip = this.ZipFile(("What?.png", "picture"), ("CON.old.txt", "notes"), ("a|b/c.txt", "deep"), ("fine.txt", "ok"));
+
+            FeedbackOutcome outcome = await this.SendAsync(string.Empty, "Odd names.", zip);
+
+            Assert.Equal(4, outcome.FilesSaved);
+            Assert.Equal("picture", File.ReadAllText(Path.Combine(this.Folder, "What_.png")));
+            Assert.Equal("notes", File.ReadAllText(Path.Combine(this.Folder, "_CON.old.txt")));
+            Assert.Equal("deep", File.ReadAllText(Path.Combine(this.Folder, "a_b", "c.txt")));
+            Assert.Equal("ok", File.ReadAllText(Path.Combine(this.Folder, "fine.txt")));
+
+            string body = Assert.Single(this.thisMailer.Sent).Body;
+            Assert.Contains("[What?.png] was saved as [What_.png]", body, StringComparison.Ordinal);
+            Assert.Contains("[CON.old.txt] was saved as [_CON.old.txt]", body, StringComparison.Ordinal);
+            Assert.DoesNotContain("[fine.txt] was saved as", body, StringComparison.Ordinal);
+            Assert.DoesNotContain("Not saved:", body, StringComparison.Ordinal);
+        }
+
+        // ###########################################################################################
+        // *** A FILE WINDOWS' SHELL READS AS IT SHOWS A FOLDER IS SAVED AS TEXT (code review loop,
+        // 2026-12-17 - Security). *** Feedback is anonymous and the project owner opens its folder from
+        // Explorer over the network share: a ".url" whose icon names "\\203.0.113.5\s\i.ico" made Explorer
+        // connect there as the folder was shown and hand over the sign-in's NTLM hash.
+        // ###########################################################################################
+        [Fact]
+        public async Task A_file_the_Windows_shell_reads_as_it_shows_a_folder_is_saved_as_text()
+        {
+            string zip = this.ZipFile(
+                ("look.url", "[InternetShortcut]"),
+                ("Desktop.ini", "[.ShellClassInfo]"),
+                ("Notes/shortcut.LNK", "lnk"),
+                ("explorer.scf", "[Shell]"),
+                ("look.theme", "[Theme]"),
+                ("readme.txt", "ok"));
+
+            FeedbackOutcome outcome = await this.SendAsync(string.Empty, "Shortcuts.", zip);
+
+            Assert.Equal(6, outcome.FilesSaved);
+            Assert.True(File.Exists(Path.Combine(this.Folder, "look.theme.txt")));
+            Assert.Equal("[InternetShortcut]", File.ReadAllText(Path.Combine(this.Folder, "look.url.txt")));
+            Assert.True(File.Exists(Path.Combine(this.Folder, "Desktop.ini.txt")));
+            Assert.True(File.Exists(Path.Combine(this.Folder, "Notes", "shortcut.LNK.txt")));
+            Assert.True(File.Exists(Path.Combine(this.Folder, "explorer.scf.txt")));
+            Assert.True(File.Exists(Path.Combine(this.Folder, "readme.txt")));
+            Assert.False(File.Exists(Path.Combine(this.Folder, "look.url")));
+            Assert.False(File.Exists(Path.Combine(this.Folder, "Desktop.ini")));
+
+            Assert.Contains("[look.url] was saved as [look.url.txt]", Assert.Single(this.thisMailer.Sent).Body, StringComparison.Ordinal);
+        }
+
+        // Two names that become one - "notes?.txt" and "notes*.txt" are both "notes_.txt" - are both
+        // saved, the second numbered; a note says "saved as" only of a file that IS saved (code review
+        // loop, 2026-12-17: said first, a name then refused read as saved and not saved).
+        [Fact]
+        public async Task Two_names_that_become_one_are_both_saved_and_only_a_saved_file_is_said_saved()
+        {
+            string zip = this.ZipFile(("notes?.txt", "first"), ("notes*.txt", "second"), ("What? .", "refused"));
+
+            FeedbackOutcome outcome = await this.SendAsync(string.Empty, "Clashing names.", zip);
+
+            Assert.Equal(2, outcome.FilesSaved);
+            Assert.Equal("first", File.ReadAllText(Path.Combine(this.Folder, "notes_.txt")));
+            Assert.Equal("second", File.ReadAllText(Path.Combine(this.Folder, "notes_ (2).txt")));
+
+            string body = Assert.Single(this.thisMailer.Sent).Body;
+            Assert.Contains("[notes*.txt] was saved as [notes_ (2).txt]", body, StringComparison.Ordinal);
+            Assert.Contains("Not saved: [What? .], tried as [What_ .]", body, StringComparison.Ordinal);
+            Assert.DoesNotContain("[What? .] was saved as", body, StringComparison.Ordinal);
+        }
+
+        // ###########################################################################################
+        // A note quotes an attachment's name cut short, as the path rule's own reasons do (code review,
+        // 2026-12-17 - Security): the names are an anonymous sender's, and thousands of entries each
+        // named in kilobytes made notes of hundreds of megabytes, the mail listing none after the first
+        // too large for its room. Here one name too long to keep is refused, another renamed and saved.
+        // ###########################################################################################
+        [Fact]
+        public async Task A_note_quotes_an_attachment_s_name_cut_short()
+        {
+            string refused = new string('a', 5000) + "?.txt";
+            string renamed = new string('b', 150) + "?.txt";
+            string zip = this.ZipFile((refused, "too long"), (renamed, "kept"));
+
+            FeedbackOutcome outcome = await this.SendAsync(string.Empty, "Long names.", zip);
+
+            Assert.Equal(1, outcome.FilesSaved);
+            Assert.Equal("kept", File.ReadAllText(Path.Combine(this.Folder, new string('b', 150) + "_.txt")));
+
+            string body = Assert.Single(this.thisMailer.Sent).Body;
+            Assert.Contains($"Not saved: [{new string('a', 80)}...], tried as [{new string('a', 80)}...]", body, StringComparison.Ordinal);
+            Assert.DoesNotContain(new string('a', 81), body, StringComparison.Ordinal);
+            Assert.Contains($"[{new string('b', 80)}...] was saved as [{new string('b', 80)}...]", body, StringComparison.Ordinal);
+        }
+
+        // ###########################################################################################
+        // A name saved already is numbered in steps that only go forward (code review loop, 2026-12-17,
+        // Security): numbered by counting up from "(2)" over every name saved, a ZIP of 20,000 entries
+        // named "x.txt" held the one unpack slot for minutes. A numbered name the sender used is passed
+        // over; capitals are ignored, as a Windows share ignores them.
+        // ###########################################################################################
+        [Fact]
+        public void A_name_saved_already_is_numbered_and_the_numbers_only_go_forward()
+        {
+            var names = new FeedbackFlow.SavedNames();
+
+            Assert.Equal("x.txt", Take(names, "x.txt"));
+            Assert.Equal("x (2).txt", Take(names, "x.txt"));
+            Assert.Equal("X (3).TXT", Take(names, "X.TXT"));
+            Assert.Equal("x_.txt", Take(names, "x?.txt"));
+            Assert.Equal("x (4).txt", Take(names, "x.txt"));
+            Assert.Equal("Notes/x (2).txt", TakeAll(names, "Notes/x.txt", "Notes/x.txt")[1]);
+
+            // A numbered name sent before its plain one - its number is passed over.
+            var sentNumbered = new FeedbackFlow.SavedNames();
+            Assert.Equal(["y (2).log", "y.log", "y (3).log"], TakeAll(sentNumbered, "y (2).log", "y.log", "y.log"));
+
+            // 20,000 of one name: each a number of its own, the last the 20,000th.
+            var many = new FeedbackFlow.SavedNames();
+            string last = string.Empty;
+
+            for (int i = 0; i < 20_000; i++)
+                last = Take(many, "x.txt");
+
+            Assert.Equal("x (20000).txt", last);
+
+            static string Take(FeedbackFlow.SavedNames names, string sent)
+            {
+                string name = FeedbackFlow.SavedNameOf(sent, names);
+                names.Add(name);
+                return name;
+            }
+
+            static string[] TakeAll(FeedbackFlow.SavedNames names, params string[] sent) =>
+                sent.Select(one => Take(names, one)).ToArray();
+        }
+
+        // ###########################################################################################
+        // Folders whose names differ only in capitals are ONE folder, as a Windows share shows them -
+        // two on the disk, one could not be reached from it - and a name whose only dot starts it is
+        // numbered after its whole name: " (2).env_" was refused for its leading space and not saved
+        // (code review loop, 2026-12-17, round 5).
+        // ###########################################################################################
+        [Fact]
+        public void Folders_differing_in_capitals_are_one_and_a_dot_file_is_numbered_after_its_name()
+        {
+            var names = new FeedbackFlow.SavedNames();
+
+            Assert.Equal("Docs/a.txt", Take(names, "Docs/a.txt"));
+            Assert.Equal("Docs/b.txt", Take(names, "docs/b.txt"));
+            Assert.Equal("Docs/Sub/c.txt", Take(names, "DOCS/Sub/c.txt"));
+            Assert.Equal("Docs/Sub/d.txt", Take(names, "docs/sub/d.txt"));
+            Assert.Equal("Docs/A (2).TXT", Take(names, "docs/A.TXT"));
+            Assert.Equal("cfg/.env_", Take(names, "cfg/.env?"));
+            Assert.Equal("cfg/.env_ (2)", Take(names, "cfg/.env*"));
+            Assert.True(SubmissionPathRules.IsSafelyShaped("cfg/.env_ (2)", out _));
+
+            static string Take(FeedbackFlow.SavedNames names, string sent)
+            {
+                string name = FeedbackFlow.SavedNameOf(sent, names);
+                names.Add(name);
+                return name;
+            }
+        }
+
         [Fact]
         public async Task A_zip_that_cannot_be_opened_is_still_mailed_with_the_reason()
         {

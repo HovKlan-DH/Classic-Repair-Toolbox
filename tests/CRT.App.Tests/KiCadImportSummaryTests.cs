@@ -57,6 +57,36 @@ public sealed class KiCadImportSummaryTests
             KiCadImportSummary.EmptyFiles(["a.kicad_sch", "b.kicad_pcb"]));
     }
 
+    // KiCad files left out as a board cannot keep their names are named, to be renamed in KiCad (code
+    // review loop, 2026-12-17) - none, none said.
+    [Fact]
+    public void KiCad_files_left_out_for_their_names_are_named()
+    {
+        Assert.Equal(string.Empty, KiCadImportSummary.UnportableFiles([]));
+        Assert.Equal(
+            "Left out, as a board cannot keep a file of that name or path: [power|io.kicad_sch]. Rename the file, or the folder it is in, in KiCad and import the folder again.",
+            KiCadImportSummary.UnportableFiles(["power|io.kicad_sch"]));
+        Assert.Equal(
+            "Left out, as a board cannot keep files of those names or paths: [aux.old.kicad_sch], [b?.kicad_pcb]. Rename the files, or the folders they are in, in KiCad and import the folder again.",
+            KiCadImportSummary.UnportableFiles(["aux.old.kicad_sch", "b?.kicad_pcb"]));
+    }
+
+    // KiCad files lying in the draft that it cannot take in are named with the folder they lie in, and
+    // told what to do there (code review, 2026-12-17): nothing in CRT can take them away.
+    [Fact]
+    public void KiCad_files_the_draft_cannot_take_in_are_named_with_their_folder()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "Drafts", "Commodore", "C64", "250407");
+
+        Assert.Equal(string.Empty, KiCadImportSummary.RefusedInDraft([], folder));
+        Assert.Equal(
+            $"Not in the draft, as a board cannot keep a file of that name or path: [KiCad data/aux.old.kicad_sch], in [{folder}]. Delete it there, or rename it in KiCad and import the folder again.",
+            KiCadImportSummary.RefusedInDraft(["KiCad data/aux.old.kicad_sch"], folder));
+        Assert.Equal(
+            $"Not in the draft, as a board cannot keep files of those names or paths: [KiCad data/a?.kicad_pcb], [KiCad data/ b.kicad_sch], in [{folder}]. Delete them there, or rename them in KiCad and import the folder again.",
+            KiCadImportSummary.RefusedInDraft(["KiCad data/a?.kicad_pcb", "KiCad data/ b.kicad_sch"], folder));
+    }
+
     [Fact]
     public void No_PCB_one_sheet_and_several_PCBs_are_each_said()
     {
@@ -154,6 +184,26 @@ public sealed class KiCadImportSummaryTests
         Assert.Equal(
             "No KiCad files in that folder. Only modern .kicad_pcb / .kicad_pro / .kicad_sch files are imported - sub-folders are searched too.",
             KiCadImportSummary.NothingToImport(["photo.jpg"], []));
+    }
+
+    // An import that took nothing names the files left out for their names or for holding nothing, and
+    // still says what to do about an older KiCad's files beside them (code review loop, 2026-12-17,
+    // round 5: that advice was lost beside them).
+    [Fact]
+    public void An_import_that_took_nothing_names_every_reason()
+    {
+        Assert.Equal(
+            KiCadImportSummary.UnportableFiles(["pcb?.kicad_pcb"]) + " " +
+            "Its schematic files (.sch) are from an older KiCad, which CRT cannot read - open the project in KiCad 6 or later, save it, and import the folder again.",
+            KiCadImportSummary.NothingTaken([], ["pcb?.kicad_pcb"], ["main.sch"], ["main.sch"]));
+
+        Assert.Equal(
+            KiCadImportSummary.EmptyFiles(["a.kicad_sch"]) + " " + KiCadImportSummary.UnportableFiles(["b|.kicad_sch"]),
+            KiCadImportSummary.NothingTaken(["a.kicad_sch"], ["b|.kicad_sch"], [], []));
+
+        Assert.Equal(
+            KiCadImportSummary.NothingToImport(["C64.sch", "C64.brd"], []),
+            KiCadImportSummary.NothingTaken([], [], ["C64.sch", "C64.brd"], []));
     }
 
     // The summary's button for the KiCad components still missing (2026-11-01 - Board status's "Add N

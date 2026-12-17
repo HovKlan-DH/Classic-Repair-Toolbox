@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 
 namespace Handlers.DataHandling
 {
@@ -18,14 +17,15 @@ namespace Handlers.DataHandling
     //   - a scope baseline is named as the published ones are, "<label>_<pin>_<signal>" with the
     //     picked file's type: "Scope baseline/IC107_1_PA3.jpg" - whatever the screenshot was called.
     //
-    // Shaped so the board can keep it on every system and the server takes it: no sign a file system
-    // refuses (a fixed set, not this machine's - a name made on Linux must open on Windows), and no
-    // leading dot (the server refuses a hidden name, file.hidden_name).
+    // Shaped so the board can keep it on every system and the server takes it: nothing Windows
+    // refuses in a name - a sign it forbids, or a device's name, "CON.png" kept as "_CON.png" (a fixed
+    // rule, CRT.Data's WindowsFileNames, the one the server holds a submission to - not this machine's:
+    // a name made on Linux must open on Windows; code review loop, 2026-12-17: a picked "CON.png" was
+    // copied in under a name Submit then refused) - and no leading dot (the server refuses a hidden
+    // name, file.hidden_name).
     // ###########################################################################################
     internal static class ComponentPaneFileNames
     {
-        private const string Refused = "\\/:*?\"<>|";
-
         public static string ForPicture(string sourcePath, IEnumerable<string> taken) =>
             ComponentPaneFileNames.InFolder(ContributionFileLocations.FileRowKind.ComponentPicture, ComponentPaneFileNames.Shaped(Path.GetFileName(sourcePath)), taken);
 
@@ -56,8 +56,7 @@ namespace Handlers.DataHandling
                 "_",
                 new[] { label, pin, signal }
                     .Select(part => part?.Trim() ?? string.Empty)
-                    .Where(part => part.Length > 0)
-                    .Select(ComponentPaneFileNames.Safe));
+                    .Where(part => part.Length > 0));
 
             return ComponentPaneFileNames.InFolder(
                 ContributionFileLocations.FileRowKind.ScopeBaseline,
@@ -68,24 +67,14 @@ namespace Handlers.DataHandling
         private static string InFolder(ContributionFileLocations.FileRowKind kind, string fileName, IEnumerable<string> taken) =>
             BoardFileNames.FreeName($"{ContributionFileLocations.DefaultFolderFor(kind)}/{fileName}", taken);
 
-        // A file's name as the board can keep it: refused signs made "_", no leading dots, never empty.
+        // A file's name as the board can keep it: refused signs made "_" before it is trimmed (a tab
+        // stays the "_" it was), no leading dots, a device's name given a "_" before it, never empty -
+        // all of it CRT.Data's WindowsFileNames, the rule the server holds a submission to.
         private static string Shaped(string? fileName)
         {
-            string shaped = ComponentPaneFileNames.Safe(fileName ?? string.Empty).Trim().TrimStart('.').Trim();
+            string shaped = WindowsFileNames.WithoutForbiddenCharacters(fileName ?? string.Empty).Trim().TrimStart('.').Trim();
 
-            return shaped.Length == 0 ? "file" : shaped;
-        }
-
-        private static string Safe(string part)
-        {
-            var builder = new StringBuilder(part.Length);
-
-            foreach (char character in part)
-            {
-                builder.Append(char.IsControl(character) || ComponentPaneFileNames.Refused.Contains(character) ? '_' : character);
-            }
-
-            return builder.ToString();
+            return shaped.Length == 0 ? "file" : WindowsFileNames.Portable(shaped);
         }
     }
 }

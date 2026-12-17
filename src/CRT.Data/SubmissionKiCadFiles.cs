@@ -94,7 +94,10 @@ namespace Handlers.DataHandling
         // "<draft>/KiCad data" for the draft's next write to take in (DraftFiles.ArrivedKiCadNames):
         // a project imported with no write after it was drawn by the Schematics tab and counted by
         // the Drafts row, and then left out of the submission - whose fingerprint covered it, so
-        // Submit greyed out as "already sent".
+        // Submit greyed out as "already sent". Only the files a write CAN take in (code review,
+        // 2026-12-17): one whose name a board cannot keep was sent and refused at every Submit, and
+        // nothing in CRT could take it away - ArrivedKiCadNames leaves it out, and the "KiCad data"
+        // panel names it.
         // ###########################################################################################
         public static IReadOnlyList<string> Collect(BoardDocument? board, IEnumerable<string>? arrived = null) =>
             (board?.Files ?? [])

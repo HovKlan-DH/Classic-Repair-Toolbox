@@ -129,6 +129,44 @@ namespace Handlers.DataHandling
             return segments.All(segment => NewBoardIdentity.IsValidPathSegment(segment, out _));
         }
 
+        // ###########################################################################################
+        // When a board id is three names and nothing is wrong with it but a NAME no folder can have -
+        // a new board typed as "Aux .2" in a CRT made before such a name was refused, say - the
+        // sentence saying which and why, for the contributor to change it on "Board: Name"; else null,
+        // the id being the application's fault (code review loop, 2026-12-17: such a board was told
+        // "a fault in the submitting application rather than in your data").
+        // ###########################################################################################
+        public static string? NameRefusedIn(string? boardId)
+        {
+            if (string.IsNullOrWhiteSpace(boardId) || boardId.Length > MaximumBoardIdLength || boardId.Any(char.IsControl))
+                return null;
+
+            string[] segments = boardId.Split('/');
+
+            if (segments.Length != 3 || segments.Any(segment => segment.Length == 0))
+                return null;
+
+            const string Change = " Change it on \"Board: Name\" and submit again.";
+
+            foreach (string segment in segments)
+            {
+                // A device's name said as the path rule says it - the reason the new-board form shows
+                // ("cannot be [Aux .2] - [Aux] before ...") would name it twice here (code review loop,
+                // 2026-12-17).
+                if (WindowsFileNames.IsDevice(NewBoardIdentity.SanitizePathSegment(segment), out string device))
+                {
+                    return string.Equals(segment, device, StringComparison.Ordinal)
+                        ? $"The name [{segment}] is a name Windows keeps for a device, so no folder can be named so.{Change}"
+                        : $"The name [{segment}] starts with [{device}], a name Windows keeps for a device, so no folder can be named so.{Change}";
+                }
+
+                if (!NewBoardIdentity.IsValidPathSegment(segment, out string reason))
+                    return $"The name [{segment}] {reason}.{Change}";
+            }
+
+            return null;
+        }
+
         // Three segments of at most NewBoardIdentity.MaxSegmentLength plus two separators, which
         // is 194 - comfortably inside the column's 255 and derived from the segment rule rather
         // than guessed, so raising one raises the other.

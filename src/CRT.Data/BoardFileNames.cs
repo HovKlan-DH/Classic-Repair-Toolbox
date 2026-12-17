@@ -38,6 +38,9 @@ namespace Handlers.DataHandling
         private readonly Dictionary<string, string> thisNameByPath = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> thisShaByName = new(StringComparer.OrdinalIgnoreCase);
 
+        // Every name a PATH was given (Add, Assign) - not a name only reserved (NameFor).
+        private readonly HashSet<string> thisNamesGiven = new(StringComparer.OrdinalIgnoreCase);
+
         // `boardIds` is every board the tree holds, this one included - a file cited from another
         // board's folder loses that board's folders too. Longest first, so a board whose id begins
         // with another's is matched as itself.
@@ -57,6 +60,16 @@ namespace Handlers.DataHandling
         public IReadOnlyDictionary<string, string> NamesByPath => this.thisNameByPath;
 
         // ###########################################################################################
+        // Whether a name given afresh is made one Windows can keep - each folder and file name through
+        // WindowsFileNames.Portable ("U7 (rev?).png" -> "U7 (rev_).png", "AUX.old.kicad_sch" ->
+        // "_AUX.old.kicad_sch") - before it is numbered. A DRAFT's names (DraftConversion: a CRT 3 draft
+        // made on a Mac or Linux may cite such a file, and every name a draft lists must pass Submit's
+        // rule; code review loop, 2026-12-17, round 5). Off for the trees' conversion, whose names must
+        // be the very names the workbooks cite - none of the published ones is such a name.
+        // ###########################################################################################
+        public bool MakesNamesPortable { get; init; }
+
+        // ###########################################################################################
         // The name of the file at `citedPath` (data-root relative, as a row cites it), whose bytes
         // have checksum `sha256` - given now, or the one it was given before.
         // ###########################################################################################
@@ -70,7 +83,7 @@ namespace Handlers.DataHandling
             if (this.thisNameByPath.TryGetValue(path, out string? known))
                 return known;
 
-            string preferred = this.PreferredName(path);
+            string preferred = this.Shaped(this.PreferredName(path));
             string name = preferred;
 
             for (int number = 2; this.thisShaByName.TryGetValue(name, out string? taken) && !string.Equals(taken, sha256, StringComparison.Ordinal); number++)
@@ -78,6 +91,7 @@ namespace Handlers.DataHandling
 
             this.thisShaByName.TryAdd(name, sha256);
             this.thisNameByPath[path] = name;
+            this.thisNamesGiven.Add(name);
 
             return name;
         }
@@ -103,10 +117,21 @@ namespace Handlers.DataHandling
 
             this.thisNameByPath[path] = name;
             this.thisShaByName[name] = sha256;
+            this.thisNamesGiven.Add(name);
         }
 
+        // ###########################################################################################
         // The name a path was given, or the one it would get - for a reference to a file the board
-        // no longer holds (a rename's image that was replaced since). Registers nothing.
+        // no longer holds (a rename's image that was replaced since), or a converted draft's row citing
+        // a file found nowhere. Registers nothing.
+        //
+        // *** A NAME ANOTHER PATH OF THIS BOARD WAS GIVEN IS NUMBERED, as Add numbers a name other bytes
+        // have (code review, 2026-12-17). *** Such a path has no bytes, so a name another path holds is
+        // another file's: with MakesNamesPortable a Mac draft's missing "U7 (rev?).png" read as its found
+        // "U7 (rev_).png", and the row showed that picture. A name only RESERVED - the published
+        // board's - is answered as it is: nothing of this board was given it, and a row citing it finds
+        // the published file of that name, as it always did.
+        // ###########################################################################################
         public string NameFor(string? citedPath)
         {
             string path = BoardFileNames.Normalise(citedPath);
@@ -114,8 +139,23 @@ namespace Handlers.DataHandling
             if (path.Length == 0)
                 return string.Empty;
 
-            return this.thisNameByPath.TryGetValue(path, out string? known) ? known : this.PreferredName(path);
+            if (this.thisNameByPath.TryGetValue(path, out string? known))
+                return known;
+
+            string preferred = this.Shaped(this.PreferredName(path));
+            string name = preferred;
+
+            for (int number = 2; this.thisNamesGiven.Contains(name); number++)
+                name = BoardFileNames.Numbered(preferred, number);
+
+            return name;
         }
+
+        // A name as this board gives it afresh (MakesNamesPortable).
+        private string Shaped(string name) =>
+            this.MakesNamesPortable
+                ? string.Join('/', name.Split('/').Select(WindowsFileNames.Portable))
+                : name;
 
         // The rule in the class header, without the numbering.
         public string PreferredName(string normalisedPath)

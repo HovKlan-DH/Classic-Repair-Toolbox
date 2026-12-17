@@ -41,18 +41,6 @@ namespace Handlers.DataHandling
         // long enough for the deepest legitimate path in the shipped tree several times over.
         public const int MaximumPathLength = 200;
 
-        // Windows reserves these as DEVICE names regardless of extension, so "CON.txt" is still
-        // the console. A server on Linux would happily create such a file; a Windows CLIENT then
-        // cannot sync it, and the failure appears on a machine that never saw the submission.
-        // Rejecting them at the door keeps the tree portable, which is the whole point of a data
-        // tree every platform syncs.
-        private static readonly HashSet<string> ReservedWindowsNames = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "CON", "PRN", "AUX", "NUL",
-            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
-        };
-
         // ###########################################################################################
         // Is this path safe to write inside the board folder?
         //
@@ -67,6 +55,18 @@ namespace Handlers.DataHandling
             string boardFolder,
             string relativePath,
             out string resolvedPath,
+            out string failureReason) =>
+            SubmissionPathRules.TryResolve(boardFolder, relativePath, windowsNames: true, out resolvedPath, out failureReason);
+
+        // The same, with `windowsNames` false leaving out ONLY the names Windows cannot keep (its
+        // characters and device names) - every containment rule still holds. For READING a file a
+        // draft made on another system cites (DraftConversion: a CRT 3 draft made on a Mac may cite
+        // "U7 (rev?).png", a legal name there), never for a path to be written, sent or published.
+        public static bool TryResolve(
+            string boardFolder,
+            string relativePath,
+            bool windowsNames,
+            out string resolvedPath,
             out string failureReason)
         {
             resolvedPath = string.Empty;
@@ -78,7 +78,7 @@ namespace Handlers.DataHandling
                 return false;
             }
 
-            if (!SubmissionPathRules.IsSafelyShaped(relativePath, out failureReason))
+            if (!SubmissionPathRules.IsSafelyShaped(relativePath, windowsNames, out failureReason))
                 return false;
 
             // Now resolve and check containment. Everything above is a fast refusal of input that
@@ -120,14 +120,21 @@ namespace Handlers.DataHandling
 
         // ###########################################################################################
         // Is this submitted path SHAPED safely - relative, forward slashes, no empty, "." or ".."
-        // segment, no control character, no reserved device name, not too long? Everything
+        // segment, no control character, no character or device name Windows refuses
+        // (WindowsFileNames), not too long? Everything
         // TryResolve checks before it resolves, with no folder needed (code review, 2026-09-25).
         //
         // SubmissionFileRules.ValidateManifestFiles skips a path this refuses: ValidateManifestPaths
         // reports it, and a second finding about the same bad path under another code ("hidden
         // name" for a ".." segment) only contradicted the first.
         // ###########################################################################################
-        public static bool IsSafelyShaped(string? relativePath, out string failureReason)
+        public static bool IsSafelyShaped(string? relativePath, out string failureReason) =>
+            SubmissionPathRules.IsSafelyShaped(relativePath, windowsNames: true, out failureReason);
+
+        // The same, with `windowsNames` false leaving out ONLY the names Windows cannot keep - for
+        // reading what another system's draft cites, never for a path to be written (TryResolve's
+        // overload says why).
+        public static bool IsSafelyShaped(string? relativePath, bool windowsNames, out string failureReason)
         {
             failureReason = string.Empty;
 
@@ -210,12 +217,28 @@ namespace Handlers.DataHandling
                     return false;
                 }
 
-                string withoutExtension = Path.GetFileNameWithoutExtension(segment);
+                // What Windows will not take as a name (WindowsFileNames, the one rule): a character
+                // it forbids ("power|io.kicad_sch"), and its DEVICE names whatever follows them, so
+                // "CON.txt" and "AUX.old.kicad_sch" are still devices. A server on Linux would
+                // happily create such a file; a Windows CLIENT then cannot sync it, and the failure
+                // appears on a machine that never saw the submission. Refusing them at the door keeps
+                // the tree portable, which is the whole point of a data tree every platform syncs.
+                // ":" and "\" never get here - refused above, with reasons of their own.
+                if (!windowsNames)
+                    continue;
 
-                if (SubmissionPathRules.ReservedWindowsNames.Contains(withoutExtension))
+                if (WindowsFileNames.ForbiddenCharacterIn(segment) is char forbidden)
                 {
                     failureReason =
-                        $"[{segment}] is a reserved device name on Windows and cannot be used as a file name.";
+                        $"[{segment}] holds [{forbidden}], which Windows does not allow in a file or folder name: [{Trim(relativePath)}]";
+                    return false;
+                }
+
+                if (WindowsFileNames.IsDevice(segment, out string device))
+                {
+                    failureReason = string.Equals(segment, device, StringComparison.Ordinal)
+                        ? $"[{segment}] is a name Windows keeps for a device, so no file or folder can be named so: [{Trim(relativePath)}]"
+                        : $"[{segment}] starts with [{device}], a name Windows keeps for a device, so no file or folder can be named so: [{Trim(relativePath)}]";
                     return false;
                 }
             }

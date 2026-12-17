@@ -102,24 +102,36 @@ namespace Handlers.DataHandling
         // a path under a board may be (what DraftFileResolver.PathUnderDataRoot asks of a File cell) - here,
         // the one place every draft path passes, not at each caller.
         // ###########################################################################################
-        public static string GetBoardFolder(string draftsRoot, string excelDataFile)
+        public static string GetBoardFolder(string draftsRoot, string excelDataFile) =>
+            DraftFolderLayout.GetBoardFolder(draftsRoot, excelDataFile, out _);
+
+        // The same, saying why there is none - for a log line about a draft left out, which must say
+        // what is wrong with its folder (code review loop, 2026-12-17: a new board's draft made as
+        // "Aux .2" on Linux, when no rule judged a device's name by its first dot, was left out once
+        // one did, with only "names no folder" said).
+        public static string GetBoardFolder(string draftsRoot, string excelDataFile, out string whyNone)
         {
+            whyNone = string.Empty;
+
             if (string.IsNullOrWhiteSpace(draftsRoot) || string.IsNullOrWhiteSpace(excelDataFile))
             {
+                whyNone = "No drafts folder or no board is named.";
                 return string.Empty;
             }
 
             string[] segments = excelDataFile.Split('/', StringSplitOptions.RemoveEmptyEntries);
             if (segments.Length < 2)
             {
+                whyNone = "The board is named with no folder.";
                 return string.Empty;
             }
 
             string[] folderSegments = new string[segments.Length - 1];
             Array.Copy(segments, folderSegments, folderSegments.Length);
 
-            if (!SubmissionPathRules.IsSafelyShaped(string.Join('/', folderSegments), out _))
+            if (!SubmissionPathRules.IsSafelyShaped(string.Join('/', folderSegments), out string shapeReason))
             {
+                whyNone = shapeReason;
                 return string.Empty;
             }
 

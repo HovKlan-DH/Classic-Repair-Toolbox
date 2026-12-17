@@ -764,6 +764,40 @@ namespace CRT.Data.Tests
         }
 
         // ###########################################################################################
+        // An id of three names, only a NAME wrong - a new board typed as "Aux .2" in a CRT made before
+        // a device's name was judged by its first dot - is the contributor's to change, and the refusal
+        // says which and where; a broken id stays the application's fault (code review loop, 2026-12-17).
+        // ###########################################################################################
+        [Fact]
+        public void A_board_id_refused_only_for_a_name_says_which_and_where_to_change_it()
+        {
+            SubmissionManifest manifest = SubmissionValidatorTests.Valid();
+            manifest.BoardId = "Commodore/Aux .2/250407";
+
+            ValidationFinding named = Assert.Single(
+                SubmissionValidatorTests.Validate(manifest), f => f.Code == "identity.board_id_malformed");
+
+            Assert.Contains("The name [Aux .2] starts with [Aux], a name Windows keeps for a device", named.Message, StringComparison.Ordinal);
+            Assert.Contains("\"Board: Name\"", named.Message, StringComparison.Ordinal);
+
+            manifest.BoardId = "Commodore/C64|NTSC/250407";
+            Assert.Contains(
+                "The name [C64|NTSC] cannot contain [|]",
+                Assert.Single(SubmissionValidatorTests.Validate(manifest), f => f.Code == "identity.board_id_malformed").Message,
+                StringComparison.Ordinal);
+
+            manifest.BoardId = "Commodore/Aux .2/250407";
+            Assert.DoesNotContain("fault in the submitting application", named.Message, StringComparison.Ordinal);
+
+            manifest.BoardId = "Commodore//250407";
+
+            ValidationFinding broken = Assert.Single(
+                SubmissionValidatorTests.Validate(manifest), f => f.Code == "identity.board_id_malformed");
+
+            Assert.Contains("fault in the submitting application", broken.Message, StringComparison.Ordinal);
+        }
+
+        // ###########################################################################################
         // THE ID MUST AGREE WITH THE PARTS IT NAMES.
         //
         // The id is built from Manufacturer/Hardware/Board, so a disagreement means the client

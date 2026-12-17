@@ -190,6 +190,47 @@ namespace Handlers.DataHandling
         }
 
         // ###########################################################################################
+        // The KiCad files an import left out as a board cannot keep their names, by name - "" when none
+        // (code review loop, 2026-12-17): a character Windows forbids or a device's name, which a Mac's
+        // or Linux's folder can hold, a name starting with a space, one too long (SubmissionPathRules).
+        // The server refuses them. They are not renamed here, as the project's other sheets name them.
+        // ###########################################################################################
+        public static string UnportableFiles(IReadOnlyList<string> unportable)
+        {
+            ArgumentNullException.ThrowIfNull(unportable);
+
+            string named = string.Join(", ", unportable.Select(file => $"[{file}]"));
+
+            return unportable.Count switch
+            {
+                0 => string.Empty,
+                1 => $"Left out, as a board cannot keep a file of that name or path: {named}. Rename the file, or the folder it is in, in KiCad and import the folder again.",
+                _ => $"Left out, as a board cannot keep files of those names or paths: {named}. Rename the files, or the folders they are in, in KiCad and import the folder again.",
+            };
+        }
+
+        // ###########################################################################################
+        // The KiCad files lying in the draft's folder that the draft cannot take in - a name a board
+        // cannot keep (DraftFiles.RefusedKiCadNames) - by name, with the folder they lie in; "" when none
+        // (code review, 2026-12-17). Copied there by CRT 4.0 just before it was updated, or by hand, such
+        // a file was sent with every Submit and refused, and "Remove" could not take it away: only the
+        // person can, in that folder.
+        // ###########################################################################################
+        public static string RefusedInDraft(IReadOnlyList<string> refused, string draftFolder)
+        {
+            ArgumentNullException.ThrowIfNull(refused);
+
+            string named = string.Join(", ", refused.Select(file => $"[{file}]"));
+
+            return refused.Count switch
+            {
+                0 => string.Empty,
+                1 => $"Not in the draft, as a board cannot keep a file of that name or path: {named}, in [{draftFolder}]. Delete it there, or rename it in KiCad and import the folder again.",
+                _ => $"Not in the draft, as a board cannot keep files of those names or paths: {named}, in [{draftFolder}]. Delete them there, or rename them in KiCad and import the folder again.",
+            };
+        }
+
+        // ###########################################################################################
         // What of the project CRT cannot read, and what to do about it - none, one or two sentences:
         //
         //   - A schematic (.sch, KiCad 5 or older) or board (.brd, KiCad 4 or older) an OLDER KICAD wrote
@@ -247,6 +288,28 @@ namespace Handlers.DataHandling
             KiCadImportSummary.CannotRead(leftOut, olderKiCad, []) is { Count: > 0 } why
                 ? "No KiCad files CRT can read in that folder. " + string.Join(" ", why)
                 : "No KiCad files in that folder. Only modern .kicad_pcb / .kicad_pro / .kicad_sch files are imported - sub-folders are searched too.";
+
+        // ###########################################################################################
+        // Why an import took NOTHING: the KiCad files left out for holding no bytes or for a name a
+        // board cannot keep - and with them what to do about an older KiCad's or another program's
+        // files, which said alone was lost beside them (code review loop, 2026-12-17, round 5) - else
+        // NothingToImport.
+        // ###########################################################################################
+        public static string NothingTaken(
+            IReadOnlyList<string> empty,
+            IReadOnlyList<string> unportable,
+            IReadOnlyList<string> leftOut,
+            IReadOnlyList<string> olderKiCad)
+        {
+            string[] named = new[] { KiCadImportSummary.EmptyFiles(empty), KiCadImportSummary.UnportableFiles(unportable) }
+                .Where(line => line.Length > 0)
+                .ToArray();
+
+            if (named.Length == 0)
+                return KiCadImportSummary.NothingToImport(leftOut, olderKiCad);
+
+            return string.Join(" ", named.Concat(KiCadImportSummary.CannotRead(leftOut, olderKiCad, [])));
+        }
 
         // The board's draft has gone from under the panel - nothing to import into, and nothing copied.
         public const string NoDraftAnyMore =

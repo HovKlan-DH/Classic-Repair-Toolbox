@@ -224,6 +224,10 @@ public sealed class NewBoardIdentityTests
     [InlineData("COM1")]
     [InlineData("LPT9")]
     [InlineData("CON.txt")]
+    [InlineData("AUX.old.board")]
+    [InlineData("CON .x")]
+    [InlineData("COM\u00B9")]
+    [InlineData("LPT\u00B3.rev B")]
     public void A_reserved_device_name_is_rejected(string value)
     {
         Assert.False(NewBoardIdentity.IsValidPathSegment(value, out string reason));

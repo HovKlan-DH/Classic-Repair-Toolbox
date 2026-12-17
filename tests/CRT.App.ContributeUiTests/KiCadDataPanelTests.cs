@@ -609,6 +609,33 @@ public sealed class KiCadDataPanelTests : IDisposable
             Assert.Equal(
                 "No KiCad data imported yet.",
                 panel.GetControl<TextBlock>("KiCadStateText").Text);
+            Assert.False(panel.GetControl<TextBlock>("KiCadRefusedText").IsVisible);
+        });
+    }
+
+    // ###########################################################################################
+    // A KiCad file lying in the draft's folder that the draft cannot take in is NAMED, with the folder
+    // it lies in (code review, 2026-12-17): copied there by CRT 4.0 just before it was updated, or by
+    // hand, it was sent with every Submit and refused, and "Remove" - which works on the draft's list -
+    // could not take it away. A leading space here, a name every system can hold.
+    // ###########################################################################################
+    [Fact]
+    public void A_KiCad_file_lying_in_the_draft_that_it_cannot_take_in_is_named()
+    {
+        this.SeedBoardWithSchematic("top.png", writeTheImageFile: true);
+
+        string draftFolder = DraftManager.GetBoardFolder(KiCadDataPanelTests.BoardKey);
+        Directory.CreateDirectory(Path.Combine(draftFolder, "KiCad data"));
+        File.WriteAllText(Path.Combine(draftFolder, "KiCad data", " spaced.kicad_sch"), "(kicad_sch (version 20230121))");
+
+        UiTest.Run(() =>
+        {
+            KiCadDataPanel panel = this.OpenOnSeededBoard();
+
+            TextBlock refused = panel.GetControl<TextBlock>("KiCadRefusedText");
+            Assert.True(refused.IsVisible);
+            Assert.Equal(KiCadImportSummary.RefusedInDraft(["KiCad data/ spaced.kicad_sch"], draftFolder), refused.Text);
+            Assert.Empty(panel.KiCadFiles);
         });
     }
 

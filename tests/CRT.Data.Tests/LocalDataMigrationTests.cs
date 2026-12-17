@@ -268,6 +268,82 @@ public sealed class LocalDataMigrationTests : IDisposable
         Assert.Empty(LocalDataMigration.StillToTakeOver(this.Drafts, tree.DataRoot, []));
     }
 
+    // ###########################################################################################
+    // A board CRT 3 made under a name a stricter rule refuses since - "Aux .2", judged by its first dot
+    // as Windows judges it, or a name longer than a folder may be - is never carried in, so while it IS
+    // in CRT 3's folder it keeps that folder, or the folder was deleted with the board in it (code review
+    // loop, 2026-12-17). A name no Windows folder can have is made only where the system allows it.
+    // ###########################################################################################
+    [Fact]
+    public void A_board_whose_folder_CRT_cannot_use_keeps_the_folder_while_it_is_there()
+    {
+        string tooLong = new('H', NewBoardIdentity.MaxSegmentLength + 1);
+        var rows = new List<(string, string, string, string)> { (tooLong, "rev1", $"Commodore/{tooLong}/rev1/Data rev1.xlsx", "Own board") };
+
+        if (!OperatingSystem.IsWindows())
+            rows.Add(("Aux .2", "rev1", "Commodore/Aux .2/rev1/Data Aux .2 rev1.xlsx", "Own board"));
+
+        using DataTreeConversionTests.ExcelTree tree = DataTreeConversionTests.ExcelTree.Standard();
+        tree.WriteMaster(rows, [], ContributionName);
+
+        foreach ((_, _, string workbook, _) in rows)
+            tree.WriteFile(workbook, "the board's workbook");
+
+        Directory.CreateDirectory(this.Drafts);
+        var notes = new List<string>();
+
+        Assert.Empty(LocalDataMigration.CarryUserContributionBoards(this.Drafts, tree.DataRoot, [], notes));
+        Assert.Contains(notes, note => note.Contains("names no board folder CRT can use", StringComparison.Ordinal) &&
+                                       note.Contains("the board stays in CRT 3's data folder", StringComparison.Ordinal));
+
+        IReadOnlyList<string> left = LocalDataMigration.StillToTakeOver(this.Drafts, tree.DataRoot, []);
+
+        foreach ((_, _, string workbook, _) in rows)
+        {
+            Assert.Contains(left, reason => reason.Contains($"[{workbook}]", StringComparison.Ordinal) &&
+                                            reason.Contains("names a folder CRT cannot use", StringComparison.Ordinal));
+        }
+
+        // The folder renamed by the user - the natural answer to the note - still holds the board, so
+        // CRT 3's folder is still kept (code review loop, 2026-12-17, round 5: it was deleted with it).
+        string renamed = Path.Combine(tree.DataRoot, "Commodore", "Renamed by the user");
+        Directory.Move(Path.Combine(tree.DataRoot, "Commodore", tooLong), renamed);
+
+        Assert.Contains(
+            LocalDataMigration.StillToTakeOver(this.Drafts, tree.DataRoot, []),
+            reason => reason.Contains($"[Commodore/{tooLong}/rev1/Data rev1.xlsx]", StringComparison.Ordinal));
+
+        // Its workbook gone from the folder, nothing holds it any more.
+        File.Delete(Path.Combine(renamed, "rev1", "Data rev1.xlsx"));
+
+        Assert.DoesNotContain(
+            LocalDataMigration.StillToTakeOver(this.Drafts, tree.DataRoot, []),
+            reason => reason.Contains($"[Commodore/{tooLong}/rev1/Data rev1.xlsx]", StringComparison.Ordinal));
+    }
+
+    // Such a row with no board there, or one the main file lists, holds nothing - CRT 3's folder goes
+    // (code review loop, 2026-12-17: any such row kept it for good).
+    [Fact]
+    public void A_row_CRT_cannot_use_with_no_board_there_or_published_keeps_nothing()
+    {
+        string tooLong = new('H', NewBoardIdentity.MaxSegmentLength + 1);
+        string published = new('P', NewBoardIdentity.MaxSegmentLength + 1);
+
+        using DataTreeConversionTests.ExcelTree tree = DataTreeConversionTests.ExcelTree.Standard();
+        tree.WriteMaster(
+            [
+                (tooLong, "rev1", $"Commodore/{tooLong}/rev1/Data rev1.xlsx", "Never there"),
+                (published, "rev1", $"Commodore/{published}/rev1/Data rev1.xlsx", "Published since"),
+                ("C64", "../../Outside", "Commodore/C64/../../Outside/Data.xlsx", "Not a board"),
+            ],
+            [],
+            ContributionName);
+        tree.WriteFile($"Commodore/{published}/rev1/Data rev1.xlsx", "the board's workbook");
+        Directory.CreateDirectory(this.Drafts);
+
+        Assert.Empty(LocalDataMigration.StillToTakeOver(this.Drafts, tree.DataRoot, [$"Commodore/{published}/rev1"]));
+    }
+
     // Unreadable now - held open by another program, say - its boards are carried at a later start.
     [Fact]
     public void A_UserContribution_workbook_that_cannot_be_read_keeps_the_folder()

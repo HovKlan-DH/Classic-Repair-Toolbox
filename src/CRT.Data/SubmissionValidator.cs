@@ -134,11 +134,15 @@ namespace Handlers.DataHandling
             // and whether this contributor may submit to it, are database questions the server
             // answers separately.
             // ###########################################################################################
+            //
+            // Unless the id is three names and only a NAME is wrong (BoardDescriptorRules.NameRefusedIn):
+            // that is the contributor's to change, and said so.
             if (!BoardDescriptorRules.IsValidBoardId(manifest.BoardId))
             {
                 findings.Add(SubmissionValidator.Error(
                     "identity.board_id_malformed",
                     string.Empty,
+                    BoardDescriptorRules.NameRefusedIn(manifest.BoardId) ??
                     "The submission does not carry a valid board identifier. " +
                     "This is a fault in the submitting application rather than in your data."));
             }

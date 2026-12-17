@@ -442,8 +442,11 @@ namespace Handlers.DataHandling
 
             public Namer(string boardId, IReadOnlyCollection<string> boardIds, BoardDocument? published, DraftBase? draftBase, string excelDataFile)
             {
-                this.thisNames = new BoardFileNames(boardId, boardIds);
-                this.thisBaseNames = new BoardFileNames(boardId, boardIds);
+                // Names Windows can keep, as every name a draft lists must be (FindBytes finds a file
+                // a Mac or Linux draft cites under a name it cannot) - the base's too, so a file there
+                // and in the draft keeps ONE name.
+                this.thisNames = new BoardFileNames(boardId, boardIds) { MakesNamesPortable = true };
+                this.thisBaseNames = new BoardFileNames(boardId, boardIds) { MakesNamesPortable = true };
                 this.thisPublishedNameBySha = new Dictionary<string, string>(StringComparer.Ordinal);
 
                 foreach (BoardDocument.StoredFileRow file in published?.Files ?? [])
@@ -529,27 +532,33 @@ namespace Handlers.DataHandling
         // Drafts/ by hand, or a cell typed in Excel. The rule every other fallback keeps (CLAUDE.md:
         // DraftFileResolver.PathUnderDataRoot): such a cell is found nowhere, and said as any file found nowhere is.
         // ###########################################################################################
+        //
+        // *** A NAME WINDOWS CANNOT KEEP IS STILL FOUND (code review loop, 2026-12-17, round 5). *** A draft
+        // made on a Mac or Linux may cite "U7 (rev?).png" or "AUX.old.kicad_sch", legal files there; refused
+        // with the containment rules, their bytes were left behind and the row cited nothing. Only the
+        // Windows names are left out of the shape here (`windowsNames: false`) - the file is READ, and
+        // named afresh as one Windows can keep (Namer, BoardFileNames.MakesNamesPortable).
+        // ###########################################################################################
         private static string? FindBytes(string source, string oldDataRoot, string excelDataFile, string cited, bool draftCopy = true)
         {
             string relative = BoardFileNames.Normalise(cited);
 
-            if (!SubmissionPathRules.IsSafelyShaped(relative, out _))
+            if (!SubmissionPathRules.IsSafelyShaped(relative, windowsNames: false, out _))
                 return null;
 
             if (draftCopy)
             {
                 string inDraft = DraftFolderLayout.RelativeToBoardFolder(excelDataFile, relative) ?? relative;
 
-                if (SubmissionPathRules.TryResolve(source, inDraft, out string draftPath, out _) && File.Exists(draftPath))
+                if (SubmissionPathRules.TryResolve(source, inDraft, windowsNames: false, out string draftPath, out _) && File.Exists(draftPath))
                     return draftPath;
             }
 
-            if (!string.IsNullOrWhiteSpace(oldDataRoot))
+            if (!string.IsNullOrWhiteSpace(oldDataRoot) &&
+                SubmissionPathRules.TryResolve(oldDataRoot, relative, windowsNames: false, out string dataPath, out _) &&
+                File.Exists(dataPath))
             {
-                string dataPath = DraftFileResolver.PathUnderDataRoot(oldDataRoot, relative);
-
-                if (File.Exists(dataPath))
-                    return dataPath;
+                return dataPath;
             }
 
             return null;

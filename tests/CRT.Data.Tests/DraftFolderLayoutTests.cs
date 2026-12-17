@@ -211,6 +211,23 @@ public sealed class DraftFolderLayoutTests
     public void An_identity_of_ordinary_folders_is_taken_whatever_its_file_is_called(string identity)
     {
         Assert.NotEqual(string.Empty, DraftFolderLayout.GetBoardFolder(Root, identity));
+
+        Assert.NotEqual(string.Empty, DraftFolderLayout.GetBoardFolder(Root, identity, out string whyNone));
+        Assert.Empty(whyNone);
+    }
+
+    // A draft left out for its folder is logged with WHY (code review loop, 2026-12-17): a new board's
+    // draft made on Linux as "Aux .2", before a device's name was judged by its first dot, was left out
+    // with only "names no folder" said.
+    [Fact]
+    public void An_identity_refused_says_what_is_wrong_with_its_folder()
+    {
+        Assert.Equal(string.Empty, DraftFolderLayout.GetBoardFolder(Root, "Commodore/Aux .2/250407/board.json", out string whyNone));
+        Assert.Contains("[Aux]", whyNone, StringComparison.Ordinal);
+        Assert.Contains("device", whyNone, StringComparison.Ordinal);
+
+        Assert.Equal(string.Empty, DraftFolderLayout.GetBoardFolder(Root, "loose-file.xlsx", out whyNone));
+        Assert.NotEmpty(whyNone);
     }
 
     // ###########################################################################################

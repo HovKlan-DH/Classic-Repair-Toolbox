@@ -65,6 +65,24 @@ public sealed class BoardFileNamesTests
         Assert.Equal("../outside.png", BoardFileNames.Normalise("a/../../outside.png"));
     }
 
+    // A draft's names are names Windows can keep (code review loop, 2026-12-17, round 5): a CRT 3 draft
+    // made on a Mac may cite "U7 (rev?).png", which no Windows CRT could sync and Submit refuses. Made
+    // portable BEFORE numbering, so a portable name another file has numbers it; the trees' conversion
+    // keeps the cited name.
+    [Fact]
+    public void A_draft_s_names_are_made_ones_windows_can_keep_and_the_tree_s_are_kept_as_cited()
+    {
+        var draft = new BoardFileNames(Board, [Board]) { MakesNamesPortable = true };
+
+        Assert.Equal("Component images/U7 (rev_).png", draft.Add($"{Board}/Component images/U7 (rev?).png", ShaA));
+        Assert.Equal("KiCad data/_AUX.old.kicad_sch", draft.Add($"{Board}/KiCad data/AUX.old.kicad_sch", ShaB));
+        Assert.Equal("Component images/U7 (rev_) (2).png", draft.Add($"{Board}/Component images/U7 (rev_).png", ShaC));
+        Assert.Equal("Component images/U7 (rev_).png", draft.NameFor($"{Board}/Component images/U7 (rev?).png"));
+        Assert.Equal("Notes/x_y.txt", draft.NameFor($"{Board}/Notes/x|y.txt"));
+
+        Assert.Equal("Component images/U7 (rev?).png", Names().Add($"{Board}/Component images/U7 (rev?).png", ShaA));
+    }
+
     [Fact]
     public void Two_different_files_wanting_one_name_get_numbered_names_in_the_order_they_ask()
     {
@@ -115,6 +133,32 @@ public sealed class BoardFileNamesTests
         Assert.Empty(names.NamesByPath);
         Assert.Equal("Old top.png", names.Add("Commodore/Shared files/Old top.png", ShaB));
         Assert.Equal(string.Empty, names.NameFor("  "));
+    }
+
+    // ###########################################################################################
+    // A path never given a name answers the name it would get - so a name ANOTHER PATH of this board was
+    // given is numbered, as Add numbers a name other bytes have (code review, 2026-12-17): a converted
+    // Mac draft citing a found "U7 (rev_).png" and a missing "U7 (rev?).png" had both rows cite the
+    // found file, the second showing a picture that was not its own. A name only reserved - the
+    // published board's - is still answered as it is: nothing of this board was given it.
+    // ###########################################################################################
+    [Fact]
+    public void NameFor_numbers_a_name_another_path_of_the_board_was_given()
+    {
+        var draft = new BoardFileNames(Board, [Board]) { MakesNamesPortable = true };
+        draft.Reserve("Board.png", ShaC);
+
+        Assert.Equal("Component images/U7 (rev_).png", draft.Add($"{Board}/Component images/U7 (rev_).png", ShaA));
+
+        Assert.Equal("Component images/U7 (rev_) (2).png", draft.NameFor($"{Board}/Component images/U7 (rev?).png"));
+        Assert.Equal("Component images/U7 (rev_) (2).png", draft.NameFor($"{Board}/Component images/U7 (rev*).png"));
+        Assert.Equal("Component images/U7 (rev_).png", draft.NameFor($"{Board}/Component images/U7 (rev_).png"));
+        Assert.Equal("Board.png", draft.NameFor($"{Board}/Board.png"));
+
+        BoardFileNames tree = Names();
+        Assert.Equal("Component images/7406.png", tree.Add("Commodore/Shared files/Component images/7406.png", ShaA));
+        Assert.Equal("Component images/7406 (2).png", tree.NameFor($"{Board}/Component images/7406.png"));
+        Assert.Single(tree.NamesByPath);
     }
 
     [Fact]

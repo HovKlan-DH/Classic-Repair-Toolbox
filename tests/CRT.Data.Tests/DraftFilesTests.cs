@@ -202,5 +202,38 @@ public sealed class DraftFilesTests : IDisposable
 
         Assert.Equal(["KiCad data/Pages/a.kicad_sch", "KiCad data/b.kicad_pcb"], DraftFiles.ArrivedKiCadNames(this.DraftFolder));
         Assert.Empty(DraftFiles.ArrivedKiCadNames(Path.Combine(this.thisWorkspace.Root, "Nowhere")));
+        Assert.Empty(DraftFiles.RefusedKiCadNames(Path.Combine(this.thisWorkspace.Root, "Nowhere")));
+    }
+
+    // ###########################################################################################
+    // A KiCad file lying in the draft whose name a board cannot keep is NOT among the files a write takes
+    // in - so Submit, which sends those, never sends it - and is named as refused (code review,
+    // 2026-12-17): copied in by CRT 4.0 just before it was updated, or put there by hand, it was sent
+    // with every Submit and refused, and "Remove", which works on the draft's list, could not take it
+    // away. A leading space here, which every system can hold; a device's name on Linux and macOS below.
+    // ###########################################################################################
+    [Fact]
+    public void A_KiCad_file_lying_in_the_draft_under_a_name_a_board_cannot_keep_is_never_taken_in()
+    {
+        this.thisWorkspace.WriteFile(Path.Combine("Drafts", "Commodore", "C64", "250407", "KiCad data", "b.kicad_pcb"), "pcb");
+        this.thisWorkspace.WriteFile(Path.Combine("Drafts", "Commodore", "C64", "250407", "KiCad data", " spaced.kicad_sch"), "sheet");
+
+        Assert.Equal(["KiCad data/b.kicad_pcb"], DraftFiles.ArrivedKiCadNames(this.DraftFolder));
+        Assert.Equal(["KiCad data/ spaced.kicad_sch"], DraftFiles.RefusedKiCadNames(this.DraftFolder));
+        Assert.Equal(["KiCad data/b.kicad_pcb"], SubmissionKiCadFiles.Collect(null, DraftFiles.ArrivedKiCadNames(this.DraftFolder)));
+
+        List<BoardDocument.StoredFileRow> listed = DraftFiles.ListFor(this.BoardFile, new BoardData(), [], out _);
+        Assert.Equal(["KiCad data/b.kicad_pcb"], listed.Select(file => file.Name));
+    }
+
+    [Fact]
+    public void A_KiCad_file_named_as_a_device_is_never_taken_in()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows cannot make a file named as a device.");
+
+        this.thisWorkspace.WriteFile(Path.Combine("Drafts", "Commodore", "C64", "250407", "KiCad data", "aux.old.kicad_sch"), "sheet");
+
+        Assert.Empty(DraftFiles.ArrivedKiCadNames(this.DraftFolder));
+        Assert.Equal(["KiCad data/aux.old.kicad_sch"], DraftFiles.RefusedKiCadNames(this.DraftFolder));
     }
 }

@@ -168,11 +168,19 @@ namespace Handlers.DataHandling
                 var listed = new HashSet<string>(listedBoardIds ?? [], StringComparer.OrdinalIgnoreCase);
                 HashSet<string> record = LocalDataMigration.ReadRecord(Path.Combine(draftsRoot, LocalDataMigration.CarriedRecordFileName));
                 var unreadable = new List<string>();
+                var unusable = new List<string>();
 
-                foreach (BoardToCarry board in LocalDataMigration.BoardsToCarry(draftsRoot, oldDataRoot, listed, record, notes: [], unreadable))
+                foreach (BoardToCarry board in LocalDataMigration.BoardsToCarry(draftsRoot, oldDataRoot, listed, record, notes: [], unreadable, unusable))
                     left.Add($"the board [{board.BoardId}] is not carried into the drafts folder yet");
 
                 left.AddRange(unreadable.Select(workbook => $"[{workbook}] could not be read, so its boards are not carried into the drafts folder yet"));
+
+                // *** A BOARD WHOSE FOLDER CRT CANNOT USE KEEPS THE FOLDER IT IS IN (code review loop,
+                // 2026-12-17). *** It is never carried in, so nothing else would hold the folder - and
+                // a board CRT 3 itself made under a name a stricter rule refuses since ("Aux .2", now
+                // judged by its first dot as Windows judges it) went with the folder, deleted. Kept, it
+                // stays where the user can still find it.
+                left.AddRange(unusable.Select(row => $"the board {row} names a folder CRT cannot use, so it stays in CRT 3's data folder"));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -186,10 +194,53 @@ namespace Handlers.DataHandling
         private sealed record BoardToCarry(string BoardId, string Source, string Target, string WorkbookName);
 
         // ###########################################################################################
+        // Whether `oldDataRoot` holds the workbook of a board whose id CRT cannot use - its file name,
+        // ANYWHERE in the folder, capitals ignored (code review loop, 2026-12-17, round 5: looked for
+        // only at the folders the row names, a board whose folder the user renamed - the natural answer
+        // to "names no board folder CRT can use" - held nothing, and the folder was deleted with it in
+        // it). Every board workbook of CRT 3 is named after its board ("Data C64 250407.xlsx"), so one
+        // of that name is the user's board, or a board kept on a doubt - never one in the folder of a
+        // board the main file lists (`listed`), which is that board's own. FOUND BY WALKING THE FOLDER,
+        // never by joining the id into a path: an id refused can say "..", or "\\host\share", and a path
+        // made of it could lead anywhere; through no linked folder, as the folder's deletion does not
+        // follow one either.
+        // ###########################################################################################
+        private static bool HoldsBoardWorkbook(string oldDataRoot, string excelDataFile, HashSet<string> listed)
+        {
+            string workbookName = (excelDataFile ?? string.Empty).Trim().Replace('\\', '/').Split('/')[^1].Trim();
+
+            if (workbookName.Length == 0)
+                return false;
+
+            var everywhere = new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                AttributesToSkip = FileAttributes.ReparsePoint,
+                IgnoreInaccessible = false,
+            };
+
+            try
+            {
+                // "*" and the name compared here: the name itself may hold "*" or "?", which a search
+                // pattern would read as wildcards.
+                return Directory.EnumerateFiles(oldDataRoot, "*", everywhere)
+                    .Where(path => string.Equals(Path.GetFileName(path), workbookName, StringComparison.OrdinalIgnoreCase))
+                    .Any(path => !listed.Contains(
+                        Path.GetRelativePath(oldDataRoot, Path.GetDirectoryName(path) ?? oldDataRoot).Replace('\\', '/')));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Not looked through: kept, as a board there may be lost otherwise.
+                return true;
+            }
+        }
+
+        // ###########################################################################################
         // THE ONE WALK over the "_UserContribution" workbooks in `oldDataRoot`: every board still to be
         // carried in - not published (`listed`), not carried before (`record`), with no draft folder,
-        // and its workbook in the folder. Why any other was passed over goes into `notes`, and a
-        // workbook that could not be read into `unreadable` too, when given.
+        // and its workbook in the folder. Why any other was passed over goes into `notes`, a workbook
+        // that could not be read into `unreadable` too, and a row naming a folder CRT cannot use into
+        // `unusable`, when given.
         // ###########################################################################################
         private static IEnumerable<BoardToCarry> BoardsToCarry(
             string draftsRoot,
@@ -197,7 +248,8 @@ namespace Handlers.DataHandling
             HashSet<string> listed,
             HashSet<string> record,
             List<string> notes,
-            List<string>? unreadable)
+            List<string>? unreadable,
+            List<string>? unusable = null)
         {
             foreach (string workbook in Directory.EnumerateFiles(oldDataRoot, "*" + LocalDataMigration.UserContributionSuffix)
                          .Where(path => path.EndsWith(LocalDataMigration.UserContributionSuffix, StringComparison.OrdinalIgnoreCase))
@@ -214,14 +266,25 @@ namespace Handlers.DataHandling
                 {
                     string boardId = BoardDescriptorRules.BoardIdFromExcelDataFile(row.ExcelDataFile);
 
-                    if (!BoardDescriptorRules.IsValidBoardId(boardId))
-                    {
-                        notes.Add($"[{row.ExcelDataFile}] in [{Path.GetFileName(workbook)}] names no board folder CRT can use, so it was not carried over.");
-                        continue;
-                    }
-
                     if (listed.Contains(boardId) || record.Contains(boardId))
                         continue;
+
+                    if (!BoardDescriptorRules.IsValidBoardId(boardId))
+                    {
+                        // Only a board that IS there holds CRT 3's folder (code review loop, 2026-12-17:
+                        // any such row kept it for good, the board carried before or never there) - and
+                        // the note says where it stays, so nobody takes the folder for empty.
+                        bool there = LocalDataMigration.HoldsBoardWorkbook(oldDataRoot, row.ExcelDataFile, listed);
+
+                        notes.Add(there
+                            ? $"[{row.ExcelDataFile}] in [{Path.GetFileName(workbook)}] names no board folder CRT can use, so it was not carried over - the board stays in CRT 3's data folder, which is kept while the board is in it."
+                            : $"[{row.ExcelDataFile}] in [{Path.GetFileName(workbook)}] names no board folder CRT can use, so it was not carried over.");
+
+                        if (there)
+                            unusable?.Add($"[{row.ExcelDataFile}] in [{Path.GetFileName(workbook)}]");
+
+                        continue;
+                    }
 
                     string target = Path.Combine(draftsRoot, boardId.Replace('/', Path.DirectorySeparatorChar));
 

@@ -285,9 +285,18 @@ namespace Handlers.DataHandling
 
                             // Listed, an identity becomes a path everywhere a board is looked for. One
                             // naming no folder here is no board (DraftFolderLayout.GetBoardFolder says why).
-                            if (GetBoardFolder(registration.ExcelDataFile).Length == 0)
+                            //
+                            // *** SAID AS AN ERROR, ONCE PER STATE OF ITS MARKER (code review loop,
+                            // 2026-12-17). *** A new board's work leaves every list with it - a draft
+                            // made as "Aux .2" on Linux before a device's name was judged by its first
+                            // dot, say - so the person must hear of it, and the board list is read
+                            // again at every load (UnreadableFiles, as for a file that cannot be read).
+                            if (DraftFolderLayout.GetBoardFolder(_draftsRoot, registration.ExcelDataFile, out string whyNone).Length == 0)
                             {
-                                Logger.Warning($"The draft in [{boardFolder}] names no folder under the drafts folder - [{registration.ExcelDataFile}] - and is left out");
+                                UnreadableFiles.Report(
+                                    Path.Combine(boardFolder, DraftFolderLayout.DraftMarkerFileName),
+                                    $"The new board's draft in [{boardFolder}] cannot be shown, as CRT cannot use the folder it names, [{registration.ExcelDataFile}]: {whyNone.TrimEnd('.')}. " +
+                                    "Its work is still in that folder - rename the folders so their names have none of that, and CRT shows the draft again at its next start.");
                                 continue;
                             }
 

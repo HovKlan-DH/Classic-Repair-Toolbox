@@ -348,6 +348,36 @@ public sealed class KiCadRawFileScannerTests : IDisposable
         Assert.Empty(scan.LeftOut);
     }
 
+    // ###########################################################################################
+    // A KiCad file whose name a board cannot keep is not taken, and is named to be renamed in KiCad
+    // (code review loop, 2026-12-17): copied in, it was never taken into the draft, never removed by
+    // "Remove" and refused at every Submit. A name starting with a space is one on every system; a
+    // character Windows forbids, or a device's name, only where the system lets such a file be made.
+    // ###########################################################################################
+    [Fact]
+    public void A_KiCad_file_whose_name_a_board_cannot_keep_is_left_out_and_named()
+    {
+        this.Write("Open128.kicad_pcb", "(kicad_pcb)");
+        this.Write("Sheets/ power.kicad_sch", "(kicad_sch)");
+
+        var expected = new List<string> { "Sheets/ power.kicad_sch" };
+
+        if (!OperatingSystem.IsWindows())
+        {
+            this.Write("Sheets/power|io.kicad_sch", "(kicad_sch)");
+            this.Write("aux.old.kicad_sch", "(kicad_sch)");
+            expected.Add("Sheets/power|io.kicad_sch");
+            expected.Add("aux.old.kicad_sch");
+        }
+
+        KiCadFolderScan scan = KiCadRawFileScanner.ScanSplit(this.Project);
+
+        Assert.Equal([Path.Combine(this.Project, "Open128.kicad_pcb")], scan.Taken);
+        Assert.Equal(expected.Order(StringComparer.OrdinalIgnoreCase), scan.Unportable);
+        Assert.Empty(scan.LeftOut);
+        Assert.Empty(scan.Empty);
+    }
+
     // Whether a folder holds any KiCad file CRT reads - at any depth, past the folders never entered.
     [Fact]
     public void Whether_a_folder_holds_a_KiCad_file_is_answered_at_any_depth()

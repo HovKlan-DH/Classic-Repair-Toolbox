@@ -493,6 +493,36 @@ public sealed class DraftManagerTests : IDisposable
         Assert.Equal(Good, entry.ExcelDataFile);
     }
 
+    // ###########################################################################################
+    // A new board's draft whose folder CRT cannot use leaves every list - one made on Linux as "Aux .2"
+    // before a device's name was judged by its first dot, as Windows judges it - so it is an ERROR the
+    // person hears of, saying why and that its work is still there, and once: the board list is read
+    // again at every load (code review loop, 2026-12-17).
+    // ###########################################################################################
+    [Fact]
+    public void EnumerateDraftOnlyBoards_says_once_as_an_error_why_a_new_boards_draft_is_left_out()
+    {
+        DraftManager.LoadFrom(Path.Combine(this.thisWorkspace.Root, "Drafts"));
+        const string Refused = "Commodore/Aux .2/rev1/board.json";
+
+        DraftMarkerStore.Save(
+            Path.Combine(DraftManager.DraftsRoot, "Commodore", "Aux 2", "rev1", DraftFolderLayout.DraftMarkerFileName),
+            new DraftMarker
+            {
+                BoardKey = Refused,
+                NewBoard = new NewBoardRegistration { HardwareName = "Aux .2", BoardName = "rev1", ExcelDataFile = Refused },
+            });
+
+        using LoggedLines logged = LoggedLines.Watch();
+
+        Assert.Empty(DraftManager.EnumerateDraftOnlyBoards());
+        Assert.Empty(DraftManager.EnumerateDraftOnlyBoards());
+
+        Assert.Equal(1, logged.Count(LogCategory.CRIT, "starts with [Aux], a name Windows keeps for a device"));
+        Assert.Equal(1, logged.Count(LogCategory.CRIT, "Its work is still in that folder - rename the folders"));
+        Assert.Equal(1, logged.Count(LogCategory.DBUG, "cannot be shown, as CRT cannot use the folder it names"));
+    }
+
     // The flag every consumer branches on - DataManager's sync bookkeeping and DataValidator both
     // have to skip these, since their ExcelDataFile names a file that is never on disk.
     [Fact]

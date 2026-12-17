@@ -486,5 +486,295 @@ namespace CRT.Data.Tests
 
             Assert.All(findings, finding => Assert.False(string.IsNullOrWhiteSpace(finding.Subject)));
         }
+
+        // ###########################################################################################
+        // The tests below were written from a Stryker mutation run of CRT.Data (2026-12-16/17): each
+        // pins down something the rules do that no test held, so a change to it went unnoticed.
+        // ###########################################################################################
+
+        // Every name of the list, not a sample: a name dropped from the list is a file one platform
+        // creates and the other cannot sync, and a sample of five would not notice which one went.
+        [Theory]
+        [InlineData("CON")]
+        [InlineData("PRN")]
+        [InlineData("AUX")]
+        [InlineData("NUL")]
+        [InlineData("COM1")]
+        [InlineData("COM2")]
+        [InlineData("COM3")]
+        [InlineData("COM4")]
+        [InlineData("COM5")]
+        [InlineData("COM6")]
+        [InlineData("COM7")]
+        [InlineData("COM8")]
+        [InlineData("COM9")]
+        [InlineData("LPT1")]
+        [InlineData("LPT2")]
+        [InlineData("LPT3")]
+        [InlineData("LPT4")]
+        [InlineData("LPT5")]
+        [InlineData("LPT6")]
+        [InlineData("LPT7")]
+        [InlineData("LPT8")]
+        [InlineData("LPT9")]
+        [InlineData("COM\u00B9")]
+        [InlineData("COM\u00B2")]
+        [InlineData("COM\u00B3")]
+        [InlineData("LPT\u00B9")]
+        [InlineData("LPT\u00B2")]
+        [InlineData("LPT\u00B3")]
+        public void Every_reserved_Windows_device_name_is_refused_as_a_file_and_as_a_folder(string name)
+        {
+            Assert.False(SubmissionPathRulesTests.Allows("Images/" + name + ".png"), $"[{name}.png] must be refused.");
+            Assert.False(SubmissionPathRulesTests.Allows(name.ToLowerInvariant() + "/U8.png"), $"A folder [{name}] must be refused.");
+
+            // Windows judges a name by what stands before its FIRST dot, trailing spaces left out
+            // (code review loop, 2026-12-17: "KiCad data/AUX.old.kicad_sch" passed, as only the last
+            // extension was taken off, and every Windows CRT then failed to copy the board's KiCad data).
+            Assert.False(SubmissionPathRulesTests.Allows("KiCad data/" + name + ".old.kicad_sch"), $"[{name}.old.kicad_sch] must be refused.");
+            Assert.False(SubmissionPathRulesTests.Allows("Images/" + name + " .png"), $"[{name} .png] must be refused.");
+            Assert.False(SubmissionPathRulesTests.Allows(name + ".d/U8.png"), $"A folder [{name}.d] must be refused.");
+        }
+
+        // A device name INSIDE a longer name is no device, and neither is one after the first dot.
+        [Theory]
+        [InlineData("Images/CONSOLE.png")]
+        [InlineData("Images/COM10.png")]
+        [InlineData("Images/AUXILIARY.pdf")]
+        [InlineData("Images/my.CON.png")]
+        [InlineData("Datasheets/NUL-modem.pdf")]
+        public void A_name_only_containing_a_device_name_is_allowed(string relativePath)
+        {
+            Assert.True(SubmissionPathRulesTests.Allows(relativePath), $"[{relativePath}] must be ALLOWED.");
+        }
+
+        // A refusal says what is wrong with a name that is MORE than the device: "[AUX.old.kicad_sch]
+        // is a reserved device name" sent the contributor renaming the wrong part (code review loop,
+        // 2026-12-17).
+        [Fact]
+        public void A_device_name_refusal_names_the_part_that_is_the_device()
+        {
+            Assert.False(SubmissionPathRules.IsSafelyShaped("KiCad data/AUX.old.kicad_sch", out string reason));
+            Assert.Contains("[AUX.old.kicad_sch] starts with [AUX]", reason, StringComparison.Ordinal);
+
+            Assert.False(SubmissionPathRules.IsSafelyShaped("Images/CON", out reason));
+            Assert.Contains("[CON] is a name Windows keeps for a device", reason, StringComparison.Ordinal);
+        }
+
+        // Every character Windows forbids in a name - a server on Linux took "power|io.kicad_sch", and
+        // every Windows CRT then failed to copy the board's KiCad data (code review loop, 2026-12-17).
+        // ":" and "\" have refusals of their own, above.
+        [Theory]
+        [InlineData("KiCad data/power|io.kicad_sch", '|')]
+        [InlineData("Images/What?.png", '?')]
+        [InlineData("Images/U8*.png", '*')]
+        [InlineData("Images/<U8>.png", '<')]
+        [InlineData("Images/U8>.png", '>')]
+        [InlineData("Images/\"U8\".png", '"')]
+        [InlineData("Odd|folder/U8.png", '|')]
+        public void A_character_Windows_forbids_in_a_name_is_refused_and_named(string relativePath, char forbidden)
+        {
+            Assert.False(SubmissionPathRules.IsSafelyShaped(relativePath, out string reason), $"[{relativePath}] must be REFUSED.");
+            Assert.Contains($"[{forbidden}]", reason, StringComparison.Ordinal);
+        }
+
+        // A server whose board folder is not set must write nothing - whatever the path says.
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        public void No_path_is_allowed_while_the_board_folder_is_not_set(string boardFolder)
+        {
+            Assert.False(SubmissionPathRules.TryResolve(boardFolder, "schematic.png", out string resolved, out string reason));
+
+            Assert.Empty(resolved);
+            Assert.False(string.IsNullOrWhiteSpace(reason));
+        }
+
+        // A refusal leaves no path to write, so a caller that ignores the answer still has nothing to
+        // write to; an acceptance carries no reason, so nothing reads it as a refusal.
+        [Fact]
+        public void A_refusal_leaves_no_path_to_write_and_an_acceptance_no_reason()
+        {
+            Assert.False(SubmissionPathRules.TryResolve(SubmissionPathRulesTests.BoardFolder(), "../evil.png", out string resolved, out _));
+            Assert.Empty(resolved);
+
+            Assert.True(SubmissionPathRules.TryResolve(SubmissionPathRulesTests.BoardFolder(), "Images/U8.png", out resolved, out string reason));
+            Assert.Empty(reason);
+            Assert.StartsWith(Path.GetFullPath(SubmissionPathRulesTests.BoardFolder()), resolved, StringComparison.Ordinal);
+        }
+
+        // The limit is the longest path allowed, not the shortest refused.
+        [Fact]
+        public void A_path_exactly_as_long_as_the_limit_is_allowed_and_one_character_more_is_not()
+        {
+            string longest = new string('a', SubmissionPathRules.MaximumPathLength - ".png".Length) + ".png";
+
+            Assert.Equal(SubmissionPathRules.MaximumPathLength, longest.Length);
+            Assert.True(SubmissionPathRulesTests.Allows(longest));
+            Assert.False(SubmissionPathRulesTests.Allows("a" + longest));
+        }
+
+        // Each kind of refusal reaches the contributor with its reason and the path it is about - a
+        // bare refusal gets the same submission sent again.
+        [Theory]
+        [InlineData("file\tname.png", "control character")]
+        [InlineData("C:/Windows/evil.dll", "relative, not absolute")]
+        [InlineData("/etc/passwd", "relative, not absolute")]
+        [InlineData("Images/a:b.png", "relative, not absolute")] // not rooted on either platform: refused for its colon
+        [InlineData("Images\\U8.png", "forward slashes")]
+        [InlineData("Images//U8.png", "empty folder name")]
+        [InlineData("Images/U8.png ", "may not start or end with a space")]
+        public void Every_kind_of_refusal_says_why_and_names_the_path(string relativePath, string why)
+        {
+            Assert.False(SubmissionPathRules.TryResolve(SubmissionPathRulesTests.BoardFolder(), relativePath, out _, out string reason));
+
+            Assert.Contains(why, reason, StringComparison.Ordinal);
+            Assert.Contains(relativePath[..5], reason, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void An_over_long_path_says_the_limit_and_shows_its_start()
+        {
+            string tooLong = new string('x', SubmissionPathRules.MaximumPathLength + 1);
+
+            SubmissionPathRules.TryResolve(SubmissionPathRulesTests.BoardFolder(), tooLong, out _, out string reason);
+
+            Assert.Contains(SubmissionPathRules.MaximumPathLength.ToString(System.Globalization.CultureInfo.InvariantCulture), reason, StringComparison.Ordinal);
+            Assert.Contains(new string('x', 80) + "...", reason, StringComparison.Ordinal);
+        }
+
+        // A "." or ".." is refused as what it is. The trailing-dot rule after it would refuse both
+        // too, but its words ("may not ... end with a dot") would send the contributor looking for a
+        // file name that ends with a dot.
+        [Theory]
+        [InlineData("Images/../schematic.png")]
+        [InlineData("Images/./schematic.png")]
+        [InlineData("..")]
+        public void A_dot_segment_is_refused_as_a_dot_segment(string relativePath)
+        {
+            Assert.False(SubmissionPathRules.IsSafelyShaped(relativePath, out string reason));
+
+            Assert.Contains("'.' or '..'", reason, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void A_manifest_must_be_given()
+        {
+            Assert.Throws<ArgumentNullException>(() => SubmissionPathRules.ValidateManifestPaths(null!, SubmissionPathRulesTests.BoardFolder()));
+        }
+
+        // A refused path is ONE finding. Its hash and size are not judged as well: the path is the
+        // problem, and three findings about one entry read as three problems.
+        [Fact]
+        public void A_refused_path_is_one_finding_whatever_else_is_wrong_with_its_entry()
+        {
+            var manifest = new SubmissionManifest
+            {
+                Files = { new SubmissionFile { Path = "../evil.png", Sha256 = "nope", SizeBytes = -1 } }
+            };
+
+            ValidationFinding finding = Assert.Single(
+                SubmissionPathRules.ValidateManifestPaths(manifest, SubmissionPathRulesTests.BoardFolder()));
+
+            Assert.Equal("path.rejected", finding.Code);
+        }
+
+        // An exact duplicate is a duplicate, not also a pair that "differs only by capitalisation".
+        [Fact]
+        public void An_exact_duplicate_is_one_finding_and_no_case_collision()
+        {
+            var manifest = new SubmissionManifest
+            {
+                Files =
+                {
+                    SubmissionPathRulesTests.File("Images/U8.png"),
+                    SubmissionPathRulesTests.File("Images/U8.png")
+                }
+            };
+
+            ValidationFinding finding = Assert.Single(
+                SubmissionPathRules.ValidateManifestPaths(manifest, SubmissionPathRulesTests.BoardFolder()));
+
+            Assert.Equal("path.duplicate", finding.Code);
+        }
+
+        // The limit is the largest file allowed, not the smallest refused.
+        [Fact]
+        public void A_file_exactly_as_large_as_the_limit_is_allowed()
+        {
+            var manifest = new SubmissionManifest
+            {
+                Files = { SubmissionPathRulesTests.File("big.png", SubmissionFormat.MaximumBlobBytes) }
+            };
+
+            Assert.Empty(SubmissionPathRules.ValidateManifestPaths(manifest, SubmissionPathRulesTests.BoardFolder()));
+        }
+
+        // A submission may list at most MaximumFilesPerSubmission files: exactly that many is fine,
+        // one more is one finding, about the submission as a whole and saying the limit.
+        [Fact]
+        public void A_manifest_of_more_files_than_the_limit_is_refused_and_the_limit_itself_is_not()
+        {
+            SubmissionManifest Of(int count)
+            {
+                var manifest = new SubmissionManifest();
+
+                for (int i = 0; i < count; i++)
+                    manifest.Files.Add(SubmissionPathRulesTests.File($"Images/file{i}.png"));
+
+                return manifest;
+            }
+
+            Assert.Empty(SubmissionPathRules.ValidateManifestPaths(
+                Of(SubmissionFormat.MaximumFilesPerSubmission), SubmissionPathRulesTests.BoardFolder()));
+
+            ValidationFinding finding = Assert.Single(SubmissionPathRules.ValidateManifestPaths(
+                Of(SubmissionFormat.MaximumFilesPerSubmission + 1), SubmissionPathRulesTests.BoardFolder()));
+
+            Assert.Equal("submission.too_many_files", finding.Code);
+            Assert.Equal(ValidationSeverity.Error, finding.Severity);
+            Assert.Empty(finding.Subject);
+            Assert.Contains(
+                SubmissionFormat.MaximumFilesPerSubmission.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                finding.Message,
+                StringComparison.Ordinal);
+        }
+
+        // Every finding about a file says what is wrong with it, as well as naming it.
+        [Fact]
+        public void Every_finding_about_a_file_says_what_is_wrong()
+        {
+            var manifest = new SubmissionManifest
+            {
+                Files =
+                {
+                    new SubmissionFile { Path = "bad-hash.png", Sha256 = "x", SizeBytes = 1 },
+                    SubmissionPathRulesTests.File("big.png", SubmissionFormat.MaximumBlobBytes + 1),
+                    SubmissionPathRulesTests.File("Images/U8.png"),
+                    SubmissionPathRulesTests.File("Images/U8.png"),
+                    SubmissionPathRulesTests.File("Images/u8.png")
+                }
+            };
+
+            IReadOnlyList<ValidationFinding> findings =
+                SubmissionPathRules.ValidateManifestPaths(manifest, SubmissionPathRulesTests.BoardFolder());
+
+            Assert.Equal(
+                new[] { "hash.malformed", "file.too_large", "path.duplicate", "path.case_collision" },
+                findings.Select(finding => finding.Code).ToArray());
+            Assert.All(findings, finding => Assert.False(string.IsNullOrWhiteSpace(finding.Message)));
+            Assert.Contains("64 lowercase hex", findings[0].Message, StringComparison.Ordinal);
+            Assert.Contains(SubmissionFormat.MaximumBlobBytes.ToString(System.Globalization.CultureInfo.InvariantCulture), findings[1].Message, StringComparison.Ordinal);
+        }
+
+        // A path quoted in a message is shown whole up to 80 characters, then cut with "...".
+        [Fact]
+        public void A_quoted_path_is_shown_whole_up_to_80_characters()
+        {
+            string eighty = new string('x', 80);
+
+            Assert.Equal(eighty, SubmissionPathRules.Trim(eighty));
+            Assert.Equal(eighty + "...", SubmissionPathRules.Trim(eighty + "y"));
+        }
     }
 }

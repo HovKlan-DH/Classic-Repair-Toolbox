@@ -466,14 +466,28 @@ namespace CRT.Server.Handlers.Feedback
                 string reference = FeedbackFlow.CreateFolder(destination);
                 string folder = Path.Combine(destination.Root, reference);
                 long written = 0;
+                var names = new SavedNames();
 
                 foreach (ZipArchiveEntry entry in toSave)
                 {
-                    string relative = entry.FullName.Replace('\\', '/');
+                    string sent = entry.FullName.Replace('\\', '/');
+                    string relative = FeedbackFlow.SavedNameOf(sent, names);
+
+                    // *** EVERY NAME A NOTE QUOTES IS CUT SHORT (SubmissionPathRules.Trim, as the rule's own
+                    // reasons are; code review, 2026-12-17 - Security). *** The names are the anonymous
+                    // sender's: a ZIP of thousands of entries each named in kilobytes made hundreds of
+                    // megabytes of notes, and the mail lists none after the first that outgrows its room
+                    // ("UPLOAD STOPPED" among them).
+                    string sentShown = SubmissionPathRules.Trim(sent);
+                    string relativeShown = SubmissionPathRules.Trim(relative);
 
                     if (!SubmissionPathRules.TryResolve(folder, relative, out string target, out string reason))
                     {
-                        notes.Add($"Not saved: {reason}");
+                        // The name the SENDER used, when it was not the one tried (code review loop,
+                        // 2026-12-17): the reason names the path tried, a name nobody sent.
+                        notes.Add(string.Equals(relative, sent, StringComparison.Ordinal)
+                            ? $"Not saved: {reason}"
+                            : $"Not saved: [{sentShown}], tried as [{relativeShown}] - {reason}");
                         continue;
                     }
 
@@ -492,10 +506,20 @@ namespace CRT.Server.Handlers.Feedback
 
                         written += copied.Value;
                         saved.Add(relative);
+                        names.Add(relative);
+
+                        // Said only once it IS saved (code review loop, 2026-12-17): said before, a name
+                        // then refused or cut off by the cap was both saved and not saved in the mail.
+                        if (!string.Equals(relative, sent, StringComparison.Ordinal))
+                        {
+                            notes.Add($"[{sentShown}] was saved as [{relativeShown}].");
+                        }
                     }
                     catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
                     {
-                        notes.Add($"Not saved: [{relative}] ({ex.Message})");
+                        // A folder made of a name a file was saved under before ("a_b" beside "a|b/c.txt")
+                        // ends here too, said by the name sent.
+                        notes.Add($"Not saved: [{sentShown}] ({ex.Message})");
                     }
                 }
 
@@ -507,6 +531,141 @@ namespace CRT.Server.Handlers.Feedback
 
                 FeedbackFlow.DeleteQuietly(folder);
                 return (null, 0);
+            }
+        }
+
+        // Files Windows' shell READS AS IT SHOWS A FOLDER - for an icon or a picture, fetched from wherever
+        // the file says, a "\\machine\share" too (SavedNameOf). A theme's too: its BrandImage was fetched
+        // by viewing the folder (CVE-2024-21320, and the bypass CVE-2024-38030) on a Windows not patched.
+        private static readonly HashSet<string> ReadByTheShellExtensions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".url", ".lnk", ".scf", ".website", ".library-ms", ".searchconnector-ms",
+            ".theme", ".themepack", ".deskthemepack",
+        };
+
+        private const string ReadByTheShellFileName = "desktop.ini";
+
+        // ###########################################################################################
+        // THE NAME AN ATTACHMENT IS SAVED UNDER, given the names saved before it in this feedback - the
+        // name sent, unless one of these says otherwise (code review loop, 2026-12-17):
+        //
+        //   - *** A NAME WINDOWS CANNOT KEEP IS MADE ONE IT CAN. *** SubmissionPathRules refuses a sign
+        //     Windows forbids and a device's name whatever follows it, as it must for a board's files;
+        //     an attachment is the sender's own file - a Mac's "What?.png" - and every CRT ever released
+        //     sends feedback, so each folder and file name is made portable (WindowsFileNames.Portable:
+        //     "What_.png", "_CON.txt"). "." and ".." stay, for the containment rule to refuse.
+        //   - *** A FILE THE SHELL READS AS IT SHOWS A FOLDER GETS ".txt" AFTER ITS NAME (Security). ***
+        //     Feedback is anonymous, and the project owner opens its folder from Windows' Explorer over the
+        //     network share (ShareWithGroup): a ".url", ".lnk" or ".scf" file, or a "desktop.ini", whose
+        //     icon names "\\203.0.113.5\s\i.ico" makes Explorer connect there as the folder is shown and
+        //     hand over the Windows sign-in's NTLM hash - the KiCad Sheetfile leak again. Saved as
+        //     "look.url.txt" it is text to Explorer, and still there to read.
+        //   - *** A NAME SAVED ALREADY - ignoring capitals, as a Windows share does - is numbered. ***
+        //     "notes?.txt" and "notes*.txt" are both "notes_.txt"; the second is "notes_ (2).txt"
+        //     (SavedNames).
+        // ###########################################################################################
+        internal static string SavedNameOf(string sent, SavedNames savedAlready)
+        {
+            ArgumentNullException.ThrowIfNull(sent);
+            ArgumentNullException.ThrowIfNull(savedAlready);
+
+            string[] segments = sent.Split('/').Select(WindowsFileNames.Portable).ToArray();
+            string file = segments[^1];
+
+            if (string.Equals(file, FeedbackFlow.ReadByTheShellFileName, StringComparison.OrdinalIgnoreCase) ||
+                FeedbackFlow.ReadByTheShellExtensions.Contains(Path.GetExtension(file)))
+            {
+                segments[^1] = file + ".txt";
+            }
+
+            return savedAlready.FreeNameFor(string.Join('/', segments));
+        }
+
+        // ###########################################################################################
+        // The names one feedback's attachments were saved under, and the next number to try for each -
+        // so a name saved already is numbered in steps that only ever go forward (code review loop,
+        // 2026-12-17, Security: numbered through BoardFileNames.FreeName over the list of names saved,
+        // every duplicate rebuilt that list and counted up from "(2)" again - a ZIP of 20,000 entries
+        // named "x.txt", anybody's to send, held the one unpack slot for minutes). Capitals are
+        // ignored, as a Windows share ignores them - FOLDERS TOO (round 5): "Docs/a.txt" and
+        // "docs/b.txt" were two folders on the disk, one of which a Windows share cannot reach, so a
+        // folder takes the spelling it was first saved under.
+        // ###########################################################################################
+        internal sealed class SavedNames
+        {
+            private readonly HashSet<string> thisTaken = new(StringComparer.OrdinalIgnoreCase);
+            private readonly Dictionary<string, int> thisNextNumber = new(StringComparer.OrdinalIgnoreCase);
+            private readonly Dictionary<string, string> thisFolderSpelling = new(StringComparer.OrdinalIgnoreCase);
+
+            public void Add(string relative)
+            {
+                this.thisTaken.Add(relative);
+
+                string[] segments = relative.Split('/');
+
+                for (int count = 1; count < segments.Length; count++)
+                {
+                    string folder = string.Join('/', segments[..count]);
+                    this.thisFolderSpelling.TryAdd(folder, folder);
+                }
+            }
+
+            // `relative` with its folders as first saved, when no name saved is it - else the first
+            // numbered one free, "x (2).txt".
+            public string FreeNameFor(string relative)
+            {
+                relative = this.WithFoldersAsSaved(relative);
+
+                if (!this.thisTaken.Contains(relative))
+                {
+                    return relative;
+                }
+
+                int number = this.thisNextNumber.TryGetValue(relative, out int next) ? next : 2;
+                string candidate = SavedNames.Numbered(relative, number);
+
+                while (this.thisTaken.Contains(candidate))
+                {
+                    number++;
+                    candidate = SavedNames.Numbered(relative, number);
+                }
+
+                this.thisNextNumber[relative] = number + 1;
+                return candidate;
+            }
+
+            // The folders of `relative` in the spelling each was first saved under.
+            private string WithFoldersAsSaved(string relative)
+            {
+                string[] segments = relative.Split('/');
+                string folder = string.Empty;
+
+                for (int index = 0; index < segments.Length - 1; index++)
+                {
+                    folder = folder.Length == 0 ? segments[index] : $"{folder}/{segments[index]}";
+
+                    if (this.thisFolderSpelling.TryGetValue(folder, out string? spelled))
+                        folder = spelled;
+                }
+
+                return folder.Length == 0 ? relative : $"{folder}/{segments[^1]}";
+            }
+
+            // "Notes/x (2).txt" of "Notes/x.txt" and 2 - the number before the last segment's extension;
+            // after the whole name of one whose only dot starts it (".env (2)", round 5: " (2).env" was
+            // refused for its leading space).
+            private static string Numbered(string relative, int number)
+            {
+                int slash = relative.LastIndexOf('/');
+                string file = relative[(slash + 1)..];
+                string extension = Path.GetExtension(file);
+
+                if (extension.Length == file.Length)
+                    extension = string.Empty;
+
+                string stem = file[..^extension.Length];
+
+                return $"{relative[..(slash + 1)]}{stem} ({number}){extension}";
             }
         }
 
