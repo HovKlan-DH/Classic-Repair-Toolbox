@@ -11,6 +11,10 @@ every push of that version, so a section reworded later reaches the release with
 - Plain ASCII punctuation.
 -->
 
+# 12.1.3, 2026-December-18
+--------------------------
+- The device at the top of a feedback mail: "Hardware:" and "OS:" directly under each other, with no empty line between them
+
 # 12.1.2, 2026-December-18
 --------------------------
 - A launch check-in no longer stores the sender's IP address

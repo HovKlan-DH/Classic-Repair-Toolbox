@@ -836,21 +836,21 @@ services; its check in step 5 then names `crt-server.service`.
   The updater never installs an older build, so it leaves yours alone until a newer one comes.
 - **Deploying a build by hand** is still possible: unpack it into `releases/<its version>/` as
   `crt-deploy`, link the settings into it as in step 4 of the setup, point `current` at it and restart
-  ("Putting 12.1.2 on the live server by hand", below, has every command).
+  ("Putting 12.1.3 on the live server by hand", below, has every command).
 - **Turning it off:** `sudo systemctl disable --now crt-server-update.timer`. The service runs on as
   it is.
 
-### Putting 12.1.2 on the live server by hand
+### Putting 12.1.3 on the live server by hand
 
-12.1.2 belongs to no CRT release, so the updater does not find it, and it was not built on GitHub, so it carries no
+12.1.3 belongs to no CRT release, so the updater does not find it, and it was not built on GitHub, so it carries no
 attestation: it goes in by hand, once. The updater leaves it alone (never an older build) and replaces it when CRT 4.1's
-release brings a newer one. Steps 1 to 3 change nothing for the build running now, so they can be done on another day.
+release brings a newer one. **With 12.1.2 running already (since 2026-12-18) only step 4 is left**: 1 to 3 were done for it.
 
-Copy `crt-server-12.1.2-linux-x64.tar.gz` to your home folder on the box, then:
+Copy `crt-server-12.1.3-linux-x64.tar.gz` to your home folder on the box, then:
 
 ```bash
-S=/mydir/http/classic-repair-toolbox.dk/crt-server; V=12.1.2
-ls -l $S/app $S/releases/current                # app -> releases/current, current -> 12.1.0
+S=/mydir/http/classic-repair-toolbox.dk/crt-server; V=12.1.3
+ls -l $S/app $S/releases/current                # app -> releases/current, current -> 12.1.2
 ```
 
 1. **The country list**: the `GRANT` and its check under "A country for each sender" in step 4.
@@ -873,24 +873,22 @@ ls -l $S/app $S/releases/current                # app -> releases/current, curre
    **Check** - give it a few seconds to start:
 
    ```bash
-   curl -s http://127.0.0.1:5199/api/health      # "version":"12.1.2"
+   curl -s http://127.0.0.1:5199/api/health      # "version":"12.1.3"
    journalctl -u crt-server --no-pager -p warning --since "$(systemctl show -p ActiveEnterTimestamp --value crt-server)"   # nothing
    ```
 
-   Not well? `sudo -u crt-deploy ln -sfn 12.1.0 $S/releases/current && sudo systemctl restart crt-server` puts the old one
-   back: 12.1.2 has no database migration.
-5. **The addresses 12.1.0 stored from the iPhone and iPad app**, whose own text says none is kept. Look first, then empty
-   them (the rows stay, and count as one installation each):
+   Not well? `sudo -u crt-deploy ln -sfn 12.1.2 $S/releases/current && sudo systemctl restart crt-server` puts the old one
+   back: neither has a database migration.
+5. **Check the next day** that rows newer than 12.1.2's start have a country and no address - anybody's, as every CRT
+   checks in (`versionMajor` 1 is the old Commodore Repair Toolbox, which still stores one):
 
    ```sql
-   SELECT version, COUNT(*), SUM(ipaddr <> '') FROM crt_review.crt_update WHERE version LIKE 'CRT iP%' GROUP BY version;
-   UPDATE crt_review.crt_update SET ipaddr = '' WHERE version LIKE 'CRT iPhone %' OR version LIKE 'CRT iPad %';
+   SELECT createDateTime, version, ipaddr, countryCode FROM crt_review.crt_update WHERE versionMajor = 2 ORDER BY id DESC LIMIT 10;
    ```
-6. **Check the next day** that new rows come in with a country and no address:
 
-   ```sql
-   SELECT createDateTime, version, ipaddr, countryCode FROM crt_review.crt_update ORDER BY id DESC LIMIT 10;
-   ```
+   A check-in of your own shows only from outside the server's own network - a phone with Wi-Fi off - and once a day.
+
+The addresses 12.1.0 and earlier stored stay in the table, as historic data (owner decision, 2026-12-18).
 
 ### When an update waits for you, or failed
 
