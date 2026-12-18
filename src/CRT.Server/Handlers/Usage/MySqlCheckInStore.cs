@@ -7,10 +7,11 @@ namespace CRT.Server.Handlers.Usage
     // ICheckInStore over MariaDB - crt_update. An I/O boundary, untested like the other MySql*
     // stores; every decision is made before it is called (CheckInFlow).
     //
-    // *** THE INSERT CHECK-INS HAVE ALWAYS BEEN WRITTEN WITH, word for word. *** createDateTime is
-    // the database's NOW() - the server's local time, as every row before this one - and
+    // *** THE INSERT CHECK-INS HAVE ALWAYS BEEN WRITTEN WITH, but for the address. *** createDateTime
+    // is the database's NOW() - the server's local time, as every row before this one - and
     // versionMajor is 2, which is what tells this CRT's check-ins from the old Commodore Repair
-    // Toolbox's (1) in the same table.
+    // Toolbox's (1) in the same table. ipaddr is written EMPTY since 2026-12-12 (owner decision:
+    // option C) - the column stays, as the old Commodore Repair Toolbox's check-ins still fill it.
     // ###########################################################################################
     public sealed class MySqlCheckInStore : ICheckInStore
     {
@@ -34,10 +35,9 @@ namespace CRT.Server.Handlers.Usage
             await using MySqlCommand insert = connection.CreateCommand();
 
             insert.CommandText =
-                "INSERT INTO crt_update SET createDateTime = NOW(), ipaddr = @ip, versionMajor = 2, version = @version, " +
+                "INSERT INTO crt_update SET createDateTime = NOW(), ipaddr = '', versionMajor = 2, version = @version, " +
                 "osHighlevel = @os, osVersion = @osVersion, cpu = @cpu, countryCode = @code, countryName = @country, apiJson = @json;";
 
-            insert.Parameters.AddWithValue("@ip", row.IpAddress);
             insert.Parameters.AddWithValue("@version", row.Version);
             insert.Parameters.AddWithValue("@os", row.OsHighlevel);
             insert.Parameters.AddWithValue("@osVersion", row.OsVersion);
@@ -51,7 +51,10 @@ namespace CRT.Server.Handlers.Usage
 
         // ###########################################################################################
         // This CRT's launches only (versionMajor 2 - the old Commodore Repair Toolbox's are 1), from
-        // midnight UTC of `firstDay` on. The addresses are counted here and never read out.
+        // midnight UTC of `firstDay` on. Per version: the installations of its busiest day - a day's
+        // rows with no address, each one installation (CheckInFlow stores at most one a sender a day
+        // and no address since 2026-12-12), plus the day's distinct addresses among older rows - and
+        // every check-in. The addresses of older rows are counted here and never read out.
         //
         // *** THE SAME UTC DAYS AS THE ROUTE CALLS (code review, 2026-10-04). *** createDateTime is
         // written with NOW(), the DATABASE's local time, while crt_api_calls counts whole UTC days -
@@ -70,10 +73,16 @@ namespace CRT.Server.Handlers.Usage
             await using MySqlCommand command = connection.CreateCommand();
 
             command.CommandText = """
-                SELECT version, COUNT(DISTINCT ipaddr), COUNT(*)
-                FROM crt_update
-                WHERE versionMajor = 2
-                  AND createDateTime >= TIMESTAMPADD(SECOND, TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), NOW()), @firstUtc)
+                SELECT version, MAX(installations), SUM(checkIns)
+                FROM (
+                    SELECT version,
+                           COUNT(DISTINCT NULLIF(ipaddr, '')) + SUM(ipaddr = '') AS installations,
+                           COUNT(*) AS checkIns
+                    FROM crt_update
+                    WHERE versionMajor = 2
+                      AND createDateTime >= TIMESTAMPADD(SECOND, TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), NOW()), @firstUtc)
+                    GROUP BY version, DATE(createDateTime)
+                ) AS days
                 GROUP BY version;
                 """;
             command.Parameters.AddWithValue("@firstUtc", firstDay.ToDateTime(TimeOnly.MinValue));

@@ -15,10 +15,11 @@ namespace CRT.Server.Handlers.Usage
         Task RecordAsync(CheckInRow row, CancellationToken cancellationToken = default);
 
         // ###########################################################################################
-        // Per version text, the installations (distinct addresses) and launches from the start of
-        // `firstDay` (a UTC day) until now - for Account > "API usage" (2026-10-04), the same whole UTC
-        // days the route calls beside them are counted over. Counted in the database; no address
-        // leaves it.
+        // Per version text, the installations on its busiest day and every check-in, from the start
+        // of `firstDay` (a UTC day) until now - for Account > "API usage" (2026-10-04), the same whole
+        // UTC days the route calls beside them are counted over. A day's installations are its rows
+        // with no address plus its distinct addresses among older rows (CheckInFlow stores none since
+        // 2026-12-12, and a row stands for one installation on its day). Counted in the database.
         // ###########################################################################################
         Task<IReadOnlyList<CheckInLaunchRow>> CountLaunchesAsync(DateOnly firstDay, CancellationToken cancellationToken = default);
     }
@@ -26,15 +27,13 @@ namespace CRT.Server.Handlers.Usage
     // ###########################################################################################
     // One row of crt_update, as the flow decided it. Every text is a string, never null - one was
     // always written ("" for anything missing), so a column that is NOT NULL keeps working.
-    // The time and versionMajor are not here: the store writes NOW() and 2, as was always written.
+    // The time, versionMajor and ipaddr are not here: the store writes NOW(), 2 and "" - NO ADDRESS
+    // since 2026-12-12 (owner decision: option C; CheckInFlow says why).
     //
-    //   IpAddress  - the sender's public address. Stored, unlike a board view's: every Fun facts
-    //                chart counts DISTINCT ipaddr, and the Wiki's "Information collected" says so.
     //   Version    - the User-Agent, "CRT 2026.10.0".
     //   ApiJson    - what the country lookup answered, as JSON; "{}" when it found nothing.
     // ###########################################################################################
     public sealed record CheckInRow(
-        string IpAddress,
         string Version,
         string OsHighlevel,
         string OsVersion,

@@ -15,8 +15,17 @@ namespace CRT.Server.Tests.Fakes
 
         public DateOnly? FirstDayAsked { get; private set; }
 
+        // When set, RecordAsync throws it once and stores nothing - a database that refused the row.
+        public Exception? RecordFailure { get; set; }
+
         public Task RecordAsync(CheckInRow row, CancellationToken cancellationToken = default)
         {
+            if (this.RecordFailure is Exception failure)
+            {
+                this.RecordFailure = null;
+                return Task.FromException(failure);
+            }
+
             this.Rows.Add(row);
             return Task.CompletedTask;
         }

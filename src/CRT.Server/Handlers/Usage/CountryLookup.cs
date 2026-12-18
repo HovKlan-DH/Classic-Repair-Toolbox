@@ -1,7 +1,6 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
-using System.Text.Json;
+using CRT.Server.Configuration;
 
 namespace CRT.Server.Handlers.Usage
 {
@@ -16,182 +15,242 @@ namespace CRT.Server.Handlers.Usage
         // Null when it cannot be told: a private address, no answer, or an answer that is not one.
         Task<CountryAnswer?> LookupAsync(IPAddress? address, CancellationToken cancellationToken = default);
 
-        // The country of the SERVER's own public address - which is where a sender on its own
-        // network is too (ServerOptions.CountLocalNetworkBoardViews). Null when it cannot be told.
+        // The country of the SERVER itself - which is where a sender on its own network is too
+        // (ServerOptions.CountLocalNetworkBoardViews). Null when it cannot be told.
         Task<CountryAnswer?> LookupOwnAsync(CancellationToken cancellationToken = default);
     }
 
     // ###########################################################################################
-    // The country of a board view's or a launch check-in's sender, from ip-api.com - THE SERVICE THE
-    // CHECK-IN HAS ALWAYS USED (CheckInFlow since 2026-10-03, and the old check-in before it), so
-    // crt_board_views and crt_update name countries alike and the Fun facts maps can put them side
-    // by side.
-    //
-    // *** THIS CLASS NEVER STORES THE ADDRESS. *** It is sent to ip-api.com and kept in memory for at
-    // most CacheFor, so a machine sending several batches is looked up once; only the country
-    // reaches crt_board_views. (crt_update does store it - CheckInFlow does, as the check-in always has,
-    // because the Fun facts charts count addresses.) The server's own country (LookupOwnAsync, for views
-    // from its own network) is remembered the same way. ip-api.com's free service is plain HTTP and
-    // allows 45 lookups a minute, far above what CRT's users send; asking only for three fields keeps
-    // the answer small and says nothing more about the address than the country.
-    //
-    // A lookup that fails costs the COUNTRY, never the view: it is stored with no country.
-    //
-    // *** A FAILED LOOKUP PAUSES LOOKING UP, FOR EVERY ADDRESS (code review, 2026-09-29). *** A
-    // failure was never remembered, so while ip-api.com was slow or down EVERY board-view request
-    // waited the full 3-second timeout inside the request before its batch was stored - and a CRT
-    // sending an offline backlog waited 3 seconds per batch. After a failure, lookups are skipped
-    // (no country) for FailureBackoff; the next one after that asks again. A lookup cancelled
-    // because the SENDER went away says nothing about ip-api.com, and pauses nothing.
+    // The list of countries the lookup reads - the seam CountryTableLookup is tested through.
+    // MySqlCountryTable is the real one: DB-IP's "IP to Country Lite" list, its IPv4 part, which
+    // dennis.dk's cron job loads into helligsoe.ip_country every month (on the 2nd - DB-IP publishes a
+    // new list on the 1st).
     // ###########################################################################################
-    public sealed class IpApiCountryLookup : ICountryLookup
+    public interface ICountryTable
     {
-        private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(3) };
+        // The range with the highest first address at or below `address` (an IPv4 address as a
+        // number, INET_ATON's), or null when there is none.
+        Task<CountryRange?> RangeAtAsync(uint address, CancellationToken cancellationToken = default);
 
-        public static readonly TimeSpan CacheFor = TimeSpan.FromHours(1);
+        // The name the list gives a country code ("DK" -> "Denmark"), or null when no range has it.
+        Task<string?> NameOfAsync(string code, CancellationToken cancellationToken = default);
+    }
 
-        // Beyond this many addresses the memory is simply emptied - it only saves lookups.
-        private const int CacheLimit = 10_000;
+    // One range of the list: its first and last address, the country's code and English name.
+    public sealed record CountryRange(uint From, uint To, string Code, string Name);
 
+    // ###########################################################################################
+    // THE COUNTRY OF A BOARD VIEW'S OR A LAUNCH CHECK-IN'S SENDER, FROM A LIST ON THIS SERVER
+    // (owner decision, 2026-12-12: option C - "I think I already am storing a local country database
+    // for CRT, so please investigate that before building that again"). Until then every sender's
+    // address went to ip-api.com, over plain HTTP; now it never leaves the box. The list is the one
+    // dennis.dk already keeps for any site on the server - DB-IP's "IP to Country Lite"
+    // (https://db-ip.com, CC BY 4.0: a page showing countries credits DB-IP), loaded into
+    // helligsoe.ip_country by /mydir/http/dennis.dk/cron/ipcountry_getData.php, whose country names
+    // were made to match ip-api.com's (dennis.dk's include/country_names.php), so the Fun facts maps
+    // name countries as before.
+    //
+    // *** THIS CLASS NEVER STORES THE ADDRESS, NOR KEEPS IT. *** It is turned into a number for one
+    // query and forgotten; only the country reaches a row. IPv4 only, as the list is: the site has
+    // no IPv6 address (no AAAA record, checked 2026-12-12), so every sender arrives with IPv4 - an
+    // IPv6 one would get no country, never a wrong one. "ZZ" (no country) is no country.
+    //
+    // The server's own country (LookupOwnAsync, for views from its own network) cannot be asked of
+    // an address - the server does not know its public one - so it is a setting,
+    // ServerOptions.ServerCountryCode, its name from the list; not set, such views have none.
+    //
+    // A lookup that fails costs the COUNTRY, never the view or the check-in: stored with none.
+    // *** A FAILED LOOKUP PAUSES LOOKING UP, FOR EVERY ADDRESS (code review, 2026-09-29, kept). ***
+    // A table that cannot be read (no grant, the database down) is said once and left alone for
+    // FailureBackoff, so a stream of requests does not each wait for it and fill the journal. A
+    // lookup cancelled because the SENDER went away says nothing about the table, and pauses nothing.
+    // ###########################################################################################
+    public sealed class CountryTableLookup : ICountryLookup
+    {
         // How long lookups are skipped after one fails - see the header.
         public static readonly TimeSpan FailureBackoff = TimeSpan.FromMinutes(5);
 
-        private readonly ConcurrentDictionary<string, (CountryAnswer? Answer, DateTimeOffset Until)> thisCache = new();
+        // The column a country's name goes into holds 50 characters.
+        public const int NameLength = 50;
 
-        private readonly ILogger<IpApiCountryLookup> thisLogger;
-
-        // The request and the clock - ip-api.com and the real time, unless a test supplies its own.
-        private readonly Func<string, CancellationToken, Task<string>> thisFetch;
-        private readonly Func<DateTimeOffset> thisNow;
+        private readonly ICountryTable thisTable;
+        private readonly string? thisOwnCode;
+        private readonly ILogger thisLogger;
+        private readonly TimeProvider thisTime;
 
         // Until when lookups are skipped after a failure (ticks, so it can be read and written from
         // many requests at once without a lock). Zero: not paused.
         private long thisPausedUntilTicks;
 
-        public IpApiCountryLookup(ILogger<IpApiCountryLookup> logger)
-            : this(logger, (url, token) => IpApiCountryLookup.Http.GetStringAsync(url, token), () => DateTimeOffset.UtcNow)
+        // The server's own country, once found - it does not change while the service runs.
+        private CountryAnswer? thisOwn;
+
+        // 1 once the server's own country is known to be beyond finding while the service runs - the setting
+        // not set, not a code, or a code the list does not have - and that was said (see LookupOwnAsync).
+        private int thisOwnUnknown;
+
+        public CountryTableLookup(ICountryTable table, ServerOptions options, ILogger<CountryTableLookup> logger)
+            : this(table, options?.ServerCountryCode, logger, TimeProvider.System)
         {
         }
 
-        // The test seam: a fetch that never reaches the network, and a clock the test moves.
-        // Internal, so dependency injection only ever sees the constructor above.
-        internal IpApiCountryLookup(
-            ILogger<IpApiCountryLookup> logger,
-            Func<string, CancellationToken, Task<string>> fetch,
-            Func<DateTimeOffset> now)
+        // The test seam: a list in memory and a clock the test moves. Internal, so dependency
+        // injection only ever sees the constructor above.
+        internal CountryTableLookup(ICountryTable table, string? ownCode, ILogger logger, TimeProvider time)
         {
+            ArgumentNullException.ThrowIfNull(table);
+            ArgumentNullException.ThrowIfNull(logger);
+            ArgumentNullException.ThrowIfNull(time);
+
+            this.thisTable = table;
+            this.thisOwnCode = ownCode;
             this.thisLogger = logger;
-            this.thisFetch = fetch;
-            this.thisNow = now;
+            this.thisTime = time;
         }
 
-        public Task<CountryAnswer?> LookupAsync(IPAddress? address, CancellationToken cancellationToken = default)
+        public async Task<CountryAnswer?> LookupAsync(IPAddress? address, CancellationToken cancellationToken = default)
         {
             IPAddress? looked = SenderAddress.PublicOrNull(address);
 
-            return looked is null
-                ? Task.FromResult<CountryAnswer?>(null)
-                : this.AskAsync(looked, cancellationToken);
+            if (looked is null || looked.AddressFamily != AddressFamily.InterNetwork)
+                return null;
+
+            uint number = CountryTableLookup.NumberOf(looked);
+
+            (_, CountryRange? range) = await this.AskAsync(table => table.RangeAtAsync(number, cancellationToken), cancellationToken);
+
+            return CountryTableLookup.CountryOf(range, number);
         }
 
-        // ip-api.com answers a question with no address about the address ASKING - the server's own.
-        public Task<CountryAnswer?> LookupOwnAsync(CancellationToken cancellationToken = default) =>
-            this.AskAsync(null, cancellationToken);
-
         // ###########################################################################################
-        // The question put to ip-api.com: about `address`, or with none, about the server itself.
-        // Only the three fields a board view stores are asked for.
+        // *** A SERVER COUNTRY THAT CANNOT BE FOUND IS SAID ONCE, AND NOT ASKED AGAIN (code review,
+        // 2026-12-12). *** The setting is read as the service starts, so one not set, not a code, or a
+        // code the list does not have stays so until a restart: it is said once in the journal - the
+        // views from the server's own network otherwise lost their country with nothing saying why -
+        // and the list, which has no index on the code, is not scanned again at every batch. A list
+        // that could not be read says nothing of the code, and is asked again next time.
         // ###########################################################################################
-        public static string QueryUrl(IPAddress? address) =>
-            $"http://ip-api.com/json/{address}?fields=status,countryCode,country";
-
-        private async Task<CountryAnswer?> AskAsync(IPAddress? address, CancellationToken cancellationToken)
+        public async Task<CountryAnswer?> LookupOwnAsync(CancellationToken cancellationToken = default)
         {
-            // The server's own address is remembered under a key no address can have.
-            string key = address?.ToString() ?? "(own)";
-            DateTimeOffset now = this.thisNow();
+            if (this.thisOwn is not null)
+                return this.thisOwn;
 
-            if (this.thisCache.TryGetValue(key, out var cached) && cached.Until > now)
-                return cached.Answer;
+            if (Volatile.Read(ref this.thisOwnUnknown) != 0)
+                return null;
 
-            // Paused after a failure: no country, and no 3-second wait (see the header).
+            string? code = CountryTableLookup.CodeOf(this.thisOwnCode);
+
+            if (code is null)
+            {
+                this.SayOwnUnknown(
+                    "ServerCountryCode is not set to a two-letter country code - board views from this server's own network are stored with no country until it is set and the service restarted.");
+                return null;
+            }
+
+            (bool answered, string? name) = await this.AskAsync(table => table.NameOfAsync(code, cancellationToken), cancellationToken);
+
+            if (!answered)
+                return null;
+
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                this.SayOwnUnknown(
+                    $"ServerCountryCode \"{code}\" is not a country in {MySqlCountryTable.Table} - board views from this server's own network are stored with no country until it is corrected and the service restarted.");
+                return null;
+            }
+
+            this.thisOwn = new CountryAnswer(code, CountryTableLookup.Clip(name));
+            return this.thisOwn;
+        }
+
+        private void SayOwnUnknown(string words)
+        {
+            if (Interlocked.Exchange(ref this.thisOwnUnknown, 1) == 0)
+                this.thisLogger.LogWarning("{Words}", words);
+        }
+
+        // ###########################################################################################
+        // One question to the list: whether it answered, and what - not answered while paused or when it
+        // fails (see the header).
+        // ###########################################################################################
+        private async Task<(bool Answered, T? Value)> AskAsync<T>(Func<ICountryTable, Task<T?>> ask, CancellationToken cancellationToken)
+        {
+            DateTimeOffset now = this.thisTime.GetUtcNow();
+
             if (now.UtcTicks < Interlocked.Read(ref this.thisPausedUntilTicks))
-                return null;
-
-            CountryAnswer? answer = null;
+                return (false, default);
 
             try
             {
-                string json = await this.thisFetch(IpApiCountryLookup.QueryUrl(address), cancellationToken);
-
-                answer = IpApiCountryLookup.ReadAnswer(json);
+                return (true, await ask(this.thisTable));
             }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
             {
-                // The sender went away: that says nothing about ip-api.com.
-                if (cancellationToken.IsCancellationRequested)
-                    return null;
-
-                Interlocked.Exchange(ref this.thisPausedUntilTicks, (now + IpApiCountryLookup.FailureBackoff).UtcTicks);
-
-                // The view is still stored, without a country. Said once per failure, without the
-                // address - it is not to be written anywhere, the journal included.
-                this.thisLogger.LogWarning(
-                    "Looking up a sender's country failed: {Reason} - skipping lookups for {Minutes} minutes.",
-                    ex.Message, IpApiCountryLookup.FailureBackoff.TotalMinutes);
-
-                return null;
+                // The sender went away: that says nothing about the list, whatever the database answered the cancelling with -
+                // a MySqlException as readily as an OperationCanceledException (code review, 2026-12-12: only the second was
+                // taken as the sender's, so a sender hanging up mid-query could pause every lookup for five minutes).
+                return (false, default);
             }
+            catch (Exception ex)
+            {
+                Interlocked.Exchange(ref this.thisPausedUntilTicks, (now + CountryTableLookup.FailureBackoff).UtcTicks);
 
-            if (this.thisCache.Count >= IpApiCountryLookup.CacheLimit)
-                this.thisCache.Clear();
+                // Said once per failure, without the address - it is not to be written anywhere, the
+                // journal included.
+                this.thisLogger.LogWarning(
+                    "Looking up a sender's country in {Table} failed: {Reason} - stored without a country, and no lookups for {Minutes} minutes.",
+                    MySqlCountryTable.Table, ex.Message, CountryTableLookup.FailureBackoff.TotalMinutes);
 
-            this.thisCache[key] = (answer, now + IpApiCountryLookup.CacheFor);
-            return answer;
+                return (false, default);
+            }
+        }
+
+        // An IPv4 address as the list's number - INET_ATON's: the first byte the highest.
+        public static uint NumberOf(IPAddress address)
+        {
+            ArgumentNullException.ThrowIfNull(address);
+
+            byte[] bytes = address.MapToIPv4().GetAddressBytes();
+
+            return ((uint)bytes[0] << 24) | ((uint)bytes[1] << 16) | ((uint)bytes[2] << 8) | bytes[3];
         }
 
         // ###########################################################################################
-        // ip-api.com's answer read: a country only when it says "success" with a two-letter code
-        // and a name. The code is kept in capitals, the name cut to its column (50).
+        // The country a range gives an address: none when there is no range, the address is past its
+        // end (the list has a gap there), the code is not two capital letters, or it is "ZZ" - the
+        // list's "no country" (private networks and the like). The code in capitals, the name cut to
+        // its column.
         // ###########################################################################################
-        public static CountryAnswer? ReadAnswer(string? json)
+        public static CountryAnswer? CountryOf(CountryRange? range, uint address)
         {
-            if (string.IsNullOrWhiteSpace(json))
+            if (range is null || address < range.From || address > range.To)
                 return null;
 
-            try
-            {
-                using JsonDocument document = JsonDocument.Parse(json);
-                JsonElement root = document.RootElement;
+            string? code = CountryTableLookup.CodeOf(range.Code);
 
-                if (root.ValueKind != JsonValueKind.Object ||
-                    !root.TryGetProperty("status", out JsonElement status) ||
-                    status.ValueKind != JsonValueKind.String ||
-                    !string.Equals(status.GetString(), "success", StringComparison.OrdinalIgnoreCase))
-                {
-                    return null;
-                }
-
-                string? code = root.TryGetProperty("countryCode", out JsonElement c) && c.ValueKind == JsonValueKind.String
-                    ? c.GetString()?.Trim().ToUpperInvariant()
-                    : null;
-
-                string? name = root.TryGetProperty("country", out JsonElement n) && n.ValueKind == JsonValueKind.String
-                    ? n.GetString()?.Trim()
-                    : null;
-
-                if (code is null || code.Length != 2 || !code.All(character => character is >= 'A' and <= 'Z') ||
-                    string.IsNullOrWhiteSpace(name))
-                {
-                    return null;
-                }
-
-                return new CountryAnswer(code, name.Length > 50 ? name[..50].TrimEnd() : name);
-            }
-            catch (JsonException)
-            {
+            if (code is null || string.IsNullOrWhiteSpace(range.Name))
                 return null;
-            }
+
+            return new CountryAnswer(code, CountryTableLookup.Clip(range.Name));
+        }
+
+        // A country code as the list writes them - two letters, in capitals - or null for anything
+        // else, "ZZ" included.
+        public static string? CodeOf(string? code)
+        {
+            string? trimmed = code?.Trim().ToUpperInvariant();
+
+            if (trimmed is null || trimmed.Length != 2 || !trimmed.All(character => character is >= 'A' and <= 'Z') || trimmed == "ZZ")
+                return null;
+
+            return trimmed;
+        }
+
+        private static string Clip(string name)
+        {
+            string trimmed = name.Trim();
+
+            return trimmed.Length > CountryTableLookup.NameLength ? trimmed[..CountryTableLookup.NameLength].TrimEnd() : trimmed;
         }
     }
 
@@ -204,13 +263,13 @@ namespace CRT.Server.Handlers.Usage
     // stored for "192.168.*", CheckInFlow stores nothing for any of these, and every Fun facts query
     // filters them). Board views store them
     // only while ServerOptions.CountLocalNetworkBoardViews is on (owner request, 2026-09-27: "For now
-    // I would like my own home usage also to count"), marked, with the country of the server's own
-    // public address (ICountryLookup.LookupOwnAsync) - BoardViewFlows.
+    // I would like my own home usage also to count"), marked, with the country of the server itself
+    // (ICountryLookup.LookupOwnAsync) - BoardViewFlows.
     // ###########################################################################################
     public static class SenderAddress
     {
         // ###########################################################################################
-        // The address to look up, or null for one no lookup service can place: loopback, private
+        // The address to look up, or null for one no list of countries can place: loopback, private
         // ranges (10/8, 172.16/12, 192.168/16), link-local, carrier-grade NAT (100.64/10), IPv6
         // unique-local and link-local. An IPv4 address carried in IPv6 is looked up as IPv4.
         // ###########################################################################################

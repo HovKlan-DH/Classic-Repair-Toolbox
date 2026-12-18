@@ -21,6 +21,9 @@ namespace CRT.Server.Handlers.Feedback
         private const int MaximumEmailCharacters = 320;
         private const int MaximumVersionCharacters = 200;
 
+        // The device's model and operating system's version - a few words each.
+        private const int MaximumDeviceCharacters = 200;
+
         // The pictures' widths - a few dozen characters a picture; read no further than this.
         private const int MaximumPictureWidthsCharacters = 64_000;
 
@@ -50,6 +53,8 @@ namespace CRT.Server.Handlers.Feedback
             string feedback = string.Empty;
             string version = string.Empty;
             string pictureWidths = string.Empty;
+            string hardware = string.Empty;
+            string os = string.Empty;
             bool hasAttachment = false;
 
             try
@@ -93,6 +98,14 @@ namespace CRT.Server.Handlers.Feedback
                             pictureWidths = await FeedbackFormReader.ReadTextAsync(section.Body, FeedbackFormReader.MaximumPictureWidthsCharacters, cancellationToken);
                             break;
 
+                        case FeedbackContract.HardwareField:
+                            hardware = await FeedbackFormReader.ReadTextAsync(section.Body, FeedbackFormReader.MaximumDeviceCharacters, cancellationToken);
+                            break;
+
+                        case FeedbackContract.OsField:
+                            os = await FeedbackFormReader.ReadTextAsync(section.Body, FeedbackFormReader.MaximumDeviceCharacters, cancellationToken);
+                            break;
+
                         // Anything else is read past (the next section skips it).
                     }
                 }
@@ -104,7 +117,7 @@ namespace CRT.Server.Handlers.Feedback
                 return FeedbackFormRead.Refused(StatusCodes.Status400BadRequest, "The form could not be read.");
             }
 
-            return new FeedbackFormRead(new FeedbackForm(email, feedback, version, hasAttachment ? attachmentPath : null, pictureWidths), 0, string.Empty);
+            return new FeedbackFormRead(new FeedbackForm(email, feedback, version, hasAttachment ? attachmentPath : null, pictureWidths, hardware, os), 0, string.Empty);
         }
 
         // Copies at most `limit` bytes; false when there was more.
@@ -150,9 +163,11 @@ namespace CRT.Server.Handlers.Feedback
         }
     }
 
-    // The form as read: the four values, the zip's path when one came, and the pictures' widths as
-    // sent (FeedbackComposition reads them; empty from a CRT without pictures) - or why it was refused.
-    public sealed record FeedbackForm(string Email, string Feedback, string Version, string? AttachmentPath, string PictureWidths = "");
+    // The form as read: the four values, the zip's path when one came, the pictures' widths as
+    // sent (FeedbackComposition reads them; empty from a CRT without pictures), and the device the
+    // phone and tablet app names (empty from CRT's Feedback tab) - or why it was refused.
+    public sealed record FeedbackForm(
+        string Email, string Feedback, string Version, string? AttachmentPath, string PictureWidths = "", string Hardware = "", string Os = "");
 
     public sealed record FeedbackFormRead(FeedbackForm? Form, int RefusalStatus, string RefusalReason)
     {

@@ -11,6 +11,18 @@ every push of that version, so a section reworded later reaches the release with
 - Plain ASCII punctuation.
 -->
 
+# 12.1.2, 2026-December-18
+--------------------------
+- A launch check-in no longer stores the sender's IP address
+- The country of a launch check-in and of a board view is looked up in a list on the server itself, so no IP address is sent to another service
+- The same installation checking in again the same day is counted once
+- Two identical computers behind one internet connection are counted as two, when the app sends a number of its own for the day
+- At most three installations are counted from one internet connection a day
+- Board views from the server's own network take the country named in the new setting "ServerCountryCode"
+- "API usage" shows each version's installations on its busiest day
+- Feedback from the CRT app for the iPhone and iPad shows the device it came from - its model and iOS version - at the top of the mail, under "From:"
+- "Feedback from user:" over the sender's words is no longer bold
+
 # 12.1.0, 2026-November-22
 --------------------------
 - Converting a data tree for CRT 4.0 dates every board and the list of boards and oscilloscopes on the day of the conversion, as a publish dates what it writes

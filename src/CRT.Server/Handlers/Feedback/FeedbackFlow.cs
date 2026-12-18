@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Mail;
@@ -98,6 +99,10 @@ namespace CRT.Server.Handlers.Feedback
 
         public const string ReferencePrefix = "feedback-";
 
+        // The device's model and OS, as the mail's lines under "From:" keep them - "iPad Pro 13-inch
+        // (M5)" is 21 characters.
+        public const int MaxDeviceLineCharacters = 80;
+
         // The alphabet references have always used: no 0/O, 1/l/I or v/V, so a reference read aloud
         // is unambiguous.
         private const string ReferenceAlphabet = "23456789abcdefghkmnpqrstuwxyzABCDEFGHJKMNPQRSTUWXYZ";
@@ -167,6 +172,8 @@ namespace CRT.Server.Handlers.Feedback
             string sender = FeedbackFlow.CleanAddress(form.Email);
             string feedback = form.Feedback.Trim();
             string version = FeedbackFlow.CleanVersion(form.Version);
+            string hardware = FeedbackFlow.CleanLine(form.Hardware, FeedbackFlow.MaxDeviceLineCharacters);
+            string os = FeedbackFlow.CleanLine(form.Os, FeedbackFlow.MaxDeviceLineCharacters);
 
             var shown = new List<FeedbackShownFile>();
             var pictures = new List<MailLinkedImage>();
@@ -217,6 +224,7 @@ namespace CRT.Server.Handlers.Feedback
                 destination.ToAddress,
                 version,
                 sender,
+                new FeedbackDevice(hardware, os),
                 feedback,
                 reference,
                 pictures,
@@ -769,12 +777,38 @@ namespace CRT.Server.Handlers.Feedback
         // The version as a subject line can carry it: no control characters, short, never blank.
         internal static string CleanVersion(string? version)
         {
-            string cleaned = new string((version ?? string.Empty).Where(character => !char.IsControl(character)).ToArray()).Trim();
-
-            if (cleaned.Length > 40)
-                cleaned = cleaned[..40];
+            string cleaned = FeedbackFlow.CleanLine(version, 40);
 
             return cleaned.Length == 0 ? "Unknown" : cleaned;
+        }
+
+        // A line of the mail's own from a form field - the device's model or OS, the version: at most
+        // `limit` long, never cut inside a character; empty when nothing was sent. Without control
+        // characters, and (code review, 2026-12-17, Security) without format characters - a
+        // right-to-left override, a zero-width or a tag character - or line and paragraph separators:
+        // the device's lines stand outside the sender's quoted words, and anyone may post the form,
+        // so its text may not start what reads as another line of the mail's own, or hide in it.
+        internal static string CleanLine(string? text, int limit)
+        {
+            var kept = new StringBuilder();
+
+            foreach (Rune character in (text ?? string.Empty).EnumerateRunes())
+            {
+                if (Rune.GetUnicodeCategory(character) is not (UnicodeCategory.Control or UnicodeCategory.Format
+                    or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator))
+                {
+                    kept.Append(character.ToString());
+                }
+            }
+
+            string cleaned = kept.ToString().Trim();
+
+            if (cleaned.Length <= limit)
+                return cleaned;
+
+            int end = char.IsHighSurrogate(cleaned[limit - 1]) ? limit - 1 : limit;
+
+            return cleaned[..end].TrimEnd();
         }
 
         private static string Megabytes(long bytes) =>

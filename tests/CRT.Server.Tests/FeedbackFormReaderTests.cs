@@ -93,6 +93,32 @@ namespace CRT.Server.Tests
             Assert.Equal("", (await this.ReadAsync(without)).Form!.PictureWidths);
         }
 
+        // The device the phone and tablet app sends beside the form (2026-12-17) is read as sent,
+        // each capped; CRT's Feedback tab sends none, and its form reads as it always has.
+        [Fact]
+        public async Task The_device_the_app_sends_is_read_and_its_absence_is_nothing()
+        {
+            using MultipartFormDataContent with = FeedbackContract.BuildForm(string.Empty, "Words.", "mobile version 1.1.0", attachmentZip: null);
+            with.Add(new StringContent("iPad (8th generation)"), FeedbackContract.HardwareField);
+            with.Add(new StringContent("26.6.2"), FeedbackContract.OsField);
+            FeedbackFormRead read = await this.ReadAsync(with);
+
+            Assert.Equal("iPad (8th generation)", read.Form!.Hardware);
+            Assert.Equal("26.6.2", read.Form.Os);
+            Assert.Equal("Words.", read.Form.Feedback);
+
+            File.Delete(this.Incoming);
+            using MultipartFormDataContent long_ = FeedbackContract.BuildForm(string.Empty, "Words.", "3.1.0", attachmentZip: null);
+            long_.Add(new StringContent(new string('x', 5000)), FeedbackContract.HardwareField);
+            Assert.Equal(200, (await this.ReadAsync(long_)).Form!.Hardware.Length);
+
+            File.Delete(this.Incoming);
+            using MultipartFormDataContent without = FeedbackContract.BuildForm(string.Empty, "Words.", "3.1.0", attachmentZip: null);
+            FeedbackForm plain = (await this.ReadAsync(without)).Form!;
+            Assert.Equal("", plain.Hardware);
+            Assert.Equal("", plain.Os);
+        }
+
         [Fact]
         public async Task Without_files_attached_there_is_no_zip()
         {

@@ -201,7 +201,29 @@ CREATE TABLE crt_review.crt_update (
 ```
 
 (When moving to a new box, take the real definition from the old one instead:
-`SHOW CREATE TABLE crt_review.crt_update;`.)
+`SHOW CREATE TABLE crt_review.crt_update;`.) Since server 12.1.2 the service writes `ipaddr` empty: a
+check-in stores no address, and a sender's repeats on the same day are not stored, so each row is one
+installation in use on its day. The old Commodore Repair Toolbox's check-ins still fill it.
+
+**A country for each sender (server 12.1.2 and up).** The country of a launch check-in and of a board
+view is looked up in `helligsoe.ip_country` - DB-IP's "IP to Country Lite" list, its IPv4 part, which
+dennis.dk's cron job `/mydir/http/dennis.dk/cron/ipcountry_getData.php` loads every month (the table is
+made by `/mydir/http/dennis.dk/include/ipcountry.sql`). No address is sent anywhere. The service reads
+that one table and nothing else of `helligsoe`:
+
+```sql
+GRANT SELECT ON helligsoe.ip_country TO 'crt_review'@'127.0.0.1';
+```
+
+**Check** - as the service connects:
+
+```bash
+mysql -u crt_review -p -h 127.0.0.1 -e "SELECT country, countryName FROM helligsoe.ip_country WHERE ipFrom <= INET_ATON('8.8.8.8') ORDER BY ipFrom DESC LIMIT 1;"
+```
+
+Expect `US` and `United States`. Without the grant the service still stores every check-in and board
+view, with no country, and logs at most every five minutes that looking up a sender's country failed.
+DB-IP's licence (CC BY 4.0) asks for credit wherever the countries are shown - the Fun facts page does.
 
 ## 5. Build and copy the program
 
@@ -373,6 +395,38 @@ RequestHeader set X-Forwarded-Proto "https" "expr=%{HTTPS} == 'on'"
 - **Place the block before any rewrite rule that catches unknown paths**, or `/api/` answers with the
   site's own page.
 
+**The access log leaves the usage statistics out (server 12.1.2 and up).** The iPhone app says
+on its About page, and the website in its privacy policy, that no IP address is kept of a launch check-in or a board
+view - and the service keeps none since 12.1.2. Apache's access log would still keep every one of them for some five weeks (`logrotate`: weekly,
+four kept) with its address, its time and the CRT version, so the vhost leaves their paths out of it, as dennis.dk's
+vhost leaves out `/tracker`. In the `classic-repair-toolbox.dk` vhost, put the `SetEnvIf` line above the `CustomLog` line
+and add `env=!crt_usage_statistics` to the end of it:
+
+```apache
+SetEnvIf Request_URI "^/(crt-test/)?api/usage/|^/app-checkin/" crt_usage_statistics
+CustomLog /var/log/httpd/classic-repair-toolbox.log combined env=!crt_usage_statistics
+```
+
+```bash
+sudo apachectl configtest && sudo systemctl reload httpd
+curl -s -m 10 -o /dev/null -w '%{http_code}\n' --resolve classic-repair-toolbox.dk:443:127.0.0.1 \
+  -X POST -d '' https://classic-repair-toolbox.dk/api/usage/check-in
+curl -s -m 10 -o /dev/null -w '%{http_code}\n' --resolve classic-repair-toolbox.dk:443:127.0.0.1 \
+  https://classic-repair-toolbox.dk/api/health
+tail -n 3 /var/log/httpd/classic-repair-toolbox.log
+```
+
+- **What it says:** `Syntax OK`; `400` for the check-in (curl names no CRT version, so it is refused and nothing is
+  stored), `200` for the health check; and the last lines of the log hold the `GET /api/health` and NOT the `POST /api/usage/check-in` -
+  it is in effect. Both in the log: Apache was not reloaded, or the `env=` is on another `CustomLog` line.
+- **What it leaves out:** `/api/usage/` (the check-in and the board views), the test instance's `/crt-test/api/usage/`,
+  and `/app-checkin/`, where every CRT before 3.0.0 checks in. Everything else is logged as before - the data
+  downloads, submissions.
+- **What it cannot leave out:** a request Apache could not pass on to the service at all (the service down) is noted in
+  the error log with its address - `ErrorLog` takes no `env=`. Kept as long, and rare.
+- **What was logged before stays** in the rotated copies (`classic-repair-toolbox.log-YYYYMMDD`) until `logrotate`
+  removes them, about five weeks later.
+
 **Let large feedback through.** CRT sends feedback attachments of up to 250 MB. Apache allows 1 GB
 by default, but a smaller `LimitRequestBody` set anywhere would refuse it first:
 
@@ -488,7 +542,8 @@ has an account, or invite somebody new by email. You can add yourself too.
    in CRT with "Download data from the BETA source instead of the stable source" checked.
 4. Publish it under **Queue: Awaiting push from BETA to stable**. The stable data and its
    `dataChecksums.json` change.
-5. Restart CRT: the launch check-in is a new row in `crt_review.crt_update`.
+5. Restart CRT: the launch check-in is a new row in `crt_review.crt_update` - the first launch of the
+   day only (the service stores a sender's repeats that day no more).
 
 ---
 
@@ -780,9 +835,62 @@ services; its check in step 5 then names `crt-server.service`.
   `sudo -u crt-deploy ln -sfn <version> $S/releases/current && sudo systemctl restart crt-server`.
   The updater never installs an older build, so it leaves yours alone until a newer one comes.
 - **Deploying a build by hand** is still possible: unpack it into `releases/<its version>/` as
-  `crt-deploy`, link the settings into it as in step 4 of the setup, point `current` at it and restart.
+  `crt-deploy`, link the settings into it as in step 4 of the setup, point `current` at it and restart
+  ("Putting 12.1.2 on the live server by hand", below, has every command).
 - **Turning it off:** `sudo systemctl disable --now crt-server-update.timer`. The service runs on as
   it is.
+
+### Putting 12.1.2 on the live server by hand
+
+12.1.2 belongs to no CRT release, so the updater does not find it, and it was not built on GitHub, so it carries no
+attestation: it goes in by hand, once. The updater leaves it alone (never an older build) and replaces it when CRT 4.1's
+release brings a newer one. Steps 1 to 3 change nothing for the build running now, so they can be done on another day.
+
+Copy `crt-server-12.1.2-linux-x64.tar.gz` to your home folder on the box, then:
+
+```bash
+S=/mydir/http/classic-repair-toolbox.dk/crt-server; V=12.1.2
+ls -l $S/app $S/releases/current                # app -> releases/current, current -> 12.1.0
+```
+
+1. **The country list**: the `GRANT` and its check under "A country for each sender" in step 4.
+2. **The access log**: the two Apache lines and their check under "The access log leaves the usage statistics out" in
+   step 8. The test instance's set-up may have put them there already.
+3. **The setting**: `"ServerCountryCode": "DK",` inside the `CrtServer` section of
+   `$S/settings/appsettings.Production.json`.
+4. **The program**, beside the one running, then switched to:
+
+   ```bash
+   sudo mkdir $S/releases/$V
+   sudo tar -xzf ~/crt-server-$V-linux-x64.tar.gz -C $S/releases/$V
+   sudo ln -s $S/settings/appsettings.Production.json $S/releases/$V/appsettings.Production.json
+   sudo chown -hR crt-deploy:crt-data $S/releases/$V
+   sudo find $S/releases/$V -type d -exec chmod 2750 {} +
+   sudo find $S/releases/$V -type f -exec chmod 0640 {} +
+   sudo -u crt-deploy ln -sfn $V $S/releases/current && sudo systemctl restart crt-server
+   ```
+
+   **Check** - give it a few seconds to start:
+
+   ```bash
+   curl -s http://127.0.0.1:5199/api/health      # "version":"12.1.2"
+   journalctl -u crt-server --no-pager -p warning --since "$(systemctl show -p ActiveEnterTimestamp --value crt-server)"   # nothing
+   ```
+
+   Not well? `sudo -u crt-deploy ln -sfn 12.1.0 $S/releases/current && sudo systemctl restart crt-server` puts the old one
+   back: 12.1.2 has no database migration.
+5. **The addresses 12.1.0 stored from the iPhone and iPad app**, whose own text says none is kept. Look first, then empty
+   them (the rows stay, and count as one installation each):
+
+   ```sql
+   SELECT version, COUNT(*), SUM(ipaddr <> '') FROM crt_review.crt_update WHERE version LIKE 'CRT iP%' GROUP BY version;
+   UPDATE crt_review.crt_update SET ipaddr = '' WHERE version LIKE 'CRT iPhone %' OR version LIKE 'CRT iPad %';
+   ```
+6. **Check the next day** that new rows come in with a country and no address:
+
+   ```sql
+   SELECT createDateTime, version, ipaddr, countryCode FROM crt_review.crt_update ORDER BY id DESC LIMIT 10;
+   ```
 
 ### When an update waits for you, or failed
 
@@ -878,6 +986,9 @@ changing it (`sudo systemctl restart crt-server`).
   network (your CRTs at home), marked `fromLocalNetwork = 1`; `false` stops storing them. Those
   already stored stay until you delete them:
   `DELETE FROM crt_review.crt_board_views WHERE fromLocalNetwork = 1;`
+- **`ServerCountryCode`** - the country the box stands in, as its two-letter code (`"DK"`): the country
+  those board views from your own network are stored with, its name taken from `helligsoe.ip_country`.
+  Left out, they are stored with no country.
 - **`MinimumFreeDiskBytes`** - contributions pause while the disk holding the uploads has less than
   this free (5 GB by default; `0` turns it off).
 - **`FeedbackMaxStoredBytes`** - the most the saved feedback may take all together (20 GB by default;
@@ -1163,8 +1274,12 @@ What it publishes is test data, seen by CRT's alphas and betas only.
    CREATE DATABASE crt_review_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
    CREATE USER 'crt_review_test'@'127.0.0.1' IDENTIFIED BY '<make one up on the box>';
    GRANT ALL PRIVILEGES ON crt_review_test.* TO 'crt_review_test'@'127.0.0.1';
+   GRANT SELECT ON helligsoe.ip_country TO 'crt_review_test'@'127.0.0.1';
    FLUSH PRIVILEGES;
    ```
+
+   The second grant is the list of countries ("A country for each sender" in step 4): no CRT sends its
+   check-in or board views here, but a test of either finds its country as the live service would.
 
 4. **The program** - publish as in step 5 and copy it into `crt-server-test/app` with the same
    `chown -R root:crt-data` and `chmod -R 0750` (then "Automatic updates from GitHub" moves it into
@@ -1339,4 +1454,5 @@ mysql -u root -p -e "SELECT createDateTime, version, osHighlevel, countryCode FR
 ```
 
 CRT's Maintainer tab shows the same, worded: each board's **Statistics** view, and Account > **API
-usage**. No address or account is stored with a board view or an API call.
+usage**. No address or account is stored with a board view, an API call or - since server 12.1.2 - a
+launch check-in.
