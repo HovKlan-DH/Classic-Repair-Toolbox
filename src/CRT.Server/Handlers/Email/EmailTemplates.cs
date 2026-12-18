@@ -804,8 +804,9 @@ namespace CRT.Server.Handlers.Email
         // EmailMessage). No greeting and no contact line: it goes to the contact. Wide, for the logs.
         //
         // The device the phone and tablet app came from ("Hardware: iPhone 13 mini", "OS: 26.6.2")
-        // under "From:", a line each, and "Feedback from user:" plain over the sender's words (owner
-        // request, 2026-12-17: the device was inside the words' panel, and the heading bold).
+        // under "From:", a line each with no space between the two (owner request, 2026-12-18), and
+        // "Feedback from user:" plain over the sender's words (owner request, 2026-12-17: the device
+        // was inside the words' panel, and the heading bold).
         // ###########################################################################################
         public static EmailMessage Feedback(
             string toAddress,
@@ -834,10 +835,14 @@ namespace CRT.Server.Handlers.Email
             else
                 body.Paragraph("From: ", MailText.Link(senderAddress, $"mailto:{senderAddress}"), " - replying to this mail answers there.");
 
-            if (!string.IsNullOrWhiteSpace(device.Hardware))
-                body.Paragraph("Hardware: ", device.Hardware);
+            bool hasHardware = !string.IsNullOrWhiteSpace(device.Hardware);
+            bool hasOs = !string.IsNullOrWhiteSpace(device.Os);
 
-            if (!string.IsNullOrWhiteSpace(device.Os))
+            if (hasHardware && hasOs)
+                body.Paragraph("Hardware: ", device.Hardware, MailText.LineBreak, "OS: ", device.Os);
+            else if (hasHardware)
+                body.Paragraph("Hardware: ", device.Hardware);
+            else if (hasOs)
                 body.Paragraph("OS: ", device.Os);
 
             if (!string.IsNullOrWhiteSpace(reference))

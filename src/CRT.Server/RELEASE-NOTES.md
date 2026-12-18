@@ -15,6 +15,10 @@ next push. The sections from 10.4.1 down to 1.0.0 were written from VERSION.md's
 - Plain ASCII punctuation.
 -->
 
+# 24.1.1, 2026-December-18
+--------------------------
+- The device at the top of a feedback mail: "Hardware:" and "OS:" directly under each other, with no empty line between them
+
 # 24.1.0, 2026-December-17
 --------------------------
 - Feedback from the CRT app for the iPhone and iPad shows the device it came from - its model and iOS version - at the top of the mail, under "From:", not in the sender's words

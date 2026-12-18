@@ -527,6 +527,23 @@ namespace CRT.Server.Tests
             int textHardware = text.IndexOf("Hardware: iPad (8th generation)", StringComparison.Ordinal);
             int textOs = text.IndexOf("OS: 26.6.2<b>x</b>", StringComparison.Ordinal);
             Assert.True(text.IndexOf("From: ", StringComparison.Ordinal) < textHardware && textHardware < textOs && textOs < text.IndexOf("Feedback from user:", StringComparison.Ordinal), text);
+
+            // Directly under each other, no space between the two (owner request, 2026-12-18).
+            Assert.Contains("Hardware: iPad (8th generation)<br>OS: 26.6.2", html, StringComparison.Ordinal);
+            Assert.Contains("Hardware: iPad (8th generation)\r\nOS: 26.6.2", text, StringComparison.Ordinal);
+        }
+
+        // Only one of the two sent: a line of its own, with no empty line where the other would be.
+        [Theory]
+        [InlineData("iPad (8th generation)", "", "Hardware: iPad (8th generation)")]
+        [InlineData("", "26.6.2", "OS: 26.6.2")]
+        public async Task A_device_sent_in_part_is_one_line(string hardware, string os, string expected)
+        {
+            await this.SendAsync("user@example.com", "The zoom jumps.", hardware: hardware, os: os);
+
+            EmailMessage mail = Assert.Single(this.thisMailer.Sent);
+            Assert.Contains($">{expected}</p>", mail.HtmlBody, StringComparison.Ordinal);
+            Assert.Contains($"\r\n\r\n{expected}\r\n\r\n", mail.Body, StringComparison.Ordinal);
         }
 
         // *** A DEVICE LINE CANNOT POSE AS MORE OF THE MAIL (code review, 2026-12-17, Security). ***

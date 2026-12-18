@@ -293,6 +293,7 @@ namespace CRT.Server.Handlers.Email
                     MailTextStyle.Bold => $"<b>{text}</b>",
                     MailTextStyle.Italic => $"<i>{text}</i>",
                     MailTextStyle.Named => $"[<b>{text}</b>]",
+                    MailTextStyle.LineBreak => "<br>",
                     MailTextStyle.Link => $"<a href=\"{WebUtility.HtmlEncode(part.Href ?? string.Empty)}\" style=\"color:#1a5fb4;\">{text}</a>",
                     _ => text
                 };
@@ -335,7 +336,10 @@ namespace CRT.Server.Handlers.Email
         // wording, 2026-10-03) - CRT's own way of setting off a value in running text.
         Named,
 
-        Link
+        Link,
+
+        // The next run starts on a new line of the same paragraph, with no space between the two.
+        LineBreak
     }
 
     // ###########################################################################################
@@ -353,5 +357,7 @@ namespace CRT.Server.Handlers.Email
         public static MailText Named(string text) => new(text, MailTextStyle.Named);
 
         public static MailText Link(string text, string href) => new(text, MailTextStyle.Link, href);
+
+        public static MailText LineBreak => new("\r\n", MailTextStyle.LineBreak);
     }
 }
