@@ -26,23 +26,9 @@ namespace Handlers.Oscilloscope
         }
 
         // ###########################################################################################
-        // A Set command with its value: "{0}" replaced by the value, or the value added after a
-        // space when the command has no "{0}". The palettes and the model editor's Try it alike.
-        // ###########################################################################################
-        public static string FillValue(string baseCommandText, double value)
-        {
-            string formattedValue = ScopeFormatting.FormatScpiNumber(value);
-
-            if (baseCommandText.Contains("{0}", StringComparison.Ordinal))
-            {
-                return baseCommandText.Replace("{0}", formattedValue, StringComparison.Ordinal);
-            }
-
-            return $"{baseCommandText} {formattedValue}";
-        }
-
-        // ###########################################################################################
-        // The same with a value as the scope answered it - a channel, a mode, a format, a sweep set back as it was found (ScopeCommands).
+        // A Set command with its value: "{0}" replaced by the value, or the value added after a space when the command has no "{0}" - a
+        // number, or a channel, a mode, a format, a sweep set back as the scope answered it. Written as the scope takes it already
+        // (ScopeCommands.Fill, which everything that sets a value goes through).
         // ###########################################################################################
         public static string FillText(string baseCommandText, string value) =>
             baseCommandText.Contains("{0}", StringComparison.Ordinal)

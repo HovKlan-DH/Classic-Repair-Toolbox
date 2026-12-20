@@ -228,6 +228,7 @@ namespace CRT
             }
 
             string effectiveCommandText = this.BuildEffectiveCommandText(
+                oscilloscopeEntry,
                 ScopeCommand.SetTriggerLevel,
                 commandText);
 
@@ -457,6 +458,7 @@ namespace CRT
             }
 
             string effectiveCommandText = this.BuildEffectiveCommandText(
+                oscilloscopeEntry,
                 ScopeCommand.SetTimeDiv,
                 commandText);
 
@@ -627,6 +629,7 @@ namespace CRT
             }
 
             string effectiveCommandText = this.BuildEffectiveCommandText(
+                oscilloscopeEntry,
                 ScopeCommand.SetVoltsDiv,
                 commandText);
 

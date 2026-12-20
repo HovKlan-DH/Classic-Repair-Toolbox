@@ -495,12 +495,12 @@
 				</StackPanel>
 			</Button>
 
-			<!-- Four separate buttons rather than one, because these are four different folders
-			     and three of them can be moved elsewhere - by the data-root and workbooks-root
-			     command-line switches, and the capture folder from the Oscilloscope tab. Each opens
-			     the path the app is ACTUALLY using, so a relocated folder still opens where it
-			     really is. Equal Width so they read as one group rather than a ragged stack - wide
-			     enough for the longest label, which the RootSplitGrid's MinWidth then has to fit. -->
+			<!-- Three separate buttons rather than one, because these are three different folders
+			     and two of them can be moved elsewhere, by the data-root and workbooks-root
+			     command-line switches. Each opens the path the app is ACTUALLY using, so a relocated
+			     folder still opens where it really is. Equal Width so they read as one group rather
+			     than a ragged stack - wide enough for the longest label, which the RootSplitGrid's
+			     MinWidth then has to fit. -->
 			<Button x:Name="OpenDataFolderButton"
                     Content="Open data folder"
                     Margin="0,6,0,0"
@@ -516,19 +516,6 @@
                     Width="260"
                     HorizontalContentAlignment="Center"
                     Click="OnOpenWorkbooksFolderClick" />
-
-			<!-- Owner request, 2026-10-13. Opens the folder captures are saved in NOW: the one
-			     chosen in the Oscilloscope tab, else the default "Oscilloscope images" beside the
-			     data folder. No "(default)" in the label (owner, same day): it opens the folder
-			     currently selected, whichever that is. Shown only while "Enable network connected
-			     oscilloscope tab" is ticked (owner, same day) - UpdateOscilloscopeFolderButton. -->
-			<Button x:Name="OpenOscilloscopeImagesFolderButton"
-                    Content="Open oscilloscope image folder"
-                    Margin="0,6,0,0"
-                    HorizontalAlignment="Left"
-                    Width="260"
-                    HorizontalContentAlignment="Center"
-                    Click="OnOpenOscilloscopeImagesFolderClick" />
 
 			<Button x:Name="OpenLogsFolderButton"
                     Content="Open logs and settings folder"

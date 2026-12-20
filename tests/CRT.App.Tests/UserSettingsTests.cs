@@ -453,6 +453,24 @@ public sealed class UserSettingsTests : IDisposable
         Assert.Equal(chosen, UserSettings.OscilloscopeImageFolder);
     }
 
+    // ###########################################################################################
+    // A folder CRT 3.x or 4.0 stored is still read, and still in the file after this CRT has saved it (owner decision,
+    // 2026-12-19: the setting's controls went, the stored folder did not). The old captures in it are kept from the orphan
+    // cleanup by it, and a CRT 3.x or 4.0 on the same computer saves into it.
+    // ###########################################################################################
+    [Fact]
+    public void A_stored_oscilloscope_image_folder_is_read_and_kept_though_no_control_shows_it()
+    {
+        string chosen = Path.Combine(Path.GetTempPath(), "scope-shots");
+        string path = this.LoadSettings(new JsonObject { ["oscilloscopeImageFolder"] = chosen }.ToJsonString());
+
+        UserSettings.SetLastHardware("Commodore 64");
+
+        Assert.Equal(chosen, UserSettings.OscilloscopeImageFolder);
+        Assert.Equal(chosen, (string?)ReadJson(path)["oscilloscopeImageFolder"]);
+        Assert.Equal("Commodore 64", (string?)ReadJson(path)["lastHardware"]);
+    }
+
     [Fact]
     public void View_official_published_only_defaults_to_off()
     {

@@ -24,10 +24,14 @@ namespace Handlers.Oscilloscope
     //   - A TRIGGER TYPE IS ONE VALUE, all the scope needs for it ("Trigger on a rising edge": its mode and its edge) - commands separated
     //     by ";", each starting with ":" (ScopeFormatting.SplitCommands sends them one by one) - a pulse's width where "{0}" stands.
     //   - NOTHING OF CRT'S OWN WHERE THE MODEL HAS NONE (owner request, the same day: "do not use any builtin commands") - a model read as
-    //     Rigol DS has Rigol's written into it once instead (RigolDsCommands), where they are seen and changed.
+    //     Rigol DS has Rigol's written into it once instead (RigolDsCommands), where they are seen and changed, and any way of reading
+    //     chosen in the editor its makers' (WaveformFamily.Commands).
+    //   - THE ANSWERS ARE READ AS RIGOL SAYS THEM, whatever the scope: a model's way of reading turns its own words into those first
+    //     (WaveformFamily.Read - Siglent's "RISing" is "POS", Keysight's "GREaterthan" of a positive pulse "PGR").
     //   - WHICH CHANNEL TRIGGERS IS NO PART OF A TYPE: the live screen reads channel 1 alone and sets that by commands of their own
     //     ("Edge trigger on channel 1" - DeepCaptureCommands) - so "Try it" and "Run full test suite", which put the trigger back as they
-    //     found it (Read), never move it to another channel.
+    //     found it (Read), never move it to another channel. Where a maker's commands cannot leave the channel out, they are tried only
+    //     with the trigger on channel 1 already (MovesChannel).
     // ###########################################################################################
     public static class ScopeTriggerTypes
     {
@@ -86,6 +90,27 @@ namespace Handlers.Oscilloscope
             _ => null,
         };
 
+        // The reading of the channel `trigger` looks at.
+        public static ScopeCommand SourceOf(ScopeTrigger trigger)
+        {
+            ArgumentNullException.ThrowIfNull(trigger);
+
+            return trigger.Pulse is null ? ScopeCommand.QueryEdgeTriggerSource : ScopeCommand.QueryPulseTriggerSource;
+        }
+
+        // ###########################################################################################
+        // WHETHER SETTING `types`, AND `found` AFTER THEM, MOVES THE TRIGGER'S CHANNEL: a family whose commands name it in the type itself
+        // (WaveformFamily.SetsTriggerChannel - Siglent's older series). "Try it" and "Run full test suite", which put the trigger back as
+        // they found it, then set types only where it looks at channel 1 already (code review, 2026-12-20: found on channel 2, it was
+        // "put back as found" on channel 1).
+        // ###########################################################################################
+        public static bool MovesChannel(ScopeCommands commands, IEnumerable<ScopeCommand> types, ScopeTrigger found)
+        {
+            ArgumentNullException.ThrowIfNull(commands);
+
+            return types.Append(ScopeTriggerTypes.CommandOf(found)).Any(type => commands.Family.SetsTriggerChannel(commands[type]));
+        }
+
         // A mode the scope answers for an edge, and for a pulse.
         public static bool IsEdgeMode(string? mode) => string.Equals(mode?.Trim(), "EDGE", StringComparison.OrdinalIgnoreCase);
 
@@ -128,7 +153,7 @@ namespace Handlers.Oscilloscope
             },
             ScopeCommand.QueryPulseTrigger => RigolPulseWhen.Read(answer) is (bool high, bool longer)
                 ? $"read as a {(high ? "high" : "low")} pulse {(longer ? "longer" : "shorter")} than a width"
-                : "CRT reads Rigol's PGR, PLES, NGR or NLES",
+                : "no pulse longer or shorter than one width, which is all CRT sets",
             _ => null,
         };
     }

@@ -2011,7 +2011,7 @@ namespace Handlers.DataHandling
         // ###########################################################################################
         // At launch, once the manifest is in: the captures the old default saved in the data root
         // move to the capture folder - for everybody, not only those who tick the cleanup - so all
-        // of a user's captures are where the Oscilloscope tab's folder button opens.
+        // of a user's captures are in one place, out of the cleanup's reach (the log says where).
         // ###########################################################################################
         private static void RelocateOscilloscopeCapturesAtLaunch(List<DataFileEntry>? manifest)
         {

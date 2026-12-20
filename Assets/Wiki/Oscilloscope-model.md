@@ -20,6 +20,9 @@ siblings), from Rigol's "DS2000A Programming Guide". Rigol's DS1000Z and MSO ser
 the same ones. Another maker's scope takes other commands, but the same things are asked - look the
 example up in your scope's programming manual, and you will usually find its own way of saying it
 under a heading of the same name (acquire, trigger, timebase, channel, waveform, measure, system).
+For a Keysight, Rohde & Schwarz or Siglent scope you need not start from nothing: choosing its maker
+under [How CRT reads its points](#how-crt-reads-its-points) writes that maker's commands into every
+empty box.
 
 ## Let an AI assistant help
 
@@ -55,7 +58,10 @@ When everything passes, press **Submit** under **Edit my model**, so everybody w
 * **`{0}` is where CRT puts a value**, such as the volts of a trigger level. Without `{0}` CRT puts
   the value at the end, after a space.
 * **Several commands in one box are separated by `;`**, each starting with `:` or `*`. CRT sends them
-  one at a time, so a scope that takes only one command a line takes them too.
+  one at a time, so a scope that takes only one command a line takes them too. A box that asks may
+  hold several questions the same way, where a scope says one thing in more than one answer - such as
+  Keysight's **Trigger state**, `:OPERegister:CONDition?;:TER?;:TRIGger:SWEep?`. CRT asks each on its
+  own and reads the answers together.
 * **An empty box is a command your scope does not have.** CRT then does without what needs it, and
   says so where it matters - a deep capture is offered only once every command it cannot do without
   is filled in, and **Test deep capture** has passed.
@@ -67,9 +73,9 @@ When everything passes, press **Submit** under **Edit my model**, so everybody w
 * **Run full test suite** and **Test deep capture** show each step in **Test results** - what was
   sent, what the scope answered, passed or failed - and frame the box of every command that failed red
   in **Edit my model**.
-* **Choosing "Rigol DS"** under **How CRT reads its points** writes Rigol's commands into every empty
-  box. A command you typed is kept. A model of your own that was already read as Rigol DS before CRT
-  4.1 got them written in once, as CRT started.
+* **Choosing your scope's maker** under **How CRT reads its points** writes that maker's commands into
+  every empty box. A command you typed is kept. A model of your own that was already read as Rigol DS
+  before CRT 4.1 got Rigol's written in once, as CRT started.
 
 ## Oscilloscope
 
@@ -133,6 +139,13 @@ numpad's `.` key (see [Controlling oscilloscope with keyboard](Controlling-oscil
 Asks whether the scope runs, waits for a trigger, has triggered or has stopped. Rigol:
 `:TRIGger:STATus?`, which answers `TD` (triggered), `WAIT`, `RUN`, `AUTO` or `STOP` - CRT reads these
 words.
+
+Another maker says it another way, which CRT reads by the way chosen under **How CRT reads its
+points**: Siglent answers the word its screen shows (`Trig'd`, `Ready`, `Auto`, `Stop` - to
+`:TRIGger:STATus?`, or `SAMPLE_STATUS?` on the older series), and Keysight and Rohde & Schwarz have no
+such word, so their box holds several questions, such as Keysight's
+`:OPERegister:CONDition?;:TER?;:TRIGger:SWEep?` - whether it runs, whether a trigger came, and
+whether it triggers by itself.
 
 A deep capture asks it to know when the memory has been filled and the scope has stopped, and CRT
 asks it to know whether your scope was running, so that it is left running - or stopped - as it was
@@ -241,12 +254,48 @@ What CRT needs to know of your scope's memory and screen.
 
 #### How CRT reads its points
 
-How CRT reads the scope's answers - the points' scale and the points themselves. For now CRT knows one
-way: **Rigol DS**, Rigol's DS and MSO series. Another maker's scope says its points another way, which
-needs a change in CRT itself - write which scope you have in the "Feedback" tab.
+Whose way of answering CRT reads your scope by. Every command CRT SENDS is a value of the model, but
+how a scope ANSWERS - its trigger's state, its points' scale, the points themselves - differs from
+maker to maker, and CRT reads it one maker's way at a time. It knows six:
 
-Choosing "Rigol DS" also writes Rigol's commands into every empty command box. **Try it** asks the
-scope its points' scale (**Read waveform scale**) and says whether CRT can read it.
+| Choose | For |
+|---|---|
+| **Rigol DS** | Rigol's DS, MSO, DHO and MHO series |
+| **Keysight InfiniiVision** | Keysight's (Agilent's) InfiniiVision 2000 X and 6000 X series, and the older 6000 series |
+| **Rohde & Schwarz RTA** | Rohde & Schwarz's RTA4000, and the RTM3000 and RTB2000 with the same commands |
+| **Rohde & Schwarz MXO** | Rohde & Schwarz's MXO 4 |
+| **Siglent** | Siglent's series whose commands start with `:` - SDS800X HD, SDS1000X HD, SDS2000X HD, SDS2000X Plus, SDS3000X HD, SDS5000X, SDS6000 Pro, SDS6000A, SDS6000L, SDS7000A, SHS800X and SHS1000X |
+| **Siglent older series** | Siglent's SDS1000X, SDS1000X+, SDS1000X-E, SDS2000X, SDS1000CML+, SDS1000CNL+ and SDS1000DL+ - commands such as `TRIG_MODE?` and `C1:VOLT_DIV?` |
+
+Choosing one writes that maker's commands into every empty command box - a command you typed is kept.
+**Try it** asks the scope its points' scale (**Read waveform scale**) and says whether CRT can read it.
+
+**Only "Rigol DS" has been tried on a real scope** (a DS2202A). The other five are written from the
+makers' programming manuals and have only run against a scope simulated in software. So **Test deep
+capture** on your own scope is what proves them - and whether it passes or fails, what **Copy results**
+copies, pasted into the "Feedback" tab with your scope's name, helps everybody who has that scope.
+
+What is different on each, and good to know before you try it:
+
+* **Keysight InfiniiVision**: the scope picks its memory depth by itself, so CRT sets none - it asks
+  the scope to send a number of points, and **Memory depths** are the numbers it may ask for. The whole
+  memory comes in one answer, and only with the scope's time mode on "Normal" (the main time base) and
+  its acquire mode on "Normal". The older 6000 series has no command to force a trigger.
+* **Rohde & Schwarz RTA**: the whole memory comes in one answer. A capture sets the record length and
+  puts back what it found, "Automatic" too. Set "Nx Single" to 1 on the scope, and its time reference
+  to the middle of the screen.
+* **Rohde & Schwarz MXO**: the scope has no "screen's points" to ask for, so CRT keeps its record short
+  while its live screen is open - your scope's own screen then shows that short record - and puts the
+  record length back afterwards. Set the acquisition to "Sample", one acquisition a single, and the
+  time reference to the middle.
+* **Siglent** and **Siglent older series**: the live screen reads every n-th point of the record, so a
+  spike narrower than that is not seen on CRT's live screen - a deep capture has every point. The older
+  series send their whole memory in one answer. The SDS1000CML+, CNL+ and DL+ have no command for the
+  memory depth: leave **Read memory depth** and **Set memory depth** empty, and CRT takes what the
+  scope holds.
+
+A scope of another maker, or one of these makers' scopes that answers in none of these ways, needs a
+change in CRT itself - write which scope you have in the "Feedback" tab.
 
 #### Memory depths
 
@@ -258,6 +307,10 @@ them - fewer where reading them would take too long.
 **Try it** sets each depth in turn, reads it back, then puts back the one your scope had - and says
 which it did not take. On a Rigol the depth can be changed only while the scope runs, so CRT starts it
 and stops it again when it was stopped.
+
+On a scope that picks its depth by itself (Keysight's, and Siglent's SDS1000CML+, CNL+ and DL+) no
+depth is set: list how many points CRT may ask for, or what the scope holds - such as `100k,1M` on a
+Keysight 2000 X, `20k,40k` on an SDS1000CML+ - and **Try it** only says so.
 
 #### Y-axis divisions
 
@@ -306,6 +359,9 @@ POSitive` - first the kind of trigger, then the edge. CRT sends it when "Rising"
 the trigger back as it was. If CRT cannot read the trigger in a way it can set again - another kind of
 trigger, or either edge - it sends nothing and says so.
 
+On Siglent's older series this command names the channel as well (`SR,C1`). There CRT sends it only when
+the trigger looks at channel 1 already, as it could not set it back to another.
+
 #### Trigger on a falling edge
 
 Sets the trigger to a falling edge. Rigol: `:TRIGger:MODE EDGE;:TRIGger:EDGe:SLOPe NEGative`. As
@@ -322,6 +378,9 @@ a width) or `NLES` (a low pulse shorter than a width) - CRT reads these four.
 Asks the width a pulse must be longer than, in seconds. Rigol: `:TRIGger:PULSe:LWIDth?`, answering
 such as `1.000000e-06`. CRT reads it to put the trigger back as found, and **Try it** of a pulse trigger
 uses the width your scope has.
+
+Siglent's older series say a width only while they trigger on a pulse. Set the scope to trigger on one
+before you try the pulse triggers there - **Run full test suite** passes them over otherwise.
 
 #### Read pulse width (shorter than)
 
@@ -397,7 +456,25 @@ CRT reads the setting, and later sends exactly what the scope answered.
 **Try it** of a set back command reads the setting and sets what the scope answered, so nothing
 changes. **Try it** of a command setting the waveform reader to what a capture reads (such as
 **Waveform from the memory**) reads the setting, sends the command, reads it again to show what it
-became, and sets it back as found.
+became, and sets it back as found. Where the scope cannot be asked which points it sends (Rohde &
+Schwarz RTA), CRT sets it to the screen's points afterwards, and says so.
+
+The examples below are Rigol's. With another maker chosen under **How CRT reads its points** the
+boxes are filled with that maker's commands, and a few of them then hold something else than on a
+Rigol - which is as it should be:
+
+| Value | What the box holds on another maker's scope |
+|---|---|
+| **Set memory depth** | Rohde & Schwarz: `ACQuire:POINts{0}`, with no space before `{0}` - CRT writes a number of points there, or what sets the automatic record length back. Siglent: the depth as the word of its menu (`100k`, `1.4M`), which CRT writes. Keysight: empty - the scope picks its depth by itself. |
+| **Read memory depth** | Rohde & Schwarz: two questions - whether the record length is automatic, and its points. |
+| **Read channel 1 offset**, **Set channel 1 offset** | Rohde & Schwarz: the offset, the position and the volts per division are asked, and the position is set to 0 with the offset. Keysight and Rohde & Schwarz count the offset the other way round from Rigol, which CRT turns. |
+| **Read waveform mode**, **Set waveform mode** | Siglent: how far the record is thinned (`:WAVeform:INTerval`), on the older series the waveform reader's whole setup (`WAVEFORM_SETUP`). |
+| **Waveform from the memory** | Keysight: `:WAVeform:POINts:MODE RAW;:WAVeform:POINts {0}` - `{0}` is how many points CRT asks the scope to send. |
+| **Waveform as bytes** | Rohde & Schwarz MXO: `FORMat:DATA REAL,32;:FORMat:BORDer LSBFirst` - that scope sends each point as its volts, which CRT turns into a byte. |
+| **Read waveform start**, **Set waveform start**, **Read waveform stop**, **Set waveform stop** | Siglent: the first point, counted from 0, and HOW MANY points. Keysight: only the "stop", which is how many points are sent. Empty on a scope that sends its memory whole, or takes the part with the question. |
+| **Read waveform scale** | Rohde & Schwarz RTA: five questions. Siglent older series: six ordinary questions, which CRT works the scale out from. Siglent: one question, answered by a block of bytes. |
+| **Read waveform points** | Siglent older series: `C1:WAVEFORM? DAT2` - what is asked for stands after the `?`. |
+| **Read counter channel**, **Read counter frequency** | Empty: only Rigol's counter is read. |
 
 #### Read memory depth
 
@@ -580,7 +657,10 @@ person should try first with **Try it** - your guesses - and the ones you left e
 * **A command box holds one command as the manual writes it**, short or long form - capitals do not
   matter to most scopes. A command that asks ends in `?`.
 * **Several commands in one box are separated by `;`**, each starting with `:` or `*` - such as a
-  trigger type, which first sets the kind of trigger, then its edge or pulse.
+  trigger type, which first sets the kind of trigger, then its edge or pulse. CRT sends each on its
+  own. Siglent's older series are the exception: their commands start with neither (`TRIG_MODE AUTO`),
+  so two that set something are written `TRIG_SELECT EDGE,SR,C1;C1:TRIG_SLOPE POS` and sent as that
+  one line, as their manual writes them, while several QUESTIONS in a box are asked one at a time.
 * **`{0}` is where CRT puts a value**: volts, seconds or points for a command that sets one.
 * **A "Set ..." command paired with a "Read ..." command sets back what the read answered**, word for
   word - so it must take that answer as its argument. Check that the manual's set command accepts the
@@ -615,13 +695,24 @@ same or similar ones.
 
 A deep capture is for those who want it - the "Oscilloscope" part alone is a scope CRT can use.
 
-* **How CRT reads its points**: CRT can read only answers written as Rigol's DS and MSO series write
-  them - the waveform scale as ten numbers (**Read waveform scale**), the trigger state as `TD`, `WAIT`,
-  `RUN`, `AUTO` or `STOP`, a channel as `CHAN1`, a pulse trigger as `PGR`, `PLES`, `NGR` or `NLES`, and
-  the points as a block starting with `#`, a byte a point. Compare the manual's descriptions of those
-  answers with the examples on this page. If they are the same, "Rigol DS" can be chosen. If not, say
-  clearly that a deep capture is not possible for this scope yet, fill in only the "Oscilloscope"
-  part, and suggest writing the scope's name in CRT's "Feedback" tab.
+* **How CRT reads its points**: CRT sends only the model's commands, but it READS a scope's answers
+  one maker's way at a time, and knows six - the table under
+  [How CRT reads its points](#how-crt-reads-its-points) says which series each is for. Pick the one
+  whose series the scope belongs to. Choosing it in CRT writes that maker's commands into every empty
+  box, so tell the person to choose it FIRST, and then check each filled-in command against this
+  scope's own manual - a series can differ from the one the commands were taken from. Keep the SHAPE
+  of what was filled in: where a box holds several questions (a trigger state asked in three
+  registers, a scale asked in five or six questions) CRT reads their answers in that order, and where
+  a set command has `{0}` right after its name with no space (`ACQuire:POINts{0}`), CRT writes the
+  space itself. Only "Rigol DS" has been tried on a real scope; say so for the others, and that
+  **Test deep capture** is their proof.
+* **A scope of none of those series**: compare its manual with Rigol's way - the waveform scale as ten
+  numbers (**Read waveform scale**), the trigger state as `TD`, `WAIT`, `RUN`, `AUTO` or `STOP`, a
+  channel as `CHAN1`, a pulse trigger as `PGR`, `PLES`, `NGR` or `NLES`, and the points as a block
+  starting with `#`, a byte a point - and with the other five makers' manuals, whose scopes often share
+  their commands across series. If its answers are one of those ways, that way can be chosen. If
+  not, say clearly that a deep capture is not possible for this scope yet, fill in only the
+  "Oscilloscope" part, and suggest writing the scope's name in CRT's "Feedback" tab.
 * **Memory depths**: the acquire menu's depths with one channel on, all but "Auto".
 * **Points a read**: the most points one waveform data answer holds in the byte format - in the
   waveform chapter, at its start and stop or data command.

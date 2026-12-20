@@ -543,7 +543,7 @@ public sealed class ScopeCommandTrialTests
     [InlineData(ScopeCommand.QueryTriggerEdge, "RFAL", "either edge, which CRT does not set")]
     [InlineData(ScopeCommand.QueryTriggerEdge, "UP", "CRT reads POS, NEG")]
     [InlineData(ScopeCommand.QueryPulseTrigger, "PGR", "a high pulse longer than a width")]
-    [InlineData(ScopeCommand.QueryPulseTrigger, "PGL", "CRT reads Rigol's PGR, PLES, NGR or NLES")]
+    [InlineData(ScopeCommand.QueryPulseTrigger, "PGL", "no pulse longer or shorter than one width, which is all CRT sets")]
     [InlineData(ScopeCommand.QueryPulseWidthLonger, "1.000000e-06", "1uS")]
     [InlineData(ScopeCommand.QueryPulseTriggerLevel, "-5.000000e-01", "-500mV")]
     public async Task Its_readings_are_said_as_CRT_reads_them(ScopeCommand command, string answer, string said)

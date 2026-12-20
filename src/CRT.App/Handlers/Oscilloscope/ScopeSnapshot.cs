@@ -19,12 +19,13 @@ namespace Handlers.Oscilloscope
     {
         public const string DepthSetting = "Memory depth";
         public const string TimeDivSetting = "Time per division";
+        public const string SweepSetting = "Trigger sweep";
 
         // The setting's name a person reads, the model's reading of it, and its command setting it back.
         private static readonly (string Name, ScopeCommand Query, ScopeCommand SetBack)[] Found =
         [
             (DepthSetting, ScopeCommand.QueryMemoryDepth, ScopeCommand.SetMemoryDepth),
-            ("Trigger sweep", ScopeCommand.QueryTriggerSweep, ScopeCommand.SetTriggerSweep),
+            (SweepSetting, ScopeCommand.QueryTriggerSweep, ScopeCommand.SetTriggerSweep),
             ("Waveform channel", ScopeCommand.QueryWaveformSource, ScopeCommand.SetWaveformSource),
             ("Waveform mode", ScopeCommand.QueryWaveformMode, ScopeCommand.SetWaveformMode),
             ("Waveform format", ScopeCommand.QueryWaveformFormat, ScopeCommand.SetWaveformFormat),
@@ -38,14 +39,19 @@ namespace Handlers.Oscilloscope
         {
             ArgumentNullException.ThrowIfNull(commands);
 
+            // Each answer as CRT reads answers (WaveformFamily.Read) - and no memory depth of a scope that picks it by itself, where it
+            // follows the time per division and whether it runs.
             var settings = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach ((string name, ScopeCommand query, _) in Found.Where(found => commands.Has(found.Query)))
             {
-                settings[name] = (await scope.QueryLineAsync(commands[query], cancellationToken)).Trim();
+                if (name != DepthSetting || commands.SetsDepth)
+                {
+                    settings[name] = await commands.AskAsync(scope, query, cancellationToken);
+                }
             }
 
             bool running = !commands.Has(ScopeCommand.QueryActiveTrigger) || !string.Equals(
-                (await scope.QueryLineAsync(commands[ScopeCommand.QueryActiveTrigger], cancellationToken)).Trim(), "STOP", StringComparison.OrdinalIgnoreCase);
+                await commands.AskAsync(scope, ScopeCommand.QueryActiveTrigger, cancellationToken), ScopeAnswers.Stopped, StringComparison.OrdinalIgnoreCase);
             return new ScopeSnapshot(settings, running);
         }
 

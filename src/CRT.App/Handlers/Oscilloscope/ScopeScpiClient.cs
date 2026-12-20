@@ -62,8 +62,34 @@ namespace Handlers.Oscilloscope
         // ###########################################################################################
         public async Task<string> QueryLineAsync(string commandText, CancellationToken cancellationToken)
         {
+            this.DropStaleLineEnds();
             await this.SendAsync(commandText, cancellationToken);
             return await this.ReadLineAsync(cancellationToken);
+        }
+
+        // ###########################################################################################
+        // LINE ENDS LEFT OVER FROM THE ANSWER BEFORE, taken away before a question is sent. Siglent's scopes end a block of points with
+        // TWO line feeds ("0A 0A", their programming guides), and the one after a block is waited for and whatever else has arrived by
+        // then dropped (DiscardBinaryBlockTerminatorAsync) - but a second one still on its way then would be read as the next
+        // question's answer, an empty line, and every answer after it would be the one before. Only CR and LF, only what has
+        // arrived, and looked at before it is taken: nothing else can be waiting, as no answer comes unasked, and anything else stays
+        // for whoever reads next. Never there on a scope that ends a block once - Rigol's.
+        // ###########################################################################################
+        private void DropStaleLineEnds()
+        {
+            if (this.thisStream is not { } stream)
+            {
+                return;
+            }
+
+            var one = new byte[1];
+
+            while (stream.DataAvailable
+                   && stream.Socket.Receive(one, 0, 1, SocketFlags.Peek) == 1
+                   && one[0] is (byte)'\r' or (byte)'\n')
+            {
+                stream.Socket.Receive(one, 0, 1, SocketFlags.None);
+            }
         }
 
         // ###########################################################################################
@@ -77,6 +103,7 @@ namespace Handlers.Oscilloscope
                 throw new InvalidOperationException("No active oscilloscope session exists");
             }
 
+            this.DropStaleLineEnds();
             await this.SendAsync(commandText, cancellationToken);
 
             byte[] rawBytes = await ScopeScpiClient.ReadBinaryBlockAsync(this.thisStream, cancellationToken);
@@ -94,14 +121,31 @@ namespace Handlers.Oscilloscope
         // trusted and set aside before a byte of the payload came, and then copied into a second array as large: a faulty device, or
         // anything answering at the address typed, had CRT set aside 2 GB. A block over MostBlockBytes is refused, and the payload is
         // read straight into the one array.
+        //
+        // A FEW WORDS BEFORE THE "#" ARE PASSED OVER: Siglent's older command set answers its waveform as "C1:WF DAT2,#9000000700..."
+        // (the header it echoes, then the block), and its first firmware for the newer set "DAT2,#9...". At most MostBlockHeadBytes of
+        // them, and never past a line's end - an answer in words where a block was asked for is still refused, its line read to its end
+        // so that the next question gets its own answer.
         // ###########################################################################################
         internal static async Task<byte[]> ReadBinaryBlockAsync(Stream stream, CancellationToken cancellationToken)
         {
-            byte[] header = await ScopeScpiClient.ReadExactlyAsync(stream, 2, cancellationToken);
-            if (header[0] != (byte)'#')
+            byte[] header = new byte[2];
+            byte[] first = await ScopeScpiClient.ReadExactlyAsync(stream, 1, cancellationToken);
+            int passed = 0;
+
+            while (first[0] != (byte)'#')
             {
-                throw new InvalidOperationException("Expected SCPI binary block response");
+                if (first[0] == (byte)'\n' || passed >= ScopeScpiClient.MostBlockHeadBytes)
+                {
+                    throw new InvalidOperationException("Expected SCPI binary block response");
+                }
+
+                passed++;
+                first = await ScopeScpiClient.ReadExactlyAsync(stream, 1, cancellationToken);
             }
+
+            header[0] = first[0];
+            header[1] = (await ScopeScpiClient.ReadExactlyAsync(stream, 1, cancellationToken))[0];
 
             int lengthDigits = header[1] - (byte)'0';
 
@@ -135,6 +179,9 @@ namespace Handlers.Oscilloscope
 
         // The longest binary block read - far more than a screen picture or a block of a deep capture's memory.
         internal const int MostBlockBytes = 256 * 1024 * 1024;
+
+        // The most bytes passed over before a block's "#" - a header a scope echoes is a dozen or two.
+        internal const int MostBlockHeadBytes = 64;
 
         // The longest line read - every answer CRT asks for as a line is a word, a number or a preamble's ten.
         internal const int MostLineBytes = 16 * 1024 * 1024;

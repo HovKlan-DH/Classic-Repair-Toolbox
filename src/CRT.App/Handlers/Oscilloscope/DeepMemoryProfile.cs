@@ -9,22 +9,40 @@ namespace Handlers.Oscilloscope
     // HOW CRT READS A MODEL'S TRACE AND DEEP MEMORY - its "family" (the deep capture plan, owner request 2026-12-01: "what kind
     // of extra information is needed, to support other scopes than mine?"). The commands for the points, their scale, the
     // memory and the trigger's state differ too much between makers to be typed into the main file as text, so each family is
-    // code in CRT, and a model names the one it reads by. Only "Rigol DS" for now - the commands of Rigol's MSO2000A/DS2000A
-    // programming guide, tried on the owner's DS2202A. Which other models share them is said by whoever tries one ("Test deep
-    // capture"), never guessed from a name (owner decision, 2026-12-01).
+    // code in CRT (WaveformFamily), and a model names the one it reads by. "Rigol DS" - the commands of Rigol's MSO2000A/DS2000A
+    // programming guide - is the one tried on a scope, the owner's DS2202A; the others are written from their makers' programming
+    // guides (owner request, 2026-12-20: "I do want to support all scopes in the list"). Which model reads by which is said by whoever
+    // tries one ("Test deep capture"), never guessed from a name (owner decision, 2026-12-01).
     // ###########################################################################################
     public static class WaveformFamilies
     {
         public const string RigolDs = "Rigol DS";
 
-        public static readonly IReadOnlyList<string> All = [RigolDs];
+        // Every family, in the order the editor lists them.
+        public static readonly IReadOnlyList<WaveformFamily> Known =
+        [
+            RigolDsFamily.Instance,
+            KeysightFamily.Instance,
+            RohdeSchwarzRtaFamily.Instance,
+            RohdeSchwarzMxoFamily.Instance,
+            SiglentFamily.Instance,
+            SiglentOlderFamily.Instance,
+        ];
+
+        public static readonly IReadOnlyList<string> All = [.. Known.Select(family => family.Name)];
 
         // The family named, in its own spelling - null for none CRT knows.
-        public static string? Find(string? name) =>
-            WaveformFamilies.All.FirstOrDefault(family => string.Equals(family, name?.Trim(), StringComparison.OrdinalIgnoreCase));
+        public static string? Find(string? name) => WaveformFamilies.FamilyOf(name)?.Name;
+
+        // The family named - null for none CRT knows.
+        public static WaveformFamily? FamilyOf(string? name) =>
+            WaveformFamilies.Known.FirstOrDefault(family => string.Equals(family.Name, name?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+        // The family a model's answers are read by: the one it names, and Rigol's - answers as they come - for one that names none.
+        public static WaveformFamily Of(string? name) => WaveformFamilies.FamilyOf(name) ?? RigolDsFamily.Instance;
 
         // How many bytes a point takes as the family sends it - one for an 8-bit scope.
-        public static int BytesPerPointOf(string family) => 1;
+        public static int BytesPerPointOf(string family) => WaveformFamilies.Of(family).BytesPerPoint;
     }
 
     // ###########################################################################################

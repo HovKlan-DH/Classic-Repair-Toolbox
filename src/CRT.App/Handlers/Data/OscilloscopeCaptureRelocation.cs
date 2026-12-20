@@ -29,8 +29,8 @@ namespace Handlers.DataHandling
             IReadOnlyList<string> LeftInPlace);
 
         // ###########################################################################################
-        // What the data folder's cleanup needs to know about captures: the folder they are saved in
-        // now (nothing inside it is ever deleted), and where captures found in the data root's top
+        // What the data folder's cleanup needs to know about captures: the folder they were saved in
+        // last (nothing inside it is ever deleted), and where captures found in the data root's top
         // level go - null when the capture folder is itself inside the data folder (a folder the
         // user chose there): then they are where the user wants them, and stay.
         // ###########################################################################################
@@ -40,8 +40,8 @@ namespace Handlers.DataHandling
                 Plan.ForFolder(UserSettings.OscilloscopeImageFolder?.Trim() ?? string.Empty, dataRoot);
 
             // Captures found in the data root go to the capture folder - the new default for nearly
-            // everybody, and for a user who chose a folder elsewhere the one the Oscilloscope tab
-            // opens - unless that folder is inside the data folder itself.
+            // everybody, and for a user who chose a folder elsewhere that one - unless that folder is
+            // inside the data folder itself.
             internal static Plan ForFolder(string captureFolder, string dataRoot) =>
                 new(
                     captureFolder,
@@ -55,7 +55,7 @@ namespace Handlers.DataHandling
 
         // ###########################################################################################
         // Whether a file name is one a capture is saved under: "<board label>_<pin or name>.png" or
-        // "<board label>_<pin or name>_<region>.png" (TabOscilloscope.Capture.cs builds it).
+        // "<board label>_<pin or name>_<region>.png" (CRT 3.x and 4.0 built it; nothing saves one now).
         // ###########################################################################################
         internal static bool LooksLikeCapture(string fileName) =>
             !string.IsNullOrWhiteSpace(fileName) &&

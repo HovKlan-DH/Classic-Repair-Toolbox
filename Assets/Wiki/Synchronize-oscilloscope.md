@@ -127,9 +127,36 @@ time, how fast it samples - and every command a deep capture sends, from reading
 each setting back as it found it. They are the **Deep capture** part of your model, the second, under
 the commands most scopes need; [Oscilloscope model](Oscilloscope-model) explains each.
 
-Choosing "Rigol DS" under **How CRT reads its points** writes Rigol's commands into every empty box,
-so a Rigol DS or MSO scope needs only its values. When everything is filled in, put the probe on a pin
-that changes and press **Test deep capture** on the "Oscilloscope" tab. It tries it all, and measures
-how many divisions your screen spans and how fast your scope sends its points - nothing you have to
-type. A deep capture is offered only once it has passed on the model as it is; change a value, and it
-asks to be tested again.
+Choosing your scope's maker under **How CRT reads its points** - Rigol, Keysight, Rohde & Schwarz or
+Siglent, in six ways between them - writes that maker's commands into every empty box, so such a
+scope needs only its values. When everything is filled in, put the probe on a pin that changes and
+press **Test deep capture** on the "Oscilloscope" tab. It tries it all, and measures how many
+divisions your screen spans and how fast your scope sends its points - nothing you have to type. A
+deep capture is offered only once it has passed on the model as it is; change a value, and it asks to
+be tested again.
+
+**Every model CRT lists comes with all of it filled in**, taken from the makers' programming manuals:
+Rigol's DS1000Z, MSO1000Z, DS2000A, MSO2000A, DHO800, DHO900, DHO1000, DHO4000 and MHO900, Keysight's
+InfiniiVision 2000 X, 6000 X and 6000L, Rohde & Schwarz's RTA4000 and MXO 4, and Siglent's twenty
+series. **Only Rigol's DS2000A has been tried on a real scope.** All the others have run only against
+a scope simulated in software, so **Test deep capture** is where to start on any of them: it says
+which step, if any, your scope does differently, and **Copy results** copies its steps - paste them
+into the "Feedback" tab with your scope's name, whether it passed or failed, and everybody with that
+scope is helped.
+
+What is good to know before you try one of them:
+
+* **Rigol's DHO and MHO series**: CRT can set the scope to trigger on an edge only, not on a pulse yet
+  - a replay can still be triggered on a pulse afterwards.
+* **Keysight**: the scope picks its memory depth by itself, and sends its memory only with its time
+  mode and its acquire mode on "Normal". The 6000L has no command to force a trigger, so a pin that
+  never crosses the trigger level is captured only with the trigger on "Auto".
+* **Rohde & Schwarz**: set the scope to one acquisition a single ("Nx Single" 1) and its time
+  reference to the middle of the screen. While CRT's live screen of an MXO 4 is open, the scope's own
+  screen shows a short record - CRT sets it back afterwards.
+* **Siglent**: CRT's live screen reads every n-th point, so a very narrow spike may not show on it - a
+  deep capture has every point. The SDS1000CML+, CNL+ and DL+ are the least certain: their manual
+  says little, their memory is 40,000 points at most, and it does not say whether their network port
+  takes commands at all.
+
+[Oscilloscope model](Oscilloscope-model#how-crt-reads-its-points) says more of each.

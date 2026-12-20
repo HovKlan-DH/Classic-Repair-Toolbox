@@ -126,6 +126,37 @@ public class OscilloscopeSequencingTests
         SetVoltsDiv = ":CHAN1:SCAL {0}",
     };
 
+    // The same scope as a model that names whose way of answering it is read by (WaveformFamily), with `change` made to its values.
+    private static OscilloscopeEntry ScopeReadBy(string family, Action<MainDocument.OscilloscopeRow> change)
+    {
+        OscilloscopeEntry scope = Scope();
+        var model = new MainDocument.OscilloscopeRow
+        {
+            Brand = scope.Brand,
+            SeriesOrModel = scope.SeriesOrModel,
+            Port = scope.Port,
+            Identify = scope.Identify,
+            DrainErrorQueue = scope.DrainErrorQueue,
+            OperationComplete = scope.OperationComplete,
+            ClearStatistics = scope.ClearStatistics,
+            QueryActiveTrigger = scope.QueryActiveTrigger,
+            Stop = scope.Stop,
+            Single = scope.Single,
+            Run = scope.Run,
+            QueryTriggerMode = scope.QueryTriggerMode,
+            QueryTriggerLevel = scope.QueryTriggerLevel,
+            SetTriggerLevel = scope.SetTriggerLevel,
+            QueryTimeDiv = scope.QueryTimeDiv,
+            SetTimeDiv = scope.SetTimeDiv,
+            QueryVoltsDiv = scope.QueryVoltsDiv,
+            SetVoltsDiv = scope.SetVoltsDiv,
+            WaveformReading = family,
+        };
+        change(model);
+
+        return OscilloscopeEntry.From(model);
+    }
+
     // -----------------------------------------------------------------------------------------
     // Which commands a palette sends
     // -----------------------------------------------------------------------------------------
@@ -362,6 +393,126 @@ public class OscilloscopeSequencingTests
             string scpiResponseLine = log.First(line => line.Contains("SCPI << ", StringComparison.Ordinal));
 
             Assert.DoesNotContain(serial, scpiResponseLine, StringComparison.Ordinal);
+        });
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // A model read another maker's way (WaveformFamily)
+    // -----------------------------------------------------------------------------------------
+
+    // A status some scopes say in more than one answer is ONE value of the model holding several questions. The tab's own
+    // palettes - the numpad keys, synchronizing, "Run full test suite" - ask each on its own, as a deep capture does, and log
+    // every question with its answer: sent as one line, not every firmware answers it alike.
+    [Fact]
+    public async Task A_value_of_several_questions_has_each_asked_on_its_own_and_logged()
+    {
+        await RunOnUiThreadAsync(async tab =>
+        {
+            OscilloscopeEntry keysight = ScopeReadBy(
+                KeysightFamily.FamilyName, model => model.QueryActiveTrigger = ":OPERegister:CONDition?;:TER?;:TRIGger:SWEep?");
+            var scope = new FakeScopeClient(new Dictionary<string, string>
+            {
+                [":OPERegister:CONDition?"] = "+8",
+                [":TER?"] = "+1",
+                [":TRIGger:SWEep?"] = "NORM",
+            });
+            tab.StartRecordingOutputLinesForTests();
+
+            await tab.ExecutePaletteForTestsAsync(scope, keysight, ScopeCommandPalette.QueryActiveTrigger);
+
+            Assert.Equal([":OPERegister:CONDition?", ":TER?", ":TRIGger:SWEep?"], scope.QueriedCommands);
+
+            var log = tab.RecordedOutputLinesForTests;
+            Assert.Contains(log, line => line.Contains("SCPI >> :TER?", StringComparison.Ordinal));
+            Assert.Contains(log, line => line.Contains("SCPI << +1", StringComparison.Ordinal));
+            Assert.Contains(log, line => line.Contains("SCPI << NORM", StringComparison.Ordinal));
+            Assert.DoesNotContain(log, line => line.Contains("SCPI >> :OPERegister:CONDition?;", StringComparison.Ordinal));
+        });
+    }
+
+    // What a scope answers is read the model's way before the tab takes a number from it: Siglent's older series echo the
+    // command's header and write the unit after the number, which as it came is no number at all - and the keys that step the
+    // trigger level and the time per division would have nothing to step from.
+    [Fact]
+    public async Task An_answer_is_read_the_models_way_before_its_number_is_kept()
+    {
+        await RunOnUiThreadAsync(async tab =>
+        {
+            OscilloscopeEntry siglent = ScopeReadBy(SiglentOlderFamily.FamilyName, model =>
+            {
+                model.QueryTriggerLevel = "C1:TRIG_LEVEL?";
+                model.QueryTimeDiv = "TIME_DIV?";
+            });
+            var scope = new FakeScopeClient(new Dictionary<string, string>
+            {
+                ["C1:TRIG_LEVEL?"] = "C1:TRIG_LEVEL 7.50E-01V",
+                ["TIME_DIV?"] = "TDIV 5.00E-06S",
+            });
+
+            await tab.ExecutePaletteForTestsAsync(scope, siglent, ScopeCommandPalette.QueryTriggerLevel);
+            await tab.ExecutePaletteForTestsAsync(scope, siglent, ScopeCommandPalette.QueryTimeDiv);
+
+            Assert.Equal(0.75, tab.LastTriggerLevelVoltsForTests);
+            Assert.Equal(5e-6, tab.LastTimeDivSecondsForTests!.Value, 12);
+        });
+    }
+
+    // And a value is WRITTEN the model's way too: the numpad keys, synchronizing and "Run full test suite" sent Siglent's older
+    // series a bare "0.75" where its guide - and "Try it" and a deep capture - write "0.75V" (code review, 2026-12-20).
+    [Fact]
+    public async Task A_value_is_written_the_models_way_before_it_is_sent()
+    {
+        await RunOnUiThreadAsync(async tab =>
+        {
+            OscilloscopeEntry siglent = ScopeReadBy(SiglentOlderFamily.FamilyName, model =>
+            {
+                model.QueryTriggerLevel = "C1:TRIG_LEVEL?";
+                model.SetTriggerLevel = "C1:TRIG_LEVEL {0}";
+                model.QueryTimeDiv = "TIME_DIV?";
+                model.SetTimeDiv = "TIME_DIV {0}";
+                model.QueryVoltsDiv = "C1:VOLT_DIV?";
+                model.SetVoltsDiv = "C1:VOLT_DIV {0}";
+            });
+            var scope = new FakeScopeClient(new Dictionary<string, string>
+            {
+                ["C1:TRIG_LEVEL?"] = "C1:TRIG_LEVEL 7.50E-01V",
+                ["TIME_DIV?"] = "TDIV 5.00E-06S",
+                ["C1:VOLT_DIV?"] = "C1:VDIV 2.00E+00V",
+            });
+
+            await tab.ExecutePaletteForTestsAsync(scope, siglent, ScopeCommandPalette.QueryTriggerLevel);
+            await tab.ExecutePaletteForTestsAsync(scope, siglent, ScopeCommandPalette.QueryTimeDiv);
+            await tab.ExecutePaletteForTestsAsync(scope, siglent, ScopeCommandPalette.QueryVoltsDiv);
+            await tab.ExecutePaletteForTestsAsync(scope, siglent, ScopeCommandPalette.SetTriggerLevel);
+            await tab.ExecutePaletteForTestsAsync(scope, siglent, ScopeCommandPalette.SetTimeDiv);
+            await tab.ExecutePaletteForTestsAsync(scope, siglent, ScopeCommandPalette.SetVoltsDiv);
+
+            // Each exactly as "Try it" and a deep capture write it.
+            ScopeCommands asTryItSendsThem = ScopeCommands.Of(siglent);
+            Assert.Equal("C1:TRIG_LEVEL 0.75V", asTryItSendsThem.Fill(ScopeCommand.SetTriggerLevel, 0.75));
+            Assert.Contains("C1:TRIG_LEVEL 0.75V", scope.SentCommands);
+            Assert.DoesNotContain("C1:TRIG_LEVEL 0.75", scope.SentCommands);
+            Assert.Contains(asTryItSendsThem.Fill(ScopeCommand.SetTimeDiv, 5e-6), scope.SentCommands);
+            Assert.Contains(asTryItSendsThem.Fill(ScopeCommand.SetVoltsDiv, 2), scope.SentCommands);
+        });
+    }
+
+    // A model that names no way of reading is read as answers come, one question a value, as every model was before the ways
+    // of reading came.
+    [Fact]
+    public async Task A_model_naming_no_way_of_reading_is_asked_and_read_as_ever()
+    {
+        await RunOnUiThreadAsync(async tab =>
+        {
+            var scope = new FakeScopeClient(new Dictionary<string, string>
+            {
+                [":TRIG:EDGE:LEV?"] = "C1:TRIG_LEVEL 7.50E-01V",
+            });
+
+            await tab.ExecutePaletteForTestsAsync(scope, Scope(), ScopeCommandPalette.QueryTriggerLevel);
+
+            Assert.Equal([":TRIG:EDGE:LEV?"], scope.QueriedCommands);
+            Assert.Null(tab.LastTriggerLevelVoltsForTests);
         });
     }
 

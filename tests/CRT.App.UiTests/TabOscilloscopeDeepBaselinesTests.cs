@@ -37,13 +37,19 @@ public sealed class TabOscilloscopeDeepBaselinesTests : IDisposable
         string main = MainFiles.Write(
             this.thisWorkspace.Root,
             [new MainFiles.Board("Commodore/C64/250407", "C64", "250407")],
-            [deep, Model("DS1000Z"), noForce]);
+            [deep, Model("DS1000Z"), noForce, SimulatedRohdeSchwarzMxo.Model, SimulatedSiglent.Model]);
 
         DataManager.LoadFrom(this.thisWorkspace.Root, main, this.thisWorkspace.Path_("own-oscilloscopes.json"));
 
         // "Test deep capture" passed on it as it is - what offers a deep capture, with what it measured (2026-12-05).
         UserSettings.SetDeepCaptureTestPassed("Rigol", "DS2000A", DeepCaptureTestPass.Of(deep, Measured, DateTime.UtcNow));
         UserSettings.SetDeepCaptureTestPassed("Rigol", NoForceTrigger, DeepCaptureTestPass.Of(noForce, Measured, DateTime.UtcNow));
+
+        foreach (MainDocument.OscilloscopeRow other in new[] { SimulatedRohdeSchwarzMxo.Model, SimulatedSiglent.Model })
+        {
+            UserSettings.SetDeepCaptureTestPassed(
+                other.Brand, other.SeriesOrModel, DeepCaptureTestPass.Of(other, new DeepCaptureMeasured(10, 5_000_000), DateTime.UtcNow));
+        }
     }
 
     private const string NoForceTrigger = "DS2000A no force";
@@ -74,11 +80,11 @@ public sealed class TabOscilloscopeDeepBaselinesTests : IDisposable
     };
 
     private static (TabOscilloscope Tab, IBaselineScope Scope, List<CaptureBeep> Beeps) Connected(
-        IScopeClient client, string model = "DS2000A", bool autoConnect = false)
+        IScopeClient client, string model = "DS2000A", bool autoConnect = false, string vendor = "Rigol")
     {
         var tab = new TabOscilloscope();
         var beeps = new List<CaptureBeep>();
-        tab.VendorComboBox.SelectedItem = "Rigol";
+        tab.VendorComboBox.SelectedItem = vendor;
         tab.SeriesOrModelComboBox.SelectedItem = model;
         tab.HostTextBox.Text = "192.0.2.10";
         tab.PortTextBox.Text = "5555";
@@ -511,6 +517,108 @@ public sealed class TabOscilloscopeDeepBaselinesTests : IDisposable
 
             await scope.EndDeepRunAsync();
             Assert.Equal("56000000", rigol.State[":ACQuire:MDEPth?"]);
+        });
+    }
+
+    // ###########################################################################################
+    // *** THE LIVE SCREEN TOO PUTS BACK WHAT IT FOUND AT FIRST (code review, 2026-12-20). *** A MXO 4 has its record kept short while its
+    // screen is read. The session dropped and opened again, the second one found CRT's own 10,000 points and put those back: the
+    // scope was left at them, out of its automatic depth. Ended, what is found next is the next one's own.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_session_opened_again_puts_back_what_the_live_screen_found_at_first()
+    {
+        var mxo = new SimulatedRohdeSchwarzMxo();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (TabOscilloscope tab, IBaselineScope scope, _) = Connected(
+                mxo, SimulatedRohdeSchwarzMxo.Model.SeriesOrModel, vendor: SimulatedRohdeSchwarzMxo.Model.Brand);
+            string format = mxo.State["FORMat:DATA?"];
+            Assert.Equal("AUTO", mxo.State["ACQuire:POINts:MODE?"]);
+
+            Assert.NotNull(await scope.ReadLiveAsync(true, false, CancellationToken.None));
+            Assert.NotEqual("AUTO", mxo.State["ACQuire:POINts:MODE?"]);
+
+            tab.UseConnectedClientForTests(new AnotherSession(mxo));
+            Assert.NotNull(await scope.ReadLiveAsync(true, false, CancellationToken.None));
+
+            await scope.EndLiveAsync();
+            Assert.Equal(("AUTO", format), (mxo.State["ACQuire:POINts:MODE?"], mxo.State["FORMat:DATA?"]));
+
+            // Put back, there is nothing more to - and the next live screen goes by what it finds itself.
+            mxo.Sent.Clear();
+            await scope.EndLiveAsync();
+            Assert.Empty(mxo.Sent);
+
+            await mxo.SendAsync("ACQuire:POINts:MODE MANual", CancellationToken.None);
+            await mxo.SendAsync("ACQuire:POINts 50000", CancellationToken.None);
+            string set = mxo.State["ACQuire:POINts?"];
+            Assert.NotNull(await scope.ReadLiveAsync(true, false, CancellationToken.None));
+            Assert.NotEqual(set, mxo.State["ACQuire:POINts?"]);
+            await scope.EndLiveAsync();
+            Assert.Equal(set, mxo.State["ACQuire:POINts?"]);
+        });
+    }
+
+    // Dropped and opened again with the live screen not read on it since, it is put back on the session there is.
+    [Fact]
+    public async Task What_the_live_screen_found_goes_back_on_a_session_it_was_not_read_on()
+    {
+        var mxo = new SimulatedRohdeSchwarzMxo();
+
+        await UiTest.RunAsync(async () =>
+        {
+            (TabOscilloscope tab, IBaselineScope scope, _) = Connected(
+                mxo, SimulatedRohdeSchwarzMxo.Model.SeriesOrModel, vendor: SimulatedRohdeSchwarzMxo.Model.Brand);
+
+            Assert.NotNull(await scope.ReadLiveAsync(true, false, CancellationToken.None));
+            tab.UseConnectedClientForTests(new AnotherSession(mxo));
+            await scope.EndLiveAsync();
+
+            Assert.Equal("AUTO", mxo.State["ACQuire:POINts:MODE?"]);
+        });
+    }
+
+    // ###########################################################################################
+    // *** A SIGLENT'S LIVE SCREEN IS ITS RECORD THINNED - AND A ROUND'S CAPTURE CHANGES THE RECORD (code review, 2026-12-20). *** At 1 ms a
+    // division its 20M record thinned is a screen of some 1,400 points; behind a capture of 2M the same thinning gave 140, drawn by the
+    // old scale as a tenth of the screen until the settings were read again, some four seconds on. Every screen is the whole one at
+    // once: after a capture, the next one and the round's end - where a scope found at 20k is back to 1,334 points a screen.
+    // ###########################################################################################
+    [Theory]
+    [InlineData("20M")]
+    [InlineData("20k")]
+    public async Task The_live_screen_of_a_thinned_record_is_whole_right_after_a_rounds_capture(string depth)
+    {
+        var siglent = new SimulatedSiglent();
+        siglent.State[":TIMebase:SCALe?"] = "1.00E-03";
+        siglent.State[":ACQuire:MDEPth?"] = depth;
+
+        await UiTest.RunAsync(async () =>
+        {
+            (_, IBaselineScope scope, _) = Connected(siglent, SimulatedSiglent.Model.SeriesOrModel, vendor: SimulatedSiglent.Model.Brand);
+            VirtualScopeSettings known = (await scope.ReadLiveAsync(true, true, CancellationToken.None))!.Frame.Settings;
+            await AssertWholeScreenAsync();
+
+            for (int pin = 0; pin < 2; pin++)
+            {
+                DeepCaptureResult captured = await scope.CaptureDeepAsync(_ => { }, new DeepCaptureInRun(known, _ => true), CancellationToken.None);
+                Assert.Equal((2_000_000, null), (captured.Trace!.Count, captured.Problem));
+                await AssertWholeScreenAsync();
+            }
+
+            await scope.EndDeepRunAsync();
+            Assert.Equal(depth, siglent.State[":ACQuire:MDEPth?"]);
+            await AssertWholeScreenAsync();
+
+            async Task AssertWholeScreenAsync()
+            {
+                VirtualScopeChannel channel = (await scope.ReadLiveAsync(false, true, CancellationToken.None))!.Frame.Channels[0];
+
+                Assert.InRange(channel.Codes.Length, 1_300, 1_400);
+                Assert.InRange(channel.Codes.Length * channel.Settings.Preamble.XIncrement, 0.99e-2, 1.01e-2);
+            }
         });
     }
 

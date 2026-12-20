@@ -8,9 +8,10 @@ namespace Handlers.Oscilloscope
     // ":WAVeform:PREamble?" (format, type, points, count, x increment, x origin, x reference, y increment, y origin,
     // y reference), as "0,0,1400,1,2.000000e-06,-1.400000e-03,0,8.000000e-02,-75,127" from a DS2202A at 200 us/div.
     //
-    // Rigol's reading only: a point's volts are (code - y origin - y reference) x
+    // Rigol's reading: a point's volts are (code - y origin - y reference) x
     // y increment. Keysight's preamble has the same ten numbers but its y origin is in VOLTS - (code - y reference) x y
-    // increment + y origin - so another family needs a reading of its own.
+    // increment + y origin - so every other maker's scale is turned into Rigol's ten numbers before it is read here
+    // (WaveformFamily.Read, ScopeAnswers.Preamble).
     // ###########################################################################################
     public sealed record WaveformPreamble(
         int Points,

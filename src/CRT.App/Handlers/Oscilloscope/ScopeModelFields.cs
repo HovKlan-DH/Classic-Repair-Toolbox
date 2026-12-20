@@ -131,7 +131,7 @@ namespace Handlers.Oscilloscope
                 "Every volts per division your scope offers, separated by commas."),
 
             ScopeModelFields.DeepField(FamilyKey, "How CRT reads its points",
-                "How CRT reads the scope's answers - Rigol's DS and MSO series, for now.",
+                "Whose way of answering CRT reads the scope by. Choosing one fills its commands into the empty boxes.",
                 string.Empty),
             ScopeModelFields.DeepField(DepthsKey, "Memory depths",
                 "Every memory depth it offers with one channel on, separated by commas.",

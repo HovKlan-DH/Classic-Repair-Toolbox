@@ -106,42 +106,6 @@
 								 LostFocus="OnPortTextBoxLostFocus" />
 					</Grid>
 
-					<Grid RowDefinitions="Auto,Auto">
-						<TextBlock Grid.Row="0"
-								   Text="Image save folder"
-								   FontSize="11"
-								   Foreground="{DynamicResource Fg}" />
-
-						<TextBox Grid.Row="1"
-								 x:Name="OscilloscopeImageFolderTextBox"
-								 FontSize="12"
-								 MinHeight="0"
-								 Padding="6,4"
-								 VerticalContentAlignment="Center"
-								 IsReadOnly="True"
-								 TextWrapping="Wrap"
-								 PlaceholderText="No folder selected" />
-					</Grid>
-
-					<StackPanel Orientation="Horizontal"
-								Spacing="6">
-						<Button x:Name="SelectOscilloscopeImageFolderButton"
-								Content="Select folder"
-								HorizontalAlignment="Stretch"
-								HorizontalContentAlignment="Center"
-								FontSize="12"
-								Padding="4"
-								Click="OnSelectOscilloscopeImageFolderClick" />
-
-						<Button x:Name="OpenOscilloscopeImageFolderButton"
-								Content="Open folder"
-								HorizontalAlignment="Stretch"
-								HorizontalContentAlignment="Center"
-								FontSize="12"
-								Padding="4"
-								Click="OnOpenOscilloscopeImageFolderClick" />
-					</StackPanel>
-
 					<CheckBox x:Name="AutoConnectOscilloscopeCheckBox"
 						  Content="Auto-connect oscilloscope"
 						  Margin="0,8,0,0"

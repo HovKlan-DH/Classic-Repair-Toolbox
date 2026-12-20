@@ -26,7 +26,7 @@ namespace Handlers.Oscilloscope
         // A whole put-back: every step, its checks and the wait for running again.
         public static readonly TimeSpan Within = TimeSpan.FromSeconds(10);
 
-        // How long running again is waited for - "Run" sent once more halfway.
+        // How long running again is waited for - what makes it run sent once more halfway (ScopeCommands.RunAgain).
         public static readonly TimeSpan RunningAgainWithin = TimeSpan.FromSeconds(2);
 
         public static readonly TimeSpan LookEvery = TimeSpan.FromMilliseconds(50);
@@ -43,7 +43,7 @@ namespace Handlers.Oscilloscope
                 try
                 {
                     await SendAndWaitAsync(scope, commands, setting.Command, cancellationToken);
-                    if (!await HoldsAsync(scope, setting, cancellationToken))
+                    if (!await HoldsAsync(scope, commands, setting, cancellationToken))
                     {
                         await SendAndWaitAsync(scope, commands, setting.Command, cancellationToken);
                     }
@@ -66,7 +66,7 @@ namespace Handlers.Oscilloscope
             {
                 await SendAndWaitAsync(scope, commands, start.Command, cancellationToken);
                 await SendAndWaitAsync(scope, commands, stop.Command, cancellationToken);
-                if (await HoldsAsync(scope, start, cancellationToken) && await HoldsAsync(scope, stop, cancellationToken))
+                if (await HoldsAsync(scope, commands, start, cancellationToken) && await HoldsAsync(scope, commands, stop, cancellationToken))
                 {
                     return;
                 }
@@ -80,19 +80,35 @@ namespace Handlers.Oscilloscope
             }
         }
 
-        // Whether a setting reads back as it was set - one with nothing to read it by always does.
-        public static async Task<bool> HoldsAsync(IScopeClient scope, ScopeSetting setting, CancellationToken cancellationToken) =>
-            string.IsNullOrWhiteSpace(setting.Query) || setting.Value is null
-            || ScopeSnapshot.SameAnswer((await scope.QueryLineAsync(setting.Query.Trim(), cancellationToken)).Trim(), setting.Value);
+        // ###########################################################################################
+        // Whether a setting reads back as it was set - one with nothing to read it by always does. Its answer is read as the model's
+        // family reads that reading (ScopeSetting.Asked; WaveformFamily.Read), as the value it is held to was.
+        // ###########################################################################################
+        public static async Task<bool> HoldsAsync(IScopeClient scope, ScopeCommands commands, ScopeSetting setting, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(commands);
+
+            if (string.IsNullOrWhiteSpace(setting.Query) || setting.Value is null)
+            {
+                return true;
+            }
+
+            // Asked as every reading of the model is (ScopeCommands.AskAsync) - a family's own way of asking it included.
+            string answer = setting.Asked is ScopeCommand asked
+                ? await commands.AskAsync(scope, asked, cancellationToken)
+                : (await scope.QueryLineAsync(setting.Query.Trim(), cancellationToken) ?? string.Empty).Trim();
+
+            return ScopeSnapshot.SameAnswer(answer, setting.Value);
+        }
 
         // ###########################################################################################
-        // Until it says it runs - anything but "STOP" (armed, triggered, "AUTO") - at most RunningAgainWithin.
+        // Until it says it runs - anything but "STOP" (armed, triggered, "AUTO") - at most RunningAgainWithin. `runAgain` sent once more
+        // halfway: ScopeCommands.RunAgain, so a scope that runs by its sweep goes on in the one it was found with.
         // ###########################################################################################
         public static async Task RunningAgainAsync(
-            IScopeClient scope, ScopeCommands commands, Func<TimeSpan, CancellationToken, Task> pause, CancellationToken cancellationToken)
+            IScopeClient scope, ScopeCommands commands, string runAgain, Func<TimeSpan, CancellationToken, Task> pause, CancellationToken cancellationToken)
         {
-            string status = commands[ScopeCommand.QueryActiveTrigger];
-            if (status.Length == 0)
+            if (!commands.Has(ScopeCommand.QueryActiveTrigger))
             {
                 return;
             }
@@ -100,15 +116,15 @@ namespace Handlers.Oscilloscope
             bool sentAgain = false;
             for (TimeSpan waited = TimeSpan.Zero; waited <= RunningAgainWithin; waited += LookEvery)
             {
-                string answer = (await scope.QueryLineAsync(status, cancellationToken)).Trim();
-                if (!string.Equals(answer, "STOP", StringComparison.OrdinalIgnoreCase))
+                string answer = await commands.AskAsync(scope, ScopeCommand.QueryActiveTrigger, cancellationToken);
+                if (!string.Equals(answer, ScopeAnswers.Stopped, StringComparison.OrdinalIgnoreCase))
                 {
                     return;
                 }
 
                 if (!sentAgain && waited >= RunningAgainWithin / 2)
                 {
-                    await SendAndWaitAsync(scope, commands, commands[ScopeCommand.Run], cancellationToken);
+                    await SendAndWaitAsync(scope, commands, runAgain, cancellationToken);
                     sentAgain = true;
                 }
 
@@ -133,12 +149,13 @@ namespace Handlers.Oscilloscope
             }
         }
 
-        public static async Task RunningAgainQuietlyAsync(IScopeClient scope, ScopeCommands commands, Func<TimeSpan, CancellationToken, Task> pause)
+        public static async Task RunningAgainQuietlyAsync(
+            IScopeClient scope, ScopeCommands commands, string runAgain, Func<TimeSpan, CancellationToken, Task> pause)
         {
             using var within = new CancellationTokenSource(Within);
             try
             {
-                await RunningAgainAsync(scope, commands, pause, within.Token);
+                await RunningAgainAsync(scope, commands, runAgain, pause, within.Token);
             }
             catch (Exception)
             {

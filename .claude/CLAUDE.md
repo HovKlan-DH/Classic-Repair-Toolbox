@@ -667,7 +667,7 @@ reflection) and `UpdateChannelFilter` (which release stages a user opted into).
   comes after in ONE step** (`ProblemsLog.Watch` - listening, then reading, counted an error logged in between twice).
   **"Show errors and warnings" is the FIRST of the "Configuration" tab's buttons, with a badge per kind while the run has any** - errors
   in the danger color, warnings in the warning color (owner request, 2026-11-09; `TabConfiguration.WatchProblems`, from `Main.WatchProblems`
-  - NavBadge's "error" and "warning"); none of those five buttons has a tooltip (owner request, same day).
+  - NavBadge's "error" and "warning"); none of the buttons there has a tooltip (owner request, same day).
   **"Errors and warnings"** (`ProblemsWindow`, from the card's "Show details" and the
   "Configuration" tab's "Show errors and warnings") lists them newest first, with "Copy all" for the "Feedback" tab. **A fatal
   crash is said at the NEXT launch, once** ("CRT closed unexpectedly" - `CrashReports.LatestFatal` over the crash file,
@@ -3826,7 +3826,11 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
   first, deleted off the UI thread, finished at the next launch. Only "Data CRT 3" is ever deleted, and only
   on the default data and drafts folders; a "Data" that could not be renamed (a file in it held open) runs
   that launch on "Data v4" as the pre-releases did, and is tried again next time. A capture folder chosen
-  inside 3.x's "Data" follows it (`CaptureFolderAfterSettingAside`), and keeps "Data CRT 3". The manifest is
+  inside 3.x's "Data" follows it (`CaptureFolderAfterSettingAside`), and keeps "Data CRT 3". **That folder,
+  `UserSettings.OscilloscopeImageFolder`, is for OLD captures alone**: nothing saves into it since 2026-12-06, and
+  no control shows, picks or opens it since 2026-12-19 (owner decision, asked: "Remove the whole setting") - but the
+  stored value stays, as it is what the orphan cleanup keeps away from and where 3.0.0's captures are moved, and CRT
+  3.x and 4.0 read it. The manifest is
   `app-data-v4`'s. The launch syncs the main file, then the listed board files; everything else (the
   store, the MiniPro tests) syncs in the background (`DataManager.IsListFile`). **A board unchecked under
   "Visible hardware, boards and schematics" - or its hardware - is not downloaded** (owner request,
@@ -4204,19 +4208,64 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
   trigger-channel ones are "Trigger commands" (`ScopeModelFieldKind.DeepCaptureTrigger`) - which reverses where the owner had put the first
   two (2026-12-03 among the commands, 2026-12-04 after "Set trigger level"), as the editor had no part of its own for a deep capture then;
   "Run full test suite" still tries "Force trigger" and the trigger types. Each part's title, heading and value is a section of the Wiki page
-  (`ScopeGroup`/`DeepCaptureGroup`, `HeadingOf`). Only the ANSWERS are read as Rigol's DS
-  and MSO series give them (`WaveformFamilies` - the preamble, "TD"/"WAIT"/"RUN"/"AUTO"/"STOP", `RigolPulseWhen`'s words, a channel as "CHAN1").
+  (`ScopeGroup`/`DeepCaptureGroup`, `HeadingOf`). Only the ANSWERS are read in code, one maker's way at a time (`WaveformFamily`, below):
+  each turned into what Rigol's DS and MSO series give - the preamble, "TD"/"WAIT"/"RUN"/"AUTO"/"STOP", `RigolPulseWhen`'s words, a channel
+  as "CHAN1" - which is all that anything past the family reads.
   **An empty value is a command the model lacks**: a deep capture is offered only once each of `DeepCaptureCommands.Required` has one
   (`ScopeModelFields.DeepMemoryOf` says "Fill in the commands ..." by the editor's labels), and what it does without - forcing a trigger, the
   pulse, the trigger types and channel, the trigger level set, channel 1's offset set and coupling, the counter - is passed over quietly. **A set
   back command** ("Set memory depth", "Set waveform mode", ...) has `{0}` where the scope's own answer goes (`ScopeCommands.Setting`, put back by
   `ScopePutBack`), and its "Try it" sets the answer read; a command setting the waveform reader is tried, read and set back; a trigger's "on
   channel 1" only where it looks at channel 1 already (`ScopeCommandTrial`). "Run full test suite" leaves the deep capture's commands to "Test
-  deep capture" and their own "Try it" (`FullCommandPaletteExecutionOrder`). **Rigol's commands are WRITTEN INTO THE MODEL, never sent from
-  code** (`RigolDsCommands`, from the DS2000A and DS1000Z guides): into every empty box as "Rigol DS" is chosen in the editor (saved), and ONCE
+  deep capture" and their own "Try it" (`FullCommandPaletteExecutionOrder`). **A maker's commands are WRITTEN INTO THE MODEL, never sent from
+  code** (`WaveformFamily.Commands`; Rigol's `RigolDsCommands`, from the DS2000A and DS1000Z guides): into every empty box as its way of
+  reading is chosen in the editor (`FillFamilysCommands`, saved - what was typed stays), and Rigol's ONCE
   at launch into a model of the user's own read as Rigol DS that has none of the commands 4.1 added (`FilledOnce`, in
-  `DataManager.LoadOwnScopeModels` - the own-models file written); the PUBLISHED models name no way of reading, so they get none until the
-  administrator publishes them with commands. A test's Rigol is `SimulatedRigol.Commands` - `RigolDsCommands.Filled`. **In "Capture from oscilloscope pin-by-pin"** (the "Virtual oscilloscope" try-out's place, phase 3 - `BaselineCaptureWindow.DeepCapture.cs`) it is there while
+  `DataManager.LoadOwnScopeModels` - the own-models file written). **THE NINE PUBLISHED RIGOL MODELS CARRY THEIR DEEP CAPTURE VALUES IN THE
+  MAIN FILE** (owner request, 2026-12-20: "investigate the required "deep capture" commands for all the other oscilloscopes ... add it and it
+  then needs to be validated by a user having this scope"), typed from Rigol's programming guides: the DS2000A and MSO2000A as
+  `RigolDsCommands`; the DS1000Z and MSO1000Z with ONE pulse width command for longer and shorter alike (`:TRIGger:PULSe:WIDTh` - UWIDth and
+  LWIDth are its "between" limits there); the DHO800, DHO900, DHO1000, DHO4000 and MHO900 with NO pulse values (they say a pulse as GRE or
+  LESS with a polarity of its own, which `RigolPulseWhen` cannot read), `:TRIGger:EDGE:...` and `:TIMebase:MAIN:OFFSet?` as their guides write
+  them. **Depths only up to about a million points, and never an option's**: `PinDepth` takes the deepest it reads in 12 s with no cap, a
+  collection takes 4 million points, and "Test deep capture" fails on a listed depth the scope refuses. Only the DS2000A's were tried on a
+  scope - "Test deep capture", passed on each user's own, is the proof. **EVERY OTHER PUBLISHED MODEL HAS ONE TOO, EACH MAKER READ ITS OWN WAY** (owner request, 2026-12-20: "I do want to support all scopes in the
+  list so do what you need to support this - then I will find people who can test this, once implemented"): a model's "How CRT reads its
+  points" names a `WaveformFamily` (`WaveformFamilies.Known` - "Rigol DS", "Keysight InfiniiVision", "Rohde & Schwarz RTA", "Rohde & Schwarz
+  MXO", "Siglent", "Siglent older series"; a model naming none, or one this CRT does not know, is read as answers come, Rigol's way).
+  **A family is ONLY how answers are read and how a value CRT works out is written - never a command sent**: `Read` turns every answer CRT
+  interprets into Rigol's words and numbers, so the live screen, a deep capture, "Test deep capture" and "Try it" read ONE way past it
+  (`ScopeAnswers`: an echoed header taken off, a number read with its unit, a scale handed on as Rigol's ten numbers); `Write` is its inverse
+  for a depth, an offset, a level, a width; a value's QUESTIONS ARE ASKED EACH ON ITS OWN and their answers joined by ";" (`QuestionsOf`,
+  `AskAsync` - split only at a ";" before ":" or "*", Siglent's older series at every ";"), by the "Oscilloscope" tab's own palettes too
+  (`ExecutePaletteAsync`), so a state a scope says in three registers is ONE value of the model; `PointsAsync` hands back one unsigned byte
+  a point whatever the scope sends (Siglent's signed bytes, the MXO 4's volts); and its traits say what a capture does differently -
+  `SetsDepth` (Keysight picks its own; `ScopeCommands.SetsDepth` is false too for a model of Siglent's older series with no depth commands,
+  the SDS1000CML+'s), `ReadsInParts` (Keysight, the RTA4000 and Siglent's older series send the memory whole - "Test deep capture" then
+  times the whole read), `SweepSetsRunning` (Siglent: running is a trigger mode, so the put-back sends no "Run" after it - and what makes it
+  run once more is the sweep FOUND, `ScopeCommands.RunAgain`, never "Run"), `ScreenIsTheRecord` (the MXO 4 has no screen's points: its
+  record is kept short while the live screen is read), `ScreenIsThinnedRecord` (both Siglents: the live screen's settings are read anew once a
+  round's capture has changed the record, `VirtualScopeReader.ForgetSettings`), `TriggeredIsSeenOnce` (Keysight's trigger event register is
+  cleared by reading - and keeps the triggers from before a capture, so the scope is stopped and asked once before it is armed, or no trigger
+  is forced on a steady pin), `SetsTriggerChannel` (Siglent's older series name channel 1 in the trigger type itself: "Try it" and the suite
+  set a type only with the trigger on channel 1 already, `ScopeTriggerTypes.MovesChannel`), `StatusLookEvery`, `CodesPerDivision`,
+  `Required`. **EVERY VALUE SENT GOES THROUGH `ScopeCommands.Fill`**, the palettes' too - never text put together beside it, or it is sent
+  without the family's `Write`. **The live screen's put-back is what it found FIRST**, kept over a session dropped and opened again until it
+  has gone back (`TabOscilloscope.thisLivePutBack`): what a second session finds is what CRT set on the first. (Code review, 2026-12-20.) What each maker's scope
+  does differently, and what its guide leaves open for whoever tries it, is its family's header comment. **ONLY "Rigol DS" IS TRIED ON A
+  SCOPE**: the others are written from the makers' programming guides and held to a simulated scope typed FROM THE GUIDE, never from CRT's
+  reading of it (the tests' `SimulatedKeysight`, `SimulatedRohdeSchwarzRta`, `SimulatedRohdeSchwarzMxo`, `SimulatedSiglent`,
+  `SimulatedSiglentOlder`, over `SimulatedScope`) - a person's "Test deep capture" is their proof, its "Copy results" what a fix starts
+  from. **A new family** goes in `WaveformFamilies.Known`, gets a simulated scope and a test file of its own, a case in
+  `OscilloscopeModelsShippedDataTests.SimulatedFor` and its row in the Wiki's "How CRT reads its points"; `WaveformFamilyTests` holds every
+  family to what they share (found by its name, its own commands every one it cannot do without, filling never over a value typed).
+  **The 25 rows**: each model its own, its family's commands filled into the empty values, its depths, fastest sample rate and points a
+  read from its guide and data sheet; a published command REPLACED only where the family must read its answer or the guide has no such
+  command - "Trigger state" on all 25, the RTA4000's and MXO 4's trigger mode and level, the newer Siglent series' trigger mode, the older
+  series' trigger level and volts per division. CRT 4.0 reads the same rows, and sends a value of several questions as one line.
+  `OscilloscopeModelsShippedDataTests` holds the file: written as `DataTreeJson` writes it, every model with a deep capture, and "Test deep
+  capture" passed on ITS MAKER'S simulated scope by the model's own commands, each handed on in the maker's spelling
+  (`InItsMakersSpelling`). The owner copies the file into the live trees by hand, and rebuilds their manifests. A test's Rigol is `SimulatedRigol.Commands` - `RigolDsCommands.Filled`. **In "Capture from oscilloscope pin-by-pin"** (the "Virtual oscilloscope" try-out's place, phase 3 - `BaselineCaptureWindow.DeepCapture.cs`) it is there while
   `IBaselineScope.DeepCapture` is not null and "Deep capture" is chosen under "Capture as": in the virtual oscilloscope the scope LIVE
   beside the pin's current and active baseline, Enter capturing its memory, REPLAYED - the controls and keys turn the replay then, never
   the scope - and accepted as a recording with NO image. Without it "Deep capture" is greyed out and the page says what it needs

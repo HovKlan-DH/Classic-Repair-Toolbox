@@ -33,8 +33,8 @@ namespace CRT
         //                                   oscilloscope baseline settings
         //   TabOscilloscope.Keyboard.cs   - the trigger-level / time-div / volts-div keyboard-step
         //                                   workers (three near-identical clusters)
-        //   TabOscilloscope.Capture.cs    - image folder selection, dump-image workflow, saving a
-        //                                   captured oscilloscope image
+        //   TabOscilloscope.Capture.cs    - the oscilloscope's screen captured as a picture, the dump-image
+        //                                   workflow, and the palettes of "Run full test suite" in turn
         //   TabOscilloscope.TestSeams.cs  - pre-existing test seam (unchanged by this split)
         //   TabOscilloscope.ModelEditor.cs - "My scope is not listed": a model of the user's own,
         //                                   made from a similar one, edited with Try it per command
@@ -84,9 +84,6 @@ namespace CRT
 
             this.VendorComboBox.SelectionChanged += this.OnVendorSelectionChanged;
             this.SeriesOrModelComboBox.SelectionChanged += this.OnSeriesOrModelSelectionChanged;
-
-            this.OscilloscopeImageFolderTextBox.Text = UserSettings.OscilloscopeImageFolder;
-            this.UpdateOscilloscopeImageFolderUi();
 
             this.PopulateVendorDropDown();
 
@@ -405,7 +402,7 @@ namespace CRT
                     throw new InvalidOperationException($"No SCPI command text is defined for {command}");
                 }
 
-                string effectiveCommandText = this.BuildEffectiveCommandText(command, commandText);
+                string effectiveCommandText = this.BuildEffectiveCommandText(selectedOscilloscope, command, commandText);
 
                 if (string.IsNullOrWhiteSpace(effectiveCommandText))
                 {
@@ -418,14 +415,13 @@ namespace CRT
                 {
                     if (ScopeCommandResolver.ExpectsTextResponse(command))
                     {
-                        this.AppendOutputLine("Debug", $"SCPI >> {effectiveCommandText}");
-                        string response = await scopeClient.QueryLineAsync(effectiveCommandText, cancellationToken).ConfigureAwait(false);
+                        WaveformFamily family = ScopeCommands.Of(selectedOscilloscope).Family;
+                        string response = await this.AskLoggedAsync(scopeClient, family, command, effectiveCommandText, cancellationToken).ConfigureAwait(false);
                         string loggedResponse = command == ScopeCommand.Identify
                             ? ScopeFormatting.MaskIdentifyResponseSerial(response)
                             : response;
 
-                        this.AppendOutputLine("Debug", $"SCPI << {loggedResponse}");
-                        this.ProcessTextResponse(command, response);
+                        this.ProcessTextResponse(command, family.Read(command, response));
 
                         if (command == main)
                         {
@@ -487,6 +483,27 @@ namespace CRT
         }
 
         // ###########################################################################################
+        // `text`, the model's `command`, asked and every exchange logged: a value of several questions has each asked on its own, as the
+        // model's way of reading asks them (WaveformFamily.QuestionsOf), and their answers handed back as one, as the scope gave them -
+        // one question, as ever, for any other.
+        // ###########################################################################################
+        private async Task<string> AskLoggedAsync(
+            IScopeClient scopeClient, WaveformFamily family, ScopeCommand command, string text, CancellationToken cancellationToken)
+        {
+            var answers = new List<string>();
+
+            foreach (string question in family.QuestionsOf(text))
+            {
+                this.AppendOutputLine("Debug", $"SCPI >> {question}");
+                string answer = await scopeClient.QueryLineAsync(question, cancellationToken).ConfigureAwait(false);
+                answers.Add(answer);
+                this.AppendOutputLine("Debug", $"SCPI << {(command == ScopeCommand.Identify ? ScopeFormatting.MaskIdentifyResponseSerial(answer) : answer)}");
+            }
+
+            return answers.Count == 1 ? answers[0] : string.Join(";", answers.Select(answer => (answer ?? string.Empty).Trim()));
+        }
+
+        // ###########################################################################################
         // Returns the currently selected oscilloscope definition from the loaded Excel data.
         // Background code gets the one last published from the UI thread rather than waiting for it
         // (CreateOscilloscopeSelectionSnapshot, code review 2026-10-13).
@@ -512,35 +529,30 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // Builds the final SCPI command text, formatting value placeholders when required.
+        // Builds the final SCPI command text - a value in it written as `model`'s scope takes one (ScopeCommands.Fill; code review,
+        // 2026-12-20: "Run full test suite", the numpad keys and synchronizing sent Siglent's older series a bare "0.75" where its
+        // guide, "Try it" and a deep capture write "0.75V"). Empty for a value not known yet.
         // ###########################################################################################
-        private string BuildEffectiveCommandText(ScopeCommand command, string baseCommandText)
+        private string BuildEffectiveCommandText(OscilloscopeEntry model, ScopeCommand command, string baseCommandText)
         {
+            string Filled(double? value) => value is double known ? ScopeCommands.Of(model).Fill(command, known) : string.Empty;
+
             return command switch
             {
-                ScopeCommand.SetTriggerLevel => this.thisLastTriggerLevelVolts.HasValue
-                    ? ScopeFormatting.FillValue(baseCommandText, this.thisLastTriggerLevelVolts.Value)
-                    : string.Empty,
-
-                ScopeCommand.SetTimeDiv => this.thisLastTimeDivSeconds.HasValue
-                    ? ScopeFormatting.FillValue(baseCommandText, this.thisLastTimeDivSeconds.Value)
-                    : string.Empty,
-
-                ScopeCommand.SetVoltsDiv => this.thisLastVoltsDivVolts.HasValue
-                    ? ScopeFormatting.FillValue(baseCommandText, this.thisLastVoltsDivVolts.Value)
-                    : string.Empty,
+                ScopeCommand.SetTriggerLevel => Filled(this.thisLastTriggerLevelVolts),
+                ScopeCommand.SetTimeDiv => Filled(this.thisLastTimeDivSeconds),
+                ScopeCommand.SetVoltsDiv => Filled(this.thisLastVoltsDivVolts),
 
                 // What it triggers on, at the value the scope has (TabOscilloscope.TriggerTypes.cs).
-                _ when ScopeTriggerTypes.ReadFor(command) is ScopeCommand read => this.TriggerValueRead(read) is double value
-                    ? ScopeFormatting.FillValue(baseCommandText, value)
-                    : string.Empty,
+                _ when ScopeTriggerTypes.ReadFor(command) is ScopeCommand read => Filled(this.TriggerValueRead(read)),
 
                 _ => baseCommandText
             };
         }
 
         // ###########################################################################################
-        // Processes returned text from query commands and stores parsed numeric results when needed.
+        // Processes returned text from query commands and stores parsed numeric results when needed. `response` is the scope's answer as
+        // the model's family reads it (WaveformFamily.Read): a model that names none has it as the scope sent it.
         // ###########################################################################################
         private void ProcessTextResponse(ScopeCommand command, string response)
         {

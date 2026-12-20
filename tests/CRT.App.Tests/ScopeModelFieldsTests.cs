@@ -156,7 +156,7 @@ public sealed class ScopeModelFieldsTests
     // saved anyway, as a list of steps is.
     [Theory]
     [InlineData(ScopeModelFields.FamilyKey, "Rigol DS", null)]
-    [InlineData(ScopeModelFields.FamilyKey, "Owon", "CRT has no way of reading \"Owon\" - write one of Rigol DS.")]
+    [InlineData(ScopeModelFields.FamilyKey, "keysight infiniivision", null)]
     [InlineData(ScopeModelFields.DepthsKey, "14k,1.4M", null)]
     [InlineData(ScopeModelFields.DivisionsDownKey, "10", null)]
     [InlineData(ScopeModelFields.DivisionsDownKey, "many", ScopeModelNumbers.DivisionsDownProblem)]
@@ -172,6 +172,19 @@ public sealed class ScopeModelFieldsTests
         Assert.Null(ScopeModelFields.ProblemOf(field, ""));
         Assert.Equal(problem, ScopeModelFields.ProblemOf(field, value));
         Assert.False(ScopeModelFields.IsHeldBackWhenWrong(field));
+    }
+
+    // A way of reading CRT does not have is said with every one it has - each maker's own (WaveformFamilies), Rigol's first.
+    [Fact]
+    public void A_way_of_reading_crt_does_not_have_is_said_with_those_it_has()
+    {
+        ScopeModelField field = ScopeModelFields.All.Single(field => field.Key == ScopeModelFields.FamilyKey);
+
+        string problem = ScopeModelFields.ProblemOf(field, "Owon")!;
+
+        Assert.Equal($"CRT has no way of reading \"Owon\" - write one of {string.Join(", ", WaveformFamilies.All)}.", problem);
+        Assert.StartsWith("CRT has no way of reading \"Owon\" - write one of Rigol DS, ", problem, StringComparison.Ordinal);
+        Assert.Contains(KeysightFamily.FamilyName, problem, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -6,8 +6,9 @@ using Handlers.DataHandling;
 namespace ClassicRepairToolbox.Tests.Ui;
 
 // The Configuration tab's "Open ... folder" buttons, which replaced a single
-// "Open data/workbooks/log/settings folder" button. A fourth, for the oscilloscope captures, joined
-// them on 2026-10-13 (owner request), between workbooks and logs.
+// "Open data/workbooks/log/settings folder" button. A fourth, for the oscilloscope captures, stood
+// between workbooks and logs from 2026-10-13 to 2026-12-19 (owner decision, asked: "Remove the whole
+// setting" - nothing saves a capture into that folder since 2026-12-06).
 //
 // The single button was wrong in a way that is worth recording: it named four things and opened
 // ONE folder - the AppData parent - so "Open data folder" landed the user a level above the data,
@@ -17,7 +18,7 @@ namespace ClassicRepairToolbox.Tests.Ui;
 // The CLICKS are deliberately not exercised, for the same reason ConfigurationHelpIconTests does
 // not exercise its own: the handlers end in a Process.Start through the platform file manager, and
 // rule 6 keeps that out of the suite. What is pinned here is everything a reader of the tab can
-// see - that all four buttons exist, that they are in the asked-for order, that they are the same
+// see - that all three buttons exist, that they are in the asked-for order, that they are the same
 // width, and that each still has its Click wired (a mis-typed handler name fails the XAML parse,
 // but a Click attribute deleted outright leaves a button that silently does nothing).
 [Collection("HeadlessUi")]
@@ -25,13 +26,12 @@ public sealed class ConfigurationFolderButtonsTests
 {
     private const string DataButton = "OpenDataFolderButton";
     private const string WorkbooksButton = "OpenWorkbooksFolderButton";
-    private const string OscilloscopeButton = "OpenOscilloscopeImagesFolderButton";
     private const string LogsButton = "OpenLogsFolderButton";
 
-    private static readonly string[] AllButtons = [DataButton, WorkbooksButton, OscilloscopeButton, LogsButton];
+    private static readonly string[] AllButtons = [DataButton, WorkbooksButton, LogsButton];
 
     [Fact]
-    public void All_four_folder_buttons_exist_with_their_own_labels()
+    public void All_three_folder_buttons_exist_with_their_own_labels()
     {
         UiTest.Run(() =>
         {
@@ -39,7 +39,6 @@ public sealed class ConfigurationFolderButtonsTests
 
             Assert.Equal("Open data folder", tab.GetControl<Button>(DataButton).Content);
             Assert.Equal("Open workbooks and devices folder", tab.GetControl<Button>(WorkbooksButton).Content);
-            Assert.Equal("Open oscilloscope image folder", tab.GetControl<Button>(OscilloscopeButton).Content);
             Assert.Equal("Open logs and settings folder", tab.GetControl<Button>(LogsButton).Content);
         });
     }
@@ -57,10 +56,33 @@ public sealed class ConfigurationFolderButtonsTests
         });
     }
 
-    // Asked for explicitly: data, then workbooks, then oscilloscope images ("after the workbooks
-    // button", 2026-10-13), then logs, each on its own line. Asserted by position within the shared
-    // parent rather than by reading the markup, so a re-ordering that looks harmless in a diff
-    // still fails.
+    // ###############################################################################################
+    // THE OSCILLOSCOPE IMAGE FOLDER HAS NO CONTROL ON EITHER TAB (owner decision, 2026-12-19, asked: "Remove the whole
+    // setting"): nothing saves a capture there any more, so a box and buttons for it promised what CRT does not do. The
+    // stored folder itself stays (UserSettingsTests) - it is what keeps old captures from the orphan cleanup.
+    // ###############################################################################################
+    [Fact]
+    public void Nothing_on_either_tab_shows_picks_or_opens_the_oscilloscope_image_folder()
+    {
+        UiTest.Run(() =>
+        {
+            Assert.Null(new TabConfiguration().FindControl<Button>("OpenOscilloscopeImagesFolderButton"));
+
+            var oscilloscope = new TabOscilloscope();
+
+            Assert.Null(oscilloscope.FindControl<TextBox>("OscilloscopeImageFolderTextBox"));
+            Assert.Null(oscilloscope.FindControl<Button>("SelectOscilloscopeImageFolderButton"));
+            Assert.Null(oscilloscope.FindControl<Button>("OpenOscilloscopeImageFolderButton"));
+
+            // The controls on either side of them are still there, so the names above are looked for in the right place.
+            Assert.NotNull(oscilloscope.FindControl<TextBox>("HostTextBox"));
+            Assert.NotNull(oscilloscope.FindControl<CheckBox>("AutoConnectOscilloscopeCheckBox"));
+        });
+    }
+
+    // Asked for explicitly: data, then workbooks, then logs, each on its own line. Asserted by
+    // position within the shared parent rather than by reading the markup, so a re-ordering that
+    // looks harmless in a diff still fails.
     [Fact]
     public void The_buttons_are_stacked_in_the_asked_for_order()
     {
@@ -70,28 +92,24 @@ public sealed class ConfigurationFolderButtonsTests
 
             var data = tab.GetControl<Button>(DataButton);
             var workbooks = tab.GetControl<Button>(WorkbooksButton);
-            var oscilloscope = tab.GetControl<Button>(OscilloscopeButton);
             var logs = tab.GetControl<Button>(LogsButton);
 
             var parent = Assert.IsType<StackPanel>(data.Parent);
 
             Assert.Same(parent, workbooks.Parent);
-            Assert.Same(parent, oscilloscope.Parent);
             Assert.Same(parent, logs.Parent);
 
             int dataIndex = parent.Children.IndexOf(data);
             int workbooksIndex = parent.Children.IndexOf(workbooks);
-            int oscilloscopeIndex = parent.Children.IndexOf(oscilloscope);
             int logsIndex = parent.Children.IndexOf(logs);
 
             Assert.True(dataIndex < workbooksIndex, "data must come before workbooks");
-            Assert.Equal(workbooksIndex + 1, oscilloscopeIndex);
-            Assert.True(oscilloscopeIndex < logsIndex, "oscilloscope images must come before logs");
+            Assert.Equal(workbooksIndex + 1, logsIndex);
         });
     }
 
     // ###############################################################################################
-    // "Show errors and warnings" comes FIRST, and none of the five buttons has a tooltip (owner request, 2026-11-09:
+    // "Show errors and warnings" comes FIRST, and none of the buttons has a tooltip (owner request, 2026-11-09, of five then:
     // "remove the tooltips for the 5 bottom buttons. Also do move the "Show errors and warnings" as the first button").
     // ###############################################################################################
     [Fact]
@@ -150,7 +168,7 @@ public sealed class ConfigurationFolderButtonsTests
     }
 
     // Asked for explicitly. A Left-aligned Button sizes to its own text, so without an explicit
-    // width these four would each be a different length and read as a ragged stack rather than as
+    // width these three would each be a different length and read as a ragged stack rather than as
     // one group of related actions.
     [Fact]
     public void The_buttons_are_all_the_same_width()
@@ -169,73 +187,10 @@ public sealed class ConfigurationFolderButtonsTests
             }
 
             // The longest label has to fit, or the widest button clips the text it is sized for.
-            // Measured with CRT's real font on 2026-10-13 (the suite's headless fonts cannot):
-            // "Open oscilloscope image folder" needs 226 - a longer label tried that day needed 286
-            // and was cut off at 260.
-            Assert.True(data >= 230, $"width {data} is too narrow for \"Open oscilloscope image folder\"");
+            // Measured with CRT's real font, Inter, on 2026-12-19 (the suite's headless fonts cannot):
+            // "Open workbooks and devices folder" needs 257.
+            Assert.True(data >= 257, $"width {data} is too narrow for \"Open workbooks and devices folder\"");
         });
-    }
-
-    // ###############################################################################################
-    // The oscilloscope images button is there only while the oscilloscope is enabled (owner
-    // request, 2026-10-13), and follows the check box as it is ticked - not only at launch.
-    //
-    // Ticking the box writes UserSettings, a shared static this "HeadlessUi" class cannot isolate by
-    // collection, so the value is put back however the test ends.
-    // ###############################################################################################
-    [Fact]
-    public void The_oscilloscope_images_button_shows_only_while_the_oscilloscope_is_enabled()
-    {
-        bool before = UserSettings.EnableNetworkConnectedOscilloscopeTab;
-
-        try
-        {
-            UiTest.Run(() =>
-            {
-                var tab = new TabConfiguration();
-                var enabled = tab.GetControl<CheckBox>("EnableNetworkConnectedOscilloscopeTabCheckBox");
-                var button = tab.GetControl<Button>(OscilloscopeButton);
-
-                enabled.IsChecked = false;
-                Assert.False(button.IsVisible);
-
-                enabled.IsChecked = true;
-                Assert.True(button.IsVisible);
-
-                enabled.IsChecked = false;
-                Assert.False(button.IsVisible);
-            });
-        }
-        finally
-        {
-            UserSettings.EnableNetworkConnectedOscilloscopeTab = before;
-        }
-    }
-
-    // And at construction, from the saved setting - the tab is built at launch, before anyone ticks.
-    [Fact]
-    public void The_oscilloscope_images_button_starts_as_the_saved_setting_says()
-    {
-        bool before = UserSettings.EnableNetworkConnectedOscilloscopeTab;
-
-        try
-        {
-            foreach (bool saved in new[] { true, false })
-            {
-                UserSettings.EnableNetworkConnectedOscilloscopeTab = saved;
-
-                UiTest.Run(() =>
-                {
-                    var tab = new TabConfiguration();
-
-                    Assert.Equal(saved, tab.GetControl<Button>(OscilloscopeButton).IsVisible);
-                });
-            }
-        }
-        finally
-        {
-            UserSettings.EnableNetworkConnectedOscilloscopeTab = before;
-        }
     }
 
     // ###############################################################################################

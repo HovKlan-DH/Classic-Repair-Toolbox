@@ -3199,12 +3199,17 @@ namespace Handlers.DataHandling
         }
 
         // ###########################################################################################
-        // Persists the selected oscilloscope image folder path.
+        // The folder CRT 3.x and 4.0 saved oscilloscope captures in. NOTHING SAVES THERE SINCE
+        // 2026-12-06 - a capture goes into a collection or a baseline - and no control shows or changes
+        // it since 2026-12-19 (owner decision, asked: "Remove the whole setting"). It STAYS for the
+        // captures already in it: the orphan cleanup deletes nothing inside it, the captures 3.0.0 left
+        // in the data folder are moved to it (OscilloscopeCaptureRelocation), it follows CRT 3's "Data"
+        // when that is set aside (DataFolders.CaptureFolderAfterSettingAside) - and CRT 3.x and 4.0 read
+        // the same settings file.
         //
-        // When no folder has been chosen, captures go to "Oscilloscope images" BESIDE the data
-        // folder (code review, 2026-10-13) - beside "Workbooks" and "Drafts". It used to be the data
-        // root itself, which the orphan cleanup empties of every file no manifest lists: captures
-        // included. See OscilloscopeCaptureRelocation.
+        // With no folder chosen it is "Oscilloscope images" BESIDE the data folder (code review,
+        // 2026-10-13) - beside "Workbooks" and "Drafts". It used to be the data root itself, which the
+        // orphan cleanup empties of every file no manifest lists: captures included.
         // ###########################################################################################
         public static string OscilloscopeImageFolder
         {
@@ -3232,7 +3237,7 @@ namespace Handlers.DataHandling
             }
         }
 
-        // Where captures go when no folder has been chosen: "Oscilloscope images" in CRT's own
+        // Where captures went when no folder was chosen: "Oscilloscope images" in CRT's own
         // AppData folder, beside "Data", "Workbooks" and "Drafts".
         public static string DefaultOscilloscopeImageFolder =>
             Path.Combine(

@@ -144,7 +144,9 @@ public sealed class TabOscilloscopeDeepCaptureTests : IDisposable
             await tab.TryModelValueAsync(ScopeModelFields.DepthsKey);
             Assert.Equal((DeepValueTrial.NoFamily, false), tab.ReplyShownForTests(ScopeModelFields.DepthsKey));
 
-            Assert.Equal([TabOscilloscope.NoFamilyChosen, "Rigol DS"], tab.FamilyChoiceForTests.Items.Cast<string>());
+            // Every way of reading CRT knows, Rigol's first (2026-12-20: the other makers' came).
+            Assert.Equal([TabOscilloscope.NoFamilyChosen, .. WaveformFamilies.All], tab.FamilyChoiceForTests.Items.Cast<string>());
+            Assert.Equal("Rigol DS", WaveformFamilies.All[0]);
             Assert.Equal(TabOscilloscope.NoFamilyChosen, tab.FamilyChoiceForTests.SelectedItem);
             tab.FamilyChoiceForTests.SelectedItem = "Rigol DS";
             await tab.LastModelSaveForTests;

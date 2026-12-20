@@ -38,6 +38,43 @@ public sealed class ScopeScpiClientTests
         Assert.Contains("more than", refused.Message, StringComparison.Ordinal);
     }
 
+    // Siglent's older command set echoes the question's header before the block, its first firmware for the newer one "DAT2,".
+    [Theory]
+    [InlineData("C1:WF DAT2,#9000000005ABCDE\n\n")]
+    [InlineData("DAT2,#9000000005ABCDE\n\n")]
+    [InlineData("C1:WF ALL,#9000000005ABCDE")]
+    public async Task The_words_a_scope_says_before_a_block_are_passed_over(string answer)
+    {
+        using MemoryStream stream = Answer(answer);
+
+        byte[] block = await ScopeScpiClient.ReadBinaryBlockAsync(stream, CancellationToken.None);
+
+        Assert.Equal("#9000000005ABCDE", Encoding.ASCII.GetString(block));
+    }
+
+    // An answer in words where a block was asked for is no block - and its line is read to its end, so the next answer is the next
+    // question's own.
+    [Fact]
+    public async Task A_line_of_words_is_no_block_and_is_read_to_its_end()
+    {
+        using MemoryStream stream = Answer("command error\n1\n");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ScopeScpiClient.ReadBinaryBlockAsync(stream, CancellationToken.None));
+
+        Assert.Equal("1", await ScopeScpiClient.ReadLineAsync(stream, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task No_more_than_a_few_words_are_passed_over_before_a_block()
+    {
+        using MemoryStream stream = Answer(new string('x', ScopeScpiClient.MostBlockHeadBytes + 1) + "#15ABCDE\n");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ScopeScpiClient.ReadBinaryBlockAsync(stream, CancellationToken.None));
+
+        // Refused within its limit: what follows was not read.
+        Assert.True(stream.Position <= ScopeScpiClient.MostBlockHeadBytes + 1);
+    }
+
     [Fact]
     public async Task A_line_is_read_without_its_end()
     {

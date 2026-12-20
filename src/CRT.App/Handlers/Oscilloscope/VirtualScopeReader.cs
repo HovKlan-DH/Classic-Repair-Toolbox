@@ -73,6 +73,13 @@ namespace Handlers.Oscilloscope
         public VirtualScopeSettings? Settings => this.thisSettings;
 
         // ###########################################################################################
+        // The next reading asks for the settings again, whatever it was asked for: a capture has changed the record, and where the screen's
+        // points are that record thinned (WaveformFamily.ScreenIsThinnedRecord) they would come thinned for the old one and be drawn by
+        // its scale - until the settings are read again anyway, some four seconds in a round (code review, 2026-12-20).
+        // ###########################################################################################
+        public void ForgetSettings() => this.thisSettings = null;
+
+        // ###########################################################################################
         // The trigger's status now - "TD" triggered, "AUTO" running on its own, "WAIT", "RUN", "STOP" - asked at every
         // reading while a capture waits for the probe (ProbeTouch).
         // ###########################################################################################
@@ -101,7 +108,7 @@ namespace Handlers.Oscilloscope
 
             string moved = ZeroPosition.Moved(offset, scale, steps).ToString("0.######", CultureInfo.InvariantCulture);
 
-            await this.SendAllAsync(ScopeFormatting.FillText(this.thisCommands[ScopeCommand.SetChannelOffset], moved), cancellationToken);
+            await this.SendAllAsync(this.thisCommands.Fill(ScopeCommand.SetChannelOffset, moved), cancellationToken);
             return true;
         }
 
@@ -124,7 +131,7 @@ namespace Handlers.Oscilloscope
             }
 
             await this.SendAllAsync(
-                ScopeFormatting.FillText(this.thisCommands[ScopeCommand.SetChannelOffset], within.ToString("0.######", CultureInfo.InvariantCulture)),
+                this.thisCommands.Fill(ScopeCommand.SetChannelOffset, within.ToString("0.######", CultureInfo.InvariantCulture)),
                 cancellationToken);
             return true;
         }
@@ -132,22 +139,8 @@ namespace Handlers.Oscilloscope
         // ###########################################################################################
         // Sets the waveform reader to the screen's points, a byte each, and returns the settings that put it back.
         // ###########################################################################################
-        public async Task<IReadOnlyList<ScopeSetting>> PrepareAsync(CancellationToken cancellationToken)
-        {
-            string source = await this.Ask(ScopeCommand.QueryWaveformSource, cancellationToken);
-            string mode = await this.Ask(ScopeCommand.QueryWaveformMode, cancellationToken);
-            string format = await this.Ask(ScopeCommand.QueryWaveformFormat, cancellationToken);
-
-            await this.SendAllAsync(this.thisCommands[ScopeCommand.WaveformFromScreen], cancellationToken);
-            await this.SendAllAsync(this.thisCommands[ScopeCommand.WaveformAsBytes], cancellationToken);
-
-            return
-            [
-                this.thisCommands.Setting(ScopeCommand.SetWaveformSource, ScopeCommand.QueryWaveformSource, source),
-                this.thisCommands.Setting(ScopeCommand.SetWaveformMode, ScopeCommand.QueryWaveformMode, mode),
-                this.thisCommands.Setting(ScopeCommand.SetWaveformFormat, ScopeCommand.QueryWaveformFormat, format),
-            ];
-        }
+        public Task<IReadOnlyList<ScopeSetting>> PrepareAsync(CancellationToken cancellationToken) =>
+            this.thisCommands.Family.PrepareScreenAsync(this.thisScope, this.thisCommands, cancellationToken);
 
         // ###########################################################################################
         // The points of every channel shown - and the settings read again first when asked, or never read yet.
@@ -163,11 +156,8 @@ namespace Handlers.Oscilloscope
             foreach (VirtualScopeChannelSettings channel in this.thisSettings.Channels)
             {
                 await this.ReadFromChannel1Async(cancellationToken);
-                byte[] raw = await this.thisScope.QueryBinaryBlockAsync(this.thisCommands[ScopeCommand.QueryWaveformData], cancellationToken);
-                if (!ScopePayloadParser.TryExtractBinaryPayload(raw, out byte[] codes))
-                {
-                    throw new InvalidOperationException($"Channel {channel.Number}'s points could not be read");
-                }
+                byte[] codes = await this.thisCommands.PointsAsync(this.thisScope, cancellationToken)
+                    ?? throw new InvalidOperationException($"Channel {channel.Number}'s points could not be read");
 
                 channels.Add(new VirtualScopeChannel(channel, codes, channel.Preamble.VoltsOf(codes)));
             }
@@ -255,6 +245,7 @@ namespace Handlers.Oscilloscope
 
             while (true)
             {
+                await this.thisCommands.Family.BeforeScreenScaleAsync(this.thisScope, this.thisCommands, cancellationToken);
                 string answer = await this.Ask(ScopeCommand.QueryWaveformPreamble, cancellationToken);
                 WaveformPreamble preamble = WaveformPreamble.TryParse(answer)
                     ?? throw new InvalidOperationException($"Channel 1's scale could not be read: \"{answer}\"");
@@ -293,20 +284,21 @@ namespace Handlers.Oscilloscope
             }
 
             var wanted = new ScopeTrigger(edge, pulse);
-            string type = this.thisCommands[ScopeTriggerTypes.CommandOf(wanted)];
+            ScopeCommand typeCommand = ScopeTriggerTypes.CommandOf(wanted);
+            string type = this.thisCommands[typeCommand];
             if (type.Length == 0)
             {
                 return false;
             }
 
-            await this.SendAllAsync(pulse is { } width ? ScopeFormatting.FillValue(type, width.Seconds) : type, cancellationToken);
+            await this.SendAllAsync(pulse is { } width ? this.thisCommands.Fill(typeCommand, width.Seconds) : type, cancellationToken);
             await this.SendAllAsync(
                 this.thisCommands[pulse is null ? ScopeCommand.EdgeTriggerOnChannel1 : ScopeCommand.PulseTriggerOnChannel1], cancellationToken);
 
-            string setLevel = this.thisCommands[pulse is null ? ScopeCommand.SetTriggerLevel : ScopeCommand.SetPulseTriggerLevel];
-            if (level is double volts && setLevel.Length > 0)
+            ScopeCommand setLevel = pulse is null ? ScopeCommand.SetTriggerLevel : ScopeCommand.SetPulseTriggerLevel;
+            if (level is double volts && this.thisCommands.Has(setLevel))
             {
-                await this.SendAllAsync(ScopeFormatting.FillValue(setLevel, volts), cancellationToken);
+                await this.SendAllAsync(this.thisCommands.Fill(setLevel, volts), cancellationToken);
             }
 
             return true;
@@ -330,8 +322,9 @@ namespace Handlers.Oscilloscope
             }
         }
 
-        private async Task<string> Ask(ScopeCommand query, CancellationToken cancellationToken) =>
-            (await this.thisScope.QueryLineAsync(this.thisCommands[query], cancellationToken)).Trim();
+        // The model's `query`, its answer as CRT reads answers (WaveformFamily.Read).
+        private Task<string> Ask(ScopeCommand query, CancellationToken cancellationToken) =>
+            this.thisCommands.AskAsync(this.thisScope, query, cancellationToken);
 
         private static double Number(string answer, string what) =>
             double.TryParse(answer, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value)

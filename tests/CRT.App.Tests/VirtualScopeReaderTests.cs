@@ -239,9 +239,9 @@ public sealed class VirtualScopeReaderTests
 
         Assert.Equal(
             [
-                new ScopeSetting(":WAVeform:SOURce CHAN2", ":WAVeform:SOURce?", "CHAN2"),
-                new ScopeSetting(":WAVeform:MODE RAW", ":WAVeform:MODE?", "RAW"),
-                new ScopeSetting(":WAVeform:FORMat WORD", ":WAVeform:FORMat?", "WORD"),
+                new ScopeSetting(":WAVeform:SOURce CHAN2", ":WAVeform:SOURce?", "CHAN2", ScopeCommand.QueryWaveformSource),
+                new ScopeSetting(":WAVeform:MODE RAW", ":WAVeform:MODE?", "RAW", ScopeCommand.QueryWaveformMode),
+                new ScopeSetting(":WAVeform:FORMat WORD", ":WAVeform:FORMat?", "WORD", ScopeCommand.QueryWaveformFormat),
             ],
             putBack);
         Assert.Equal(

@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Handlers.DataHandling;
 using Handlers.Oscilloscope;
 using System;
@@ -79,8 +80,8 @@ namespace CRT
         internal static readonly IReadOnlyList<string> DeepCaptureIntro =
         [
             "Only needed for a deep capture, which reads your scope's own memory - millions of points of a pin - to replay, zoom and measure " +
-            "them afterwards. Fill in the values and the commands from your scope's programming manual; choosing \"Rigol DS\" under \"How " +
-            "CRT reads its points\" fills in Rigol's commands where a box is empty.",
+            "them afterwards. Fill in the values and the commands from your scope's programming manual; choosing your scope's maker under " +
+            "\"How CRT reads its points\" fills in that maker's commands where a box is empty.",
             "Then put the probe on a pin that changes and press \"Test deep capture\" - it checks them all on your scope, measures how fast " +
             "it reads and how many divisions the screen has, and puts back every setting it touches. A deep capture is offered only once it " +
             "has passed on the model as it is - a value changed is tested again. \"Submit\" then sends your model in, so everybody with " +
@@ -277,6 +278,11 @@ namespace CRT
                 if (choice is not null)
                 {
                     choice.SelectionChanged += (_, _) => this.TakeChoice(row);
+
+                    // Picked from the open list alone (OnClosedChoiceKeyDown).
+                    choice.IsTextSearchEnabled = false;
+                    choice.AddHandler(KeyDownEvent, OnClosedChoiceKeyDown, RoutingStrategies.Tunnel);
+                    choice.AddHandler(PointerWheelChangedEvent, OnClosedChoiceWheel, RoutingStrategies.Tunnel);
                 }
 
                 box.LostFocus += (_, _) => this.CommitModelField(row);
@@ -374,6 +380,38 @@ namespace CRT
             }
         }
 
+        // ###########################################################################################
+        // A WAY OF READING IS PICKED FROM THE OPEN LIST (code review, 2026-12-20), as the worklog bar's device is. Closed and focused, a
+        // ComboBox steps its selection on Up, Down, the wheel and a typed letter - and every way passed is a choice made: from "No deep
+        // capture" down to Siglent's, the first passed had written its maker's commands into every empty box, where the one meant found
+        // none empty. Alt+Down, Enter, Space and F4 still open the list, and the wheel scrolls the page on, as it does over any other
+        // box (ComponentPane.OnPaneWheel).
+        // ###########################################################################################
+        private static void OnClosedChoiceKeyDown(object? sender, KeyEventArgs e)
+        {
+            if (sender is ComboBox { IsDropDownOpen: false } && !e.KeyModifiers.HasFlag(KeyModifiers.Alt) && e.Key is Key.Up or Key.Down)
+            {
+                e.Handled = true;
+            }
+        }
+
+        private const double ChoiceWheelStep = 50;
+
+        private static void OnClosedChoiceWheel(object? sender, PointerWheelEventArgs e)
+        {
+            if (sender is not ComboBox { IsDropDownOpen: false, IsFocused: true } choice)
+            {
+                return;
+            }
+
+            e.Handled = true;
+
+            if (choice.FindAncestorOfType<ScrollViewer>() is { } page)
+            {
+                page.Offset = page.Offset.WithY(page.Offset.Y - (e.Delta.Y * TabOscilloscope.ChoiceWheelStep));
+            }
+        }
+
         private void TakeChoice(ModelFieldRow row)
         {
             if (this.thisShowingChoice || row.Choice?.SelectedItem is not string chosen)
@@ -384,24 +422,26 @@ namespace CRT
             row.Box.Text = chosen == TabOscilloscope.NoFamilyChosen ? string.Empty : chosen;
             this.CommitModelField(row);
 
-            if (string.Equals(chosen, WaveformFamilies.RigolDs, StringComparison.Ordinal))
+            if (WaveformFamilies.FamilyOf(chosen) is { } family)
             {
-                this.FillRigolsCommands();
+                this.FillFamilysCommands(family);
             }
         }
 
         // ###########################################################################################
-        // "Rigol DS" chosen: Rigol's commands written into every empty command box of the model (owner decision, 2026-12-04: no command of
-        // CRT's own, every one the model's, where it is seen and changed - RigolDsCommands) - ONE save, the boxes following.
+        // A way of reading chosen: its makers' commands written into every EMPTY command box of the model (owner decision, 2026-12-04: no
+        // command of CRT's own, every one the model's, where it is seen and changed - WaveformFamily.Commands; "Rigol DS" alone until
+        // 2026-12-20, when the other makers' ways of reading came) - ONE save, the boxes following. A box that holds a command keeps it:
+        // chosen after another way of reading, the commands of that one stay, to be changed by hand.
         // ###########################################################################################
-        private void FillRigolsCommands()
+        private void FillFamilysCommands(WaveformFamily family)
         {
             if (this.EditedModelRowFollowingReload() is not MainDocument.OscilloscopeRow model)
             {
                 return;
             }
 
-            MainDocument.OscilloscopeRow filled = RigolDsCommands.Filled(model);
+            MainDocument.OscilloscopeRow filled = family.Filled(model);
             List<ModelFieldRow> changed = this.thisModelFieldRows
                 .Where(fieldRow => !string.Equals(fieldRow.Field.Get(model), fieldRow.Field.Get(filled), StringComparison.Ordinal))
                 .ToList();

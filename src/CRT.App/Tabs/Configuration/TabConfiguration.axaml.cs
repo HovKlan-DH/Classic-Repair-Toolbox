@@ -69,7 +69,6 @@ namespace CRT
             this.RememberThumbnailWindowSettingsPerBoardCheckBox.IsChecked = UserSettings.RememberThumbnailWindowSettingsPerBoard;
             this.UpdateRememberThumbnailWindowSettingsPerBoardCheckBoxState();
             this.EnableNetworkConnectedOscilloscopeTabCheckBox.IsChecked = UserSettings.EnableNetworkConnectedOscilloscopeTab;
-            this.UpdateOscilloscopeFolderButton();
             this.EnableMiniproExperimentalModeCheckBox.IsChecked = UserSettings.EnableMiniproExperimentalMode;
             this.EnableMiniproExperimentalDemoModeCheckBox.IsChecked = UserSettings.EnableMiniproExperimentalDemoMode;
             this.UpdateEnableMiniproExperimentalDemoModeCheckBoxState();
@@ -530,22 +529,10 @@ namespace CRT
             UserSettings.EnableNetworkConnectedOscilloscopeTab =
                 this.EnableNetworkConnectedOscilloscopeTabCheckBox.IsChecked == true;
 
-            this.UpdateOscilloscopeFolderButton();
-
             if (TopLevel.GetTopLevel(this) is Main mainWindow)
             {
                 mainWindow.ApplyOscilloscopeTabVisibility();
             }
-        }
-
-        // ###########################################################################################
-        // Shows "Open oscilloscope image folder" only while the oscilloscope is enabled (owner
-        // request, 2026-10-13) - without it there are no captures to look for.
-        // ###########################################################################################
-        private void UpdateOscilloscopeFolderButton()
-        {
-            this.OpenOscilloscopeImagesFolderButton.IsVisible =
-                this.EnableNetworkConnectedOscilloscopeTabCheckBox.IsChecked == true;
         }
 
         // ###########################################################################################
@@ -808,12 +795,13 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // The four "Open ... folder" buttons.
+        // The three "Open ... folder" buttons.
         //
         // These are DIFFERENT folders, which is why they are separate buttons rather than the
         // single "data/workbooks/log/settings" one they replaced: that button could only ever open
-        // one of them, and named four things while opening the parent of two of them. The
-        // oscilloscope images button joined them on 2026-10-13 (owner request).
+        // one of them, and named four things while opening the parent of two of them. A fourth, for
+        // the oscilloscope images, was here from 2026-10-13 to 2026-12-19 (owner decision, asked:
+        // "Remove the whole setting" - nothing saves a capture there since 2026-12-06).
         //
         // Each resolves the path the app is ACTUALLY using rather than rebuilding the AppData
         // default, because "--data-root=" and "--workbooks-root=" can move the first two elsewhere.
@@ -919,22 +907,6 @@ namespace CRT
             this.ProblemsErrorBadgeText.Text = errors.ToString(System.Globalization.CultureInfo.InvariantCulture);
             this.ProblemsWarningBadge.IsVisible = warnings > 0;
             this.ProblemsWarningBadgeText.Text = warnings.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        }
-
-        // Where oscilloscope captures are saved (owner request, 2026-10-13): the folder chosen in the
-        // Oscilloscope tab, else the default "Oscilloscope images" beside the data folder -
-        // UserSettings.OscilloscopeImageFolder decides, the one rule the capture itself uses.
-        private async void OnOpenOscilloscopeImagesFolderClick(object? sender, RoutedEventArgs e)
-        {
-            // Guarded as a whole, like the buttons above: an "async void" handler has no caller.
-            try
-            {
-                await this.OpenFolderOrExplainAsync(UserSettings.OscilloscopeImageFolder, "oscilloscope images");
-            }
-            catch (Exception ex)
-            {
-                Logger.Critical($"OnOpenOscilloscopeImagesFolderClick failed - [{ex}]");
-            }
         }
 
         // The log, the crash log and the settings file all sit directly in the AppData folder, so

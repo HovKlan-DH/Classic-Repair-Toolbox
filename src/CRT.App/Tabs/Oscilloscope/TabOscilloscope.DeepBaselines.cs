@@ -38,10 +38,14 @@ namespace CRT
         private static readonly TimeSpan NoTriggerFor = TimeSpan.FromSeconds(0.6);
         private static readonly TimeSpan NoTriggerLookEvery = TimeSpan.FromMilliseconds(50);
 
-        // The live screen's reader, the connection it is of, and what puts the waveform reader back.
+        // The live screen's reader and the connection it is of.
         private VirtualScopeReader? thisLiveReader;
         private IScopeClient? thisLiveClient;
-        private IReadOnlyList<ScopeSetting> thisLivePutBack = [];
+
+        // ### What puts the oscilloscope back as the live screen FIRST found it - null with nothing to put back. Kept over a session dropped
+        // and opened again until it has gone back (code review, 2026-12-20): what the second session finds is what CRT set on the first,
+        // and a MXO 4, whose record is kept short while its screen is read, was left at those 10,000 points.
+        private IReadOnlyList<ScopeSetting>? thisLivePutBack;
 
         // The oscilloscope's frequency counter - asked no more once it did not answer, until another oscilloscope is picked.
         private ScopeCounter thisCounter = new();
@@ -232,17 +236,19 @@ namespace CRT
             await this.UseSessionAsync(
                 async client =>
                 {
-                    if (ReferenceEquals(client, this.thisLiveClient))
+                    if (this.thisLivePutBack is { } putBack)
                     {
                         using var within = new CancellationTokenSource(LiveAnswerWithin);
 
-                        foreach (ScopeSetting setting in this.thisLivePutBack)
+                        foreach (ScopeSetting setting in putBack)
                         {
                             foreach (string command in ScopeFormatting.SplitCommands(setting.Command))
                             {
                                 await client.SendAsync(command, within.Token);
                             }
                         }
+
+                        this.thisLivePutBack = null;
                     }
 
                     this.thisLiveClient = null;
@@ -354,8 +360,17 @@ namespace CRT
                             this.thisDeepRunClient = client;
                             this.thisDeepRunWith ??= (profile, commands);
 
-                            captured = await deep.CaptureInRunAsync(
-                                this.thisDeepRun, profile.PinDepth, settings, channel, inRun.IsGood, trace => read.TrySetResult(trace), progress, calledOffToken);
+                            try
+                            {
+                                captured = await deep.CaptureInRunAsync(
+                                    this.thisDeepRun, profile.PinDepth, settings, channel, inRun.IsGood, trace => read.TrySetResult(trace), progress, calledOffToken);
+                            }
+                            finally
+                            {
+                                // The record is the run's from here on.
+                                this.ForgetThinnedScreen(commands);
+                            }
+
                             hasSlipped = captured is null;
                         }
 
@@ -401,6 +416,7 @@ namespace CRT
                     if (this.thisDeepRunClient is not null && this.thisDeepRunWith is { } with)
                     {
                         await new DeepMemoryReader(client, with.Profile, with.Commands, said: this.SayPutBack).EndRunAsync(this.thisDeepRun);
+                        this.ForgetThinnedScreen(with.Commands);
                     }
 
                     this.ForgetDeepRun();
@@ -483,10 +499,20 @@ namespace CRT
             this.thisDeepRun = new DeepMemoryRun();
         }
 
+        // The record is of another length now: a live screen that is the record thinned is asked for its scale anew.
+        private void ForgetThinnedScreen(ScopeCommands commands)
+        {
+            if (commands.Family.ScreenIsThinnedRecord)
+            {
+                this.thisLiveReader?.ForgetSettings();
+            }
+        }
+
         // Another oscilloscope picked.
         private void ForgetOscilloscope()
         {
             this.ForgetDeepRun();
+            this.thisLivePutBack = null;
             this.thisCounter = new ScopeCounter();
         }
 
@@ -538,7 +564,8 @@ namespace CRT
                 client, this.Commands(), this.thisCounter, this.DeepCaptureOffered()?.DivisionsDown ?? Handlers.Geometry.VirtualScopeGeometry.VerticalDivisions);
             using var within = new CancellationTokenSource(LiveAnswerWithin);
 
-            this.thisLivePutBack = await reader.PrepareAsync(within.Token);
+            IReadOnlyList<ScopeSetting> found = await reader.PrepareAsync(within.Token);
+            this.thisLivePutBack ??= found;
             this.thisLiveClient = client;
             this.thisLiveReader = reader;
             return reader;

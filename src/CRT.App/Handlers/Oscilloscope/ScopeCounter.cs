@@ -40,14 +40,14 @@ namespace Handlers.Oscilloscope
 
             try
             {
-                string source = (await scope.QueryLineAsync(commands[ScopeCommand.QueryCounterSource], within.Token)).Trim();
+                string source = await commands.AskAsync(scope, ScopeCommand.QueryCounterSource, within.Token);
 
                 if (!source.StartsWith("CHAN", StringComparison.OrdinalIgnoreCase) || !source.EndsWith('1'))
                 {
                     return null;
                 }
 
-                string value = (await scope.QueryLineAsync(commands[ScopeCommand.QueryCounterValue], within.Token)).Trim();
+                string value = await commands.AskAsync(scope, ScopeCommand.QueryCounterValue, within.Token);
 
                 return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double hertz) && hertz is > 0 and < MostHertz ? hertz : null;
             }

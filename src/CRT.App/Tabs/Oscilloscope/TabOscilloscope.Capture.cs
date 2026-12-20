@@ -1,13 +1,9 @@
-using Avalonia.Controls;
-using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
-using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Handlers.DataHandling;
 using Handlers.Oscilloscope;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
@@ -17,10 +13,10 @@ using System.Threading.Tasks;
 namespace CRT
 {
     // ###########################################################################################
-    // Oscilloscope image capture: the output-folder picker, the dump-image SCPI workflow, and
-    // saving a captured image to disk, and the palettes of "Run full test suite" in turn (its
-    // button and its "Test results" are TabOscilloscope.TestResults.cs's). See TabOscilloscope.axaml.cs
-    // for the file map of the whole partial class.
+    // Oscilloscope image capture: the oscilloscope's screen as a picture, the dump-image SCPI
+    // workflow, and the palettes of "Run full test suite" in turn (its button and its "Test results"
+    // are TabOscilloscope.TestResults.cs's). See TabOscilloscope.axaml.cs for the file map of the
+    // whole partial class.
     // ###########################################################################################
     public partial class TabOscilloscope
     {
@@ -172,124 +168,12 @@ namespace CRT
         }
 
         // ###########################################################################################
-        // Opens the Avalonia folder picker and stores the selected oscilloscope image folder.
-        // ###########################################################################################
-        private async void OnSelectOscilloscopeImageFolderClick(object? sender, RoutedEventArgs e)
-        {
-            try
-            {
-                TopLevel? topLevel = TopLevel.GetTopLevel(this);
-                if (topLevel?.StorageProvider == null)
-                {
-                    this.AppendOutputLine("Warning", "Folder picker is not available");
-                    return;
-                }
-
-                if (!topLevel.StorageProvider.CanPickFolder)
-                {
-                    this.AppendOutputLine("Warning", "This platform does not support folder picking");
-                    return;
-                }
-
-                IReadOnlyList<IStorageFolder> selectedFolders =
-                    await topLevel.StorageProvider.OpenFolderPickerAsync(
-                        new FolderPickerOpenOptions
-                        {
-                            Title = "Select oscilloscope image folder",
-                            AllowMultiple = false
-                        });
-
-                IStorageFolder? selectedFolder = selectedFolders.FirstOrDefault();
-                string? selectedPath = selectedFolder?.TryGetLocalPath();
-
-                if (string.IsNullOrWhiteSpace(selectedPath))
-                {
-                    return;
-                }
-
-                string normalizedPath = Path.GetFullPath(selectedPath);
-
-                UserSettings.OscilloscopeImageFolder = normalizedPath;
-                this.UpdateOscilloscopeImageFolderUi();
-
-                this.AppendOutputLine("Info", $"Oscilloscope image folder set to [{normalizedPath}]");
-            }
-            catch (Exception ex)
-            {
-                this.AppendOutputLine("Warning", $"Failed to select oscilloscope image folder: {ex.Message}");
-            }
-        }
-
-        // ###########################################################################################
-        // Opens the configured oscilloscope image folder in the operating system file manager.
-        // ###########################################################################################
-        private void OnOpenOscilloscopeImageFolderClick(object? sender, RoutedEventArgs e)
-        {
-            string directoryPath = UserSettings.OscilloscopeImageFolder?.Trim() ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(directoryPath))
-            {
-                this.AppendOutputLine("Warning", "Select an oscilloscope image folder first");
-                this.UpdateOscilloscopeImageFolderUi();
-                return;
-            }
-
-            try
-            {
-                this.OpenDirectoryInFileExplorer(directoryPath);
-            }
-            catch (Exception ex)
-            {
-                this.AppendOutputLine("Warning", $"Failed to open oscilloscope image folder: {ex.Message}");
-            }
-        }
-
-        // ###########################################################################################
-        // Refreshes the folder path textbox and the enabled state of the open-folder button.
-        // ###########################################################################################
-        private void UpdateOscilloscopeImageFolderUi()
-        {
-            if (TabOscilloscope.QueuedToUiThread(this.UpdateOscilloscopeImageFolderUi))
-            {
-                return;
-            }
-
-            string directoryPath = UserSettings.OscilloscopeImageFolder?.Trim() ?? string.Empty;
-
-            this.OscilloscopeImageFolderTextBox.Text = directoryPath;
-            this.OpenOscilloscopeImageFolderButton.IsEnabled = !string.IsNullOrWhiteSpace(directoryPath);
-        }
-
-        // ###########################################################################################
-        // Creates the target directory if needed and opens it in the native file explorer.
-        // ###########################################################################################
-        private void OpenDirectoryInFileExplorer(string directoryPath)
-        {
-            string normalizedPath = Path.GetFullPath(directoryPath);
-            Directory.CreateDirectory(normalizedPath);
-
-            if (OperatingSystem.IsWindows())
-            {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{normalizedPath}\"")
-                {
-                    UseShellExecute = true
-                });
-            }
-            else if (OperatingSystem.IsMacOS())
-            {
-                Process.Start("open", normalizedPath);
-            }
-            else
-            {
-                Process.Start("xdg-open", normalizedPath);
-            }
-        }
-
-        // ###########################################################################################
         // THE OSCILLOSCOPE'S SCREEN, CAPTURED OVER THE ACTIVE SCPI SESSION, AS PNG BYTES - or null, with
         // the reason in this tab's output. What the virtual oscilloscope's "Image capture" takes through
         // IBaselineScope.CaptureAsync (TabOscilloscope.Baselines.cs), into a draft or a collection. The
         // component info window saved it into the image folder until 2026-12-06 (owner decision, asked:
-        // "Drop them" - its own capturing went).
+        // "Drop them" - its own capturing went), and that folder's controls went on 2026-12-19
+        // (UserSettings.OscilloscopeImageFolder).
         // ###########################################################################################
         public async Task<byte[]?> CaptureOscilloscopePngAsync(CancellationToken cancellationToken)
         {

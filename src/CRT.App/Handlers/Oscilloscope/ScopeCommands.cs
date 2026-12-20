@@ -2,14 +2,18 @@ using Handlers.DataHandling;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Handlers.Oscilloscope
 {
     // ###########################################################################################
     // A SETTING SENT, AND READ BACK (ScopePutBack): `Command` sent - several commands separated by ";" each on its own - and where
     // `Query` is given, it is asked after and must answer `Value` ("1.400000e+06" is 1400000 - ScopeSnapshot.SameAnswer).
+    // `Asked` names the model's reading `Query` is, where there is one: its answer is then read as the model's family reads it
+    // (WaveformFamily.Read), as `Value` was.
     // ###########################################################################################
-    public sealed record ScopeSetting(string Command, string? Query = null, string? Value = null);
+    public sealed record ScopeSetting(string Command, string? Query = null, string? Value = null, ScopeCommand? Asked = null);
 
     // ###########################################################################################
     // THE COMMANDS A MODEL SENDS ITS SCOPE, AS ITS VALUES SAY THEM - AND NOTHING ELSE (owner request, 2026-12-04: "do not use any
@@ -37,12 +41,57 @@ namespace Handlers.Oscilloscope
 
         public bool Has(ScopeCommand command) => this[command].Length > 0;
 
+        // How the model's answers are read, and its values written (WaveformFamily) - Rigol's, as they come, for a model that names none.
+        public WaveformFamily Family => WaveformFamilies.Of(this.thisModel.WaveformReading);
+
+        // Whether a capture sets the memory depth: the family's scopes take one (WaveformFamily.SetsDepth) - and, where the family
+        // can do without the commands reading and setting it (Siglent's older series: some of them have none), the model has them. A
+        // model without them is then of a scope that picks its depth by itself; in a family that needs them, they are asked for.
+        public bool SetsDepth =>
+            this.Family.SetsDepth
+            && (this.Family.Required.Contains(ScopeCommand.SetMemoryDepth)
+                || (this.Has(ScopeCommand.SetMemoryDepth) && this.Has(ScopeCommand.QueryMemoryDepth)));
+
+        // The model's `query` asked, and its answer as CRT reads answers (WaveformFamily.Read).
+        public Task<string> AskAsync(IScopeClient scope, ScopeCommand query, CancellationToken cancellationToken) =>
+            this.Family.AskAsync(scope, this, query, cancellationToken);
+
+        // The points the waveform reader is set to, a byte each - null for an answer that is none (WaveformFamily.PointsAsync); `range`
+        // the part of the memory a deep read asks for, none for the screen's.
+        public Task<byte[]?> PointsAsync(IScopeClient scope, CancellationToken cancellationToken, (long First, long Count)? range = null) =>
+            this.Family.PointsAsync(scope, this, range, cancellationToken);
+
+        // `set` with `value`, as CRT says it, where "{0}" stands (after a space where nothing does) - written as the scope takes it
+        // (WaveformFamily.Write). Empty for a command the model does not have - never the bare value, which would be sent.
+        public string Fill(ScopeCommand set, string value) =>
+            this.Has(set) ? ScopeFormatting.FillText(this[set], this.Family.Write(set, value)) : string.Empty;
+
+        public string Fill(ScopeCommand set, double value) => this.Fill(set, ScopeFormatting.FormatScpiNumber(value));
+
         // `set` with `value` where "{0}" stands (after a space where nothing does), read back by `read` - a setting put back as found.
         public ScopeSetting Setting(ScopeCommand set, ScopeCommand read, string value) =>
-            new(ScopeFormatting.FillText(this[set], value), this[read], value);
+            new(this.Fill(set, value), this[read], value, read);
+
+        // ###########################################################################################
+        // What makes a scope found running run again: "Run" - or, where a sweep put back makes it run and "Run" names a sweep of its own
+        // (WaveformFamily.SweepSetsRunning: Siglent's "TRIG_MODE AUTO"), the sweep it was found with. "Run" sent once more there left a
+        // scope found in its normal mode in the automatic one (code review, 2026-12-20).
+        // ###########################################################################################
+        public string RunAgain(string sweepFound) =>
+            this.Family.SweepSetsRunning && this.Has(ScopeCommand.SetTriggerSweep) && sweepFound.Trim().Length > 0
+                ? this.Fill(ScopeCommand.SetTriggerSweep, sweepFound.Trim())
+                : this[ScopeCommand.Run];
 
         // `command` as it is, nothing read back - empty when the model has none, which is sent as nothing.
         public ScopeSetting Plain(ScopeCommand command) => new(this[command]);
+
+        // ###########################################################################################
+        // "Waveform from memory", with `points` - how many points a capture asks for - where "{0}" stands: for a scope that is told
+        // how many points of its memory to send (Keysight's ":WAVeform:POINts") where Rigol's has its depth set before it captures.
+        // As it is for a value with no "{0}" - never with the number after it, as a set command takes one.
+        // ###########################################################################################
+        public string WaveformFromMemory(string points) =>
+            this[ScopeCommand.WaveformFromMemory].Replace("{0}", points, StringComparison.Ordinal);
 
         // ###########################################################################################
         // The command of the model `sent` was - the text of one, or of a part of one of several (ScopeFormatting.SplitCommands),
@@ -91,8 +140,8 @@ namespace Handlers.Oscilloscope
     // trigger looks at, the memory, the sample rate and the trigger's sweep, the time offset and channel 1's display, offset and coupling,
     // the waveform reader - its channel, mode, format and read range, each read, set to what a capture reads and set back as found - its
     // scale and its points, and the frequency counter. With what it cannot do without: a deep capture is offered only once each of
-    // Required has a command (ScopeModelFields.DeepMemoryOf). The answers are read as Rigol's DS and MSO series give them
-    // (WaveformFamilies) - another maker's need a reading of their own in CRT, whatever the commands.
+    // Required has a command (ScopeModelFields.DeepMemoryOf) - Rigol's list, and another maker's own where its scopes have no such
+    // command (WaveformFamily.Required). The answers are read as the model's family reads them (WaveformFamily), whatever the commands.
     // ###########################################################################################
     public static class DeepCaptureCommands
     {
@@ -176,8 +225,13 @@ namespace Handlers.Oscilloscope
             ScopeCommand.QueryWaveformData,
         ];
 
-        // What `commands` lacks of Required, in the editor's order.
-        public static IReadOnlyList<ScopeCommand> MissingIn(ScopeCommands commands) => DeepCaptureCommands.MissingIn(commands, DeepCaptureCommands.Required);
+        // What `commands` lacks of what its family cannot do without (WaveformFamily.Required - Required for Rigol's), in the editor's order.
+        public static IReadOnlyList<ScopeCommand> MissingIn(ScopeCommands commands)
+        {
+            ArgumentNullException.ThrowIfNull(commands);
+
+            return DeepCaptureCommands.MissingIn(commands, commands.Family.Required);
+        }
 
         // What `commands` lacks of `needed`.
         public static IReadOnlyList<ScopeCommand> MissingIn(ScopeCommands commands, IEnumerable<ScopeCommand> needed)
@@ -187,8 +241,14 @@ namespace Handlers.Oscilloscope
             return needed.Where(command => !commands.Has(command)).ToList();
         }
 
-        // What is missing of Required, in words - null when nothing is: "Fill in "Read memory depth" and "Read sample rate"."
-        public static string? Problem(ScopeCommands commands) => DeepCaptureCommands.Problem(commands, DeepCaptureCommands.Required);
+        // What is missing of what its family cannot do without, in words - null when nothing is: "Fill in "Read memory depth" and "Read
+        // sample rate"."
+        public static string? Problem(ScopeCommands commands)
+        {
+            ArgumentNullException.ThrowIfNull(commands);
+
+            return DeepCaptureCommands.Problem(commands, commands.Family.Required);
+        }
 
         // What is missing of `needed`, in words - null when nothing is.
         public static string? Problem(ScopeCommands commands, IEnumerable<ScopeCommand> needed)
@@ -305,18 +365,6 @@ namespace Handlers.Oscilloscope
         }
 
         // `model` with Rigol's commands in every empty value - what FilledOnce writes, and a test's Rigol.
-        public static MainDocument.OscilloscopeRow Filled(MainDocument.OscilloscopeRow model) =>
-            OscilloscopeModelRules.With(model, copy =>
-            {
-                foreach ((ScopeCommand command, string text) in RigolDsCommands.Commands)
-                {
-                    ScopeModelField field = ScopeModelFields.Of(command);
-
-                    if (field.Get(copy).Trim().Length == 0)
-                    {
-                        field.Set(copy, text);
-                    }
-                }
-            });
+        public static MainDocument.OscilloscopeRow Filled(MainDocument.OscilloscopeRow model) => RigolDsFamily.Instance.Filled(model);
     }
 }

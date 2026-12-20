@@ -1,3 +1,4 @@
+using Handlers.DataHandling;
 using Handlers.Oscilloscope;
 
 namespace ClassicRepairToolbox.Tests;
@@ -212,7 +213,7 @@ public sealed class ScopePutBackTests
         await scope.SendAsync(":RUN", CancellationToken.None);
         scope.Sent.Clear();
 
-        await ScopePutBack.RunningAgainAsync(scope, Rigol, NoPause, CancellationToken.None);
+        await ScopePutBack.RunningAgainAsync(scope, Rigol, ":RUN", NoPause, CancellationToken.None);
 
         Assert.Equal(4, scope.Sent.Count(sent => sent == Status));
         Assert.DoesNotContain(":RUN", scope.Sent);
@@ -227,10 +228,24 @@ public sealed class ScopePutBackTests
         await scope.SendAsync(":RUN", CancellationToken.None);
         scope.Sent.Clear();
 
-        await ScopePutBack.RunningAgainAsync(scope, Rigol, NoPause, CancellationToken.None);
+        await ScopePutBack.RunningAgainAsync(scope, Rigol, ":RUN", NoPause, CancellationToken.None);
 
         Assert.Single(scope.Sent, sent => sent == ":RUN");
         Assert.Equal(lookHalfway + 1, scope.Sent.TakeWhile(sent => sent != ":RUN").Count(sent => sent == Status));
+    }
+
+    // What makes a scope run again is its "Run" - and the sweep it was found with where a sweep is what makes it run, as "Run" names
+    // one of its own there (code review, 2026-12-20). A model without the command setting its sweep has only "Run".
+    [Fact]
+    public void A_scope_that_runs_by_its_sweep_runs_again_in_the_one_it_was_found_with()
+    {
+        Assert.Equal(":RUN", Rigol.RunAgain("NORM"));
+        Assert.Equal("TRIG_MODE NORM", SimulatedSiglentOlder.Commands.RunAgain("NORM"));
+        Assert.Equal(":TRIGger:MODE NORMal", SimulatedSiglent.Commands.RunAgain("NORMal"));
+        Assert.Equal("TRIG_MODE AUTO", SimulatedSiglentOlder.Commands.RunAgain(string.Empty));
+
+        ScopeCommands noSweep = ScopeCommands.Of(OscilloscopeModelRules.With(SimulatedSiglentOlder.Model, copy => copy.SetTriggerSweep = string.Empty));
+        Assert.Equal("TRIG_MODE AUTO", noSweep.RunAgain("NORM"));
     }
 
     // A scope that never runs again is not waited for past RunningAgainWithin.
@@ -241,7 +256,7 @@ public sealed class ScopePutBackTests
         await scope.SendAsync(":RUN", CancellationToken.None);
         scope.Sent.Clear();
 
-        await ScopePutBack.RunningAgainAsync(scope, Rigol, NoPause, CancellationToken.None);
+        await ScopePutBack.RunningAgainAsync(scope, Rigol, ":RUN", NoPause, CancellationToken.None);
 
         Assert.Equal((int)(ScopePutBack.RunningAgainWithin / ScopePutBack.LookEvery) + 1, scope.Sent.Count(sent => sent == Status));
     }
@@ -252,18 +267,30 @@ public sealed class ScopePutBackTests
     {
         var scope = new FakeScope(stoppedLooks: 3);
 
-        await ScopePutBack.RunningAgainAsync(scope, SimulatedRigol.CommandsWithout(ScopeCommand.QueryActiveTrigger), NoPause, CancellationToken.None);
+        await ScopePutBack.RunningAgainAsync(
+            scope, SimulatedRigol.CommandsWithout(ScopeCommand.QueryActiveTrigger), ":RUN", NoPause, CancellationToken.None);
 
         Assert.Empty(scope.Sent);
     }
 
-    // A setting as the model's commands make it: its value where "{0}" stands, read back by the model's reading.
+    // A setting as the model's commands make it: its value where "{0}" stands, read back by the model's reading - which it names, so
+    // that its answer is read as the model's family reads it (WaveformFamily.Read).
     [Fact]
     public void A_setting_is_the_models_set_command_and_reading()
     {
         Assert.Equal(
-            new ScopeSetting(":ACQuire:MDEPth 56000000", ":ACQuire:MDEPth?", "56000000"),
+            new ScopeSetting(":ACQuire:MDEPth 56000000", ":ACQuire:MDEPth?", "56000000", ScopeCommand.QueryMemoryDepth),
             Rigol.Setting(ScopeCommand.SetMemoryDepth, ScopeCommand.QueryMemoryDepth, "56000000"));
         Assert.Equal(new ScopeSetting(":RUN"), Rigol.Plain(ScopeCommand.Run));
+    }
+
+    // A command the model does not have is nothing to send - never the bare value, which a scope would be sent as a command.
+    [Fact]
+    public void A_setting_of_a_command_the_model_lacks_is_nothing_to_send()
+    {
+        ScopeCommands without = SimulatedRigol.CommandsWithout(ScopeCommand.SetMemoryDepth);
+
+        Assert.Equal(string.Empty, without.Fill(ScopeCommand.SetMemoryDepth, "56000000"));
+        Assert.Equal(string.Empty, without.Setting(ScopeCommand.SetMemoryDepth, ScopeCommand.QueryMemoryDepth, "56000000").Command);
     }
 }

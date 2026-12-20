@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -1012,6 +1013,97 @@ public sealed class OscilloscopeModelEditorTests : IDisposable
     }
 
     // ###########################################################################################
+    // AND SO FOR EVERY OTHER MAKER'S WAY OF READING (2026-12-20, when Keysight's, Rohde & Schwarz's and Siglent's came): its commands into
+    // the empty boxes - a box that holds a command keeps it, as the model was made from a similar one and its commands tried.
+    // ###########################################################################################
+    [Fact]
+    public async Task Choosing_another_makers_way_of_reading_fills_its_commands_into_the_empty_boxes()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            TabOscilloscope tab = await TabWithOwnModelAsync();
+            // ":STOP" is the model's own; the older Siglent series' is "STOP".
+            string stopBefore = tab.FieldForTests("stop").Box.Text ?? string.Empty;
+            Assert.Equal(":STOP", stopBefore);
+            Assert.Equal(string.Empty, tab.FieldForTests("queryMemoryDepth").Box.Text ?? string.Empty);
+            Assert.Equal(string.Empty, tab.FieldForTests("queryTimeDiv").Box.Text ?? string.Empty);
+
+            tab.FamilyChoiceForTests.SelectedItem = SiglentOlderFamily.FamilyName;
+            await tab.LastModelSaveForTests;
+
+            MainDocument.OscilloscopeRow mine = Assert.Single(this.ModelsInTheFile());
+            Assert.Equal(SiglentOlderFamily.FamilyName, mine.WaveformReading);
+            Assert.Equal("MEMORY_SIZE?", mine.QueryMemoryDepth);
+            Assert.Equal("MEMORY_SIZE?", tab.FieldForTests("queryMemoryDepth").Box.Text);
+            Assert.Equal("C1:WAVEFORM? DAT2", tab.FieldForTests("queryWaveformData").Box.Text);
+            Assert.Equal("TIME_DIV?", tab.FieldForTests("queryTimeDiv").Box.Text);
+
+            // What was typed stays.
+            Assert.Equal(stopBefore, mine.Stop);
+            Assert.Equal(stopBefore, tab.FieldForTests("stop").Box.Text);
+        });
+    }
+
+    // ###########################################################################################
+    // A WAY OF READING IS PICKED FROM THE OPEN LIST (code review, 2026-12-20). Stepped through while closed - the arrow keys, the wheel, a
+    // typed letter - every way passed was a choice: the first one's commands went into every empty box, and the one meant found none empty.
+    // ###########################################################################################
+    [Fact]
+    public async Task The_closed_list_of_ways_of_reading_is_not_stepped_through()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            TabOscilloscope tab = await TabWithOwnModelAsync();
+            var window = new Window { Content = tab, Width = 1400, Height = 1000 };
+            window.Show();
+
+            try
+            {
+                ComboBox choice = tab.FamilyChoiceForTests;
+                var page = Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<ScrollViewer>(choice)!;
+                choice.BringIntoView();
+                Dispatcher.UIThread.RunJobs();
+                HeadlessWindowExtensions.CaptureRenderedFrame(window);
+                Assert.True(choice.Focus());
+
+                HeadlessWindowExtensions.KeyPress(window, Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, keySymbol: null);
+                HeadlessWindowExtensions.KeyPress(window, Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, keySymbol: null);
+                HeadlessWindowExtensions.KeyPress(window, Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, keySymbol: null);
+                HeadlessWindowExtensions.KeyTextInput(window, "S");
+                Assert.Equal(TabOscilloscope.NoFamilyChosen, choice.SelectedItem);
+
+                // The wheel scrolls the page on, as over any other box - turned on what was drawn last.
+                Dispatcher.UIThread.RunJobs();
+                HeadlessWindowExtensions.CaptureRenderedFrame(window);
+                double before = page.Offset.Y;
+                Avalonia.Point middle = Avalonia.VisualExtensions.TranslatePoint(
+                    choice, new Avalonia.Point(choice.Bounds.Width / 2, choice.Bounds.Height / 2), window)!.Value;
+                HeadlessWindowExtensions.MouseWheel(window, middle, new Avalonia.Vector(0, before > 0 ? 1 : -1));
+                Assert.NotEqual(before, page.Offset.Y);
+
+                Assert.Equal(TabOscilloscope.NoFamilyChosen, choice.SelectedItem);
+                Assert.Equal(string.Empty, tab.FieldForTests("queryMemoryDepth").Box.Text ?? string.Empty);
+
+                // Opened by its key, one way is gone down to and picked - and only that one chosen.
+                Assert.True(choice.Focus());
+                HeadlessWindowExtensions.KeyPress(window, Key.Down, RawInputModifiers.Alt, PhysicalKey.ArrowDown, keySymbol: null);
+                Assert.True(choice.IsDropDownOpen);
+                choice.SelectedItem = SiglentFamily.FamilyName;
+                choice.IsDropDownOpen = false;
+                await tab.LastModelSaveForTests;
+
+                MainDocument.OscilloscopeRow mine = Assert.Single(this.ModelsInTheFile());
+                Assert.Equal(SiglentFamily.FamilyName, mine.WaveformReading);
+                Assert.Equal(ScopeModelFields.Of(ScopeCommand.QueryMemoryDepth).Get(SiglentFamily.Instance.Filled(new MainDocument.OscilloscopeRow())), mine.QueryMemoryDepth);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    // ###########################################################################################
     // "LEARN MORE" BESIDE EVERY VALUE AND HEADING (owner request, 2026-12-04: "I would like a "Learn more" per field on this tab, navigating
     // to Wiki"): each opens its own section of the "Oscilloscope-model" page, by the heading's anchor.
     // ###########################################################################################
@@ -1138,6 +1230,44 @@ public sealed class OscilloscopeModelEditorTests : IDisposable
 
             Assert.DoesNotContain(scope.Sent, sent => sent.StartsWith(":TRIGger:MODE ", StringComparison.Ordinal));
             Assert.Contains(tab.RecordedOutputLinesForTests, line => line.Contains("cannot set again", StringComparison.Ordinal) && line.EndsWith("passed over", StringComparison.Ordinal));
+        });
+    }
+
+    // ###########################################################################################
+    // A maker's trigger types that name channel 1 are set only with the trigger on it (code review, 2026-12-20): on another channel the
+    // suite moved it to channel 1 and said "put back as found". Passed over, and the log says why - and on channel 1 they are set: all
+    // six while it triggers on a pulse, the edges alone while it triggers on an edge, when these scopes say no pulse's width - where
+    // the suite stopped at the first pulse.
+    // ###########################################################################################
+    [Theory]
+    [InlineData("EDGE,SR,C2", false, false)]
+    [InlineData("EDGE,SR,C1", true, false)]
+    [InlineData("GLIT,SR,C1,HT,PL,HV,1mS", true, true)]
+    [InlineData("GLIT,SR,C2,HT,PL,HV,1mS", false, false)]
+    public async Task The_suite_never_moves_the_trigger_to_another_channel(string trigger, bool set, bool pulsesSet)
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            TabOscilloscope tab = await TabWithOwnModelAsync();
+            tab.StartRecordingOutputLinesForTests();
+            var scope = new SimulatedSiglentOlder();
+            await scope.SendAsync($"TRIG_SELECT {trigger}", CancellationToken.None);
+            (string before, string channel) = (scope.Settings, scope.TriggerSource);
+            scope.Sent.Clear();
+
+            await tab.RunSuiteOnWhatItTriggersOnForTestsAsync(
+                scope, OscilloscopeEntry.From(OscilloscopeModelRules.With(SimulatedSiglentOlder.Model, copy => copy.DrainErrorQueue = ":SYST:ERR?")));
+
+            Assert.Equal(channel, scope.TriggerSource);
+            Assert.Equal(before, scope.Settings);
+            Assert.Equal(set, scope.Sent.Contains("TRIG_SELECT EDGE,SR,C1;C1:TRIG_SLOPE NEG"));
+
+            // A pulse's width with its unit, as "Try it" writes it.
+            Assert.Equal(pulsesSet, scope.Sent.Contains("TRIG_SELECT GLIT,SR,C1,HT,PS,HV,1mS;C1:TRIG_SLOPE NEG"));
+            Assert.Equal(
+                !set,
+                tab.RecordedOutputLinesForTests.Any(line =>
+                    line.Contains("the trigger looks at another channel", StringComparison.Ordinal) && line.EndsWith("passed over", StringComparison.Ordinal)));
         });
     }
 

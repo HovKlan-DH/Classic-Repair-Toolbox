@@ -176,8 +176,8 @@ namespace CRT
             AppFolderName,
             "Maintainer opened files");
 
-        // Name of the folder oscilloscope captures are saved in until the user picks another one on
-        // the Oscilloscope tab. Beside "Workbooks" and "Drafts", NOT inside "Data": until 2026-10-13
+        // Name of the folder CRT 3.1 to 4.0 saved oscilloscope captures in unless the user picked another
+        // (nothing saves there since 2026-12-06). Beside "Workbooks" and "Drafts", NOT inside "Data": until 2026-10-13
         // the default was the data folder itself, which "Allow deletion of orphan and non-used
         // files" cleans - so every capture was deleted at the next launch with that box ticked
         // (OscilloscopeCaptureRelocation moves the ones already there).

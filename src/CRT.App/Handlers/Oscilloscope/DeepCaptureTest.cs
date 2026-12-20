@@ -188,7 +188,7 @@ namespace Handlers.Oscilloscope
             else if (frame != null && channel != null)
             {
                 Done(PointsStep, TestOutcome.Passed, DeepCaptureTestWording.PointsLine(frame, channel));
-                (bool scaleRight, string scaleSaid, int? across) = DeepCaptureTest.CheckScale(frame, channel);
+                (bool scaleRight, string scaleSaid, int? across) = DeepCaptureTest.CheckScale(frame, channel, this.thisCommands.Family.CodesPerDivision);
                 if (!scaleRight)
                 {
                     this.thisProblemKeys.Add(ScopeModelFields.FamilyKey);
@@ -208,17 +208,25 @@ namespace Handlers.Oscilloscope
             // With the divisions measured - those of the model's own screen, or as many as it is read with when they could not be.
             profile = profile with { ScreenDivisions = divisions ?? profile.ScreenDivisions };
 
-            // 4. Every depth the model lists, set while it runs and read back - then the depth found.
+            // 4. Every depth the model lists, set while it runs and read back - then the depth found. None is set on a scope that picks its
+            // depth by itself: the capture that follows shows what it holds.
             try
             {
-                IReadOnlyList<string> refused = await DeepValueTrial.SetEveryDepthAsync(
-                    this.thisScope, this.thisCommands, profile.Depths, found.Settings[ScopeSnapshot.DepthSetting], found.Running, cancellationToken);
-                if (refused.Count > 0)
+                if (!this.thisCommands.SetsDepth)
                 {
-                    this.thisProblemKeys.Add(ScopeModelFields.DepthsKey);
+                    Done(DepthsStep, TestOutcome.Passed, DeepCaptureTestWording.NoDepthToSet);
                 }
+                else
+                {
+                    IReadOnlyList<string> refused = await DeepValueTrial.SetEveryDepthAsync(
+                        this.thisScope, this.thisCommands, profile.Depths, found.Settings[ScopeSnapshot.DepthSetting], found.Running, cancellationToken);
+                    if (refused.Count > 0)
+                    {
+                        this.thisProblemKeys.Add(ScopeModelFields.DepthsKey);
+                    }
 
-                Done(DepthsStep, refused.Count == 0 ? TestOutcome.Passed : TestOutcome.Failed, DeepCaptureTestWording.DepthsLine(profile, refused));
+                    Done(DepthsStep, refused.Count == 0 ? TestOutcome.Passed : TestOutcome.Failed, DeepCaptureTestWording.DepthsLine(profile, refused));
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -231,7 +239,10 @@ namespace Handlers.Oscilloscope
             try
             {
                 long depth = profile.Depths.Where(points => points >= CapturePoints).DefaultIfEmpty(profile.Depths.Max()).Min();
-                long? around = depth > CapturePoints ? CapturePoints : null;
+
+                // A scope that sends its memory only as a whole is timed over all of it: a part of it kept, the rest of the read
+                // would count as time and not as points, and the speed come out too low.
+                long? around = depth > CapturePoints && this.thisCommands.Family.ReadsInParts ? CapturePoints : null;
                 var timing = new ReadTiming(this.thisClock);
                 DeepTrace trace = await new DeepMemoryReader(this.thisScope, profile, this.thisCommands, this.thisPause).CaptureAsync(
                     depth,
@@ -269,15 +280,20 @@ namespace Handlers.Oscilloscope
         // the channel's volts per division, and the divisions across measured from the points' time and the time per division -
         // a whole number of them within 4 and 30, or the screen's points cannot be what CRT takes them for.
         // ###########################################################################################
-        internal static (bool Right, string Said, int? Divisions) CheckScale(VirtualScopeFrame frame, VirtualScopeChannel channel)
+        internal static (bool Right, string Said, int? Divisions) CheckScale(VirtualScopeFrame frame, VirtualScopeChannel channel) =>
+            DeepCaptureTest.CheckScale(frame, channel, RigolDsFamily.Instance.CodesPerDivision);
+
+        // `expected` the codes a division the model's family has (WaveformFamily.CodesPerDivision).
+        internal static (bool Right, string Said, int? Divisions) CheckScale(
+            VirtualScopeFrame frame, VirtualScopeChannel channel, (double Least, double Most) expected)
         {
             WaveformPreamble preamble = channel.Settings.Preamble;
             double codesPerDivision = preamble.YIncrement > 0 ? channel.Settings.VoltsPerDivision / preamble.YIncrement : 0;
             double across = DeepCaptureTest.DivisionsAcross(frame, channel);
-            bool codesRight = Math.Abs(codesPerDivision - RigolCodesPerDivision) < 0.5;
+            bool codesRight = codesPerDivision > expected.Least && codesPerDivision < expected.Most;
             int whole = (int)Math.Round(across);
             int? divisions = Math.Abs(across - whole) < 0.1 && whole is >= 4 and <= 30 ? whole : null;
-            return (codesRight && divisions is not null, DeepCaptureTestWording.ScaleLine(codesPerDivision, across, codesRight, divisions), divisions);
+            return (codesRight && divisions is not null, DeepCaptureTestWording.ScaleLine(codesPerDivision, across, codesRight, divisions, expected), divisions);
         }
 
         // How many divisions the screen's points span - 0 where it sent none.
@@ -293,7 +309,9 @@ namespace Handlers.Oscilloscope
             {
                 if (found.Running)
                 {
-                    await ScopePutBack.RunningAgainQuietlyAsync(this.thisScope, this.thisCommands, this.thisPause ?? Task.Delay);
+                    string sweep = found.Settings.GetValueOrDefault(ScopeSnapshot.SweepSetting, string.Empty);
+                    await ScopePutBack.RunningAgainQuietlyAsync(
+                        this.thisScope, this.thisCommands, this.thisCommands.RunAgain(sweep), this.thisPause ?? Task.Delay);
                 }
 
                 ScopeSnapshot now = await ScopeSnapshot.TakeAsync(this.thisScope, this.thisCommands, cancellationToken);
@@ -393,12 +411,22 @@ namespace Handlers.Oscilloscope
             $"{BaselineSettingWords.VoltsDiv(channel.Settings.VoltsPerDivision) ?? "?"}/div and " +
             $"{BaselineSettingWords.TimeDiv(frame.Settings.SecondsPerDivision) ?? "?"}/div.";
 
-        // "25 codes a division; 14 divisions across."
-        public static string ScaleLine(double codesPerDivision, double across, bool codesRight, int? divisions)
+        // A scope that picks its memory depth by itself (WaveformFamily.SetsDepth).
+        public const string NoDepthToSet = "This scope picks its memory depth by itself - there is none to set.";
+
+        public static string ScaleLine(double codesPerDivision, double across, bool codesRight, int? divisions) =>
+            DeepCaptureTestWording.ScaleLine(codesPerDivision, across, codesRight, divisions, RigolDsFamily.Instance.CodesPerDivision);
+
+        // "25 codes a division; 14 divisions across." - `expected` the codes a division the model's family has.
+        public static string ScaleLine(double codesPerDivision, double across, bool codesRight, int? divisions, (double Least, double Most) expected)
         {
+            // One number where the family has one ("25"), else the range it may lie in.
+            string wanted = expected.Most - expected.Least <= 1.5
+                ? ((expected.Least + expected.Most) / 2).ToString("0", CultureInfo.InvariantCulture)
+                : $"{expected.Least.ToString("0", CultureInfo.InvariantCulture)} to {expected.Most.ToString("0", CultureInfo.InvariantCulture)}";
             string codes = codesRight
-                ? $"{DeepCaptureTest.RigolCodesPerDivision:0} codes a division"
-                : $"{codesPerDivision.ToString("0.#", CultureInfo.InvariantCulture)} codes a division, where {DeepCaptureTest.RigolCodesPerDivision:0} were expected - " +
+                ? $"{codesPerDivision.ToString("0", CultureInfo.InvariantCulture)} codes a division"
+                : $"{codesPerDivision.ToString("0.#", CultureInfo.InvariantCulture)} codes a division, where {wanted} were expected - " +
                   "the scope does not say its points as \"How CRT reads its points\" says";
             string screen = divisions is int whole
                 ? $"{whole} divisions across"

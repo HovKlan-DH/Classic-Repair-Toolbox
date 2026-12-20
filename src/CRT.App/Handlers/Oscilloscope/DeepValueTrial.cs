@@ -44,8 +44,12 @@ namespace Handlers.Oscilloscope
             }
 
             // Each asks the oscilloscope by the model's own commands - those it needs filled in first.
+            // A scope that picks its memory depth by itself is only asked what it holds - where its model has a reading of it.
             ScopeCommands commands = ScopeCommands.Of(model);
-            if (DeepCaptureCommands.Problem(commands, DeepValueTrial.NeededFor(key)) is { } missing)
+            IReadOnlyList<ScopeCommand> needed = key == ScopeModelFields.DepthsKey && !commands.SetsDepth
+                ? [.. new[] { ScopeCommand.QueryMemoryDepth }.Where(commands.Has)]
+                : DeepValueTrial.NeededFor(key);
+            if (DeepCaptureCommands.Problem(commands, needed) is { } missing)
             {
                 return new ScopeTrialOutcome(false, missing);
             }
@@ -82,16 +86,33 @@ namespace Handlers.Oscilloscope
 
         private static async Task<ScopeTrialOutcome> TryFamilyAsync(IScopeClient scope, ScopeCommands commands, CancellationToken cancellationToken)
         {
-            string answer = (await scope.QueryLineAsync(commands[ScopeCommand.QueryWaveformPreamble], cancellationToken).ConfigureAwait(false)).Trim();
+            WaveformFamily family = commands.Family;
+            string answer;
+
+            try
+            {
+                answer = await commands.AskAsync(scope, ScopeCommand.QueryWaveformPreamble, cancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException ex)
+            {
+                // An answer of another shape than the family's - a line where a block of bytes was expected, say.
+                return new ScopeTrialOutcome(false, $"{ex.Message} - that is not how {family.Makers} say their points' scale, and CRT cannot read them.");
+            }
 
             return WaveformPreamble.TryParse(answer) is null
-                ? new ScopeTrialOutcome(false, $"The scope answered \"{answer}\", which is not how Rigol's DS and MSO series say their points' scale - CRT cannot read them.")
-                : new ScopeTrialOutcome(true, "The scope says its points' scale as Rigol's DS and MSO series do - CRT can read them.");
+                ? new ScopeTrialOutcome(false, $"The scope answered \"{answer}\", which is not how {family.Makers} say their points' scale - CRT cannot read them.")
+                : new ScopeTrialOutcome(true, $"The scope says its points' scale as {family.Makers} do - CRT can read them.");
         }
 
         private static async Task<ScopeTrialOutcome> TryDepthsAsync(IScopeClient scope, ScopeCommands commands, string? typed, CancellationToken cancellationToken)
         {
-            string found = (await scope.QueryLineAsync(commands[ScopeCommand.QueryMemoryDepth], cancellationToken).ConfigureAwait(false)).Trim();
+            string found = await commands.AskAsync(scope, ScopeCommand.QueryMemoryDepth, cancellationToken).ConfigureAwait(false);
+
+            // A scope that picks its depth by itself: nothing is set - what it holds now is all there is to say, where it says it.
+            if (!commands.SetsDepth)
+            {
+                return new ScopeTrialOutcome(true, DeepValueTrial.NoDepthToSet(commands, found));
+            }
 
             if (!ScopeModelNumbers.TryParsePointsList(typed, out IReadOnlyList<long> depths))
             {
@@ -101,8 +122,8 @@ namespace Handlers.Oscilloscope
             }
 
             bool running = !string.Equals(
-                (await scope.QueryLineAsync(commands[ScopeCommand.QueryActiveTrigger], cancellationToken).ConfigureAwait(false)).Trim(),
-                "STOP",
+                await commands.AskAsync(scope, ScopeCommand.QueryActiveTrigger, cancellationToken).ConfigureAwait(false),
+                ScopeAnswers.Stopped,
                 StringComparison.OrdinalIgnoreCase);
             IReadOnlyList<string> refused = await DeepValueTrial.SetEveryDepthAsync(scope, commands, depths, found, running, cancellationToken).ConfigureAwait(false);
 
@@ -111,19 +132,40 @@ namespace Handlers.Oscilloscope
                 : new ScopeTrialOutcome(false, string.Join(" ", refused) + " Take those out, or see whether another channel is on.");
         }
 
+        // What "Try it" says of the depths of a scope no depth is set on: one whose family picks it by itself, or a model with no
+        // commands for it - what it holds now where it says so.
+        internal static string NoDepthToSet(ScopeCommands commands, string found)
+        {
+            string holds = found.Length > 0 ? $"Its memory holds {DeepValueTrial.PointsOf(found)} now. " : string.Empty;
+            string why = commands.Family.SetsDepth
+                ? "This model has no commands reading and setting a memory depth, so CRT takes what the scope holds"
+                : $"{commands.Family.Makers} pick the depth by themselves";
+
+            return $"{holds}{why} - type the most it holds with one channel on.";
+        }
+
         // ###########################################################################################
         // Each depth set and read back - only while it runs: set while stopped, the DS2202A keeps the depth it had and says no
         // error (2026-11-30) - and then the depth found, and stopped again when it was found stopped. The depths it did not keep, said.
+        // Where "Run" may itself name a sweep (WaveformFamily.SweepSetsRunning - Siglent's "TRIG_MODE AUTO"), the sweep of a scope
+        // found stopped is read first and put back before it is stopped again.
         // ###########################################################################################
         internal static async Task<IReadOnlyList<string>> SetEveryDepthAsync(
             IScopeClient scope, ScopeCommands commands, IReadOnlyList<long> depths, string foundDepth, bool foundRunning, CancellationToken cancellationToken)
         {
             var refused = new List<string>();
+            ScopeSetting sweepBack = new(string.Empty);
 
             try
             {
                 if (!foundRunning)
                 {
+                    if (commands.Family.SweepSetsRunning && commands.Has(ScopeCommand.SetTriggerSweep))
+                    {
+                        string sweep = await commands.AskAsync(scope, ScopeCommand.QueryTriggerSweep, cancellationToken).ConfigureAwait(false);
+                        sweepBack = sweep.Length > 0 ? commands.Setting(ScopeCommand.SetTriggerSweep, ScopeCommand.QueryTriggerSweep, sweep) : sweepBack;
+                    }
+
                     foreach (string run in ScopeFormatting.SplitCommands(commands[ScopeCommand.Run]))
                     {
                         await scope.SendAsync(run, cancellationToken).ConfigureAwait(false);
@@ -133,12 +175,12 @@ namespace Handlers.Oscilloscope
                 foreach (long depth in depths)
                 {
                     foreach (string set in ScopeFormatting.SplitCommands(
-                                 ScopeFormatting.FillText(commands[ScopeCommand.SetMemoryDepth], depth.ToString(CultureInfo.InvariantCulture))))
+                                 commands.Fill(ScopeCommand.SetMemoryDepth, depth.ToString(CultureInfo.InvariantCulture))))
                     {
                         await scope.SendAsync(set, cancellationToken).ConfigureAwait(false);
                     }
 
-                    string answer = (await scope.QueryLineAsync(commands[ScopeCommand.QueryMemoryDepth], cancellationToken).ConfigureAwait(false)).Trim();
+                    string answer = await commands.AskAsync(scope, ScopeCommand.QueryMemoryDepth, cancellationToken).ConfigureAwait(false);
 
                     if (!double.TryParse(answer, NumberStyles.Float, CultureInfo.InvariantCulture, out double kept) || Math.Abs(kept - depth) > 0.5)
                     {
@@ -153,6 +195,7 @@ namespace Handlers.Oscilloscope
                         commands,
                         [
                             commands.Setting(ScopeCommand.SetMemoryDepth, ScopeCommand.QueryMemoryDepth, foundDepth),
+                            sweepBack,
                             foundRunning ? new ScopeSetting(string.Empty) : commands.Plain(ScopeCommand.Stop),
                         ])
                     .ConfigureAwait(false);
@@ -163,7 +206,7 @@ namespace Handlers.Oscilloscope
 
         private static async Task<ScopeTrialOutcome> TrySampleRateAsync(IScopeClient scope, ScopeCommands commands, string? typed, CancellationToken cancellationToken)
         {
-            string answer = (await scope.QueryLineAsync(commands[ScopeCommand.QuerySampleRate], cancellationToken).ConfigureAwait(false)).Trim();
+            string answer = await commands.AskAsync(scope, ScopeCommand.QuerySampleRate, cancellationToken).ConfigureAwait(false);
 
             if (!double.TryParse(answer, NumberStyles.Float, CultureInfo.InvariantCulture, out double rate) || rate <= 0)
             {
