@@ -62,7 +62,9 @@ When a new version is released it will (per default, but can be configured) be s
 
 ## iPhone and iPad version
 
-CRT is also available as a free app for **iPhone** and **iPad** on the [App Store](https://apps.apple.com/app/classic-repair-toolbox/id6847533998), showing the same data as the desktop application - handy right at the workbench, next to the board you are repairing. Pick a computer and its board, view its schematics and layouts, zoom in, and tap a component to see what it is - with its pictures, oscilloscope baselines for each pin, datasheets and replacement parts. On boards with KiCad data, you can tap a trace to follow it across the board.
+CRT is also available as a free app for **iPhone** and **iPad** on the App Store, showing the same data as the desktop application - handy right at the workbench, next to the board you are repairing. Pick a computer and its board, view its schematics and layouts, zoom in, and tap a component to see what it is - with its pictures, oscilloscope baselines for each pin, datasheets and replacement parts. On boards with KiCad data, you can tap a trace to follow it across the board.
+
+<a href="https://apps.apple.com/app/classic-repair-toolbox/id6847533998"><img src="Assets/App-Store/Download-on-the-App-Store.svg" height="40" alt="Download on the App Store"></a>
 
 The app is for looking things up - testing ICs, driving an oscilloscope and contributing data are done in the desktop application. It requires iOS or iPadOS 17 or newer.
 
@@ -265,3 +267,5 @@ for commercial use you will need your own EPPlus license, or a replacement for i
 Do note that this covers the application itself. The hardware reference data (schematics, datasheets,
 component images and similar) is collected and contributed material, and the individual pieces of it
 have their own origins and rights holders. For most important authors and contributors there is a link.
+
+Apple, the Apple logo, iPhone and iPad are trademarks of Apple Inc. App Store is a service mark of Apple Inc.
