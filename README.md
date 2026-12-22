@@ -4,6 +4,8 @@ _Classic Repair Toolbox_ (or _CRT_ henceforward) is a cross-platform desktop app
 
 The project is a direct spin-off from an older project, _Commodore Repair Toolbox_ which now resides in a faint and distant memory only. The new _Classic_ project was realized as a complete rewrite, to be able to add natively support for **Linux** and **macOS**, but also to be able to support more hardware and not focus primarily on Commodore (Amstrad, ZX Spectrum and even different hardware types etc.).
 
+CRT is also available for **iPhone** and **iPad** - see [iPhone and iPad version](#iphone-and-ipad-version).
+
 
 ## What can it do?
 
@@ -19,6 +21,7 @@ It is (for now) having Commodore computers with the most documented systems, but
 - [Requirements](#requirements)
 - [Full documentation](#full-documentation)
 - [Installation and usage](#installation-and-usage)
+- [iPhone and iPad version](#iphone-and-ipad-version)
 - [YouTube Quick-Help videos available](#youtube-quick-help-videos-available)
 - [Noticeable mentions](#noticeable-mentions)
 - [Built-in hardware and boards](#built-in-hardware-and-boards)
@@ -55,6 +58,15 @@ If you want the actual data stored elsewhere than default, then this can be chan
 Depending on your configuration settings, then CRT will check for newer data from its online source at application launch. It is recommended to have this enabled, as there will come many updates over time.
 
 When a new version is released it will (per default, but can be configured) be shown to you in the application, and you can update directly from within the application.
+
+
+## iPhone and iPad version
+
+CRT is also available as a free app for **iPhone** and **iPad** on the [App Store](https://apps.apple.com/app/classic-repair-toolbox/id6847533998), showing the same data as the desktop application - handy right at the workbench, next to the board you are repairing. Pick a computer and its board, view its schematics and layouts, zoom in, and tap a component to see what it is - with its pictures, oscilloscope baselines for each pin, datasheets and replacement parts. On boards with KiCad data, you can tap a trace to follow it across the board.
+
+The app is for looking things up - testing ICs, driving an oscilloscope and contributing data are done in the desktop application. It requires iOS or iPadOS 17 or newer.
+
+The app is open source too, licensed under the GNU General Public License v3, and has its own GitHub repository: [CRT-iPhone](https://github.com/HovKlan-DH/CRT-iPhone).
 
 
 ## YouTube Quick-Help videos available
@@ -210,7 +222,7 @@ You can help specifically with these topics:
 There are several ways to get in contact with the developer:
 
 - Direct communication via [Retro Hardware Discord](https://discord.gg/kVTtdvZtzE) channel (accept invite on page)
-- CRT "Feedback" tab
+- CRT "Feedback" tab, or "Send feedback" in the iPhone and iPad app
 - GitHub [Issues](https://github.com/HovKlan-DH/Classic-Repair-Toolbox/issues)
 - Helper page, [https://classic-repair-toolbox.dk/support/](https://classic-repair-toolbox.dk/support/)
 
