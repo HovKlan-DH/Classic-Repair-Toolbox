@@ -48,10 +48,10 @@ namespace Handlers.Oscilloscope
 
         // ###########################################################################################
         // What `now` - the oscilloscope read again after it was put back - has otherwise than it was found, each "memory depth 1400000 (was
-        // 56000000)"; none when it is as found. Its words compared as the oscilloscope says them, capitals aside; running or not by its
-        // trigger status, which says more than whether it runs.
+        // 56000000)"; none when it is as found. Its words compared as the oscilloscope says them, capitals aside - its depth as its model's
+        // family judges it (ScopeCommands.IsDepthBack); running or not by its trigger status, which says more than whether it runs.
         // ###########################################################################################
-        public IReadOnlyList<string> NotAsFound(DeepMemoryFound now)
+        public IReadOnlyList<string> NotAsFound(DeepMemoryFound now, ScopeCommands commands)
         {
             ArgumentNullException.ThrowIfNull(now);
 
@@ -65,7 +65,11 @@ namespace Handlers.Oscilloscope
                 }
             }
 
-            Compare("memory depth", this.Depth, now.Depth);
+            if (this.DepthDiffers(now, commands))
+            {
+                differs.Add($"memory depth {now.Depth.Trim()} (was {this.Depth.Trim()})");
+            }
+
             Compare("trigger sweep", this.Sweep, now.Sweep);
 
             if (this.WasRunning != now.WasRunning)
@@ -82,8 +86,13 @@ namespace Handlers.Oscilloscope
         }
 
         // Whether `now` has another memory depth than it was found with.
-        public bool DepthDiffers(DeepMemoryFound now) =>
-            !string.Equals(this.Depth.Trim(), now.Depth.Trim(), StringComparison.OrdinalIgnoreCase);
+        public bool DepthDiffers(DeepMemoryFound now, ScopeCommands commands)
+        {
+            ArgumentNullException.ThrowIfNull(now);
+            ArgumentNullException.ThrowIfNull(commands);
+
+            return !commands.IsDepthBack(this.Depth, this.DepthGiven, now.Depth);
+        }
     }
 
     // ###########################################################################################
@@ -141,18 +150,23 @@ namespace Handlers.Oscilloscope
         private readonly ScopeCounter? thisCounter;
         private readonly Func<TimeSpan, CancellationToken, Task> thisPause;
         private readonly Action<string>? thisSaid;
+        private readonly bool thisAsksDepthHeld;
+
+        // The depth the oscilloscope had as its memory was read, where it was asked for it - null where it was not, or did not say.
+        public long? DepthHeld { get; private set; }
 
         // `commands` the model's - its "Force trigger" sent to a pin that never triggers, none without; `counter` its frequency counter,
         // asked as the memory is full - the probe is on the pin still - and null not asked; `pause` is Task.Delay - a test's waits nothing.
         // `said` hears how the oscilloscope was found and whether it was put back so - read again once it is (SayPutBackAsync); null, it
-        // is not read again.
+        // is not read again. `asksDepthHeld` for "Test deep capture", which tells a depth not taken from a memory not read (DepthHeld).
         public DeepMemoryReader(
             IScopeClient scope,
             DeepMemoryProfile profile,
             ScopeCommands commands,
             Func<TimeSpan, CancellationToken, Task>? pause = null,
             ScopeCounter? counter = null,
-            Action<string>? said = null)
+            Action<string>? said = null,
+            bool asksDepthHeld = false)
         {
             ArgumentNullException.ThrowIfNull(commands);
 
@@ -162,6 +176,7 @@ namespace Handlers.Oscilloscope
             this.thisCommands = commands;
             this.thisPause = pause ?? Task.Delay;
             this.thisSaid = said;
+            this.thisAsksDepthHeld = asksDepthHeld;
         }
 
         public async Task<DeepTrace> CaptureAsync(
@@ -242,8 +257,20 @@ namespace Handlers.Oscilloscope
 
             try
             {
-                if (setsDepth && (found.Depth != depthText || run?.IsOnNewSession == true))
+                // Set though it is the depth answered, where that may be the scope's own pick: turned to another time per division
+                // between two pins of a run, it would pick another.
+                if (setsDepth && (found.Depth != depthText || run?.IsOnNewSession == true || family.DepthMayBeItsOwn))
                 {
+                    // Between two captures of a run it runs (BackToLiveAsync) - unless it was switched off since.
+                    bool isStopped = kept is null
+                        ? !found.WasRunning
+                        : run!.IsOnNewSession && ScopeAnswers.Is(await this.Ask(ScopeCommand.QueryActiveTrigger, cancellationToken), ScopeAnswers.Stopped);
+
+                    if (isStopped)
+                    {
+                        await this.RunForTheDepthAsync(cancellationToken);
+                    }
+
                     await this.Send(this.thisCommands.Fill(ScopeCommand.SetMemoryDepth, depthText), cancellationToken);
                 }
 
@@ -272,7 +299,7 @@ namespace Handlers.Oscilloscope
                 }
 
                 await this.Send(ScopeCommand.WaveformFromChannel1, cancellationToken);
-                await this.Send(this.thisCommands.WaveformFromMemory(depthText), cancellationToken);
+                await this.Send(this.thisCommands.WaveformFromMemory(await this.DepthToReadAsync(depthText, cancellationToken)), cancellationToken);
                 await this.Send(ScopeCommand.WaveformAsBytes, cancellationToken);
                 WaveformPreamble memory = await this.MemoryAsync(cancellationToken);
                 (long start, long count) = DeepMemoryPlan.Range(memory, aroundTrigger);
@@ -365,6 +392,21 @@ namespace Handlers.Oscilloscope
         }
 
         // ###########################################################################################
+        // *** A DEPTH IS SET ONLY WHILE IT RUNS *** - stopped, the DS2202A keeps the one it has and says no error (2026-11-30), which the put-back
+        // minded and the capture did not: one of a scope found stopped had the depth it was found with (code review, 2026-12-23). So it
+        // runs, and says so, before its depth is set. The single acquisition stops it again, and the put-back leaves it stopped.
+        // ###########################################################################################
+        private async Task RunForTheDepthAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var within = new CancellationTokenSource(ScopePutBack.Within);
+            string run = this.thisCommands[ScopeCommand.Run];
+
+            await ScopePutBack.SendAndWaitAsync(this.thisScope, this.thisCommands, run, within.Token);
+            await ScopePutBack.RunningAgainAsync(this.thisScope, this.thisCommands, run, this.thisPause, within.Token);
+        }
+
+        // ###########################################################################################
         // *** A TRIGGER FROM BEFORE THE ACQUISITION IS NOT THIS ONE'S (code review, 2026-12-20). *** Where "triggered" is an event the scope
         // keeps until it is asked (WaveformFamily.TriggeredIsSeenOnce - Keysight's ":TER?"), the triggers of its running screen are still
         // in it as a single acquisition is armed, and the first look read them as the acquisition's own: on a pin that never triggers, no
@@ -379,6 +421,33 @@ namespace Handlers.Oscilloscope
                 await this.Send(ScopeCommand.Stop, cancellationToken);
                 await this.Ask(ScopeCommand.QueryActiveTrigger, cancellationToken);
             }
+        }
+
+        // ###########################################################################################
+        // How many points of its memory the scope is told to send: as many as were asked for - or, where its scale counts the range it is
+        // told and not its memory (WaveformFamily.ScaleCountsTheRange), as many as it says it has. One that did not take the depth had
+        // the range of another refused, and the screen's 1,000 points read for its whole memory (code review, 2026-12-23). Asked too
+        // where whoever captures wants to know (DepthHeld) - but not of a scope that has no depth to set.
+        // ###########################################################################################
+        private async Task<string> DepthToReadAsync(string asked, CancellationToken cancellationToken)
+        {
+            bool countsTheRange = this.thisCommands.Family.ScaleCountsTheRange;
+            this.DepthHeld = null;
+
+            if (!countsTheRange && !(this.thisAsksDepthHeld && this.thisCommands.SetsDepth))
+            {
+                return asked;
+            }
+
+            string held = await this.Ask(ScopeCommand.QueryMemoryDepth, cancellationToken);
+
+            if (!double.TryParse(held, NumberStyles.Float, CultureInfo.InvariantCulture, out double points) || points is < 1 or >= 1e15)
+            {
+                return asked;
+            }
+
+            this.DepthHeld = (long)Math.Round(points);
+            return countsTheRange ? held : asked;
         }
 
         // How long a memory of `depth` takes to fill: at its fastest, or - a deep memory - as long as the screen is.
@@ -549,17 +618,18 @@ namespace Handlers.Oscilloscope
             {
                 using var within = new CancellationTokenSource(ScopePutBack.Within);
                 DeepMemoryFound now = await this.FoundAsync(found.DepthGiven, within.Token);
-                IReadOnlyList<string> notBack = found.NotAsFound(now);
+                IReadOnlyList<string> notBack = found.NotAsFound(now, this.thisCommands);
 
                 if (notBack.Count == 0)
                 {
-                    said("Put back as found");
+                    string ofTheDepth = this.thisCommands.SaidOfDepth(found.Depth, now.Depth);
+                    said(ofTheDepth.Length > 0 ? $"Put back as found. {ofTheDepth}" : "Put back as found");
                     return;
                 }
 
                 said($"NOT put back as found: {string.Join(", ", notBack)}");
 
-                if (found.DepthDiffers(now))
+                if (found.DepthDiffers(now, this.thisCommands))
                 {
                     Logger.Critical(
                         $"The oscilloscope's memory depth could not be put back to {found.Depth.Trim()} after a deep capture - it is {now.Depth.Trim()} " +
@@ -667,15 +737,24 @@ namespace Handlers.Oscilloscope
 
         // ###########################################################################################
         // ALL OF THE MEMORY IN ONE READ, for a scope that sends it no other way (WaveformFamily.ReadsInParts) - as many points as its
-        // scale says, or it is not the memory the scale is of.
+        // scale says, or it is not the memory the scale is of. A block with not one point in it is a memory nothing was measured in
+        // (a Keysight's holes: KeysightFamily.CodesOf), and said as that.
         // ###########################################################################################
         private async Task<byte[]> WholeMemoryAsync(WaveformPreamble memory, CancellationToken cancellationToken)
         {
-            byte[] points = await this.ReadBlock((1, memory.Points), cancellationToken) ?? [];
+            byte[]? points = await this.ReadBlock((1, memory.Points), cancellationToken);
 
-            return points.Length == memory.Points
+            if (points is { Length: 0 })
+            {
+                throw new InvalidOperationException(NothingMeasured);
+            }
+
+            return points?.Length == memory.Points
                 ? points
-                : throw new InvalidOperationException($"The memory came back with {points.Length:N0} of its {memory.Points:N0} points");
+                : throw new InvalidOperationException($"The memory came back with {points?.Length ?? 0:N0} of its {memory.Points:N0} points");
         }
+
+        private const string NothingMeasured =
+            "The oscilloscope has no points in its memory yet - nothing was measured on channel 1. Let it run with the probe on a signal, and capture again.";
     }
 }

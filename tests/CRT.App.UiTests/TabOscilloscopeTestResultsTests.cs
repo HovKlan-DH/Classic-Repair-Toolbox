@@ -246,6 +246,29 @@ public sealed class TabOscilloscopeTestResultsTests : IDisposable
         });
     }
 
+    // A picture sent with no block round it - every Siglent's (second opinion on the commands, 2026-12-23) - is a picture as any other,
+    // its size said.
+    [Fact]
+    public async Task A_screen_picture_with_no_block_round_it_is_said_with_its_size()
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            var bmp = new byte[54 + (480 * 2400)];
+            bmp[0] = (byte)'B';
+            bmp[1] = (byte)'M';
+            BitConverter.GetBytes(800).CopyTo(bmp, 18);
+            BitConverter.GetBytes(480).CopyTo(bmp, 22);
+            BitConverter.GetBytes((short)24).CopyTo(bmp, 28);
+            TabOscilloscope tab = await OwnModelConnectedToAsync(new AnsweringScope { Picture = bmp });
+
+            await RunSuiteAsync(tab);
+
+            TestStepRow picture = tab.TestRowsForTests.First(row => row.Name == Label(ScopeCommand.DumpImage));
+            Assert.True(picture.IsPassed);
+            Assert.StartsWith("A 800 x 480 picture of the screen", picture.Detail, StringComparison.Ordinal);
+        });
+    }
+
     // A command the scope's "Last error" refused fails its step - said with the error, its box red - and the suite goes on.
     [Fact]
     public async Task A_command_the_scope_refused_fails_its_step_and_the_suite_goes_on()
@@ -350,6 +373,8 @@ public sealed class TabOscilloscopeTestResultsTests : IDisposable
 
         public string? RefusedAfter { get; init; }
 
+        public byte[] Picture { get; init; } = [.. "#9000000004"u8, 1, 2, 3, 4];
+
         public Task SendAsync(string commandText, CancellationToken cancellationToken)
         {
             this.thisRefusing = string.Equals(commandText, this.RefusedAfter, StringComparison.Ordinal);
@@ -368,6 +393,6 @@ public sealed class TabOscilloscopeTestResultsTests : IDisposable
         });
 
         public Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken) =>
-            Task.FromResult<byte[]>([.. System.Text.Encoding.ASCII.GetBytes("#9000000004"), 1, 2, 3, 4]);
+            Task.FromResult(this.Picture);
     }
 }

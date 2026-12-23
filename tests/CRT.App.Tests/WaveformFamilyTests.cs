@@ -120,6 +120,93 @@ public sealed class WaveformFamilyTests
         Assert.Equal(OscilloscopeModelValues.Fingerprint(filled), OscilloscopeModelValues.Fingerprint(family.Filled(filled)));
     }
 
+    // ###########################################################################################
+    // *** ANOTHER WAY OF READING CHOSEN AFTER ONE TAKES ITS PLACE (code review, 2026-12-23). *** Only empty values were filled, and the way chosen
+    // first had left none: a model chosen as Rigol's and then as Siglent's sent a Siglent Rigol's commands. Every value that still holds
+    // the first one's own command is the second one's now, emptied where it has none - and what somebody typed stays.
+    // ###########################################################################################
+    [Theory]
+    [MemberData(nameof(Families))]
+    public void A_way_of_reading_chosen_after_another_takes_the_place_of_its_commands_and_of_nothing_else(string name)
+    {
+        WaveformFamily family = WaveformFamilies.FamilyOf(name)!;
+
+        foreach (WaveformFamily before in WaveformFamilies.All.Select(other => WaveformFamilies.FamilyOf(other)!).Where(other => other != family))
+        {
+            MainDocument.OscilloscopeRow model = OscilloscopeModelRules.With(
+                before.Filled(new MainDocument.OscilloscopeRow { WaveformReading = name }),
+                copy => ScopeModelFields.Of(ScopeCommand.Single).Set(copy, "MY:OWN:SINGle"));
+
+            MainDocument.OscilloscopeRow filled = family.FilledInPlaceOf(before, model, []);
+
+            Assert.Equal("MY:OWN:SINGle", ScopeModelFields.Of(ScopeCommand.Single).Get(filled));
+            Assert.All(
+                family.Commands.Keys.Union(before.Commands.Keys).Where(command => command != ScopeCommand.Single),
+                command => Assert.Equal(family.Commands.GetValueOrDefault(command, string.Empty), ScopeModelFields.Of(command).Get(filled)));
+        }
+    }
+
+    // ###########################################################################################
+    // *** A MAKER'S COMMAND IS THE SAME ONE IN ANY CAPITALS (code review, 2026-12-23). *** The published models write ":SINGLE" where the maker's
+    // own list has ":SINGle", so a model copied from one kept it as if it had been typed. And a published model may have another command
+    // of its maker's in a value's place ("*CLS"): it is that maker's too, typed by nobody.
+    // ###########################################################################################
+    [Fact]
+    public void An_earlier_makers_command_is_known_in_other_capitals_and_as_a_published_model_has_it()
+    {
+        var published = new MainDocument.OscilloscopeRow { WaveformReading = WaveformFamilies.RigolDs, ClearStatistics = ":CLEAR" };
+        var model = new MainDocument.OscilloscopeRow
+        {
+            WaveformReading = SiglentFamily.FamilyName, Single = ":SINGLE", ClearStatistics = ":CLEAR", QueryTriggerMode = ":MY:OWN?",
+        };
+
+        MainDocument.OscilloscopeRow filled = SiglentFamily.Instance.FilledInPlaceOf(RigolDsFamily.Instance, model, [published]);
+
+        Assert.Equal(SiglentFamily.Instance.Commands[ScopeCommand.Single], filled.Single);
+        Assert.Equal(SiglentFamily.Instance.Commands[ScopeCommand.ClearStatistics], filled.ClearStatistics);
+        Assert.Equal(":MY:OWN?", filled.QueryTriggerMode);
+    }
+
+    // ###########################################################################################
+    // *** A MODEL THAT NAMES NO WAY OF READING (code review, 2026-12-23) *** - "No deep capture" picked, and CRT closed since - says nothing of which
+    // maker its boxes were filled by: a command that is any known maker's, and not this one's, was typed by nobody. One that is this
+    // maker's stays as it is written.
+    // ###########################################################################################
+    [Fact]
+    public void With_no_way_of_reading_named_any_other_makers_command_is_taken_for_one_nobody_typed()
+    {
+        MainDocument.OscilloscopeRow model = OscilloscopeModelRules.With(
+            RigolDsFamily.Instance.Filled(new MainDocument.OscilloscopeRow()),
+            copy =>
+            {
+                copy.QueryTimeDiv = ":TIMEBASE:SCALE?";
+                copy.QueryVoltsDiv = ":MY:OWN?";
+            });
+
+        MainDocument.OscilloscopeRow filled = SiglentFamily.Instance.FilledInPlaceOf(null, model, []);
+
+        Assert.Equal(SiglentFamily.Instance.Commands[ScopeCommand.QueryTriggerSweep], filled.QueryTriggerSweep);
+        Assert.Equal(string.Empty, filled.QueryCounterSource ?? string.Empty);
+        Assert.Equal(":TIMEBASE:SCALE?", filled.QueryTimeDiv);
+        Assert.Equal(":MY:OWN?", filled.QueryVoltsDiv);
+    }
+
+    // ###########################################################################################
+    // *** NO MAKER'S LIST LACKS A COMMAND THE KEYS, SYNCHRONIZING OR A SCREEN CAPTURE SENDS (code review, 2026-12-23). *** Another maker chosen
+    // empties what the new one has no command for - and Keysight's list only lacked its "Screen picture", so the next capture of one
+    // ended the oscilloscope's session.
+    // ###########################################################################################
+    [Theory]
+    [MemberData(nameof(Families))]
+    public void A_familys_commands_hold_every_command_of_the_oscilloscope_part(string name)
+    {
+        WaveformFamily family = WaveformFamilies.FamilyOf(name)!;
+
+        Assert.Empty(ScopeModelFields.All
+            .Where(field => field.Kind == ScopeModelFieldKind.Command && !family.Commands.ContainsKey(field.Command!.Value))
+            .Select(field => field.Key));
+    }
+
     // A family's own questions are questions as the family splits them: each one's name ends in "?" - what follows it is what it
     // asks about ("C1:WAVEFORM? DAT2").
     [Theory]

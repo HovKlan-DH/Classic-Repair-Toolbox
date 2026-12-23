@@ -127,6 +127,8 @@ public sealed class SiglentFamilyTests
     [InlineData(425, 0, 26.5625)]
     [InlineData(170, 0, 10.625)]
     [InlineData(127, -128, 30)]
+    [InlineData(2047, -2048, 30)]
+    [InlineData(32767, -32768, 30)]
     [InlineData(0, 0, 30)]
     public void The_codes_a_division_are_those_of_a_byte(double said, double after, double taken)
     {
@@ -208,8 +210,8 @@ public sealed class SiglentFamilyTests
         Assert.Equal(before, scope.State);
     }
 
-    // The published Siglent models stop, arm and run by the older series' commands, where "run" names the automatic mode: a scope
-    // found in its normal mode is still in it afterwards.
+    // CRT 4.0's Siglent models stop, arm and run by the older series' commands, where "run" names the automatic mode - and so does a
+    // copy of the user's own made from one: a scope found in its normal mode is still in it afterwards.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -293,6 +295,26 @@ public sealed class SiglentFamilyTests
 
         public Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken) =>
             scope.QueryBinaryBlockAsync(commandText, cancellationToken);
+
+        public Task<byte[]> QueryBinaryBlockAsync(string commandText, Func<int, long> bytesOf, CancellationToken cancellationToken) =>
+            scope.QueryBinaryBlockAsync(commandText, bytesOf, cancellationToken);
+    }
+
+    // ###########################################################################################
+    // *** "RUN" LEAVES THE SINGLE MODE (code review, 2026-12-23). *** A single acquisition is a trigger mode on these scopes, and ":TRIGger:RUN"
+    // runs in the mode there is: "Run" after "Single" armed one more acquisition and stopped.
+    // ###########################################################################################
+    [Fact]
+    public async Task Run_after_a_single_acquisition_runs_on()
+    {
+        var scope = new SimulatedSiglent();
+
+        await scope.SendAsync(SimulatedSiglent.Commands[ScopeCommand.Single], CancellationToken.None);
+        Assert.False(scope.Running);
+        await scope.SendAsync(SimulatedSiglent.Commands[ScopeCommand.Run], CancellationToken.None);
+
+        Assert.True(scope.Running);
+        Assert.Equal("AUTO", scope.State[":TRIGger:MODE?"]);
     }
 
     // A depth its list does not have is kept as it was - said by the depths' step.
@@ -377,6 +399,231 @@ public sealed class SiglentFamilyTests
 
         Assert.Equal(SimulatedScope.HighVolts, frame.Channels[0].Volts[1], 6);
         Assert.True(DeepCaptureTest.CheckScale(frame, frame.Channels[0], Family.CodesPerDivision).Right);
+    }
+
+    // A model of more than 8 bits, as its guide has it read: by words.
+    private static MainDocument.OscilloscopeRow InWords => OscilloscopeModelRules.With(
+        SimulatedSiglent.Model, copy => copy.WaveformAsBytes = ":WAVeform:WIDTh WORD");
+
+    // ###########################################################################################
+    // *** MORE THAN 8 BITS, TWO BYTES A POINT (second opinion on the commands, 2026-12-23). *** "When ... the ADC bit is more than 8bit, it
+    // must to use the command to set to WORD before transferring waveform data" (EN11H p1031) - and CRT asked every Siglent for bytes
+    // and read a byte a point. Words come low byte first, the converter's bits at their top (p1037), and are read by it - whichever
+    // code the descriptor counts a division in, the converter's or the word's.
+    // ###########################################################################################
+    [Theory]
+    [InlineData(12, 480)]
+    [InlineData(12, 7680)]
+    [InlineData(10, 480)]
+    public async Task Points_of_two_bytes_are_read_in_volts_on_the_live_screen_and_from_the_memory(int bits, double codesPerDivision)
+    {
+        var scope = new SimulatedSiglent { AdcBits = bits, DescriptorCodesPerDivision = codesPerDivision };
+        ScopeCommands commands = ScopeCommands.Of(InWords);
+        var reader = new VirtualScopeReader(scope, commands);
+        await reader.PrepareAsync(CancellationToken.None);
+
+        VirtualScopeFrame frame = await reader.ReadFrameAsync(readSettings: true, CancellationToken.None);
+        VirtualScopeChannel channel = Assert.Single(frame.Channels);
+
+        Assert.Equal(1_389, channel.Codes.Length);
+        Assert.Equal(SimulatedScope.LowVolts, channel.Volts[0], 6);
+        Assert.Equal(SimulatedScope.HighVolts, channel.Volts[1], 6);
+
+        DeepTrace trace = await new DeepMemoryReader(scope, SimulatedSiglent.Profile, commands, NoPause).CaptureAsync(
+            200_000, null, reader.Settings!, channel.Settings, _ => { }, CancellationToken.None);
+
+        Assert.Equal(100_000, trace.Count);
+        Assert.Equal(SimulatedScope.LowVolts, trace.VoltsOf(trace.Codes[0]), 6);
+        Assert.Equal(SimulatedScope.HighVolts, trace.VoltsOf(trace.Codes[50]), 6);
+    }
+
+    // ###########################################################################################
+    // *** WORDS AS SOME SIGLENTS SEND THEM (code review, 2026-12-23) ***: under a length that counts points and not bytes (the SDS7000A, and a
+    // few firmwares of the SDS2000X HD and the SDS2000X Plus - an 8-bit one, asked for words too), with the high byte first, as another
+    // program may have left it, and from the first firmware, whose descriptor has the ends of its code where the codes a division
+    // now stand. Each read in volts, on the live screen and from the memory, a block after the other.
+    // ###########################################################################################
+    [Theory]
+    [InlineData(12, 480, 0, true, "LSB")]
+    [InlineData(8, 30, 0, true, "LSB")]
+    [InlineData(8, 30, 0, false, "LSB")]
+    [InlineData(12, 480, 0, false, "MSB")]
+    [InlineData(12, 480, 0, true, "MSB")]
+    [InlineData(8, 32767, -32768, false, "LSB")]
+    public async Task Words_are_read_in_volts_however_they_are_announced_ordered_and_described(
+        int bits, double codesPerDivision, double after, bool announcesPoints, string order)
+    {
+        var scope = new SimulatedSiglent
+        {
+            AdcBits = bits,
+            DescriptorCodesPerDivision = codesPerDivision,
+            DescriptorAfterCodesPerDivision = after,
+            AnnouncesPoints = announcesPoints,
+        };
+        scope.State[":WAVeform:BYTeorder?"] = order;
+
+        await AssertVolts(scope);
+        Assert.Equal(order, scope.State[":WAVeform:BYTeorder?"]);
+    }
+
+    private static async Task<(VirtualScopeFrame Frame, DeepTrace Trace)> AssertVolts(SimulatedSiglent scope)
+    {
+        ScopeCommands commands = ScopeCommands.Of(InWords);
+        var reader = new VirtualScopeReader(scope, commands);
+        await reader.PrepareAsync(CancellationToken.None);
+
+        VirtualScopeFrame frame = await reader.ReadFrameAsync(readSettings: true, CancellationToken.None);
+        VirtualScopeChannel channel = Assert.Single(frame.Channels);
+
+        Assert.Equal(1_389, channel.Codes.Length);
+        Assert.Equal(SimulatedScope.LowVolts, channel.Volts[0], 6);
+        Assert.Equal(SimulatedScope.HighVolts, channel.Volts[1], 6);
+
+        DeepTrace trace = await new DeepMemoryReader(scope, SimulatedSiglent.Profile, commands, NoPause).CaptureAsync(
+            200_000, null, reader.Settings!, channel.Settings, _ => { }, CancellationToken.None);
+
+        Assert.Equal(100_000, trace.Count);
+        Assert.Equal(SimulatedScope.LowVolts, trace.VoltsOf(trace.Codes[0]), 6);
+        Assert.Equal(SimulatedScope.HighVolts, trace.VoltsOf(trace.Codes[50]), 6);
+        return (frame, trace);
+    }
+
+    // ###########################################################################################
+    // *** A CODE FINER THAN THE WORD'S TOP BYTE (code review, 2026-12-23). *** An SDS6000A has 10.6 of a byte's codes a division: read by the
+    // top byte alone, 1 V a division came in steps of 94 mV, though the word held it 16 times finer. Read at 25 a division.
+    // ###########################################################################################
+    [Fact]
+    public async Task Words_of_few_codes_a_division_are_read_finer_than_their_top_byte()
+    {
+        var scope = new SimulatedSiglent { AdcBits = 12, ByteCodesPerDivision = 10.625, DescriptorCodesPerDivision = 170 };
+
+        (VirtualScopeFrame frame, DeepTrace trace) = await AssertVolts(scope);
+
+        Assert.Equal(1.0 / 25, frame.Channels[0].Settings.Preamble.YIncrement, 9);
+        Assert.Equal(1.0 / 25, trace.Preamble.YIncrement, 9);
+        Assert.True(DeepCaptureTest.CheckScale(frame, frame.Channels[0], Family.CodesPerDivision).Right);
+    }
+
+    // ###########################################################################################
+    // *** HOW MANY POINTS ANOTHER PROGRAM ASKED FOR IS NOT WHAT CRT ASKS FOR (code review, 2026-12-23). *** ":WAVeform:POINt" stays as it was set:
+    // left at 1,000 the live screen's first block was shorter than its scale said - its length then took for the bytes of half as many
+    // points, and the connection was lost. 0 is all of them, as the guide's own programs send it - and it goes back as it was found.
+    // ###########################################################################################
+    [Theory]
+    [InlineData(8, 30, false, ":WAVeform:WIDTh BYTE")]
+    [InlineData(12, 480, false, ":WAVeform:WIDTh WORD")]
+    [InlineData(12, 480, true, ":WAVeform:WIDTh WORD")]
+    public async Task A_number_of_points_left_by_another_program_does_not_cut_the_screen_and_goes_back(
+        int bits, double codesPerDivision, bool announcesPoints, string asBytes)
+    {
+        var scope = new SimulatedSiglent { AdcBits = bits, DescriptorCodesPerDivision = codesPerDivision, AnnouncesPoints = announcesPoints };
+        scope.State[":WAVeform:POINt?"] = "1000";
+        scope.State[":WAVeform:STARt?"] = "250";
+        var before = new Dictionary<string, string>(scope.State);
+        ScopeCommands commands = ScopeCommands.Of(OscilloscopeModelRules.With(SimulatedSiglent.Model, copy => copy.WaveformAsBytes = asBytes));
+        var reader = new VirtualScopeReader(scope, commands);
+
+        IReadOnlyList<ScopeSetting> back = await reader.PrepareAsync(CancellationToken.None);
+        VirtualScopeFrame frame = await reader.ReadFrameAsync(readSettings: true, CancellationToken.None);
+
+        Assert.Equal(1_389, frame.Channels[0].Codes.Length);
+        Assert.Equal(10, DeepCaptureTest.DivisionsAcross(frame, frame.Channels[0]), 1);
+
+        DeepTrace trace = await new DeepMemoryReader(scope, SimulatedSiglent.Profile, commands, NoPause).CaptureAsync(
+            200_000, null, reader.Settings!, frame.Channels[0].Settings, _ => { }, CancellationToken.None);
+        Assert.Equal(100_000, trace.Count);
+
+        await ScopePutBack.QuietlyAsync(scope, commands, back);
+        Assert.Equal(before, scope.State);
+    }
+
+    // What a block announces is told by the points asked for - and, once told, holds for a block that is another length.
+    [Fact]
+    public void Whether_a_length_counts_points_or_bytes_is_told_by_the_points_asked_for()
+    {
+        var bytes = new SiglentFamily.PointsToCome();
+        Assert.Equal(2_000, bytes.BytesOf(2_000, 1_000));
+        Assert.Equal(1_000, bytes.BytesOf(1_000, 1_000));
+
+        var points = new SiglentFamily.PointsToCome();
+        Assert.Equal(2_000, points.BytesOf(1_000, 1_000));
+        Assert.Equal(1_200, points.BytesOf(600, 1_000));
+
+        // An odd number is no number of words' bytes, and with nothing asked for a length is taken for what it should be.
+        Assert.Equal(1_998, new SiglentFamily.PointsToCome().BytesOf(999, 2_000));
+        Assert.Equal(1_000, new SiglentFamily.PointsToCome().BytesOf(1_000, 0));
+    }
+
+    // An empty "Waveform as bytes" is filled in for every series, those over 8 bits too - which send no bytes at all.
+    [Theory]
+    [InlineData(8, 30)]
+    [InlineData(12, 480)]
+    public async Task The_familys_own_waveform_as_bytes_reads_a_scope_of_any_width(int bits, double codesPerDivision)
+    {
+        MainDocument.OscilloscopeRow model = Family.Filled(OscilloscopeModelRules.With(SimulatedSiglent.Model, copy => copy.WaveformAsBytes = string.Empty));
+        var scope = new SimulatedSiglent { AdcBits = bits, DescriptorCodesPerDivision = codesPerDivision };
+
+        DeepTestResult result = await Test(scope, model);
+
+        Assert.True(result.Passed, string.Join(Environment.NewLine, result.Steps));
+    }
+
+    // "Waveform from the memory" starts at the record's first point, and so moves the first point somebody had set.
+    [Theory]
+    [InlineData(ScopeCommand.WaveformFromMemory)]
+    [InlineData(ScopeCommand.WaveformFromScreen)]
+    public async Task Try_it_on_what_the_waveform_reader_sends_puts_its_first_point_back_too(ScopeCommand command)
+    {
+        var scope = new SimulatedSiglent();
+        scope.State[":WAVeform:STARt?"] = "500";
+        scope.State[":WAVeform:INTerval?"] = "4";
+        var before = new Dictionary<string, string>(scope.State);
+
+        ScopeTrialOutcome outcome = await ScopeCommandTrial.TryAsync(scope, SimulatedSiglent.Model, command, _ => { }, CancellationToken.None);
+
+        Assert.True(outcome.Worked, outcome.Reply);
+        Assert.Contains(":WAVeform:STARt 0", scope.Sent);
+        Assert.Contains("with :WAVeform:STARt 500", outcome.Reply, StringComparison.Ordinal);
+        Assert.Equal(before, scope.State);
+    }
+
+    [Fact]
+    public async Task Test_deep_capture_passes_on_a_scope_of_12_bits_and_its_width_goes_back_as_found()
+    {
+        var scope = new SimulatedSiglent { AdcBits = 12, DescriptorCodesPerDivision = 480 };
+        var before = new Dictionary<string, string>(scope.State);
+
+        DeepTestResult result = await Test(scope, InWords);
+
+        Assert.True(result.Passed, string.Join(Environment.NewLine, result.Steps));
+        Assert.Equal("1,389 points at 1V/div and 5us/div.", Step(result, DeepCaptureTest.PointsStep).Detail);
+        Assert.Equal("100,000 points read from a memory of 200k points.", Step(result, DeepCaptureTest.CaptureStep).Detail);
+        Assert.Equal("BYTE", before[":WAVeform:WIDTh?"]);
+        Assert.Equal(before, scope.State);
+    }
+
+    // How many bytes a point is, is the scope's to say - "Try it" sends the points' question alone, whatever width the scope stands in.
+    [Fact]
+    public async Task Try_it_on_the_points_counts_points_and_not_bytes_on_a_scope_of_12_bits()
+    {
+        var scope = new SimulatedSiglent { AdcBits = 12, DescriptorCodesPerDivision = 480 };
+        scope.State[":WAVeform:SOURce?"] = "C1";
+        scope.State[":WAVeform:WIDTh?"] = "WORD";
+
+        ScopeTrialOutcome points = await ScopeCommandTrial.TryAsync(scope, InWords, ScopeCommand.QueryWaveformData, _ => { }, CancellationToken.None);
+
+        Assert.True(points.Worked, points.Reply);
+        Assert.Equal("100,000 points came back.", points.Reply);
+    }
+
+    // A word is taken to the nearest byte, and the converter's ends stay the byte's - which a screen cut off is told by.
+    [Fact]
+    public void A_word_is_read_as_the_nearest_byte_and_its_ends_as_the_ends()
+    {
+        byte[] words = [0xF0, 0x7F, 0x00, 0x80, 0x00, 0x00, 0x70, 0x00, 0x80, 0x00, 0x90, 0xFF, 0x70, 0xFF];
+
+        Assert.Equal([255, 0, 128, 128, 129, 128, 127], Siglent.UnsignedOfWords(words)!);
+        Assert.Null(Siglent.UnsignedOfWords([0x00, 0x10, 0x20]));
     }
 
     [Fact]

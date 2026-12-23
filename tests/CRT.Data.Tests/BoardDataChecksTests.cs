@@ -300,12 +300,13 @@ public sealed class BoardDataChecksTests
     // *** EVERY T/DIV AND V/DIV THE PANE OFFERS IS ONE CRT KNOWS (code review, 2026-12-07). *** The pane's lists
     // (ComponentVocabulary) start at "1ns" and "1mV", the check's at "2nS" and "5mV", so a setting picked from CRT's own
     // list was warned of as "not a setting CRT knows". The check knows the pane's lists, and the longer settings it
-    // always knew ("20S" to "1000S", "20V" to "100V") still pass.
+    // always knew ("20S" to "1000S", "20V" to "100V") still pass - and the steps of an oscilloscope that has others among
+    // its own (2026-12-23): 2.5, 25 and 250, and half a millivolt.
     // ###########################################################################################
     [Fact]
     public void Every_setting_the_pane_offers_is_one_CRT_knows()
     {
-        string[] longer = ["20S", "1000S", "20V", "100V"];
+        string[] longer = ["20S", "1000S", "20V", "100V", "2.5nS", "25uS", "250mS", "2.5S", "0.5mV"];
         IEnumerable<(string TimeDiv, string VoltsDiv)> settings =
         [
             .. ComponentVocabulary.TimeDivisions.Select(time => (time, "")),

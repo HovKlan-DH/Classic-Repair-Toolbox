@@ -11,9 +11,9 @@ namespace Handlers.Oscilloscope
     // A SETTING SENT, AND READ BACK (ScopePutBack): `Command` sent - several commands separated by ";" each on its own - and where
     // `Query` is given, it is asked after and must answer `Value` ("1.400000e+06" is 1400000 - ScopeSnapshot.SameAnswer).
     // `Asked` names the model's reading `Query` is, where there is one: its answer is then read as the model's family reads it
-    // (WaveformFamily.Read), as `Value` was.
+    // (WaveformFamily.Read), as `Value` was. `Otherwise` is sent where `Command` was not taken, sent twice - empty for nothing.
     // ###########################################################################################
-    public sealed record ScopeSetting(string Command, string? Query = null, string? Value = null, ScopeCommand? Asked = null);
+    public sealed record ScopeSetting(string Command, string? Query = null, string? Value = null, ScopeCommand? Asked = null, string Otherwise = "");
 
     // ###########################################################################################
     // THE COMMANDS A MODEL SENDS ITS SCOPE, AS ITS VALUES SAY THEM - AND NOTHING ELSE (owner request, 2026-12-04: "do not use any
@@ -68,9 +68,29 @@ namespace Handlers.Oscilloscope
 
         public string Fill(ScopeCommand set, double value) => this.Fill(set, ScopeFormatting.FormatScpiNumber(value));
 
-        // `set` with `value` where "{0}" stands (after a space where nothing does), read back by `read` - a setting put back as found.
-        public ScopeSetting Setting(ScopeCommand set, ScopeCommand read, string value) =>
-            new(this.Fill(set, value), this[read], value, read);
+        // `text`, a command as typed for `set`, with a value the scope answered, put back (WaveformFamily.WriteBack).
+        public string FillBack(string text, ScopeCommand set, string value) =>
+            ScopeFormatting.FillText(text, this.Family.WriteBack(set, value, this.Depths));
+
+        // The model's own list of memory depths - none where it has none.
+        private IReadOnlyList<long> Depths =>
+            ScopeModelNumbers.TryParsePointsList(this.thisModel.MemoryDepths, out IReadOnlyList<long> depths) ? depths : [];
+
+        // Whether a scope found with the depth `found`, and `given` another by a capture, is back at its own with `now`.
+        public bool IsDepthBack(string found, string given, string now) => this.Family.IsDepthBack(found, given, now, this.Depths);
+
+        // What there is to say of a depth put back that the scope's answers do not tell - empty for nothing (WaveformFamily.SaidOfDepth).
+        public string SaidOfDepth(string found, string now) => this.SetsDepth ? this.Family.SaidOfDepth(found, now, this.Depths) : string.Empty;
+
+        // `set` with `value` where "{0}" stands (after a space where nothing does), read back by `read` - a setting put back as found, or
+        // as the family has it where the scope does not take that (WaveformFamily.Otherwise).
+        public ScopeSetting Setting(ScopeCommand set, ScopeCommand read, string value)
+        {
+            string command = this.Has(set) ? this.FillBack(this[set], set, value) : string.Empty;
+            string otherwise = this.Family.Otherwise(set) is { } instead ? this.Fill(set, instead) : string.Empty;
+
+            return new ScopeSetting(command, this[read], value, read, otherwise == command ? string.Empty : otherwise);
+        }
 
         // ###########################################################################################
         // What makes a scope found running run again: "Run" - or, where a sweep put back makes it run and "Run" names a sweep of its own

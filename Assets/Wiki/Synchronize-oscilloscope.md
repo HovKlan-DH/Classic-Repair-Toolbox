@@ -53,12 +53,15 @@ unit is required, and its capitals do not matter:
 * Time: `ns`, `us` (or `µs`), `ms`, `s` - for example `500ns`, `20us`, `1ms`
 * Voltage: `uV` (or `µV`), `mV`, `V` - for example `500mV`, `2V`, `1.5V`
 
-A `T/DIV` or `V/DIV` value is only sent when it matches one of the values your scope supports - the
-time and volts per division steps of your scope's model (for a model of your own, under **Edit my
-model** on the "Oscilloscope" tab). A value that is
-not in the list is skipped, and **Communication log** on the "Oscilloscope" tab says
-`Could not map image T/DIV value [...] to a supported oscilloscope value` (or the same for
-VOLTS/DIV). The trigger level is sent as written.
+Your scope is only set to a step it has - the time and volts per division steps of your scope's model
+(for a model of your own, under **Edit my model** on the "Oscilloscope" tab):
+
+* A `T/DIV` value your scope does not have is set to the nearest one it has: a baseline measured at
+  `20us` sets a scope that goes from `10us` to `25us` to `25us`. **Communication log** on the
+  "Oscilloscope" tab says so.
+* A `V/DIV` value your scope does not have is skipped, and **Communication log** says
+  `Could not map image VOLTS/DIV value [...] to a supported oscilloscope value`.
+* The trigger level is sent as written.
 
 ## Good to know
 
@@ -128,7 +131,7 @@ each setting back as it found it. They are the **Deep capture** part of your mod
 the commands most scopes need; [Oscilloscope model](Oscilloscope-model) explains each.
 
 Choosing your scope's maker under **How CRT reads its points** - Rigol, Keysight, Rohde & Schwarz or
-Siglent, in six ways between them - writes that maker's commands into every empty box, so such a
+Siglent, in seven ways between them - writes that maker's commands into every empty box, so such a
 scope needs only its values. When everything is filled in, put the probe on a pin that changes and
 press **Test deep capture** on the "Oscilloscope" tab. It tries it all, and measures how many
 divisions your screen spans and how fast your scope sends its points - nothing you have to type. A
@@ -155,8 +158,10 @@ What is good to know before you try one of them:
   reference to the middle of the screen. While CRT's live screen of an MXO 4 is open, the scope's own
   screen shows a short record - CRT sets it back afterwards.
 * **Siglent**: CRT's live screen reads every n-th point, so a very narrow spike may not show on it - a
-  deep capture has every point. The SDS1000CML+, CNL+ and DL+ are the least certain: their manual
-  says little, their memory is 40,000 points at most, and it does not say whether their network port
-  takes commands at all.
+  deep capture has every point. **CRT cannot connect to an SDS1000CML+, SDS1000DL+, SDS1000X or
+  SDS2000X**, by Siglent's own list of what each series' network port takes: they speak only VXI-11,
+  which CRT does not. The SDS1000X+ and SDS1000CNL+ are not on that list, so trying is the only way to
+  know. The SDS1000X-E series, the SDS1202X-E included, takes commands there, and so do the newer
+  series, by their programming manual.
 
 [Oscilloscope model](Oscilloscope-model#how-crt-reads-its-points) says more of each.

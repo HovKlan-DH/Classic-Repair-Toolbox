@@ -159,7 +159,10 @@ namespace CRT
 
                 if (mappedTimeDiv != null)
                 {
-                    this.AppendOutputLine("Info", $"Image TIME/DIV [{mappedTimeDiv.RawValue}] mapped to scope value [{mappedTimeDiv.MatchedDisplayValue}]");
+                    this.AppendOutputLine(
+                        "Info",
+                        $"Image TIME/DIV [{mappedTimeDiv.RawValue}] mapped to scope value [{mappedTimeDiv.MatchedDisplayValue}]" +
+                        (mappedTimeDiv.IsNearest ? " - the nearest this scope has" : string.Empty));
                 }
 
                 if (mappedVoltsDiv != null)

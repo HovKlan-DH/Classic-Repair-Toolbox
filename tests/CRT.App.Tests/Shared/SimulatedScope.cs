@@ -39,10 +39,24 @@ internal abstract class SimulatedScope : IScopeClient
         return Task.FromResult(this.Answer(commandText));
     }
 
-    public Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken)
+    public Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken) =>
+        this.OverTheConnectionAsync(commandText, null, cancellationToken);
+
+    public Task<byte[]> QueryBinaryBlockAsync(string commandText, Func<int, long> bytesOf, CancellationToken cancellationToken) =>
+        this.OverTheConnectionAsync(commandText, bytesOf, cancellationToken);
+
+    // ###########################################################################################
+    // A block as CRT's own connection reads it (ScopeScpiClient.ReadBinaryBlockAsync), the line end every answer closes with after it -
+    // and anything left after that ends the session there, so it fails the test here: a block announced shorter than it is.
+    // ###########################################################################################
+    private async Task<byte[]> OverTheConnectionAsync(string commandText, Func<int, long>? bytesOf, CancellationToken cancellationToken)
     {
         this.Note(commandText);
-        return Task.FromResult(this.Block(commandText));
+        using var wire = new MemoryStream([.. this.Block(commandText), (byte)'\n']);
+        byte[] block = await ScopeScpiClient.ReadBinaryBlockAsync(wire, bytesOf, cancellationToken);
+        long left = wire.Length - wire.Position;
+
+        return left == 1 ? block : throw new InvalidOperationException($"{left:N0} bytes were left behind the block of \"{commandText}\"");
     }
 
     // A command that answers nothing.
@@ -51,7 +65,7 @@ internal abstract class SimulatedScope : IScopeClient
     // A question answered in a line.
     protected abstract string Answer(string query);
 
-    // A question answered in a block of bytes, as the connection hands it over: its header, and the bytes.
+    // A question answered in a block of bytes, as the scope sends it: its header, and the bytes.
     protected abstract byte[] Block(string query);
 
     private void Note(string text)
@@ -65,11 +79,12 @@ internal abstract class SimulatedScope : IScopeClient
     // Whether point `index` of the signal is high.
     protected static bool IsHigh(long index) => index % 100 >= 50;
 
-    // "#" and the number of digits, the number of bytes in so many digits, then the bytes - as the connection hands a block over,
-    // less any words a scope says before it.
-    protected static byte[] BlockOf(byte[] data, int digits) =>
+    // "#" and the number of digits, the number of bytes in so many digits, then the bytes - less any words a scope says before it.
+    // `announced` another number than the bytes there are, for a scope that counts something else.
+    protected static byte[] BlockOf(byte[] data, int digits, int? announced = null) =>
     [
-        .. Encoding.ASCII.GetBytes("#" + digits.ToString(CultureInfo.InvariantCulture) + data.Length.ToString("D" + digits, CultureInfo.InvariantCulture)),
+        .. Encoding.ASCII.GetBytes(
+            "#" + digits.ToString(CultureInfo.InvariantCulture) + (announced ?? data.Length).ToString("D" + digits, CultureInfo.InvariantCulture)),
         .. data,
     ];
 

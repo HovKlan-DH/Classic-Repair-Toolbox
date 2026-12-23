@@ -32,7 +32,8 @@ namespace Handlers.Oscilloscope
     //   - CHANNEL 1'S OFFSET is "the value that is represented at center screen" - the opposite sign of Rigol's, where it is how far
     //     0 V stands from the middle. Read and written with its sign turned.
     //   - A PULSE TRIGGER is its "glitch" trigger, said in two answers - its polarity and its qualifier - read as Rigol's one word.
-    //   - 32 codes a division (256 over the screen's 8), 10 divisions across.
+    //   - 32 codes a division (256 over the screen's 8), 10 divisions across. ITS LOWEST CODE IS 1, "clipped low" - 0 is a hole in the
+    //     data - where Rigol's is 0, which a screen cut off at its foot is told by (ScreenClipping): so 1 is read as 0 (CodesOf).
     //
     // Left as they are, and not put back: ":WAVeform:UNSigned" (set to 1 - its bytes are then Rigol's unsigned ones). Its time base
     // must be the main one and its acquire type normal for the memory to be sent, which CRT does not set.
@@ -76,6 +77,7 @@ namespace Handlers.Oscilloscope
             [ScopeCommand.Identify] = "*IDN?",
             [ScopeCommand.DrainErrorQueue] = ":SYSTem:ERRor?",
             [ScopeCommand.OperationComplete] = "*OPC?",
+            [ScopeCommand.ClearStatistics] = ":MEASure:STATistics:RESet",
             [ScopeCommand.QueryActiveTrigger] = ":OPERegister:CONDition?;:TER?;:TRIGger:SWEep?",
             [ScopeCommand.Stop] = ":STOP",
             [ScopeCommand.Single] = ":SINGle",
@@ -108,6 +110,9 @@ namespace Handlers.Oscilloscope
             [ScopeCommand.SetTimeDiv] = ":TIMebase:SCALe {0}",
             [ScopeCommand.QueryVoltsDiv] = ":CHANnel1:SCALe?",
             [ScopeCommand.SetVoltsDiv] = ":CHANnel1:SCALe {0}",
+
+            // With its format: asked without one, the older 6000 Series sends a memory of traces and no picture.
+            [ScopeCommand.DumpImage] = ":DISPlay:DATA? PNG",
             [ScopeCommand.QueryMemoryDepth] = ":ACQuire:POINts?",
             [ScopeCommand.QuerySampleRate] = ":ACQuire:SRATe?",
             [ScopeCommand.QueryTriggerSweep] = ":TRIGger:SWEep?",
@@ -191,6 +196,37 @@ namespace Handlers.Oscilloscope
             }
 
             return parts.Count > 2 && ScopeAnswers.Is(parts[2], "AUTO") ? ScopeAnswers.OnItsOwn : ScopeAnswers.Waiting;
+        }
+
+        // ###########################################################################################
+        // "0x01: Clipped low" as the lowest code there is - its other end, 0xFF, is Rigol's too: less than a code's worth of volts off. And
+        // "0x00: Hole", a point nothing was measured at, as the point before it - the first ones as the first that was measured - or a
+        // hole read as the lowest code, and a trace with a few as one cut off at the screen's foot (code review, 2026-12-23). No points
+        // where nothing at all was measured. In place: up to four million of them.
+        // ###########################################################################################
+        protected override byte[] CodesOf(byte[] payload)
+        {
+            ArgumentNullException.ThrowIfNull(payload);
+
+            int first = payload.AsSpan().IndexOfAnyExcept((byte)0);
+
+            if (first < 0)
+            {
+                return [];
+            }
+
+            payload.AsSpan(0, first).Fill(payload[first]);
+
+            for (int i = first + 1; i < payload.Length; i++)
+            {
+                if (payload[i] == 0)
+                {
+                    payload[i] = payload[i - 1];
+                }
+            }
+
+            payload.AsSpan().Replace((byte)1, byte.MinValue);
+            return payload;
         }
 
         // A glitch trigger's polarity and qualifier as Rigol's one word - null for one in a range of widths, or an answer that is none.

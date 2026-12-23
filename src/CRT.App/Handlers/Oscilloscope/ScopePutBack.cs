@@ -32,8 +32,9 @@ namespace Handlers.Oscilloscope
         public static readonly TimeSpan LookEvery = TimeSpan.FromMilliseconds(50);
 
         // ###########################################################################################
-        // Each setting sent and waited for, read back and sent once more when it did not hold. One that fails leaves the others to
-        // try; only the token ends it. An empty command is nothing to send.
+        // Each setting sent and waited for, read back and sent once more when it did not hold - and what it has for a scope that does
+        // not take it, when it did not hold then either (ScopeSetting.Otherwise). One that fails leaves the others to try; only the
+        // token ends it. An empty command is nothing to send.
         // ###########################################################################################
         public static async Task SendAsync(
             IScopeClient scope, ScopeCommands commands, IEnumerable<ScopeSetting> settings, CancellationToken cancellationToken)
@@ -46,6 +47,11 @@ namespace Handlers.Oscilloscope
                     if (!await HoldsAsync(scope, commands, setting, cancellationToken))
                     {
                         await SendAndWaitAsync(scope, commands, setting.Command, cancellationToken);
+
+                        if (setting.Otherwise.Length > 0 && !await HoldsAsync(scope, commands, setting, cancellationToken))
+                        {
+                            await SendAndWaitAsync(scope, commands, setting.Otherwise, cancellationToken);
+                        }
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)

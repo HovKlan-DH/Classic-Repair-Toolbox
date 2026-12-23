@@ -140,9 +140,11 @@ namespace CRT
             this.AppendHexDump("Dumping FIRST 64 bytes from raw data stream:", rawData, 64, fromStart: true);
             this.AppendHexDump("Dumping LAST 64 bytes from raw data stream:", rawData, 64, fromStart: false);
 
+            // A picture sent with no block round it (Siglent's) is its own payload.
+            byte[] payload = ScopePayloadParser.TryExtractBinaryPayload(rawData, out byte[] extracted) ? extracted : rawData;
+
             string said;
-            if (ScopePayloadParser.TryExtractBinaryPayload(rawData, out byte[] payload) &&
-                ScopePayloadParser.TryReadBmpMetadata(payload, out int width, out int height, out short bitsPerPixel))
+            if (ScopePayloadParser.TryReadBmpMetadata(payload, out int width, out int height, out short bitsPerPixel))
             {
                 said = $"A {width} x {height} picture of the screen, {payload.Length / 1024d:0.0} KB.";
                 this.AppendOutputLine(

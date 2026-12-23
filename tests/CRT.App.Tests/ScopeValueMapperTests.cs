@@ -130,34 +130,32 @@ public class ScopeValueMapperTests
     {
         // Regression guard: the tolerance is relative, not a flat 1e-9. A flat tolerance made
         // 1ns and 2ns compare equal - see the comment on AreEquivalent.
-        var component = new ComponentImageEntry { TimeDiv = "1ns" };
-        var scope = Scope(timeDivList: "2ns, 5ns, 10ns");
+        var component = new ComponentImageEntry { TimeDiv = "2ns" };
+        var scope = Scope(timeDivList: "1ns, 2ns, 5ns");
 
-        Assert.False(ScopeValueMapper.TryMapTimeDiv(component, scope, out _));
+        Assert.True(ScopeValueMapper.TryMapTimeDiv(component, scope, out ScopeMappedValue mapped));
+        Assert.Equal(("2ns", false), (mapped.MatchedDisplayValue, mapped.IsNearest));
     }
 
-    [Fact]
-    public void TryMapTimeDiv_returns_false_when_the_value_is_not_supported_by_the_scope()
-    {
-        var component = new ComponentImageEntry { TimeDiv = "3ms" };
-        var scope = Scope(timeDivList: "1ms, 2ms, 5ms");
-
-        Assert.False(ScopeValueMapper.TryMapTimeDiv(component, scope, out _));
-    }
-
-    // A baseline whose picture is a view of its recording (2026-12-02), zoomed with the wheel: the nearest of the scope's steps.
+    // ###########################################################################################
+    // THE NEAREST STEP WHERE THE SCOPE HAS NO SUCH ONE (code review, 2026-12-23): a baseline measured at 2, 20 or 200 was not synchronized at all
+    // on a scope that steps 1-2.5-5 (Siglent's SDS1000CML+, CNL+ and DL+). Until then the nearest only for a baseline whose picture is a
+    // view of its recording (2026-12-02), zoomed with the wheel - that one still.
+    // ###########################################################################################
     [Theory]
-    [InlineData("563ns", "500ns")]
-    [InlineData("1.4us", "1us")]
-    [InlineData("1.48us", "2us")]
-    [InlineData("3ms", "5us")]
-    [InlineData("1us", "1us")]
-    public void TryMapTimeDiv_takes_the_nearest_for_a_view_of_a_recording(string timeDiv, string mapped)
+    [InlineData("20us", "10us, 25us, 50us", "25us", "")]
+    [InlineData("200ms", "100ms, 250ms, 500ms", "250ms", "")]
+    [InlineData("3ms", "1ms, 2ms, 5ms", "2ms", "")]
+    [InlineData("563ns", "500ns, 1us, 2us, 5us", "500ns", "timeDiv=1E-06; voltsDiv=1")]
+    [InlineData("1.4us", "500ns, 1us, 2us, 5us", "1us", "timeDiv=1E-06; voltsDiv=1")]
+    [InlineData("1.48us", "500ns, 1us, 2us, 5us", "2us", "timeDiv=1E-06; voltsDiv=1")]
+    [InlineData("3ms", "500ns, 1us, 2us, 5us", "5us", "timeDiv=1E-06; voltsDiv=1")]
+    public void TryMapTimeDiv_takes_the_nearest_step_the_scope_has(string timeDiv, string steps, string mapped, string thumbnailView)
     {
-        var component = new ComponentImageEntry { TimeDiv = timeDiv, Recording = "a.crtrec", ThumbnailView = "timeDiv=1E-06; voltsDiv=1" };
+        var component = new ComponentImageEntry { TimeDiv = timeDiv, ThumbnailView = thumbnailView };
 
-        Assert.True(ScopeValueMapper.TryMapTimeDiv(component, Scope(timeDivList: "500ns, 1us, 2us, 5us"), out ScopeMappedValue value));
-        Assert.Equal((timeDiv, mapped), (value.RawValue, value.MatchedDisplayValue));
+        Assert.True(ScopeValueMapper.TryMapTimeDiv(component, Scope(timeDivList: steps), out ScopeMappedValue value));
+        Assert.Equal((timeDiv, mapped, true), (value.RawValue, value.MatchedDisplayValue, value.IsNearest));
         Assert.False(ScopeValueMapper.TryMapTimeDiv(component, Scope(timeDivList: ""), out _));
     }
 

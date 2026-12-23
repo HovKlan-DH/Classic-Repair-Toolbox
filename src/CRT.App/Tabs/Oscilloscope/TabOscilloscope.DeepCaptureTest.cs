@@ -225,10 +225,16 @@ namespace CRT
                 return answer;
             }
 
-            public async Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken)
+            public Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken) =>
+                this.BlockAsync(commandText, () => scope.QueryBinaryBlockAsync(commandText, cancellationToken));
+
+            public Task<byte[]> QueryBinaryBlockAsync(string commandText, Func<int, long> bytesOf, CancellationToken cancellationToken) =>
+                this.BlockAsync(commandText, () => scope.QueryBinaryBlockAsync(commandText, bytesOf, cancellationToken));
+
+            private async Task<byte[]> BlockAsync(string commandText, Func<Task<byte[]>> ask)
             {
                 log("Debug", $"SCPI >> {commandText}");
-                byte[] answer = await scope.QueryBinaryBlockAsync(commandText, cancellationToken);
+                byte[] answer = await ask();
                 log("Debug", $"SCPI << {answer.Length:N0} bytes");
                 return answer;
             }

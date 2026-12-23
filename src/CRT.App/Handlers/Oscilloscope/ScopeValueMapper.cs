@@ -12,6 +12,9 @@ namespace Handlers.Oscilloscope
         public string MatchedDisplayValue { get; init; } = string.Empty;
         public double NumericValue { get; init; }
         public string ScpiValue { get; init; } = string.Empty;
+
+        // The scope has no such step, and this is the one nearest to it (TryMapTimeDiv).
+        public bool IsNearest { get; init; }
     }
 
     public static class ScopeValueMapper
@@ -19,9 +22,10 @@ namespace Handlers.Oscilloscope
         private delegate bool ValueParser(string text, out double value);
 
         // ###########################################################################################
-        // Maps a board Excel T/DIV value to a supported oscilloscope T/DIV value and SCPI number - the nearest one for a baseline whose
-        // picture is a view of its recording (ThumbnailView, 2026-12-02): its T/DIV is a step of the oscilloscope it was recorded with, and
-        // another's steps may be others.
+        // Maps a board Excel T/DIV value to a supported oscilloscope T/DIV value and SCPI number - THE NEAREST ONE WHERE THE SCOPE HAS NO
+        // SUCH STEP: a baseline's T/DIV is a step of the oscilloscope it was measured with, and another's may be others - Siglent's
+        // SDS1000CML+, CNL+ and DL+ step 1-2.5-5, so every baseline at 2, 20 or 200 was left out of the synchronizing (code review,
+        // 2026-12-23; until then the nearest only for a baseline whose picture is a view of its recording, since 2026-12-02).
         // ###########################################################################################
         public static bool TryMapTimeDiv(
             ComponentImageEntry componentImageEntry,
@@ -46,8 +50,7 @@ namespace Handlers.Oscilloscope
                        oscilloscopeEntry.TimeDivList,
                        TryParseTimeValue,
                        out mappedValue) ||
-                   (!string.IsNullOrWhiteSpace(componentImageEntry.ThumbnailView) &&
-                    TryMatchNearestTimeDiv(componentImageEntry.TimeDiv, seconds, oscilloscopeEntry.TimeDivList, out mappedValue));
+                   TryMatchNearestTimeDiv(componentImageEntry.TimeDiv, seconds, oscilloscopeEntry.TimeDivList, out mappedValue);
         }
 
         // The T/DIV of the list the fewest times longer or shorter.
@@ -68,7 +71,8 @@ namespace Handlers.Oscilloscope
                 RawValue = rawValue.Trim(),
                 MatchedDisplayValue = display,
                 NumericValue = nearest,
-                ScpiValue = FormatScpiNumber(nearest)
+                ScpiValue = FormatScpiNumber(nearest),
+                IsNearest = true
             };
             return true;
         }

@@ -181,8 +181,15 @@ namespace Handlers.Oscilloscope
             }
             else if (frame != null && channel is { Codes.Length: 0 })
             {
-                this.NoteKeys(ScopeCommand.SetWaveformStart, ScopeCommand.SetWaveformStop);
-                Done(PointsStep, TestOutcome.Failed, DeepCaptureTestWording.NoScreenPoints);
+                // A scope that sends its points only as a whole has no read range they could lie outside.
+                bool hasARange = this.thisCommands.Family.ReadsInParts;
+
+                if (hasARange)
+                {
+                    this.NoteKeys(ScopeCommand.SetWaveformStart, ScopeCommand.SetWaveformStop);
+                }
+
+                Done(PointsStep, TestOutcome.Failed, hasARange ? DeepCaptureTestWording.NoScreenPoints : DeepCaptureTestWording.NothingMeasuredYet);
                 channel = null;
             }
             else if (frame != null && channel != null)
@@ -201,7 +208,7 @@ namespace Handlers.Oscilloscope
             if (channel == null || frame == null)
             {
                 SkipRest("The screen's points come first.", butThePutBack: true);
-                await this.CheckPutBackAsync(found, Done, cancellationToken);
+                await this.CheckPutBackAsync(found, depthWasSet: false, Done, cancellationToken);
                 return Result(divisions, null);
             }
 
@@ -244,7 +251,10 @@ namespace Handlers.Oscilloscope
                 // would count as time and not as points, and the speed come out too low.
                 long? around = depth > CapturePoints && this.thisCommands.Family.ReadsInParts ? CapturePoints : null;
                 var timing = new ReadTiming(this.thisClock);
-                DeepTrace trace = await new DeepMemoryReader(this.thisScope, profile, this.thisCommands, this.thisPause).CaptureAsync(
+                bool memoryIsItsDepth = this.thisCommands.SetsDepth && this.thisCommands.Family.MemoryIsItsDepth;
+                var memoryReader = new DeepMemoryReader(
+                    this.thisScope, profile, this.thisCommands, this.thisPause, asksDepthHeld: memoryIsItsDepth);
+                DeepTrace trace = await memoryReader.CaptureAsync(
                     depth,
                     around,
                     reader.Settings!,
@@ -252,7 +262,9 @@ namespace Handlers.Oscilloscope
                     timing.Follow,
                     cancellationToken);
                 TimeSpan took = timing.Took;
-                Done(CaptureStep, TestOutcome.Passed, DeepCaptureTestWording.CaptureLine(trace, depth));
+                string? tooFew = memoryIsItsDepth ? this.TooFew(trace.MemoryPoints, memoryReader.DepthHeld ?? depth, depth) : null;
+
+                Done(CaptureStep, tooFew is null ? TestOutcome.Passed : TestOutcome.Failed, tooFew ?? DeepCaptureTestWording.CaptureLine(trace, depth));
                 if (took > TimeSpan.Zero)
                 {
                     speed = trace.Count * profile.BytesPerPoint / took.TotalSeconds;
@@ -271,7 +283,7 @@ namespace Handlers.Oscilloscope
             }
 
             // 7. Every setting touched, as found.
-            await this.CheckPutBackAsync(found, Done, cancellationToken);
+            await this.CheckPutBackAsync(found, depthWasSet: true, Done, cancellationToken);
             return Result(divisions, speed);
         }
 
@@ -296,14 +308,44 @@ namespace Handlers.Oscilloscope
             return (codesRight && divisions is not null, DeepCaptureTestWording.ScaleLine(codesPerDivision, across, codesRight, divisions, expected), divisions);
         }
 
+        // Of a depth set, a memory must hold as much as this - a scope that keeps to its depth holds all of it.
+        private const double LeastOfItsDepth = 0.9;
+
+        // ###########################################################################################
+        // What is wrong with a memory of `memoryPoints`, read where the scope `held` that depth and was given `depth` - null for one that
+        // holds all of it. Asked only where a full memory is as deep as was set (WaveformFamily.MemoryIsItsDepth), and the scope takes a
+        // depth. Two things make it too small, and the box to look at is another for each:
+        //   - the scope did not take the depth - another channel is on, say, which halves it (code review, 2026-12-23: said of the reader);
+        //   - its memory is deeper than what was read. Far fewer points are the screen's: "Waveform from the memory" did not turn the reader to
+        //     the memory, or did not set its range - every pin's capture would be those few, and the test had passed.
+        // ###########################################################################################
+        private string? TooFew(long memoryPoints, long held, long depth)
+        {
+            if (held < depth * LeastOfItsDepth)
+            {
+                this.thisProblemKeys.Add(ScopeModelFields.DepthsKey);
+                return DeepCaptureTestWording.DepthNotTaken(held, depth);
+            }
+
+            if (memoryPoints < held * LeastOfItsDepth)
+            {
+                this.NoteKeys(ScopeCommand.WaveformFromMemory);
+                return DeepCaptureTestWording.TooFewPoints(memoryPoints, held);
+            }
+
+            return null;
+        }
+
         // How many divisions the screen's points span - 0 where it sent none.
         internal static double DivisionsAcross(VirtualScopeFrame frame, VirtualScopeChannel channel) => frame.Settings.SecondsPerDivision > 0
             ? channel.Codes.Length * channel.Settings.Preamble.XIncrement / frame.Settings.SecondsPerDivision
             : 0;
 
         // Every setting as found - asked of a scope found running only once it runs again: a depth set back restarts it, and
-        // asked at once the DS2202A says "STOP" (2026-12-01).
-        private async Task CheckPutBackAsync(ScopeSnapshot found, Action<string, TestOutcome, string> done, CancellationToken cancellationToken)
+        // asked at once the DS2202A says "STOP" (2026-12-01). What its answers do not tell of a depth that was set is said too
+        // (ScopeCommands.SaidOfDepth).
+        private async Task CheckPutBackAsync(
+            ScopeSnapshot found, bool depthWasSet, Action<string, TestOutcome, string> done, CancellationToken cancellationToken)
         {
             try
             {
@@ -317,10 +359,13 @@ namespace Handlers.Oscilloscope
                 ScopeSnapshot now = await ScopeSnapshot.TakeAsync(this.thisScope, this.thisCommands, cancellationToken);
                 IReadOnlyList<string> changed = found.ChangesTo(now);
                 this.NoteKeys([.. found.CommandsSettingBack(now)]);
+                string ofTheDepth = depthWasSet && found.Settings.TryGetValue(ScopeSnapshot.DepthSetting, out string? was)
+                    ? this.thisCommands.SaidOfDepth(was, now.Settings.GetValueOrDefault(ScopeSnapshot.DepthSetting, string.Empty))
+                    : string.Empty;
                 done(
                     PutBackStep,
                     changed.Count == 0 ? TestOutcome.Passed : TestOutcome.Failed,
-                    changed.Count == 0 ? "Every setting the test touched is as it was found." : string.Join(" ", changed));
+                    changed.Count == 0 ? $"Every setting the test touched is as it was found. {ofTheDepth}".TrimEnd() : string.Join(" ", changed));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -362,6 +407,12 @@ namespace Handlers.Oscilloscope
             {
                 this.LastSent = commandText;
                 return scope.QueryBinaryBlockAsync(commandText, cancellationToken);
+            }
+
+            public Task<byte[]> QueryBinaryBlockAsync(string commandText, Func<int, long> bytesOf, CancellationToken cancellationToken)
+            {
+                this.LastSent = commandText;
+                return scope.QueryBinaryBlockAsync(commandText, bytesOf, cancellationToken);
             }
         }
     }
@@ -406,6 +457,10 @@ namespace Handlers.Oscilloscope
         // read not put back - 2026-12-01, a build of that day).
         public const string NoScreenPoints = "The scope sent none of its screen's points - its read range is set outside them.";
 
+        // The same of a scope with no read range: a Keysight's points nothing was measured at yet are none (KeysightFamily.CodesOf).
+        public const string NothingMeasuredYet =
+            "The scope sent none of its screen's points - it has measured nothing on channel 1 yet. Let it run with the probe on a signal, and test again.";
+
         public static string PointsLine(VirtualScopeFrame frame, VirtualScopeChannel channel) =>
             $"{channel.Codes.Length.ToString("N0", CultureInfo.InvariantCulture)} points at " +
             $"{BaselineSettingWords.VoltsDiv(channel.Settings.VoltsPerDivision) ?? "?"}/div and " +
@@ -446,6 +501,16 @@ namespace Handlers.Oscilloscope
         // "100,000 points read from a memory of 140k points"
         public static string CaptureLine(DeepTrace trace, long depth) =>
             $"{trace.Count.ToString("N0", CultureInfo.InvariantCulture)} points read from a memory of {VirtualScopeWording.DepthText(depth)}.";
+
+        // "The scope kept a memory depth of 14k points, where 140k points was set - see whether another channel is on."
+        public static string DepthNotTaken(long held, long depth) =>
+            $"The scope kept a memory depth of {VirtualScopeWording.DepthText(held)}, where {VirtualScopeWording.DepthText(depth)} was set - see whether " +
+            "another channel is on.";
+
+        // "The memory came back with 1,000 points, where it was set to 100k points: CRT read something else than the whole memory."
+        public static string TooFewPoints(long memoryPoints, long depth) =>
+            $"The memory came back with {memoryPoints.ToString("N0", CultureInfo.InvariantCulture)} points, where it was set to " +
+            $"{VirtualScopeWording.DepthText(depth)}: CRT read something else than the whole memory.";
 
         // "198KB/s - a pin's capture reads 1.4M points, some 7 seconds."
         public static string SpeedLine(DeepMemoryProfile measured) =>

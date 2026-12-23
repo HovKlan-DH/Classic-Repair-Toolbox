@@ -171,6 +171,43 @@ public sealed class DeepCaptureTestTests
         Assert.False(rigol.Running);
     }
 
+    // ###########################################################################################
+    // *** FOUND STOPPED AT ANOTHER DEPTH THAN THE CAPTURE'S, IT PASSES TOO (code review, 2026-12-23). *** A depth set while it is stopped is not
+    // taken: the capture had the memory it was found with, and the test failed a scope that was fine - blaming "Waveform from the
+    // memory".
+    // ###########################################################################################
+    [Fact]
+    public async Task A_scope_found_stopped_at_another_depth_passes_and_is_left_so()
+    {
+        var rigol = new SimulatedRigol { Running = false };
+        rigol.State[":ACQuire:MDEPth?"] = "14000";
+        var before = new Dictionary<string, string>(rigol.State);
+
+        (DeepTestResult result, _) = await Run(rigol, Model());
+
+        Assert.True(result.Passed, string.Join(Environment.NewLine, result.Steps));
+        Assert.False(rigol.Running);
+        Assert.Equal(before, rigol.State);
+    }
+
+    // A depth it does not take - with a second channel on it has half of each - is what the capture's step says, and the depths are the
+    // box to look at: its memory was read whole, however few points that was.
+    [Fact]
+    public async Task A_depth_the_capture_could_not_have_is_said_as_that()
+    {
+        var rigol = new SimulatedRigol { Depths = [14_000] };
+        rigol.State[":ACQuire:MDEPth?"] = "14000";
+
+        (DeepTestResult result, _) = await Run(rigol, Model());
+
+        TestStep capture = Step(result, DeepCaptureTest.CaptureStep);
+        Assert.Equal(TestOutcome.Failed, capture.Outcome);
+        Assert.Equal(
+            "The scope kept a memory depth of 14k points, where 140k points was set - see whether another channel is on.", capture.Detail);
+        Assert.Equal([ScopeModelFields.DepthsKey], result.ProblemKeys);
+        Assert.Null(result.Measured);
+    }
+
     // Channel 1 off: no points, the steps needing them skipped - and what was touched still checked.
     [Fact]
     public async Task With_channel_1_off_the_rest_waits_but_the_put_back_is_checked()

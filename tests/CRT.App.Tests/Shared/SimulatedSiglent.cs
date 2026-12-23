@@ -18,15 +18,22 @@ namespace ClassicRepairToolbox.Tests;
 //   - ":WAVeform:PREamble?" answers "#9000000346" and the 346 bytes of the descriptor, least significant byte first;
 //   - ":WAVeform:DATA?" answers the record's points of the waveform source from ":WAVeform:STARt" on, every ":WAVeform:INTerval"-th,
 //     at most ":WAVeform:POINt" of them (0, as found here, for all) - signed bytes with 0 in the middle of the screen, 30 codes a
-//     division, and only while ":WAVeform:WIDTh" is BYTE;
+//     division - and "when ... the ADC bit is more than 8bit, it must to use the command to set to WORD before transferring waveform
+//     data": two bytes a point then, "left aligned, and the lower bit is zero filled" (AdcBits; one of 8 bits takes both widths), in
+//     the order ":WAVeform:BYTeorder" says, the low one first as found;
+//   - the length a block of words announces is its bytes' - or its points' (AnnouncesPoints: "the number of the waveform data
+//     points", p1036, as a community driver measured the SDS7000A and a few firmwares of two other series to);
+//   - ":TRIGger:RUN" "sets the oscilloscope to run" (p733) in the trigger mode it has: after a single acquisition, for one more -
+//     taken so as the guide does not say otherwise, and a scope that stopped by itself is still in its single mode;
 //   - the descriptor's count is the record's (CountsThinnedPoints: of the points sent - the guide does not say which);
 //   - numbers come with three digits ("5.00E-06");
 //   - ":TRIGger:PULSe:TLOWer" "is not valid when the limit range type is LESSthan", TUPPer not when it is GREATerthan;
 //   - volts = code x (volts a division / 30) - offset: with an offset of -3 V the middle of the screen is 3 V.
 //
-// AND WHAT THE PUBLISHED SIGLENT MODELS SEND TODAY THOUGH THIS GUIDE DOES NOT HAVE IT - the older series' "STOP", "TRIG_MODE
+// AND WHAT THE SIGLENT MODELS OF CRT 4.0 SEND THOUGH THIS GUIDE DOES NOT HAVE IT - the older series' "STOP", "TRIG_MODE
 // SINGLE|AUTO|NORM|STOP", "*CLS" and ":SYST:ERR?" - taken as the firmware takes them, as a community driver sends them to these
-// very models. Commands are understood in their long or short form, capitals aside, as a scope does (SimulatedScope.Names).
+// very models, unless TakesOnlyItsGuides. Commands are understood in their long or short form, capitals aside, as a scope does
+// (SimulatedScope.Names).
 // ###########################################################################################
 internal sealed class SimulatedSiglent : SimulatedScope
 {
@@ -34,6 +41,7 @@ internal sealed class SimulatedSiglent : SimulatedScope
 
     public static readonly DeepMemoryProfile Profile = new(SiglentFamily.FamilyName, [20_000, 200_000, 2_000_000], 10, 2e9, 50_000, BytesPerSecond);
 
+    // Read a byte a point, as a model of 8 bits may be - the family's own is by words.
     public static MainDocument.OscilloscopeRow Model => SiglentFamily.Instance.Filled(new MainDocument.OscilloscopeRow
     {
         Brand = "Siglent",
@@ -42,6 +50,7 @@ internal sealed class SimulatedSiglent : SimulatedScope
         MemoryDepths = "20k,200k,2M",
         FastestSampleRate = "2GSa/s",
         PointsPerRead = "50k",
+        WaveformAsBytes = ":WAVeform:WIDTh BYTE",
     });
 
     public static ScopeCommands Commands { get; } = ScopeCommands.Of(Model);
@@ -75,6 +84,7 @@ internal sealed class SimulatedSiglent : SimulatedScope
         [":WAVeform:INTerval?"] = "1",
         [":WAVeform:POINt?"] = "0",
         [":WAVeform:WIDTh?"] = "BYTE",
+        [":WAVeform:BYTeorder?"] = "LSB",
     };
 
     // The words a setting takes, by the guide's spelling - a setting not here takes a number.
@@ -90,6 +100,7 @@ internal sealed class SimulatedSiglent : SimulatedScope
         [":CHANnel1:COUPling?"] = ["DC", "AC", "GND"],
         [":WAVeform:SOURce?"] = ["C1", "C2", "C3", "C4"],
         [":WAVeform:WIDTh?"] = ["BYTE", "WORD"],
+        [":WAVeform:BYTeorder?"] = ["LSB", "MSB"],
     };
 
     // Whole numbers, answered as they were set.
@@ -106,6 +117,21 @@ internal sealed class SimulatedSiglent : SimulatedScope
     // The codes a division its descriptor says: 30, or - a 12-bit model's - of a wider code than the byte sent.
     public double DescriptorCodesPerDivision { get; init; } = 30;
 
+    // What stands after them: nothing said, or - the first firmware - its smallest code, the largest standing in their place.
+    public double DescriptorAfterCodesPerDivision { get; init; }
+
+    // The codes a division of the byte at a point's top: 30, and down to 4 on the SDS6000 family.
+    public double ByteCodesPerDivision { get; init; } = 30;
+
+    // Whether the length a block of words announces counts its points.
+    public bool AnnouncesPoints { get; init; }
+
+    // How many bits its converter has: over 8, its points are sent as words alone.
+    public int AdcBits { get; init; } = 8;
+
+    // Whether the older series' commands, which its guide does not have, are none to it.
+    public bool TakesOnlyItsGuides { get; init; }
+
     private int thisLooksSinceSingle = -1;
     private bool thisForced;
 
@@ -113,8 +139,8 @@ internal sealed class SimulatedSiglent : SimulatedScope
     {
         (string header, string value) = Split(sent.Trim());
 
-        // The older series' commands the published models still send.
-        switch (header.ToUpperInvariant())
+        // The older series' commands CRT 4.0's models still send.
+        switch (this.TakesOnlyItsGuides ? string.Empty : header.ToUpperInvariant())
         {
             case "STOP":
                 this.Stop();
@@ -128,8 +154,10 @@ internal sealed class SimulatedSiglent : SimulatedScope
 
         if (Names(":TRIGger:RUN", header))
         {
-            this.Running = true;
-            this.thisLooksSinceSingle = -1;
+            bool isSingle = this.State[":TRIGger:MODE?"] == "SINGle";
+            this.Running = !isSingle;
+            this.thisLooksSinceSingle = isSingle ? 0 : -1;
+            this.thisForced = false;
             return;
         }
 
@@ -282,34 +310,61 @@ internal sealed class SimulatedSiglent : SimulatedScope
             throw new InvalidOperationException($"The simulated Siglent's waveform source is {this.State[":WAVeform:SOURce?"]} - not channel 1");
         }
 
-        if (this.State[":WAVeform:WIDTh?"] != "BYTE")
+        if (!this.SendsWords && this.AdcBits > 8)
         {
-            throw new InvalidOperationException("The simulated Siglent sends words - two bytes a point - until its width is BYTE");
+            throw new InvalidOperationException($"The simulated Siglent of {this.AdcBits} bits sends no points as {this.State[":WAVeform:WIDTh?"]}");
         }
 
         long start = this.Count(":WAVeform:STARt?");
         long interval = this.Count(":WAVeform:INTerval?");
         long count = this.SentPoints;
-        var data = new byte[count];
+        var data = new byte[count * (this.SendsWords ? 2 : 1)];
 
         for (long i = 0; i < count; i++)
         {
-            data[i] = unchecked((byte)this.CodeOf(start + (i * interval)));
+            if (this.SendsWords && this.SendsHighByteFirst)
+            {
+                BinaryPrimitives.WriteInt16BigEndian(data.AsSpan((int)(i * 2)), this.WordOf(start + (i * interval)));
+            }
+            else if (this.SendsWords)
+            {
+                BinaryPrimitives.WriteInt16LittleEndian(data.AsSpan((int)(i * 2)), this.WordOf(start + (i * interval)));
+            }
+            else
+            {
+                data[i] = unchecked((byte)this.CodeOf(start + (i * interval)));
+            }
         }
 
         this.Now += TimeSpan.FromSeconds(data.Length / BytesPerSecond);
 
         // "shows the number of digits according to the actual data length, instead of the fixed 9 digits" (EN11D and later).
-        return BlockOf(data, data.Length.ToString(CultureInfo.InvariantCulture).Length);
+        int announced = this.AnnouncesPoints && this.SendsWords ? (int)count : data.Length;
+        return BlockOf(data, announced.ToString(CultureInfo.InvariantCulture).Length, announced);
     }
 
-    // A point of the record as a signed code: volts = code x (volts a division / 30) - offset, both without the probe's factor.
+    private bool SendsWords => this.State[":WAVeform:WIDTh?"] == "WORD";
+
+    private bool SendsHighByteFirst => this.State[":WAVeform:BYTeorder?"] == "MSB";
+
+    // A point of the record as a signed code: volts = code x (volts a division / codes a division) - offset, both without the
+    // probe's factor.
     private sbyte CodeOf(long index)
     {
         double volts = IsHigh(index) ? HighVolts : LowVolts;
-        double code = (volts + this.Offset) * 30 / this.VoltsDivision;
+        double code = (volts + this.Offset) * this.ByteCodesPerDivision / this.VoltsDivision;
 
         return (sbyte)Math.Clamp(Math.Round(code), -128, 127);
+    }
+
+    // The same point in the converter's own bits, moved up to the top of 16 and the bits under it zero.
+    private short WordOf(long index)
+    {
+        double volts = IsHigh(index) ? HighVolts : LowVolts;
+        double most = Math.Pow(2, this.AdcBits - 1);
+        double code = (volts + this.Offset) * this.ByteCodesPerDivision * (most / 128) / this.VoltsDivision;
+
+        return (short)((int)Math.Clamp(Math.Round(code), -most, most - 1) << (16 - this.AdcBits));
     }
 
     // The points an answer holds: from the start, every interval-th, at most ":WAVeform:POINt" of them.
@@ -332,8 +387,10 @@ internal sealed class SimulatedSiglent : SimulatedScope
 
         Encoding.ASCII.GetBytes("WAVEDESC").CopyTo(block, 0);
         Encoding.ASCII.GetBytes("WAVEACE").CopyTo(block, 16);
+        BinaryPrimitives.WriteInt16LittleEndian(block.AsSpan(32), (short)(this.SendsWords ? 1 : 0));
+        BinaryPrimitives.WriteInt16LittleEndian(block.AsSpan(34), (short)(this.SendsHighByteFirst ? 1 : 0));
         BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(36), 346);
-        BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(60), (int)this.SentPoints);
+        BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(60), (int)this.SentPoints * (this.SendsWords ? 2 : 1));
         Encoding.ASCII.GetBytes("Siglent SDS").CopyTo(block, 76);
         BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(116), (int)(this.CountsThinnedPoints ? this.SentPoints : this.Record));
         BinaryPrimitives.WriteInt32LittleEndian(block.AsSpan(132), (int)this.Count(":WAVeform:STARt?"));
@@ -341,7 +398,8 @@ internal sealed class SimulatedSiglent : SimulatedScope
         BinaryPrimitives.WriteSingleLittleEndian(block.AsSpan(156), (float)(this.VoltsDivision / this.Probe));
         BinaryPrimitives.WriteSingleLittleEndian(block.AsSpan(160), (float)(this.Offset / this.Probe));
         BinaryPrimitives.WriteSingleLittleEndian(block.AsSpan(164), (float)this.DescriptorCodesPerDivision);
-        BinaryPrimitives.WriteInt16LittleEndian(block.AsSpan(172), 8);
+        BinaryPrimitives.WriteSingleLittleEndian(block.AsSpan(168), (float)this.DescriptorAfterCodesPerDivision);
+        BinaryPrimitives.WriteInt16LittleEndian(block.AsSpan(172), (short)this.AdcBits);
         BinaryPrimitives.WriteSingleLittleEndian(block.AsSpan(176), (float)(1 / this.SampleRate));
         BinaryPrimitives.WriteDoubleLittleEndian(block.AsSpan(180), NumberOf(this.State[":TIMebase:DELay?"]));
         BinaryPrimitives.WriteSingleLittleEndian(block.AsSpan(328), (float)this.Probe);

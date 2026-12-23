@@ -348,16 +348,41 @@ public sealed class DeepMemoryReaderTests
         Assert.DoesNotContain(":RUN", rigol.Sent);
     }
 
-    // Found stopped with another depth: it runs only to have its depth set back, then is stopped again.
+    // Found stopped with another depth: it runs only to have its depth set and set back - one set while stopped it does not take (code
+    // review, 2026-12-23) - then is stopped again.
     [Fact]
-    public async Task A_scope_found_stopped_runs_only_to_have_its_depth_set_back()
+    public async Task A_scope_found_stopped_runs_only_to_have_its_depth_set_and_set_back()
     {
         var rigol = new FakeDeepRigol("WAIT", "STOP") { StatusBefore = "STOP" };
 
         await new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause)
             .CaptureAsync(1_400_000, null, Settings, Channel, _ => { }, CancellationToken.None);
 
+        Assert.Equal([":RUN", ":ACQuire:MDEPth 1400000", ":SINGle"], Commands(rigol).Take(3));
         Assert.Equal([":TRIGger:SWEep AUTO", ":RUN", ":ACQuire:MDEPth 14000", ":STOP"], Commands(rigol).TakeLast(4));
+    }
+
+    // On a session opened anew in a run it may have been switched off since, and stopped: asked, and run before its depth is set again.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task On_a_new_session_a_stopped_scope_runs_before_its_depth_is_set_again(bool isStopped)
+    {
+        var rigol = new FakeDeepRigol("WAIT", "STOP", "WAIT", "STOP");
+        var reader = new DeepMemoryReader(rigol, SimulatedRigol.Ds2202A, SimulatedRigol.NoForce, pause: NoPause);
+        var run = new DeepMemoryRun();
+        await reader.CaptureInRunAsync(run, 1_400_000, Settings, Channel, _ => true, _ => { }, _ => { }, CancellationToken.None);
+        run.IsOnNewSession = true;
+        if (isStopped)
+        {
+            await rigol.SendAsync(":STOP", CancellationToken.None);
+        }
+
+        rigol.Sent.Clear();
+        await reader.CaptureInRunAsync(run, 1_400_000, Settings, Channel, _ => true, _ => { }, _ => { }, CancellationToken.None);
+
+        string[] first = isStopped ? [":RUN", ":ACQuire:MDEPth 1400000", ":SINGle"] : [":ACQuire:MDEPth 1400000", ":SINGle"];
+        Assert.Equal(first, Commands(rigol).Take(first.Length));
     }
 
     // Triggered and filled between two looks: only ever "STOP" - taken as done once the grace is over, triggered all the same.

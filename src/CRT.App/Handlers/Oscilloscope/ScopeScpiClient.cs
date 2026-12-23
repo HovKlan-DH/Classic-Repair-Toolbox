@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
@@ -94,9 +96,16 @@ namespace Handlers.Oscilloscope
 
         // ###########################################################################################
         // Sends a SCPI query command and reads a definite-length binary block response.
-        // Returns the raw SCPI block including its header.
+        // Returns the raw SCPI block including its header - or a picture of the screen sent with none, as it came.
         // ###########################################################################################
-        public async Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken)
+        public Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken) =>
+            this.AskForBlockAsync(commandText, null, cancellationToken);
+
+        // The same, the bytes that follow worked out from the length the block announces.
+        public Task<byte[]> QueryBinaryBlockAsync(string commandText, Func<int, long> bytesOf, CancellationToken cancellationToken) =>
+            this.AskForBlockAsync(commandText, bytesOf, cancellationToken);
+
+        private async Task<byte[]> AskForBlockAsync(string commandText, Func<int, long>? bytesOf, CancellationToken cancellationToken)
         {
             if (this.thisStream == null)
             {
@@ -106,7 +115,7 @@ namespace Handlers.Oscilloscope
             this.DropStaleLineEnds();
             await this.SendAsync(commandText, cancellationToken);
 
-            byte[] rawBytes = await ScopeScpiClient.ReadBinaryBlockAsync(this.thisStream, cancellationToken);
+            byte[] rawBytes = await ScopeScpiClient.ReadBinaryBlockAsync(this.thisStream, bytesOf, cancellationToken);
 
             await this.DiscardBinaryBlockTerminatorAsync(cancellationToken);
 
@@ -126,12 +135,40 @@ namespace Handlers.Oscilloscope
         // (the header it echoes, then the block), and its first firmware for the newer set "DAT2,#9...". At most MostBlockHeadBytes of
         // them, and never past a line's end - an answer in words where a block was asked for is still refused, its line read to its end
         // so that the next question gets its own answer.
+        //
+        // *** A PICTURE FILE WITH NO BLOCK ROUND IT IS READ TOO (second opinion on the commands, 2026-12-23). *** Every Siglent answers its
+        // screen so - "SCDP" a BMP, ":PRINt? PNG" a PNG; their guides' own examples write the answer straight to a file - and is returned as
+        // it came, with no header. Told by its first bytes, its end by the picture's own numbers.
+        //
+        // *** THE LENGTH ANNOUNCED IS NOT ALWAYS IN BYTES (code review, 2026-12-23). *** A Siglent SDS7000A, and a few firmwares of the SDS2000X
+        // HD and the SDS2000X Plus, announce how many POINTS follow - of two bytes each - so half the block was read, and the rest of it
+        // ended the session as extra data. Whoever knows the points hands `bytesOf` in, which says how many bytes follow the length
+        // announced; the block then comes back under a header with that length, as it should have been sent.
         // ###########################################################################################
-        internal static async Task<byte[]> ReadBinaryBlockAsync(Stream stream, CancellationToken cancellationToken)
+        internal static Task<byte[]> ReadBinaryBlockAsync(Stream stream, CancellationToken cancellationToken) =>
+            ScopeScpiClient.ReadBinaryBlockAsync(stream, null, cancellationToken);
+
+        internal static async Task<byte[]> ReadBinaryBlockAsync(Stream stream, Func<int, long>? bytesOf, CancellationToken cancellationToken)
         {
             byte[] header = new byte[2];
             byte[] first = await ScopeScpiClient.ReadExactlyAsync(stream, 1, cancellationToken);
             int passed = 0;
+
+            if (first[0] == PngSignature[0])
+            {
+                return await ScopeScpiClient.ReadBarePngAsync(stream, cancellationToken);
+            }
+
+            if (first[0] == (byte)'B')
+            {
+                first = await ScopeScpiClient.ReadExactlyAsync(stream, 1, cancellationToken);
+                passed++;
+
+                if (first[0] == (byte)'M')
+                {
+                    return await ScopeScpiClient.ReadBareBmpAsync(stream, cancellationToken);
+                }
+            }
 
             while (first[0] != (byte)'#')
             {
@@ -157,24 +194,110 @@ namespace Handlers.Oscilloscope
             byte[] payloadLengthBytes = await ScopeScpiClient.ReadExactlyAsync(stream, lengthDigits, cancellationToken);
             string payloadLengthText = Encoding.ASCII.GetString(payloadLengthBytes);
 
-            if (!int.TryParse(payloadLengthText, out int payloadLength) || payloadLength < 0)
+            if (!int.TryParse(payloadLengthText, out int announced) || announced < 0)
             {
                 throw new InvalidOperationException("Invalid SCPI binary block payload length");
             }
 
-            if (payloadLength > ScopeScpiClient.MostBlockBytes)
-            {
-                throw new InvalidOperationException(
-                    $"The oscilloscope announced a block of {payloadLength:N0} bytes - more than the {ScopeScpiClient.MostBlockBytes:N0} CRT reads");
-            }
+            long payloadLength = bytesOf is null ? announced : bytesOf(announced);
+            ScopeScpiClient.RefuseOver(payloadLength, "a block");
 
-            var rawBytes = new byte[2 + lengthDigits + payloadLength];
-            rawBytes[0] = header[0];
-            rawBytes[1] = header[1];
-            Buffer.BlockCopy(payloadLengthBytes, 0, rawBytes, 2, lengthDigits);
-            await ScopeScpiClient.ReadExactlyIntoAsync(stream, rawBytes, 2 + lengthDigits, payloadLength, cancellationToken);
+            // The header as it was sent - or, where another number of bytes follows, one that says so.
+            byte[] head = payloadLength == announced
+                ? [header[0], header[1], .. payloadLengthBytes]
+                : Encoding.ASCII.GetBytes($"#9{payloadLength.ToString("D9", CultureInfo.InvariantCulture)}");
+            var rawBytes = new byte[head.Length + payloadLength];
+            head.CopyTo(rawBytes, 0);
+            await ScopeScpiClient.ReadExactlyIntoAsync(stream, rawBytes, head.Length, (int)payloadLength, cancellationToken);
 
             return rawBytes;
+        }
+
+        private static readonly byte[] PngSignature = [0x89, (byte)'P', (byte)'N', (byte)'G', (byte)'\r', (byte)'\n', 0x1A, (byte)'\n'];
+
+        // A BMP's file header (14 bytes) and the start of the header after it, down to its compression - what says how long it is.
+        private const int BmpHeaderBytes = 34;
+
+        // More pixels than any oscilloscope's screen has across or down.
+        private const int MostPictureSide = ushort.MaxValue;
+
+        // ###########################################################################################
+        // A BMP off `stream`, whose "BM" has been read. AS LONG AS ITS ROWS, where its pixels are not compressed: where they begin, and
+        // its rows of so many bits, each filled up to 4 bytes - the size its header names is a field not every device fills in. A
+        // compressed one is as long as that size. Numbers that cannot be a screen's are refused (MostPictureSide), and so is one longer
+        // than MostBlockBytes, before anything is set aside for it.
+        // ###########################################################################################
+        private static async Task<byte[]> ReadBareBmpAsync(Stream stream, CancellationToken cancellationToken)
+        {
+            var header = new byte[BmpHeaderBytes];
+            header[0] = (byte)'B';
+            header[1] = (byte)'M';
+            await ScopeScpiClient.ReadExactlyIntoAsync(stream, header, 2, BmpHeaderBytes - 2, cancellationToken);
+
+            long pixelsAt = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(10));
+            long width = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(18));
+            long height = Math.Abs((long)BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(22)));
+            int bitsAPixel = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(28));
+            int compression = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(30));
+
+            // 0 none, 3 none with the colors' places named.
+            long length = compression is 0 or 3
+                ? pixelsAt + (height * (((width * bitsAPixel) + 31) / 32 * 4))
+                : BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(2));
+
+            if (pixelsAt < BmpHeaderBytes || width is <= 0 or > MostPictureSide || height is 0 or > MostPictureSide || bitsAPixel is 0 or > 32
+                || length <= BmpHeaderBytes)
+            {
+                throw new InvalidOperationException("The oscilloscope's picture of its screen has no size CRT can read");
+            }
+
+            ScopeScpiClient.RefuseOver(length, "a picture");
+
+            var picture = new byte[length];
+            header.CopyTo(picture, 0);
+            await ScopeScpiClient.ReadExactlyIntoAsync(stream, picture, BmpHeaderBytes, picture.Length - BmpHeaderBytes, cancellationToken);
+            return picture;
+        }
+
+        // ###########################################################################################
+        // A PNG off `stream`, whose first byte has been read: its signature, then its chunks - each a length, a name, so many bytes and
+        // a checksum - to the one named IEND. No more than MostBlockBytes of it in all.
+        // ###########################################################################################
+        private static async Task<byte[]> ReadBarePngAsync(Stream stream, CancellationToken cancellationToken)
+        {
+            byte[] signature = await ScopeScpiClient.ReadExactlyAsync(stream, PngSignature.Length - 1, cancellationToken);
+
+            if (!signature.AsSpan().SequenceEqual(PngSignature.AsSpan(1)))
+            {
+                throw new InvalidOperationException("Expected SCPI binary block response");
+            }
+
+            using var picture = new MemoryStream();
+            picture.Write(PngSignature);
+
+            while (true)
+            {
+                byte[] head = await ScopeScpiClient.ReadExactlyAsync(stream, 8, cancellationToken);
+                long length = BinaryPrimitives.ReadUInt32BigEndian(head);
+                ScopeScpiClient.RefuseOver(picture.Length + head.Length + length + 4, "a picture");
+
+                picture.Write(head);
+                picture.Write(await ScopeScpiClient.ReadExactlyAsync(stream, (int)length + 4, cancellationToken));
+
+                if (head.AsSpan(4).SequenceEqual("IEND"u8))
+                {
+                    return picture.ToArray();
+                }
+            }
+        }
+
+        private static void RefuseOver(long bytes, string what)
+        {
+            if (bytes > ScopeScpiClient.MostBlockBytes)
+            {
+                throw new InvalidOperationException(
+                    $"The oscilloscope announced {what} of {bytes:N0} bytes - more than the {ScopeScpiClient.MostBlockBytes:N0} CRT reads");
+            }
         }
 
         // The longest binary block read - far more than a screen picture or a block of a deep capture's memory.

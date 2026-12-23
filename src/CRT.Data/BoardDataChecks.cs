@@ -45,14 +45,18 @@ namespace Handlers.DataHandling
         // *** EVERY SETTING THE PANE OFFERS, AND THE LONGER ONES IT ALWAYS KNEW (code review, 2026-12-07). *** The lists
         // were typed here a second time, from "2nS" and "5mV", while the pane offers ComponentVocabulary's from "1ns" and
         // "1mV" - so a setting picked from CRT's own list was warned of. Now the pane's lists are the one rule, capitals
-        // aside, and only what they do not reach is added.
+        // aside, and only what they do not reach is added - the steps of an oscilloscope that has others among it, as a capture
+        // writes what the oscilloscope says it is set to: 2.5, 25 and 250 where most have 2, 20 and 200, and 0.5mV a division
+        // (code review, 2026-12-23).
         // ###########################################################################################
         private static readonly HashSet<string> AllowedTimeDivValues = new(
-            ComponentVocabulary.TimeDivisions.Concat(["20S", "50S", "100S", "200S", "500S", "1000S"]),
+            ComponentVocabulary.TimeDivisions
+                .Concat(["20S", "50S", "100S", "200S", "500S", "1000S"])
+                .Concat(new[] { "ns", "us", "ms", "s" }.SelectMany(unit => new[] { "2.5", "25", "250" }.Select(step => step + unit))),
             StringComparer.OrdinalIgnoreCase);
 
         private static readonly HashSet<string> AllowedVoltsDivValues = new(
-            ComponentVocabulary.VoltDivisions.Concat(["20V", "50V", "100V"]),
+            ComponentVocabulary.VoltDivisions.Concat(["0.5mV", "20V", "50V", "100V"]),
             StringComparer.OrdinalIgnoreCase);
 
         private static readonly Regex TriggerLevelRegex = new(

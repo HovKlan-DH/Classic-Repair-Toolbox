@@ -265,6 +265,64 @@ public sealed class KeysightFamilyTests
         Assert.True(trace.VoltsOf(trace.Codes[edge - 1]) < 0.75 && trace.VoltsOf(trace.Codes[edge]) > 0.75);
     }
 
+    // ###########################################################################################
+    // *** A SCREEN CUT OFF AT ITS FOOT IS SEEN AS ONE (second opinion on the commands, 2026-12-23). *** Keysight's lowest code is 1, "clipped
+    // low" - 0 is a hole in the data - where CRT tells a screen cut off at its foot by code 0 (ScreenClipping), and so raised no volts
+    // for one.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_point_clipped_at_the_foot_of_the_screen_is_read_as_the_lowest_code()
+    {
+        (_, VirtualScopeFrame frame) = await Frame(new SimulatedKeysight { IsClippedLow = true });
+
+        Assert.Equal(ScreenClipping.BottomCode, frame.Channels[0].Codes.Min());
+        Assert.True(ScreenClipping.Of(frame.Channels[0].Codes).Bottom);
+        Assert.False(ScreenClipping.Of(frame.Channels[0].Codes).Top);
+    }
+
+    // ###########################################################################################
+    // *** A HOLE IS NO LOW POINT (code review, 2026-12-23). *** "0x00: Hole" is a point nothing was measured at - read as the lowest code, a few
+    // of them were a trace falling off the screen's foot, and the volts were raised for a pin that was fine. It is the point before it.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_point_nothing_was_measured_at_is_the_point_before_it()
+    {
+        var scope = new SimulatedKeysight { HasHoles = true };
+
+        (DeepTrace trace, _) = await Capture(scope, 100_000, null);
+        (_, VirtualScopeFrame frame) = await Frame(new SimulatedKeysight { HasHoles = true });
+
+        Assert.Equal(new byte[] { 32, 192 }, trace.Codes.Distinct().Order());
+        Assert.Equal(new byte[] { 32, 192 }, frame.Channels[0].Codes.Distinct().Order());
+        Assert.False(ScreenClipping.Of(frame.Channels[0].Codes).Bottom);
+    }
+
+    // ###########################################################################################
+    // *** NOTHING MEASURED YET IS SAID AS THAT (code review, 2026-12-23). *** A block of nothing but holes is no point at all: the capture failed
+    // with "The memory came back with 0 of its 100,000 points", and the test with a read range this scope does not have.
+    // ###########################################################################################
+    [Fact]
+    public async Task A_memory_nothing_was_measured_in_is_said_as_that()
+    {
+        var scope = new SimulatedKeysight { HasMeasuredNothing = true };
+
+        (_, VirtualScopeFrame frame) = await Frame(scope);
+        Assert.Empty(frame.Channels[0].Codes);
+
+        InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() => Capture(scope, 100_000, null));
+        Assert.Equal(
+            "The oscilloscope has no points in its memory yet - nothing was measured on channel 1. Let it run with the probe on a signal, and capture again.",
+            error.Message);
+
+        var tested = new SimulatedKeysight { HasMeasuredNothing = true };
+        DeepTestResult result = await new DeepCaptureTest(tested, OscilloscopeEntry.From(SimulatedKeysight.Model), () => tested.Now, NoPause)
+            .RunAsync(_ => { }, CancellationToken.None);
+        TestStep points = result.Steps.Single(step => step.Name == DeepCaptureTest.PointsStep);
+        Assert.Equal(TestOutcome.Failed, points.Outcome);
+        Assert.Equal(DeepCaptureTestWording.NothingMeasuredYet, points.Detail);
+        Assert.Empty(result.ProblemKeys);
+    }
+
     // Asked for fewer points than the record holds, every so many of them come - and the part round the trigger is taken from that.
     [Fact]
     public async Task A_part_round_the_trigger_is_taken_from_the_one_answer()

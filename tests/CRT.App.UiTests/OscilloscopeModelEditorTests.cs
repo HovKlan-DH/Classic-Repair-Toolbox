@@ -1022,9 +1022,13 @@ public sealed class OscilloscopeModelEditorTests : IDisposable
         await UiTest.RunAsync(async () =>
         {
             TabOscilloscope tab = await TabWithOwnModelAsync();
-            // ":STOP" is the model's own; the older Siglent series' is "STOP".
-            string stopBefore = tab.FieldForTests("stop").Box.Text ?? string.Empty;
-            Assert.Equal(":STOP", stopBefore);
+
+            // ":STOP" is Rigol's, copied with the model; the older Siglent series' is "STOP".
+            Assert.Equal(":STOP", tab.FieldForTests("stop").Box.Text);
+            (TextBox typed, _) = tab.FieldForTests("run");
+            typed.Text = "MY_RUN";
+            Leave(typed);
+            await tab.LastModelSaveForTests;
             Assert.Equal(string.Empty, tab.FieldForTests("queryMemoryDepth").Box.Text ?? string.Empty);
             Assert.Equal(string.Empty, tab.FieldForTests("queryTimeDiv").Box.Text ?? string.Empty);
 
@@ -1038,9 +1042,68 @@ public sealed class OscilloscopeModelEditorTests : IDisposable
             Assert.Equal("C1:WAVEFORM? DAT2", tab.FieldForTests("queryWaveformData").Box.Text);
             Assert.Equal("TIME_DIV?", tab.FieldForTests("queryTimeDiv").Box.Text);
 
-            // What was typed stays.
-            Assert.Equal(stopBefore, mine.Stop);
-            Assert.Equal(stopBefore, tab.FieldForTests("stop").Box.Text);
+            // What another maker's published model came with is no command of this one - and what was typed stays.
+            Assert.Equal("STOP", mine.Stop);
+            Assert.Equal("STOP", tab.FieldForTests("stop").Box.Text);
+            Assert.Equal("MY_RUN", mine.Run);
+            Assert.Equal("MY_RUN", typed.Text);
+        });
+    }
+
+    // ###########################################################################################
+    // *** ANOTHER WAY OF READING CHOSEN AFTER ONE TAKES ITS COMMANDS' PLACE (code review, 2026-12-23) *** - "No deep capture" chosen between the two
+    // or not, the editor opened again since or not - and leaves what was typed. Only the empty boxes were filled, and the first way had
+    // left none: the boxes held Rigol's commands, for a Siglent.
+    // ###########################################################################################
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Another_way_of_reading_chosen_takes_the_place_of_the_commands_the_first_one_filled_in(bool withNoneBetween, bool openedAgain)
+    {
+        await UiTest.RunAsync(async () =>
+        {
+            TabOscilloscope tab = await TabWithOwnModelAsync();
+            tab.FamilyChoiceForTests.SelectedItem = WaveformFamilies.RigolDs;
+            await tab.LastModelSaveForTests;
+            Assert.NotEqual(string.Empty, tab.FieldForTests("queryCounterSource").Box.Text);
+
+            (TextBox typed, _) = tab.FieldForTests("setMemoryDepth");
+            typed.Text = ":MY:DEPTh {0}";
+            Leave(typed);
+            await tab.LastModelSaveForTests;
+
+            if (withNoneBetween)
+            {
+                tab.FamilyChoiceForTests.SelectedItem = TabOscilloscope.NoFamilyChosen;
+                await tab.LastModelSaveForTests;
+            }
+
+            if (openedAgain)
+            {
+                tab.CloseModelEditor();
+                tab.ShowModelToEdit("Rigol", "DS1054Z");
+            }
+
+            tab.FamilyChoiceForTests.SelectedItem = SiglentFamily.FamilyName;
+            await tab.LastModelSaveForTests;
+
+            MainDocument.OscilloscopeRow mine = Assert.Single(this.ModelsInTheFile());
+            Assert.Equal(SiglentFamily.FamilyName, mine.WaveformReading);
+            Assert.Equal(":MY:DEPTh {0}", mine.SetMemoryDepth);
+            Assert.Equal(":MY:DEPTh {0}", typed.Text);
+
+            foreach (string key in new[] { "queryTriggerSweep", "queryWaveformStop", "waveformAsBytes" })
+            {
+                ScopeModelField field = ScopeModelFields.All.Single(one => one.Key == key);
+                string siglents = SiglentFamily.Instance.Commands[field.Command!.Value];
+                Assert.Equal(siglents, field.Get(mine));
+                Assert.Equal(siglents, tab.FieldForTests(key).Box.Text);
+            }
+
+            // CRT reads no Siglent's frequency counter: Rigol's question for it is gone.
+            Assert.Equal(string.Empty, mine.QueryCounterSource ?? string.Empty);
+            Assert.Equal(string.Empty, tab.FieldForTests("queryCounterSource").Box.Text ?? string.Empty);
         });
     }
 

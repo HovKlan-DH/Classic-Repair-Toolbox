@@ -224,7 +224,7 @@ namespace Handlers.Oscilloscope
             ScopeModelFields.DeepCommandField("setWaveformFormat", ScopeCommand.SetWaveformFormat, "Set waveform format",
                 "Sets the waveform reader's format back as it was found - " + SetBack),
             ScopeModelFields.DeepCommandField("waveformAsBytes", ScopeCommand.WaveformAsBytes, "Waveform as bytes",
-                "Sets the waveform reader to send a byte a point."),
+                "Sets the waveform reader to send a byte a point - or two, as Siglent's series do and those over 8 bits must."),
             ScopeModelFields.DeepCommandField("queryWaveformStart", ScopeCommand.QueryWaveformStart, "Read waveform start",
                 "Asks the first point the waveform reader sends."),
             ScopeModelFields.DeepCommandField("setWaveformStart", ScopeCommand.SetWaveformStart, "Set waveform start",

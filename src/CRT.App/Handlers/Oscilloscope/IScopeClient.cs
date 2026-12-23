@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -28,9 +29,19 @@ namespace Handlers.Oscilloscope
         /// <summary>
         /// Sends a SCPI query and reads a definite-length binary block, returned raw INCLUDING its
         /// "#&lt;digits&gt;&lt;length&gt;" header - the screenshot dump path relies on the header
-        /// still being present.
+        /// still being present. A scope that sends a picture of its screen with no block round it
+        /// (Siglent's) has the picture returned as it came.
         /// </summary>
         Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// The same for a scope whose block may announce something else than its bytes (Siglent's: the number of points, of
+        /// two bytes each): <paramref name="bytesOf"/> says how many bytes follow the length the block announces, and the
+        /// block comes back with that length in its header. A fake that announces bytes need not know it - a client that
+        /// stands before another hands it on.
+        /// </summary>
+        Task<byte[]> QueryBinaryBlockAsync(string commandText, Func<int, long> bytesOf, CancellationToken cancellationToken) =>
+            this.QueryBinaryBlockAsync(commandText, cancellationToken);
 
         /// <summary>
         /// The last command written to the oscilloscope, empty when not known - said with a failure, so the output names

@@ -108,7 +108,11 @@ namespace Handlers.Oscilloscope
         public override IReadOnlyDictionary<ScopeCommand, string> Commands { get; } = new Dictionary<ScopeCommand, string>
         {
             [ScopeCommand.Identify] = "*IDN?",
+
+            // In none of Siglent's guides - what every published Siglent model has, and has had since CRT 3.
+            [ScopeCommand.DrainErrorQueue] = ":SYST:ERR?",
             [ScopeCommand.OperationComplete] = "*OPC?",
+            [ScopeCommand.ClearStatistics] = "*CLS",
             [ScopeCommand.QueryActiveTrigger] = "SAMPLE_STATUS?",
             [ScopeCommand.Stop] = "STOP",
             [ScopeCommand.Single] = "TRIG_MODE SINGLE",

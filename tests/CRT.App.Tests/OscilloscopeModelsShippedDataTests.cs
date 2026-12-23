@@ -33,6 +33,11 @@ public sealed class OscilloscopeModelsShippedDataTests
         ScopeModelFieldKind.DeepCapture, ScopeModelFieldKind.DeepCaptureTrigger, ScopeModelFieldKind.DeepCaptureCommand,
     ];
 
+    // Siglent's models whose converter has more than 8 bits, by their guide (EN11H) and data sheets: their points must be asked for as
+    // words of two bytes.
+    private static readonly string[] MoreThan8Bits =
+        ["SDS800X HD", "SDS1000X HD", "SDS2000X HD", "SDS3000X HD", "SDS6000 Pro", "SDS6000A", "SDS7000A"];
+
     // What "Test deep capture" would have measured - any will do, as nothing here reads a memory by them.
     private static readonly DeepCaptureMeasured Measured = new(12, 200_000);
 
@@ -156,6 +161,182 @@ public sealed class OscilloscopeModelsShippedDataTests
         }
     }
 
+    // ###########################################################################################
+    // *** EVERY STEP OF A LIST IS ONE CRT READS (second opinion on the commands, 2026-12-23). *** Keysight's and Rohde & Schwarz's volts were
+    // "0.5,1,2": a step with no unit is none (ScopeValueMapper), all three were passed over, and the volts per division of a baseline
+    // were never set on those five models - without a word, as an empty list is taken for a model that has none. So each step is read,
+    // and they stand in order, each once.
+    // ###########################################################################################
+    [Theory]
+    [MemberData(nameof(Models))]
+    public void Every_step_of_time_and_volts_per_division_is_one_crt_reads(string name)
+    {
+        MainDocument.OscilloscopeRow model = Named(name);
+        OscilloscopeEntry entry = OscilloscopeEntry.From(model);
+
+        AssertSteps(model.TimeDivList, ScopeValueMapper.TimeDivsOf(entry));
+        AssertSteps(model.VoltsDivList, ScopeValueMapper.VoltsDivsOf(entry));
+
+        static void AssertSteps(string typed, IReadOnlyList<double> read)
+        {
+            Assert.Equal(typed.Split(',').Length, read.Count);
+            Assert.Equal(read.Order().Distinct(), read);
+        }
+    }
+
+    // ###########################################################################################
+    // *** WHAT A CAPTURE WRITES INTO A BASELINE IS NO SETTING CRT DOES NOT KNOW (code review, 2026-12-23). *** A capture writes the step the
+    // oscilloscope is at, and the board's checks warned of "2.5us" and "0.5mV", steps of models CRT itself publishes.
+    // ###########################################################################################
+    [Theory]
+    [MemberData(nameof(Models))]
+    public void Every_step_a_capture_writes_is_a_setting_the_checks_know(string name)
+    {
+        OscilloscopeEntry entry = OscilloscopeEntry.From(Named(name));
+        ComponentImageEntry[] baselines =
+        [
+            .. ScopeValueMapper.TimeDivsOf(entry).Select(seconds => new ComponentImageEntry { TimeDiv = BaselineSettingWords.TimeDiv(seconds)! }),
+            .. ScopeValueMapper.VoltsDivsOf(entry).Select(volts => new ComponentImageEntry { VoltsDiv = BaselineSettingWords.VoltsDiv(volts)! }),
+        ];
+
+        IReadOnlyList<BoardDataProblem> problems = BoardDataChecks.Check(
+            new BoardCheckRows([], [], baselines, [], [], [], [], []), files: null, BoardCheckScope.Everything);
+
+        Assert.Empty(problems.Where(problem => problem.Code is "image.time_div" or "image.volts_div").Select(problem => problem.Message));
+    }
+
+    // ###########################################################################################
+    // *** "RUN" AFTER "SINGLE" RUNS ON (code review, 2026-12-23) *** - on a Siglent, whose single acquisition is a trigger mode, by leaving it.
+    // ###########################################################################################
+    [Theory]
+    [MemberData(nameof(ModelsWithADeepCapture))]
+    public async Task A_models_run_leaves_a_newer_siglents_single_mode(string name)
+    {
+        MainDocument.OscilloscopeRow model = Named(name);
+        ScopeCommands commands = ScopeCommands.Of(model);
+
+        if (commands.Family is not SiglentFamily)
+        {
+            return;
+        }
+
+        var siglent = new SimulatedSiglent { TakesOnlyItsGuides = true };
+        await siglent.SendAsync(commands[ScopeCommand.Single], CancellationToken.None);
+        await siglent.SendAsync(commands[ScopeCommand.Run], CancellationToken.None);
+
+        Assert.True(siglent.Running);
+        Assert.Equal("AUTO", siglent.State[":TRIGger:MODE?"]);
+    }
+
+    // The command a model of one's own is filled with is the one the published model was given: its display drawn before its picture.
+    [Fact]
+    public void The_mxos_own_way_of_reading_takes_its_screens_picture_as_the_published_model_does()
+    {
+        Assert.Equal(Named("Rohde & Schwarz | MXO 4").DumpImage, RohdeSchwarzMxoFamily.Instance.Commands[ScopeCommand.DumpImage]);
+    }
+
+    // ###########################################################################################
+    // WHAT THE SECOND OPINION FOUND WRONG IN A VALUE (2026-12-23), as the makers' guides and data sheets have it - what no simulated scope
+    // tells: the ends of a list, a depth, what clears the measurement statistics, a screen switched on before its picture is taken.
+    // ###########################################################################################
+    [Theory]
+    [InlineData("Rigol | DS1000Z", "5nS", "50S")]
+    [InlineData("Rigol | MSO1000Z", "5nS", "50S")]
+    [InlineData("Rigol | DHO800", "5nS", "500S")]
+    [InlineData("Rigol | DHO900", "2nS", "500S")]
+    [InlineData("Rigol | MHO900", "1nS", "500S")]
+    [InlineData("Rohde & Schwarz | RTA4000", "1nS", "50S")]
+    [InlineData("Siglent | SDS1000CML+", "2.5nS", "50S")]
+    [InlineData("Siglent | SDS1000CNL+", "2.5nS", "50S")]
+    [InlineData("Siglent | SDS1000DL+", "2.5nS", "50S")]
+    [InlineData("Siglent | SDS1000X", "2nS", "50S")]
+    [InlineData("Siglent | SDS1000X+", "2nS", "50S")]
+    [InlineData("Siglent | SDS1000X-E", "1nS", "100S")]
+    [InlineData("Siglent | SDS1202X-E", "1nS", "100S")]
+    public void A_models_time_per_division_goes_from_its_shortest_to_its_longest(string name, string shortest, string longest)
+    {
+        string[] steps = Named(name).TimeDivList.Split(',');
+
+        Assert.Equal(shortest, steps[0]);
+        Assert.Equal(longest, steps[^1]);
+    }
+
+    [Theory]
+    [InlineData("Keysight | InfiniiVision 6000 X", "clearStatistics", ":MEASure:STATistics:RESet")]
+    [InlineData("Keysight | InfiniiVision 6000L", "clearStatistics", ":MEASure:STATistics:RESet")]
+    [InlineData("Siglent | SDS1000X-E", "clearStatistics", "PASTAT RESET")]
+    [InlineData("Siglent | SDS1202X-E", "clearStatistics", "PASTAT RESET")]
+    [InlineData("Siglent | SDS800X HD", "clearStatistics", ":MEASure:ADVanced:STATistics:RESet")]
+    [InlineData("Siglent | SDS1000DL+", "memoryDepths", "32k")]
+    [InlineData("Siglent | SDS1000DL+", "pointsPerRead", "32k")]
+    [InlineData("Rohde & Schwarz | MXO 4", "dumpImage", "SYSTem:DISPlay:UPDate ON;:HCOPy:DATA?")]
+
+    // Of more than 8 bits, or set to 10 in their menu: words are taken either way, bytes only at 8 (code review, 2026-12-23).
+    [InlineData("Siglent | SDS2000X Plus", "waveformAsBytes", ":WAVeform:WIDTh WORD")]
+    [InlineData("Siglent | SDS6000L", "waveformAsBytes", ":WAVeform:WIDTh WORD")]
+    public void A_value_is_as_its_makers_guide_has_it(string name, string key, string value)
+    {
+        Assert.Equal(value, OscilloscopeModelValues.Of(Named(name))[key]);
+    }
+
+    // ###########################################################################################
+    // *** A COPY OF A PUBLISHED MODEL GIVEN ANOTHER MAKER'S WAY OF READING IS THAT MAKER'S ALL THROUGH (code review, 2026-12-23) *** - as somebody
+    // with a scope none of the models is makes theirs. A copied Rigol kept ":SINGLE" and ":TRIGGER:MODE?" for a Siglent - whose sweep
+    // that asks - and lost its screen's picture for a Keysight. Not one value is the first maker's any more, and none the new maker has
+    // a command for is empty - whether the way it had before is known, or "No deep capture" was picked and CRT closed since.
+    // ###########################################################################################
+    [Theory]
+    [MemberData(nameof(ModelsWithADeepCapture))]
+    public void A_copy_given_another_makers_way_of_reading_holds_none_of_the_first_makers_commands(string name)
+    {
+        MainDocument.OscilloscopeRow model = Named(name);
+        WaveformFamily before = ScopeCommands.Of(model).Family;
+
+        foreach (WaveformFamily family in WaveformFamilies.Known.Where(family => family != before))
+        {
+            MainDocument.OscilloscopeRow known = family.FilledInPlaceOf(before, model, Main.Value.Oscilloscopes);
+            MainDocument.OscilloscopeRow unknown = family.FilledInPlaceOf(null, model, Main.Value.Oscilloscopes);
+
+            foreach (ScopeModelField field in ScopeModelFields.All.Where(field => field.Command is not null))
+            {
+                string makers = family.Commands.GetValueOrDefault(field.Command!.Value, string.Empty);
+
+                Assert.True(makers == field.Get(known), $"{family.Name}, {field.Key}: \"{field.Get(known)}\", where it is \"{makers}\"");
+                Assert.True(
+                    makers.Length == 0 ? field.Get(unknown).Length == 0 : family.Has(field.Command.Value, field.Get(unknown), Main.Value.Oscilloscopes),
+                    $"{family.Name}, {field.Key}, no way named: \"{field.Get(unknown)}\", where it is \"{makers}\"");
+            }
+        }
+    }
+
+    // Given its own maker's way of reading again, a copy stays as it is: its commands are that maker's.
+    [Theory]
+    [MemberData(nameof(ModelsWithADeepCapture))]
+    public void A_copy_given_its_own_makers_way_of_reading_keeps_every_command(string name)
+    {
+        MainDocument.OscilloscopeRow model = Named(name);
+
+        MainDocument.OscilloscopeRow filled = ScopeCommands.Of(model).Family.FilledInPlaceOf(null, model, Main.Value.Oscilloscopes);
+
+        foreach (ScopeModelField field in ScopeModelFields.All.Where(field => field.Get(model).Trim().Length > 0))
+        {
+            Assert.Equal(field.Get(model), field.Get(filled));
+        }
+    }
+
+    // What a published model has a command for, its maker's own list has one for too - or choosing that maker would leave it out.
+    [Theory]
+    [MemberData(nameof(ModelsWithADeepCapture))]
+    public void Every_command_of_a_published_model_is_one_its_makers_list_has(string name)
+    {
+        MainDocument.OscilloscopeRow model = Named(name);
+        WaveformFamily family = ScopeCommands.Of(model).Family;
+
+        Assert.Empty(ScopeModelFields.All
+            .Where(field => field.Command is ScopeCommand command && field.Get(model).Trim().Length > 0 && !family.Commands.ContainsKey(command))
+            .Select(field => field.Key));
+    }
+
     // Since 2026-12-20 every published model has a deep capture: one without is a model added since, with its values still to come.
     [Fact]
     public void Every_published_model_has_a_deep_capture()
@@ -198,6 +379,9 @@ public sealed class OscilloscopeModelsShippedDataTests
                 rigol.State[":ACQuire:MDEPth?"] = profile.Depths[0].ToString(System.Globalization.CultureInfo.InvariantCulture);
                 return (rigol, () => rigol.Now);
 
+            case RigolDhoFamily:
+                return Timed(new SimulatedRigolDho());
+
             case KeysightFamily:
                 return Timed(new SimulatedKeysight { IsNotXSeries = !commands.Has(ScopeCommand.ForceTrigger) });
 
@@ -209,7 +393,14 @@ public sealed class OscilloscopeModelsShippedDataTests
 
             case SiglentFamily:
                 string[] words = [.. profile.Depths.Select(depth => Siglent.DepthWord(depth.ToString(System.Globalization.CultureInfo.InvariantCulture), "k"))];
-                var siglent = new SimulatedSiglent { DepthWords = words };
+                bool isWide = MoreThan8Bits.Contains(model.SeriesOrModel.Trim());
+                var siglent = new SimulatedSiglent
+                {
+                    DepthWords = words,
+                    AdcBits = isWide ? 12 : 8,
+                    DescriptorCodesPerDivision = isWide ? 480 : 30,
+                    TakesOnlyItsGuides = true,
+                };
                 siglent.State[":ACQuire:MDEPth?"] = words[^1];
                 return Timed(siglent);
 
@@ -266,6 +457,9 @@ public sealed class OscilloscopeModelsShippedDataTests
 
         public Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken) =>
             scope.QueryBinaryBlockAsync(this.AsItsMakerSpellsIt(commandText), cancellationToken);
+
+        public Task<byte[]> QueryBinaryBlockAsync(string commandText, Func<int, long> bytesOf, CancellationToken cancellationToken) =>
+            scope.QueryBinaryBlockAsync(this.AsItsMakerSpellsIt(commandText), bytesOf, cancellationToken);
 
         private string AsItsMakerSpellsIt(string sent)
         {

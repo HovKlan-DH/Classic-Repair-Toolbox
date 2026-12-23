@@ -22,6 +22,7 @@ namespace Handlers.Oscilloscope
         public static readonly IReadOnlyList<WaveformFamily> Known =
         [
             RigolDsFamily.Instance,
+            RigolDhoFamily.Instance,
             KeysightFamily.Instance,
             RohdeSchwarzRtaFamily.Instance,
             RohdeSchwarzMxoFamily.Instance,

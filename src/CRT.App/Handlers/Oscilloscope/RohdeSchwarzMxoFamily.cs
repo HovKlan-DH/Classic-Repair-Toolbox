@@ -121,7 +121,9 @@ namespace Handlers.Oscilloscope
             [ScopeCommand.SetTimeDiv] = "TIMebase:SCALe {0}",
             [ScopeCommand.QueryVoltsDiv] = "CHANnel1:SCALe?",
             [ScopeCommand.SetVoltsDiv] = "CHANnel1:SCALe {0}",
-            [ScopeCommand.DumpImage] = "HCOPy:DATA?",
+
+            // Its display is not drawn while it is controlled over the network, until it is told to be.
+            [ScopeCommand.DumpImage] = "SYSTem:DISPlay:UPDate ON;:HCOPy:DATA?",
             [ScopeCommand.QueryMemoryDepth] = "ACQuire:POINts:MODE?;:ACQuire:POINts?",
             [ScopeCommand.SetMemoryDepth] = "ACQuire:POINts{0}",
             [ScopeCommand.QuerySampleRate] = "ACQuire:SRATe?",

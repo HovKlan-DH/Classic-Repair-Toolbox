@@ -187,6 +187,16 @@ internal sealed class SimulatedKeysight : SimulatedScope
         }
     }
 
+    // Its low level under the foot of the screen: "0x01: Clipped low", where 0x00 is "Hole. Locations where data has not yet been
+    // acquired" and 0xFF "Clipped high" (2000 X p735, 6000 X p1520, 6000 Series p643).
+    public bool IsClippedLow { get; init; }
+
+    // A few points nothing was measured at - the first two, and one of every 97.
+    public bool HasHoles { get; init; }
+
+    // Nothing measured on channel 1 at all: every point a hole.
+    public bool HasMeasuredNothing { get; init; }
+
     protected override byte[] Block(string query)
     {
         if (query != ":WAVeform:DATA?")
@@ -202,8 +212,9 @@ internal sealed class SimulatedKeysight : SimulatedScope
         long every = this.SendsMemory ? Record / points : 1;
         for (int i = 0; i < points; i++)
         {
-            int code = IsHigh(i * every) ? 192 : 32;
-            data[i] = (byte)(unsigned ? code : code - 128);
+            int code = IsHigh(i * every) ? 192 : this.IsClippedLow ? 1 : 32;
+            bool isHole = this.HasMeasuredNothing || (this.HasHoles && (i < 2 || i % 97 == 5));
+            data[i] = isHole ? (byte)0 : (byte)(unsigned ? code : code - 128);
         }
 
         this.Now += TimeSpan.FromSeconds(points / 1_000_000.0);

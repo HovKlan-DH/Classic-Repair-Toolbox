@@ -22,15 +22,27 @@ namespace Handlers.Oscilloscope
     //     which is turned into Rigol's ten numbers here (AskAsync). The record lies across the screen, its middle the trigger delay
     //     from the trigger: its first point is at delay - half the record's time.
     //   - ITS POINTS ARE SIGNED BYTES, the middle of the screen at 0: 128 is added to each, and the scale's middle put at 128.
+    //   - A MODEL OF MORE THAN 8 BITS SENDS TWO BYTES A POINT: "when the vertical resolution is set to 10 bit or the ADC bit is more than
+    //     8bit, it must to use the command to set to WORD before transferring waveform data" (EN11H p1031) - so its "Waveform as bytes"
+    //     is ":WAVeform:WIDTh WORD", which is what an empty value is filled with too: a model of 8 bits sends the same bytes at the
+    //     word's top (a community driver reads every series so). The converter's bits stand at the word's top and those under them are
+    //     zero (p1037). Which of the two widths it sends is the scope's to say - the descriptor's COMM_TYPE - and so is which byte
+    //     comes first (COMM_ORDER; ":WAVeform:BYTeorder" may have been set to MSB by another program): never the model's value alone
+    //     (PointsAsync). A read speed counts such a point as one byte (BytesPerPoint), measured and used alike.
+    //   - A BLOCK OF WORDS MAY ANNOUNCE ITS POINTS AND NOT ITS BYTES: measured by a community driver on the SDS7000A, on the SDS2000X HD with
+    //     firmware 1.2.0 to 1.2.2 and on the SDS2000X Plus up to 1.3.9R6 - the guide's own words are "the number of the waveform data
+    //     points" (p1036). Told by the number of points asked for (PointsToCome.BytesOf), never by the model or its firmware.
     //   - THE CODES A DIVISION DIFFER BY MODEL AND BY THE VOLTS A DIVISION (30 on most, fewer on the SDS6000 family), so they are the
-    //     descriptor's every time - for a model of 10 or 12 bits read a byte a point, the descriptor's number is of the wider code and
-    //     is divided by 16 until a screen of 8 divisions fits a byte (CodesADivision).
+    //     descriptor's every time - for a model of 10 or 12 bits the descriptor's number is of the wider code, and is divided by what
+    //     that code is wider than a byte (CodesADivision). Words with fewer than 25 of a byte's codes a division - the SDS6000
+    //     family's 4 to 10.6 - are read at 25, as they hold the steps between (CodesTakenADivision).
     //   - THERE ARE NO "SCREEN'S POINTS": ":WAVeform:DATA?" reads the acquisition's record, thinned by ":WAVeform:INTerval". So the
     //     model's "waveform mode" IS that interval: the memory is read with 1, and before the screen's scale is asked the record's
     //     length is asked and the interval set so that at most ScreenPointsAtMost points come (BeforeScreenScaleAsync). Thinned points
     //     are every n-th sample - a spike between two of them is not seen on CRT's live screen, as it is on Rigol's.
     //   - A PART OF THE MEMORY is read by its first point, 0 the first, and HOW MANY (":WAVeform:STARt", ":WAVeform:POINt") - the
-    //     model's "read range" - where Rigol's is its first and its last point (RangeOf).
+    //     model's "read range" - where Rigol's is its first and its last point (RangeOf). They stay as another program left them, so both
+    //     the screen and the memory are read from 0 and with 0 points, which is all of them (the guide's own programs send it so).
     //   - THE MEMORY DEPTH IS A WORD ("10k", "1.25M", "200M") and only the most the scope takes: the record is as long as the screen
     //     at the sample rate, never longer than the depth. Read as a number of points, written as the word (Siglent.DepthWord).
     //   - THE TRIGGER'S STATUS is one of Arm, Ready, Auto, Trig'd, Stop, Roll (Siglent.StatusOf); a single acquisition is the sweep
@@ -40,9 +52,12 @@ namespace Handlers.Oscilloscope
     // What the guide does not settle, for whoever tries it on a scope:
     //   - THE SIGN OF THE TRIGGER DELAY in the descriptor: the guide's revisions say it both ways (E11A to EN11C "-delay", EN11F to
     //     EN11H "+delay"). The newest is taken (DelaySign). With the trigger in the middle of the screen it does not matter.
+    //   - Whether ":TRIGger:RUN" after a single acquisition runs on or for one trigger more: the guide has only "sets the oscilloscope to
+    //     run" (p733), and a single acquisition IS a trigger mode here. So "Run" is ":TRIGger:MODE AUTO" - "begins to search for the
+    //     trigger signal" (p732) - which leaves the single mode whatever RUN does.
     //   - Whether the record can be read while the scope runs, as the live screen does; whether ":TRIGger:MODE FTRIG" (firmware of
     //     2023 and later) ends an armed single acquisition; and that the depth is set while it runs (a community driver's finding).
-    //   - A byte a point on the 12-bit HD models: the guide asks for words there, and a community driver reads bytes.
+    //   - Two bytes a point on the models over 8 bits, as the guide has it: a community driver reads those models by bytes, faster.
     //   - Numbers come with three digits unless ":FORMat:DATA" is raised, which CRT does not do: no frequency counter is read.
     // ###########################################################################################
     public sealed class SiglentFamily : WaveformFamily
@@ -59,6 +74,9 @@ namespace Handlers.Oscilloscope
 
         // What each connection's record was last thinned by for the screen: how many points it holds, and every which one is sent.
         private static readonly ConditionalWeakTable<IScopeClient, ThinnedRecord> Thinned = new();
+
+        // How each connection's points come, by its descriptor last asked.
+        private static readonly ConditionalWeakTable<IScopeClient, PointsToCome> ToCome = new();
 
         private SiglentFamily()
         {
@@ -81,13 +99,16 @@ namespace Handlers.Oscilloscope
         public override IReadOnlyDictionary<ScopeCommand, string> Commands { get; } = new Dictionary<ScopeCommand, string>
         {
             [ScopeCommand.Identify] = "*IDN?",
+
+            // In none of Siglent's guides - what every published Siglent model has, and has had since CRT 3.
+            [ScopeCommand.DrainErrorQueue] = ":SYST:ERR?",
             [ScopeCommand.OperationComplete] = "*OPC?",
             [ScopeCommand.ClearStatistics] = ":MEASure:ADVanced:STATistics:RESet",
             [ScopeCommand.QueryActiveTrigger] = ":TRIGger:STATus?",
             [ScopeCommand.Stop] = ":TRIGger:STOP",
             [ScopeCommand.Single] = ":TRIGger:MODE SINGle",
             [ScopeCommand.ForceTrigger] = ":TRIGger:MODE FTRIG",
-            [ScopeCommand.Run] = ":TRIGger:RUN",
+            [ScopeCommand.Run] = ":TRIGger:MODE AUTO",
             [ScopeCommand.QueryTriggerMode] = ":TRIGger:TYPE?",
             [ScopeCommand.QueryTriggerLevel] = ":TRIGger:EDGE:LEVel?",
             [ScopeCommand.SetTriggerLevel] = ":TRIGger:EDGE:LEVel {0}",
@@ -133,14 +154,14 @@ namespace Handlers.Oscilloscope
             [ScopeCommand.WaveformFromChannel1] = ":WAVeform:SOURce C1",
 
             // Its "mode" is how the record is thinned: every point for the memory, and for the screen an interval worked out from
-            // the record's length (BeforeScreenScaleAsync) - both from the record's first point.
+            // the record's length (BeforeScreenScaleAsync) - both from the record's first point and to its last.
             [ScopeCommand.QueryWaveformMode] = ":WAVeform:INTerval?",
             [ScopeCommand.SetWaveformMode] = ":WAVeform:INTerval {0}",
-            [ScopeCommand.WaveformFromScreen] = ":WAVeform:STARt 0",
-            [ScopeCommand.WaveformFromMemory] = ":WAVeform:STARt 0;:WAVeform:INTerval 1",
+            [ScopeCommand.WaveformFromScreen] = ":WAVeform:STARt 0;:WAVeform:POINt 0",
+            [ScopeCommand.WaveformFromMemory] = ":WAVeform:STARt 0;:WAVeform:POINt 0;:WAVeform:INTerval 1",
             [ScopeCommand.QueryWaveformFormat] = ":WAVeform:WIDTh?",
             [ScopeCommand.SetWaveformFormat] = ":WAVeform:WIDTh {0}",
-            [ScopeCommand.WaveformAsBytes] = ":WAVeform:WIDTh BYTE",
+            [ScopeCommand.WaveformAsBytes] = ":WAVeform:WIDTh WORD",
 
             // Its read range: the first point, 0 the first, and how many (RangeOf).
             [ScopeCommand.QueryWaveformStart] = ":WAVeform:STARt?",
@@ -238,7 +259,94 @@ namespace Handlers.Oscilloscope
             }
 
             byte[] raw = await scope.QueryBinaryBlockAsync(question, cancellationToken).ConfigureAwait(false);
-            return ScopePayloadParser.TryExtractBinaryPayload(raw, out byte[] payload) ? SiglentDescriptor.TryRead(payload) : null;
+            SiglentDescriptor? descriptor = ScopePayloadParser.TryExtractBinaryPayload(raw, out byte[] payload) ? SiglentDescriptor.TryRead(payload) : null;
+
+            if (descriptor is not null)
+            {
+                Thinned.TryGetValue(scope, out ThinnedRecord? thinned);
+                ToCome.GetOrCreateValue(scope).Follow(descriptor, SiglentFamily.PointsOf(descriptor, thinned).Sent);
+            }
+
+            return descriptor;
+        }
+
+        // ###########################################################################################
+        // THE POINTS, A BYTE EACH, whether the scope sends one or two bytes a point - as its descriptor last said, which every reading of
+        // the scale asks for after the width was set; asked for here on a connection where nobody has yet ("Try it" on the points
+        // alone). Words are read in the order the descriptor names and to the codes a division its scale was said in. Null for a
+        // block that is no whole number of points.
+        // ###########################################################################################
+        public override async Task<byte[]?> PointsAsync(
+            IScopeClient scope, ScopeCommands commands, (long First, long Count)? range, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(scope);
+            ArgumentNullException.ThrowIfNull(commands);
+
+            if (!ToCome.TryGetValue(scope, out PointsToCome? points))
+            {
+                await SiglentFamily.DescriptorAsync(scope, commands, cancellationToken).ConfigureAwait(false);
+                ToCome.TryGetValue(scope, out points);
+            }
+
+            string question = commands[ScopeCommand.QueryWaveformData];
+
+            if (points is not { InWords: true })
+            {
+                byte[] bytes = await scope.QueryBinaryBlockAsync(question, cancellationToken).ConfigureAwait(false);
+                return ScopePayloadParser.TryExtractBinaryPayload(bytes, out byte[] signed) ? Siglent.Unsigned(signed) : null;
+            }
+
+            long wanted = range?.Count ?? points.Sent;
+            byte[] raw = await scope.QueryBinaryBlockAsync(question, announced => points.BytesOf(announced, wanted), cancellationToken).ConfigureAwait(false);
+
+            return ScopePayloadParser.TryExtractBinaryPayload(raw, out byte[] words)
+                ? Siglent.UnsignedOfWords(words, points.HighByteFirst, points.Finer)
+                : null;
+        }
+
+        // ###########################################################################################
+        // HOW A CONNECTION'S POINTS COME, by its descriptor last asked: how many, a byte or a word each, a word's high byte first or last,
+        // and how much finer than the word's top byte it is read (CodesTakenADivision) - the same as the scale said with it.
+        // ###########################################################################################
+        internal sealed class PointsToCome
+        {
+            // Whether the length its blocks of words announce counts their points - null until a block has told.
+            private bool? thisAnnouncesPoints;
+
+            public long Sent { get; private set; }
+
+            public bool InWords { get; private set; }
+
+            public bool HighByteFirst { get; private set; }
+
+            public double Finer { get; private set; } = 1;
+
+            public void Follow(SiglentDescriptor descriptor, long sent)
+            {
+                this.Sent = sent;
+                this.InWords = descriptor.IsInWords;
+                this.HighByteFirst = descriptor.HighByteFirst;
+                this.Finer = SiglentFamily.CodesTakenADivision(descriptor) / SiglentFamily.CodesADivision(descriptor);
+            }
+
+            // ###########################################################################################
+            // The bytes that follow a block of words announced as `announced` long, `wanted` points of it asked for. As many as twice the
+            // points: it counts bytes, as a block should. As many as the points themselves, or an odd number: it counts points. Any
+            // other length as the blocks before it had it, and as bytes where none has told.
+            // ###########################################################################################
+            public long BytesOf(int announced, long wanted)
+            {
+                if (wanted > 0 && announced == wanted * 2)
+                {
+                    this.thisAnnouncesPoints = false;
+                }
+                else if (announced % 2 != 0 || (this.thisAnnouncesPoints is null && wanted > 0 && announced == wanted))
+                {
+                    this.thisAnnouncesPoints = true;
+                }
+
+                return this.thisAnnouncesPoints == true ? announced * 2L : announced;
+            }
         }
 
         // ###########################################################################################
@@ -252,13 +360,28 @@ namespace Handlers.Oscilloscope
             ArgumentNullException.ThrowIfNull(descriptor);
 
             double probe = descriptor.Probe > 0 && double.IsFinite(descriptor.Probe) ? descriptor.Probe : 1;
-            double voltsACode = descriptor.VoltsPerDivision * probe / SiglentFamily.CodesADivision(descriptor);
+            double voltsACode = descriptor.VoltsPerDivision * probe / SiglentFamily.CodesTakenADivision(descriptor);
 
             if (!(voltsACode > 0) || !double.IsFinite(voltsACode) || !(descriptor.SampleInterval > 0) || !double.IsFinite(descriptor.SampleInterval)
                 || !double.IsFinite(descriptor.Offset) || !double.IsFinite(descriptor.Delay) || descriptor.Points < 0)
             {
                 return null;
             }
+
+            long interval = Math.Max(1, descriptor.Interval);
+            (long sent, long record) = SiglentFamily.PointsOf(descriptor, thinned);
+
+            // The record lies across the screen, whose middle is the delay from the trigger.
+            double first = (DelaySign * descriptor.Delay) - (record * descriptor.SampleInterval / 2) + (Math.Max(0, descriptor.First) * descriptor.SampleInterval);
+
+            return ScopeAnswers.Preamble(
+                sent, descriptor.SampleInterval * interval, first, 0, voltsACode, descriptor.Offset * probe / voltsACode, Siglent.MiddleCode);
+        }
+
+        // The points sent and the record they are of, as a descriptor counts them (PreambleOf).
+        internal static (long Sent, long Record) PointsOf(SiglentDescriptor descriptor, ThinnedRecord? thinned)
+        {
+            ArgumentNullException.ThrowIfNull(descriptor);
 
             long interval = Math.Max(1, descriptor.Interval);
             long? screenRecord = thinned is { } screen && screen.Interval == interval ? screen.Points : null;
@@ -268,57 +391,71 @@ namespace Handlers.Oscilloscope
                 : screenRecord is long known && (known + interval - 1) / interval == sent ? known
                 : sent * interval;
 
-            // The record lies across the screen, whose middle is the delay from the trigger.
-            double first = (DelaySign * descriptor.Delay) - (record * descriptor.SampleInterval / 2) + (Math.Max(0, descriptor.First) * descriptor.SampleInterval);
-
-            return ScopeAnswers.Preamble(
-                sent, descriptor.SampleInterval * interval, first, 0, voltsACode, descriptor.Offset * probe / voltsACode, Siglent.MiddleCode);
+            return (sent, record);
         }
 
+        // More codes a division than a byte has room for on a screen of 8 divisions.
+        private const double MostOfAByte = 32;
+
         // ###########################################################################################
-        // The codes a division of a byte a point. The descriptor's own where a screen of 8 divisions fits a byte with it (30 on most
-        // models); a larger number is of the 12-bit or 16-bit code the byte is the top of, and is divided by 16 until it fits (480
-        // and 7680 are 30, the SDS6000's 425 is 26.6). The first firmware wrote the largest and the smallest code where the codes a
-        // division now stand - 127 and -128 - on models that have 30.
+        // The codes a division of the byte at a point's top. The descriptor's own where a screen of 8 divisions fits a byte with it (30 on
+        // most models). A larger number is of a wider code the byte is the top of - the converter's (its bits are the descriptor's
+        // too: 120 of 10 bits is 30), one of 12 bits, or the word's 16 - and is divided by the first of those it fits a byte with
+        // (480 and 7680 are 30, the SDS6000's 425 is 26.6). The first firmware wrote the largest and the smallest code where the codes a
+        // division now stand - 127 and -128, or the same two of the wider code its words have - on models that have 30.
         // ###########################################################################################
         internal static double CodesADivision(SiglentDescriptor descriptor)
         {
             ArgumentNullException.ThrowIfNull(descriptor);
 
             double codes = descriptor.CodesPerDivision;
+            bool areTheEnds = descriptor.AfterCodesPerDivision < 0 && codes == -descriptor.AfterCodesPerDivision - 1;
 
-            if (!(codes > 0) || !double.IsFinite(codes) || (codes == 127 && descriptor.AfterCodesPerDivision == -128))
+            if (!(codes > 0) || !double.IsFinite(codes) || areTheEnds)
             {
                 return Siglent.UsualCodesADivision;
             }
 
-            while (codes > 32)
-            {
-                codes /= 16;
-            }
+            double[] wider = descriptor.AdcBits is > 8 and < 16 ? [1, Math.Pow(2, descriptor.AdcBits - 8), 16, 256] : [1, 16, 256];
+            double ofAByte = wider.Order().Select(times => codes / times).FirstOrDefault(fits => fits <= MostOfAByte);
 
-            return codes;
+            return ofAByte > 0 ? ofAByte : Siglent.UsualCodesADivision;
         }
 
-        // Signed bytes, the middle of the screen at 0, as codes round 128.
-        protected override byte[] CodesOf(byte[] payload) => Siglent.Unsigned(payload);
+        // ###########################################################################################
+        // The codes a division the points are read in: the byte's own - and from words no fewer than Rigol's 25, as a word holds the steps
+        // between two of its top byte's (code review, 2026-12-23: an SDS6000A's 1 V a division came in steps of 94 mV, though the scope
+        // had sent it 16 times finer). What lies past 5 divisions from the middle is then cut off, as on every other scope.
+        // ###########################################################################################
+        internal static double CodesTakenADivision(SiglentDescriptor descriptor)
+        {
+            double ofAByte = SiglentFamily.CodesADivision(descriptor);
+
+            return descriptor.IsInWords ? Math.Max(ofAByte, DeepCaptureTest.RigolCodesPerDivision) : ofAByte;
+        }
 
         // The first point, 0 the first, and how many.
         public override (string Start, string Stop) RangeOf(long first, long count) =>
             ((first - 1).ToString(CultureInfo.InvariantCulture), count.ToString(CultureInfo.InvariantCulture));
 
         // ###########################################################################################
-        // The waveform reader set as Rigol's is - from the record's first point, a byte a point - and its first point put back too,
-        // which Rigol's screen mode does not touch.
+        // The waveform reader set as Rigol's is - all of the record's points, a byte a point - and its read range put back too, which
+        // Rigol's screen mode does not touch.
         // ###########################################################################################
         public override async Task<IReadOnlyList<ScopeSetting>> PrepareScreenAsync(IScopeClient scope, ScopeCommands commands, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(commands);
 
             string start = await this.AskAsync(scope, commands, ScopeCommand.QueryWaveformStart, cancellationToken).ConfigureAwait(false);
+            string points = await this.AskAsync(scope, commands, ScopeCommand.QueryWaveformStop, cancellationToken).ConfigureAwait(false);
             IReadOnlyList<ScopeSetting> back = await base.PrepareScreenAsync(scope, commands, cancellationToken).ConfigureAwait(false);
+            ScopeSetting[] range =
+            [
+                commands.Setting(ScopeCommand.SetWaveformStart, ScopeCommand.QueryWaveformStart, start),
+                commands.Setting(ScopeCommand.SetWaveformStop, ScopeCommand.QueryWaveformStop, points),
+            ];
 
-            return start.Length == 0 ? back : [commands.Setting(ScopeCommand.SetWaveformStart, ScopeCommand.QueryWaveformStart, start), .. back];
+            return [.. range.Where(setting => setting.Value?.Length > 0), .. back];
         }
 
         // ###########################################################################################
@@ -356,9 +493,10 @@ namespace Handlers.Oscilloscope
 
     // ###########################################################################################
     // THE 346 BYTES ":WAVeform:PREamble?" ANSWERS (the guide's "Explanation of the descriptor block", least significant byte first):
-    // the points in the data (116), the first point sent (132) and the interval between two sent (136), the volts a division (156)
-    // and the offset (160) without the probe's factor (328), the codes a division (164) and what follows them (168 - the smallest
-    // code, on the first firmware), the time between two samples (176) and the trigger delay (180).
+    // whether a point is a byte or a word of two (32, COMM_TYPE) and which of a word's bytes comes first (34, COMM_ORDER), the points in
+    // the data (116), the first point sent (132) and the interval between two sent (136), the volts a division (156) and the offset
+    // (160) without the probe's factor (328), the codes a division (164) and what follows them (168 - the smallest code, on the first
+    // firmware), the converter's bits (172 - 0 on the first firmware), the time between two samples (176) and the trigger delay (180).
     // ###########################################################################################
     internal sealed record SiglentDescriptor(
         long Points,
@@ -370,7 +508,10 @@ namespace Handlers.Oscilloscope
         double AfterCodesPerDivision,
         double SampleInterval,
         double Delay,
-        double Probe)
+        double Probe,
+        bool IsInWords = false,
+        bool HighByteFirst = false,
+        int AdcBits = 8)
     {
         public const int Length = 346;
 
@@ -392,7 +533,10 @@ namespace Handlers.Oscilloscope
                 BinaryPrimitives.ReadSingleLittleEndian(block[168..]),
                 BinaryPrimitives.ReadSingleLittleEndian(block[176..]),
                 BinaryPrimitives.ReadDoubleLittleEndian(block[180..]),
-                BinaryPrimitives.ReadSingleLittleEndian(block[328..]));
+                BinaryPrimitives.ReadSingleLittleEndian(block[328..]),
+                BinaryPrimitives.ReadInt16LittleEndian(block[32..]) != 0,
+                BinaryPrimitives.ReadInt16LittleEndian(block[34..]) != 0,
+                BinaryPrimitives.ReadInt16LittleEndian(block[172..]));
         }
     }
 
@@ -481,6 +625,32 @@ namespace Handlers.Oscilloscope
             for (int i = 0; i < signed.Length; i++)
             {
                 codes[i] = (byte)(signed[i] ^ 0x80);
+            }
+
+            return codes;
+        }
+
+        // ###########################################################################################
+        // Signed words of two bytes, the low one first or - `highByteFirst` - the high one, as unsigned codes of one: each the nearest
+        // byte of `finer` times the word's top byte - 1 for that byte itself - and 128 added. Its ends stay the ends, and what is past
+        // a byte's is at them. Null for an odd number of bytes, which is no whole number of points.
+        // ###########################################################################################
+        public static byte[]? UnsignedOfWords(byte[] words, bool highByteFirst = false, double finer = 1)
+        {
+            ArgumentNullException.ThrowIfNull(words);
+
+            if (words.Length % 2 != 0)
+            {
+                return null;
+            }
+
+            var codes = new byte[words.Length / 2];
+
+            for (int i = 0; i < codes.Length; i++)
+            {
+                ReadOnlySpan<byte> word = words.AsSpan(i * 2, 2);
+                int value = highByteFirst ? BinaryPrimitives.ReadInt16BigEndian(word) : BinaryPrimitives.ReadInt16LittleEndian(word);
+                codes[i] = (byte)(Math.Clamp(Math.Floor((value * finer / 256) + 0.5), sbyte.MinValue, sbyte.MaxValue) + 128);
             }
 
             return codes;

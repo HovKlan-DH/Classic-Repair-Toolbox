@@ -47,6 +47,29 @@ namespace Handlers.Oscilloscope
         // Whether a capture sets the memory depth - false for a scope that picks it by itself, whose depths are then only what it holds.
         public virtual bool SetsDepth => true;
 
+        // Whether the depth a scope answers may be one it picked by itself, which then follows the time per division - so a capture sets
+        // the depth it wants though that is the very one answered (DeepMemoryReader).
+        public virtual bool DepthMayBeItsOwn => false;
+
+        // Whether the memory's scale counts the read range and not the memory - the range is then set by the depth the scope HAS once the
+        // acquisition is done, or one that took another depth than it was given is read only in part (DeepMemoryReader).
+        public virtual bool ScaleCountsTheRange => false;
+
+        // Whether a full memory holds as many points as the depth set - false where the depth is only the most it takes, or the scope's own.
+        public virtual bool MemoryIsItsDepth => false;
+
+        // Whether a scope found with the depth `found`, and `given` another by a capture, is back at its own with `now` - `depths` the
+        // model's own list of them.
+        public virtual bool IsDepthBack(string found, string given, string now, IReadOnlyList<long> depths) =>
+            string.Equals((found ?? string.Empty).Trim(), (now ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase);
+
+        // What there is to say of a depth put back that a scope's answers do not tell, a sentence - none for one whose answer is the
+        // whole of it.
+        public virtual string SaidOfDepth(string found, string now, IReadOnlyList<long> depths) => string.Empty;
+
+        // What `set` is sent with where the scope does not take the value it is put back to (ScopeSetting.Otherwise) - null for nothing.
+        public virtual string? Otherwise(ScopeCommand set) => null;
+
         // Whether a part of the memory is read by itself - false for a scope that sends all of it in one answer.
         public virtual bool ReadsInParts => true;
 
@@ -82,7 +105,9 @@ namespace Handlers.Oscilloscope
         // from here (RigolDsCommands).
         public abstract IReadOnlyDictionary<ScopeCommand, string> Commands { get; }
 
-        // `model` with the family's commands in every EMPTY value - what was typed stays (the editor, as the family is chosen).
+        // ###########################################################################################
+        // `model` with the family's commands in every EMPTY value - what stands in the others stays.
+        // ###########################################################################################
         public MainDocument.OscilloscopeRow Filled(MainDocument.OscilloscopeRow model) =>
             OscilloscopeModelRules.With(model, copy =>
             {
@@ -97,11 +122,64 @@ namespace Handlers.Oscilloscope
                 }
             });
 
+        // ###########################################################################################
+        // *** THE FAMILY CHOSEN FOR A MODEL (the editor): ITS COMMANDS IN EVERY EMPTY VALUE, AND IN THE PLACE OF EVERY OTHER MAKER'S *** -
+        // nobody typed those, and to this maker's scope each is an unknown command (code reviews, 2026-12-23: chosen as Rigol's first and
+        // Siglent's then, a model kept Rigol's in every box; and copied from a published Rigol, which writes ":SINGLE" for the guide's
+        // ":SINGle", it kept those too). Emptied where this family has no such command. What is no maker's was typed, and stays.
+        //
+        // `before` is the way the model was read until now - only that maker's are replaced then. A model naming none (null: "No deep
+        // capture" was picked, whenever that was) says nothing of who filled it: any known maker's are, but for those this family has too.
+        // ###########################################################################################
+        public MainDocument.OscilloscopeRow FilledInPlaceOf(
+            WaveformFamily? before, MainDocument.OscilloscopeRow model, IReadOnlyList<MainDocument.OscilloscopeRow> published)
+        {
+            ArgumentNullException.ThrowIfNull(published);
+
+            bool IsAnotherMakers(ScopeCommand command, string held) => before is null
+                ? !this.Has(command, held, published) && WaveformFamilies.Known.Any(family => family != this && family.Has(command, held, published))
+                : before != this && before.Has(command, held, published);
+
+            return OscilloscopeModelRules.With(model, copy =>
+            {
+                foreach (ScopeModelField field in ScopeModelFields.All)
+                {
+                    if (field.Command is not ScopeCommand command)
+                    {
+                        continue;
+                    }
+
+                    string held = field.Get(copy).Trim();
+
+                    if (held.Length == 0 || IsAnotherMakers(command, held))
+                    {
+                        field.Set(copy, this.Commands.GetValueOrDefault(command, string.Empty));
+                    }
+                }
+            });
+        }
+
+        // ###########################################################################################
+        // Whether `text` is this maker's own command for that value: the one of its guides (Commands), or what a published model read this
+        // way has there - ":CLEAR" for a Rigol's statistics, "*CLS" for a Keysight's. Capitals say nothing in SCPI - but the ":" a command
+        // starts with does: ":STOP" is no "STOP" of the older Siglent series.
+        // ###########################################################################################
+        internal bool Has(ScopeCommand command, string text, IReadOnlyList<MainDocument.OscilloscopeRow> published)
+        {
+            bool IsIt(string? its) => string.Equals(its?.Trim(), text.Trim(), StringComparison.OrdinalIgnoreCase);
+
+            return (this.Commands.TryGetValue(command, out string? own) && IsIt(own))
+                   || published.Any(row => WaveformFamilies.FamilyOf(row.WaveformReading) == this && IsIt(ScopeModelFields.Of(command).Get(row)));
+        }
+
         // What the scope answered to the model's `query`, as CRT reads answers.
         public virtual string Read(ScopeCommand query, string answer) => (answer ?? string.Empty).Trim();
 
         // `value`, as CRT says it, as the scope takes it for the model's `set`.
         public virtual string Write(ScopeCommand set, string value) => value;
+
+        // The same for a value PUT BACK - one the scope answered - where that is not always what set it: `depths` the model's own list.
+        public virtual string WriteBack(ScopeCommand set, string value, IReadOnlyList<long> depths) => this.Write(set, value);
 
         // ###########################################################################################
         // The model's `query` asked, and its answer as CRT reads answers. A VALUE HOLDING SEVERAL QUESTIONS - a status a scope says in
@@ -220,7 +298,8 @@ namespace Handlers.Oscilloscope
     }
 
     // ###########################################################################################
-    // RIGOL'S DS AND MSO SERIES, AND THEIR DHO AND MHO KIN - answers read as they come: every other family's are turned into these.
+    // RIGOL'S DS AND MSO SERIES - answers read as they come: every other family's are turned into these (their DHO and MHO kin's too,
+    // where they differ - RigolDhoFamily).
     // ###########################################################################################
     public sealed class RigolDsFamily : WaveformFamily
     {
@@ -233,6 +312,8 @@ namespace Handlers.Oscilloscope
         public override string Name => WaveformFamilies.RigolDs;
 
         public override string Makers => "Rigol's DS and MSO series";
+
+        public override bool MemoryIsItsDepth => true;
 
         public override IReadOnlyDictionary<ScopeCommand, string> Commands => RigolDsCommands.Commands;
     }

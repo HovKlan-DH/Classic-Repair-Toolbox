@@ -1,5 +1,6 @@
 using Handlers.DataHandling;
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
@@ -466,7 +467,7 @@ namespace Handlers.Oscilloscope
                 return new ScopeTrialOutcome(false, $"\"{readLabel}\" answered with an empty line - make that one work first.");
             }
 
-            string set = trial.Fill(text, setCommand, taken);
+            string set = trial.Commands.FillBack(text, setCommand, taken);
 
             await ScopeCommandTrial.SendAllAsync(trial.Scope, set, cancellationToken).ConfigureAwait(false);
 
@@ -475,7 +476,10 @@ namespace Handlers.Oscilloscope
 
         // ###########################################################################################
         // A command setting the waveform reader tried, and the reader put back: its setting read first, the command sent and the setting read
-        // again - said - then set back as it was found. Nothing is sent without the reading and the command setting it back.
+        // again - said - then set back as it was found. Nothing is sent without the reading and the command setting it back. A READ RANGE THE
+        // COMMAND SETS TOO is read first and set back with it (Rigol's DHO and Siglent's "Waveform from the memory" start at the first
+        // point; code review, 2026-12-23) - before the setting itself, as a deep capture puts it back while the reader is at the memory -
+        // and nothing is sent without its commands either.
         // ###########################################################################################
         private static async Task<ScopeTrialOutcome> TryFixedAsync(
             Trial trial,
@@ -485,12 +489,13 @@ namespace Handlers.Oscilloscope
             ScopeCommand setBackCommand,
             CancellationToken cancellationToken)
         {
-            string readText = ScopeCommandResolver.GetCommandText(entry, readCommand).Trim();
-            string setBackText = ScopeCommandResolver.GetCommandText(entry, setBackCommand).Trim();
 
-            foreach ((ScopeCommand needed, string neededText) in new[] { (readCommand, readText), (setBackCommand, setBackText) })
+            List<(ScopeCommand Read, ScopeCommand SetBack)> ranges = RangeSettings
+                .Where(range => ScopeCommandTrial.AlsoSets(trial.Commands, text, range.SetBack)).ToList();
+
+            foreach (ScopeCommand needed in ranges.SelectMany(range => new[] { range.Read, range.SetBack }).Prepend(setBackCommand).Prepend(readCommand))
             {
-                if (neededText.Length == 0)
+                if (!trial.Commands.Has(needed))
                 {
                     return new ScopeTrialOutcome(
                         false, $"Fill in \"{ScopeModelFields.Of(needed).Label}\" first - CRT puts the setting back as it finds it, so trying this changes nothing.");
@@ -521,16 +526,55 @@ namespace Handlers.Oscilloscope
                 sent = text.Replace("{0}", points, StringComparison.Ordinal);
             }
 
+            var rangeBack = new List<string>();
+
+            foreach ((ScopeCommand read, ScopeCommand set) in ranges)
+            {
+                (_, string point) = await trial.AskAsync(read, cancellationToken).ConfigureAwait(false);
+
+                if (point.Length == 0)
+                {
+                    return new ScopeTrialOutcome(false, $"\"{ScopeModelFields.Of(read).Label}\" answered with an empty line - make that one work first.");
+                }
+
+                rangeBack.Add(trial.Commands.FillBack(trial.Commands[set], set, point));
+            }
+
             await ScopeCommandTrial.SendAllAsync(trial.Scope, sent, cancellationToken).ConfigureAwait(false);
             ScopeTrialOutcome tried = await ScopeCommandTrial.AfterSendingAsync(trial, entry, $"Sent {sent}.", cancellationToken).ConfigureAwait(false);
             (string now, _) = await trial.AskAsync(readCommand, cancellationToken).ConfigureAwait(false);
 
-            string back = trial.Fill(setBackText, setBackCommand, foundTaken);
+            foreach (string range in rangeBack)
+            {
+                await ScopeCommandTrial.SendAllAsync(trial.Scope, range, cancellationToken).ConfigureAwait(false);
+            }
+
+            string back = trial.Commands.FillBack(trial.Commands[setBackCommand], setBackCommand, foundTaken);
             await ScopeCommandTrial.SendAllAsync(trial.Scope, back, cancellationToken).ConfigureAwait(false);
+            string andTheRange = rangeBack.Count > 0 ? $", with {string.Join(" and ", rangeBack)}" : string.Empty;
             ScopeTrialOutcome restored = await ScopeCommandTrial.AfterSendingAsync(
-                trial, entry, $"Put back as found: {found}.", cancellationToken).ConfigureAwait(false);
+                trial, entry, $"Put back as found: {found}{andTheRange}.", cancellationToken).ConfigureAwait(false);
 
             return new ScopeTrialOutcome(tried.Worked && restored.Worked, $"{tried.Reply} It then read \"{now}\". {restored.Reply}");
+        }
+
+        // The waveform reader's read range: each end's reading, and the command setting it.
+        private static readonly (ScopeCommand Read, ScopeCommand SetBack)[] RangeSettings =
+        [
+            (ScopeCommand.QueryWaveformStart, ScopeCommand.SetWaveformStart),
+            (ScopeCommand.QueryWaveformStop, ScopeCommand.SetWaveformStop),
+        ];
+
+        // Whether a command of `text` sets what the model's `set` sets, whatever the value - or, where the model has none yet, what its
+        // makers' own does (code review, 2026-12-23: with it left out, the range moved and was said to be put back).
+        private static bool AlsoSets(ScopeCommands commands, string text, ScopeCommand set)
+        {
+            static string HeaderOf(string command) => command.Trim().Split(' ', 2)[0];
+
+            string sets = commands.Has(set) ? commands[set] : commands.Family.Commands.GetValueOrDefault(set, string.Empty);
+
+            return sets.Length > 0
+                && ScopeFormatting.SplitCommands(text).Any(part => string.Equals(HeaderOf(part), HeaderOf(sets), StringComparison.OrdinalIgnoreCase));
         }
 
         // ###########################################################################################
@@ -663,11 +707,17 @@ namespace Handlers.Oscilloscope
                 return reply;
             }
 
-            public async Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken)
+            public Task<byte[]> QueryBinaryBlockAsync(string commandText, CancellationToken cancellationToken) =>
+                this.BlockAsync(commandText, () => client.QueryBinaryBlockAsync(commandText, cancellationToken));
+
+            public Task<byte[]> QueryBinaryBlockAsync(string commandText, Func<int, long> bytesOf, CancellationToken cancellationToken) =>
+                this.BlockAsync(commandText, () => client.QueryBinaryBlockAsync(commandText, bytesOf, cancellationToken));
+
+            private async Task<byte[]> BlockAsync(string commandText, Func<Task<byte[]>> ask)
             {
                 log($"SCPI >> {commandText}");
 
-                byte[] raw = await client.QueryBinaryBlockAsync(commandText, cancellationToken).ConfigureAwait(false);
+                byte[] raw = await ask().ConfigureAwait(false);
 
                 log($"SCPI << <{raw.Length} bytes binary>");
                 this.LastBlockBytes = raw.Length;

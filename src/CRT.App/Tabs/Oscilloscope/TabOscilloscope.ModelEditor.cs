@@ -347,6 +347,7 @@ namespace CRT
         // While a drop-down list is being filled, its selection is nobody's choice.
         private bool thisShowingChoice;
 
+
         // ###########################################################################################
         // A value chosen: its list filled, with the value the model has - one CRT does not know as a choice of its own, so showing
         // it changes nothing.
@@ -419,29 +420,30 @@ namespace CRT
                 return;
             }
 
+            WaveformFamily? before = WaveformFamilies.FamilyOf(row.Box.Text);
             row.Box.Text = chosen == TabOscilloscope.NoFamilyChosen ? string.Empty : chosen;
             this.CommitModelField(row);
 
             if (WaveformFamilies.FamilyOf(chosen) is { } family)
             {
-                this.FillFamilysCommands(family);
+                this.FillFamilysCommands(family, before);
             }
         }
 
         // ###########################################################################################
         // A way of reading chosen: its makers' commands written into every EMPTY command box of the model (owner decision, 2026-12-04: no
         // command of CRT's own, every one the model's, where it is seen and changed - WaveformFamily.Commands; "Rigol DS" alone until
-        // 2026-12-20, when the other makers' ways of reading came) - ONE save, the boxes following. A box that holds a command keeps it:
-        // chosen after another way of reading, the commands of that one stay, to be changed by hand.
+        // 2026-12-20, when the other makers' ways of reading came) - and into every box holding another maker's command
+        // (WaveformFamily.FilledInPlaceOf) - ONE save, the boxes following. A box somebody typed another command in keeps it.
         // ###########################################################################################
-        private void FillFamilysCommands(WaveformFamily family)
+        private void FillFamilysCommands(WaveformFamily family, WaveformFamily? before)
         {
             if (this.EditedModelRowFollowingReload() is not MainDocument.OscilloscopeRow model)
             {
                 return;
             }
 
-            MainDocument.OscilloscopeRow filled = family.Filled(model);
+            MainDocument.OscilloscopeRow filled = family.FilledInPlaceOf(before, model, DataManager.PublishedScopeModels);
             List<ModelFieldRow> changed = this.thisModelFieldRows
                 .Where(fieldRow => !string.Equals(fieldRow.Field.Get(model), fieldRow.Field.Get(filled), StringComparison.Ordinal))
                 .ToList();
