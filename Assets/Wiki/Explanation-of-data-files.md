@@ -24,6 +24,7 @@ Data/
 │   └── C64/
 │       └── 250407/
 │           └── board.json                 <- one board, everything about it
+├── Dragon Data/ ...
 ├── ZX Spectrum/ ...
 ├── Files/
 │   ├── 82/
