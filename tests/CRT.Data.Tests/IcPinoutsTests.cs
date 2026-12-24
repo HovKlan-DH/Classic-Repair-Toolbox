@@ -12,7 +12,7 @@ public sealed class IcPinoutsTests
     // ###########################################################################################
     // Every pin-out is a whole case with a ground, each pin named and in the pin list's words - "" only where no source
     // settles - and a DIP of its pins (the package the conversion writes, owner request 2026-11-17), but the CX20185's
-    // QFP-44 and the Fat Agnus's PLCC-84 (2026-11-18).
+    // QFP-44 and the Fat Agnus's PLCC-84 (2026-11-18). The least is 8 since the Dragon 64's LM393 and LM318 (2026-12-24).
     // ###########################################################################################
     [Fact]
     public void Every_chip_is_a_whole_case_with_a_ground_and_every_direction_in_the_pin_lists_words()
@@ -21,7 +21,7 @@ public sealed class IcPinoutsTests
 
         foreach (IcPinout chip in IcPinouts.All)
         {
-            Assert.True(chip.PinCount >= 14 && chip.PinCount % 2 == 0, $"{chip.Name}: {chip.PinCount} pins");
+            Assert.True(chip.PinCount >= 8 && chip.PinCount % 2 == 0, $"{chip.Name}: {chip.PinCount} pins");
             Assert.Equal(chip.PinCount, chip.Directions.Count);
             Assert.All(chip.PinNames, name => Assert.False(string.IsNullOrWhiteSpace(name), $"{chip.Name}: a pin with no name"));
             Assert.All(chip.Directions, direction => Assert.True(direction.Length == 0 || ComponentVocabulary.PinDirections.Contains(direction), $"{chip.Name}: [{direction}]"));
@@ -37,6 +37,85 @@ public sealed class IcPinoutsTests
                 chip.Package);
             Assert.Equal(chip.PinCount, ComponentVocabulary.PinCountOf(chip.Package));
         }
+    }
+
+    // ###########################################################################################
+    // THE DRAGON 64's CHIPS (2026-12-24), pin by pin: KiCad's own symbol libraries and the symbols of Ciaran Anscomb's
+    // Dragon 64 project agree on each of them where both have the chip (the 6821, 6847 and 6883 are the project's alone,
+    // and were read pin by pin against Motorola's datasheets).
+    // Whole pin-outs, as a chip drawn one pin out sends somebody's probe to the wrong pin.
+    // ###########################################################################################
+    [Theory]
+    [InlineData("MC6809E", "VSS /NMI /IRQ /FIRQ BS BA VCC A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A14 A15 D7 D6 D5 D4 D3 D2 D1 D0 R/W BUSY E Q AVMA /RESET LIC TSC /HALT")]
+    [InlineData("6821", "VSS PA0 PA1 PA2 PA3 PA4 PA5 PA6 PA7 PB0 PB1 PB2 PB3 PB4 PB5 PB6 PB7 CB1 CB2 VCC R/W CS0 /CS2 CS1 E D7 D6 D5 D4 D3 D2 D1 D0 /RESET RS1 RS0 /IRQB /IRQA CA2 CA1")]
+    [InlineData("6847", "VSS DD6 DD0 DD1 DD2 DD3 DD4 DD5 CHB PHIB PHIA /MS DA5 DA6 DA7 DA8 VCC DA9 DA10 DA11 DA12 DA0 DA1 DA2 DA3 DA4 GM2 Y GM1 GM0 /INT/EXT INV CLK /A/S /A/G /RP /FS /HS CSS DD7")]
+    [InlineData("6883", "A11 A10 A9 A8 OSC~IN OSC~OUT VCLK DA0 /HS /WE /CAS /RAS0 Q E R/W A0 A1 A2 A3 GND A4 A5 A6 A7 S2 S1 S0 Z0 Z1 Z2 Z3 Z4 Z5 Z6 Z7 A15 A14 A13 A12 VCC")]
+    [InlineData("27C128", "VPP A12 A7 A6 A5 A4 A3 A2 A1 A0 O0 O1 O2 GND O3 O4 O5 O6 O7 /CE A10 /OE A11 A9 A8 A13 /PGM VCC")]
+    [InlineData("4050", "VDD 1Y 1A 2Y 2A 3Y 3A VSS 4A 4Y 5A 5Y NC 6A 6Y NC")]
+    [InlineData("4053", "Y1 Y0 Z1 Z Z0 INH VEE VSS C B A X0 X1 X Y VDD")]
+    [InlineData("4529", "STX X0 X1 X2 X3 A B VSS Z W Y3 Y2 Y1 Y0 STY VDD")]
+    [InlineData("74LS390", "1CKA 1CLR 1QA 1CKB 1QB 1QC 1QD GND 2QD 2QC 2QB 2CKB 2QA 2CLR 2CKA VCC")]
+    [InlineData("LM393", "1OUT 1IN- 1IN+ GND 2IN+ 2IN- 2OUT VCC")]
+    [InlineData("LM348", "1OUT 1IN- 1IN+ VCC+ 2IN+ 2IN- 2OUT 3OUT 3IN- 3IN+ VCC- 4IN+ 4IN- 4OUT")]
+    [InlineData("LM318N", "BAL1 IN- IN+ VCC- BAL3 OUT VCC+ BAL2")]
+    public void The_Dragon_64s_chips_read_pin_by_pin_as_their_sources(string written, string names)
+    {
+        Assert.Equal(names.Split(' ').Select(name => name.Replace('~', ' ')), IcPinouts.Named(written)!.PinNames);
+    }
+
+    // The directions a repair turns on: who drives the bus, the clocks and the selects.
+    [Theory]
+    [InlineData("MC6809E", 34, "Input")]           // E and Q come from the SAM on a 6809E ...
+    [InlineData("MC6809E", 35, "Input")]
+    [InlineData("6883", 13, "Output")]             // ... which drives them
+    [InlineData("6883", 14, "Output")]
+    [InlineData("6883", 7, "Input/output")]        // VCLK clocks the video, and resets the SAM when pulled low
+    [InlineData("MC6809E", 32, "Output")]
+    [InlineData("MC6809E", 24, "Input/output")]
+    [InlineData("6821", 2, "Input/output")]
+    [InlineData("6821", 38, "Output")]
+    [InlineData("6821", 40, "Input")]
+    [InlineData("6847", 12, "Input")]
+    [InlineData("6847", 37, "Output")]
+    [InlineData("6847", 28, "Output")]
+    [InlineData("4053", 7, "Power")]
+    [InlineData("4053", 4, "Input/output")]
+    [InlineData("4050", 13, "Not connected")]
+    [InlineData("LM393", 4, "Ground")]
+    [InlineData("LM318N", 4, "Power")]
+    public void The_Dragon_64s_chips_pins_go_the_way_their_datasheets_say(string written, int pin, string direction)
+    {
+        Assert.Equal(direction, IcPinouts.Named(written)!.DirectionOf(pin));
+    }
+
+    // Other ways these are written - the speed grades, the SAM's Texas and Motorola numbers.
+    [Theory]
+    [InlineData("MC68B09EP", "6809E")]
+    [InlineData("HD6821P", "6821")]
+    [InlineData("MC68B21P", "6821")]
+    [InlineData("SN74LS783N", "6883")]
+    [InlineData("SN74LS785N", "6883")]
+    [InlineData("MC6847P", "6847")]
+    [InlineData("MC14529BCP", "4529")]
+    [InlineData("CD4053BE", "4053")]
+    [InlineData("HEF4050BP", "4050")]
+    [InlineData("27128A", "27C128")]
+    public void The_Dragon_64s_chips_are_found_by_their_other_numbers(string written, string chip)
+    {
+        Assert.Equal(chip, IcPinouts.Named(written)?.Name);
+    }
+
+    // *** THE 6809 IS NOT THE 6809E: *** pins 33 to 36, 38 and 39 differ (its own oscillator, E and Q going OUT). The 6847T1 is
+    // another chip too, and the LM1889 is left out on purpose - listed with its bare pins, as on the ZX Spectrum's board.
+    [Theory]
+    [InlineData("6809")]
+    [InlineData("MC6809P")]
+    [InlineData("MC68B09P")]
+    [InlineData("MC6847T1P")]
+    [InlineData("LM1889N")]
+    public void A_near_relative_of_a_Dragon_64_chip_is_no_chip_CRT_holds(string written)
+    {
+        Assert.Null(IcPinouts.Named(written));
     }
 
     // ###########################################################################################

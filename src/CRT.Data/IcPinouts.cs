@@ -72,6 +72,12 @@ namespace Handlers.DataHandling
     // (A500+) moves pins 35 to 57 and is none of them; the Kickstart mask ROMs have no datasheet, so they are matched by no
     // part number - their socket on the rev 6A is wired as the 27C400 is, on the rev 5 otherwise.
     //
+    // THE DRAGON 64's CHIPS (2026-12-24): each pin-out checked pin by pin against KiCad's own symbol libraries and the symbols
+    // of Ciaran Anscomb's Dragon 64 project - the 6821, the 6847 and the 6883 (the SAM, Texas Instruments' 74LS783 and 74LS785)
+    // are in the project's alone, so those three were read against Motorola's datasheets too (DS9435R5, 1985; DS9823R1, 1984; the
+    // SN74LS783/MC6883 advance information): every pin the same but the SAM's VCLK, an output that resets it when pulled low. The 6809E is not the 6809: E and Q go IN to it, from the SAM. The LM1889 is left out on
+    // purpose (project decision, the same day): listed on the board with its bare pins, as on the ZX Spectrum's.
+    //
     // A COMPONENT IS MATCHED BY ITS NUMBER, as LogicChips does ("6510", "MOS6526", "HD6845AP", "4164-2 DRAM", "Z8400APS",
     // "901227-03", "SN74LS629N"): its "Technical name or value" first, its part number after - and taken only when nothing the
     // board says contradicts the datasheet (For): a category no IC has, a package of another pin count, a pin past the case,
@@ -283,7 +289,7 @@ namespace Handlers.DataHandling
             Chip("MC1489", ["1489"], "1A:I 1CONT:X 1Y:O 2A:I 2CONT:X 2Y:O GND:G 3Y:O 3CONT:X 3A:I 4Y:O 4CONT:X 4A:I VCC:P");
 
             // The audio filter's quad op-amp, which has no ground: its negative supply on pin 11 (TI's LF347 and TL084).
-            Chip("LF347", ["LF347", "TL084"], "1OUT:O 1IN-:I 1IN+:I VCC+:P 2IN+:I 2IN-:I 2OUT:O 3OUT:O 3IN-:I 3IN+:I VCC-:P 4IN+:I 4IN-:I 4OUT:O");
+            Chip("LF347", ["LF347", "TL084", "LM348"], "1OUT:O 1IN-:I 1IN+:I VCC+:P 2IN+:I 2IN-:I 2OUT:O 3OUT:O 3IN-:I 3IN+:I VCC-:P 4IN+:I 4IN-:I 4OUT:O");
             Chip("LM2901", ["LM2901", "LM339"], "1OUT:O 2OUT:O VCC:P 2IN-:I 2IN+:I 1IN-:I 1IN+:I 3IN-:I 3IN+:I 4IN-:I 4IN+:I GND:G 4OUT:O 3OUT:O");
 
             // The A1000's logic CRT draws no insides of yet (TI's, Motorola's and National's datasheets): every family of these
@@ -293,6 +299,27 @@ namespace Handlers.DataHandling
             Chip("74393", ["74393"], "1A:I 1CLR:I 1QA:O 1QB:O 1QC:O 1QD:O GND:G 2QD:O 2QC:O 2QB:O 2QA:O 2CLR:I 2A:I VCC:P");
             Chip("7451", ["7451"], "1A:I 2A:I 2B:I 2C:I 2D:I 2Y:O GND:G 1Y:O 1C:I 1D:I NC:N NC:N 1B:I VCC:P", families: ["", "S"]);
             Chip("74LS51", ["7451"], "1A:I 2A:I 2B:I 2C:I 2D:I 2Y:O GND:G 1Y:O 1D:I 1E:I 1F:I 1B:I 1C:I VCC:P", families: ["LS"]);
+
+            // The Dragon 64's (see the header).
+            Chip("6809E", ["6809E", "68A09E", "68B09E"],
+                "VSS:G /NMI:I /IRQ:I /FIRQ:I BS:O BA:O VCC:P A0..A15:O D7..D0:B R/W:O BUSY:O E:I Q:I AVMA:O /RESET:I LIC:O TSC:I /HALT:I");
+            Chip("6821", ["6821", "68A21", "68B21"],
+                "VSS:G PA0..PA7:B PB0..PB7:B CB1:I CB2:B VCC:P R/W:I CS0:I /CS2:I CS1:I E:I D7..D0:B /RESET:I RS1:I RS0:I /IRQB:O /IRQA:O CA2:B CA1:I");
+            Chip("6847", ["6847"],
+                "VSS:G DD6:I DD0..DD5:I CHB:O PHIB:O PHIA:O /MS:I DA5..DA8:O VCC:P DA9..DA12:O DA0..DA4:O GM2:I Y:O GM1:I GM0:I /INT/EXT:I INV:I " +
+                "CLK:I /A/S:I /A/G:I /RP:O /FS:O /HS:O CSS:I DD7:I");
+            Chip("6883", ["6883", "74783", "74785"],
+                "A11..A8:I OSC_IN:I OSC_OUT:O VCLK:B DA0:I /HS:I /WE:O /CAS:O /RAS0:O Q:O E:O R/W:I A0..A3:I GND:G A4..A7:I S2..S0:O Z0..Z7:O " +
+                "A15..A12:I VCC:P");
+            Chip("27C128", ["27C128", "27128"],
+                "VPP:P A12:I A7..A0:I O0..O2:O GND:G O3..O7:O /CE:I A10:I /OE:I A11:I A9:I A8:I A13:I /PGM:I VCC:P");
+            Chip("4050", ["4050", "14050"], "VDD:P 1Y:O 1A:I 2Y:O 2A:I 3Y:O 3A:I VSS:G 4A:I 4Y:O 5A:I 5Y:O NC:N 6A:I 6Y:O NC:N");
+            Chip("4053", ["4053", "14053"], "Y1:B Y0:B Z1:B Z:B Z0:B INH:I VEE:P VSS:G C:I B:I A:I X0:B X1:B X:B Y:B VDD:P");
+            Chip("4529", ["4529", "14529"], "STX:I X0..X3:B A:I B:I VSS:G Z:B W:B Y3..Y0:B STY:I VDD:P");
+            Chip("74390", ["74390"],
+                "1CKA:I 1CLR:I 1QA:O 1CKB:I 1QB:O 1QC:O 1QD:O GND:G 2QD:O 2QC:O 2QB:O 2CKB:I 2QA:O 2CLR:I 2CKA:I VCC:P");
+            Chip("LM393", ["LM393", "LM2903"], "1OUT:O 1IN-:I 1IN+:I GND:G 2IN+:I 2IN-:I 2OUT:O VCC:P");
+            Chip("LM318", ["LM318"], "BAL1:X IN-:I IN+:I VCC-:P BAL3:X OUT:O VCC+:P BAL2:X");
 
             IcPinouts.All = all;
         }
@@ -309,6 +336,9 @@ namespace Handlers.DataHandling
 
             // The A3000's 2 MB Agnus, whose pins no source here checks against the A500's.
             ("8372", ["8372B"]),
+
+            // The later VDG, whose pins no source here checks against the 6847's.
+            ("6847", ["6847T1"]),
         ];
 
         // ###########################################################################################

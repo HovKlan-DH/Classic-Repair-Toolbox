@@ -15,6 +15,10 @@ next push. The sections from 10.4.1 down to 1.0.0 were written from VERSION.md's
 - Plain ASCII punctuation.
 -->
 
+# 24.2.0, 2026-December-24
+--------------------------
+- Converting an older data tree gives the Dragon 64's chips their pins - the 6809E, 6821, 6847, 6883, 27C128, 4050, 4053, 4529, 74LS390, LM393, LM348 and LM318
+
 # 24.1.1, 2026-December-18
 --------------------------
 - The device at the top of a feedback mail: "Hardware:" and "OS:" directly under each other, with no empty line between them
