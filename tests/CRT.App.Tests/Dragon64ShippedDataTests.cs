@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using Handlers.DataHandling;
 using Handlers.Geometry;
@@ -5,8 +6,9 @@ using Handlers.Geometry;
 namespace ClassicRepairToolbox.Tests;
 
 // ###########################################################################################
-// THE DRAGON 64 ISSUE 6 AS IT SHIPS (2026-12-24) - Assets/Data's "Dragon Data/Dragon 64/Issue 6", made from Ciaran Anscomb's
-// KiCad project by CRT's own classes (KiCadComponentTable, DatasheetPins, KiCadFootprintMarks, BoardDocumentMapping).
+// THE DRAGON 64 AS IT SHIPS (2026-12-24) - Assets/Data's "Dragon Data/Dragon 64", Issue 5 and Issue 6, made from Ciaran Anscomb's
+// KiCad project (Issue 5's version of it Julian Brown's) by CRT's own classes (KiCadComponentTable, DatasheetPins,
+// KiCadFootprintMarks, BoardDocumentMapping). Every test here runs on BOTH boards; what differs is said by the two classes at the end.
 //
 // The board is data, so what can go wrong is data: a file missing from the store, a mark beside its component, a pin-out one pin
 // out. The strongest check here is the netlist's: a chip's supply, ground, address and data pins, as CRT's datasheet pin-outs name
@@ -14,20 +16,44 @@ namespace ClassicRepairToolbox.Tests;
 //
 // No oscilloscope baselines yet: they need a working board, and come later through the "Contribute" tab.
 // ###########################################################################################
-public sealed class Dragon64ShippedDataTests : IDisposable
+public abstract class Dragon64ShippedDataTests : IDisposable
 {
-    private const string BoardId = "Dragon Data/Dragon 64/Issue 6";
+    // The boards read once for the run, by name.
+    private static readonly ConcurrentDictionary<string, Lazy<BoardDocument>> Documents = new();
+    private static readonly ConcurrentDictionary<string, Lazy<BoardContent>> Contents = new();
+
+    private readonly string thisBoardName;
+    private readonly int thisComponents;
+
+    protected Dragon64ShippedDataTests(string boardName, int components)
+    {
+        this.thisBoardName = boardName;
+        this.thisComponents = components;
+    }
+
+    private string BoardId => IdOf(this.thisBoardName);
+
+    private BoardDocument Document => DocumentOf(this.thisBoardName);
+
+    private protected BoardContent Content => ContentOf(this.thisBoardName);
 
     private static readonly Lazy<string> DataRoot = new(FindDataRoot);
 
-    private static readonly Lazy<BoardDocument> Document =
-        new(() => DataTreeJson.ReadBoard(File.ReadAllText(BoardFile(), Encoding.UTF8)));
-
-    private static readonly Lazy<BoardContent> Content = new(() => BoardDocumentMapping.ToContent(Document.Value));
-
     private readonly TempWorkspace thisWorkspace = new();
 
-    public void Dispose() => this.thisWorkspace.Dispose();
+    public void Dispose()
+    {
+        this.thisWorkspace.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    private static string IdOf(string boardName) => "Dragon Data/Dragon 64/" + boardName;
+
+    private static BoardDocument DocumentOf(string boardName) =>
+        Documents.GetOrAdd(boardName, name => new(() => DataTreeJson.ReadBoard(File.ReadAllText(BoardFile(IdOf(name)), Encoding.UTF8)))).Value;
+
+    private protected static BoardContent ContentOf(string boardName) =>
+        Contents.GetOrAdd(boardName, name => new(() => BoardDocumentMapping.ToContent(DocumentOf(name)))).Value;
 
     private static string FindDataRoot()
     {
@@ -44,18 +70,18 @@ public sealed class Dragon64ShippedDataTests : IDisposable
         throw new DirectoryNotFoundException("Assets/Data was not found above the test's folder.");
     }
 
-    private static string BoardFile() => Path.Combine([DataRoot.Value, .. DataTreeLayout.BoardFilePath(BoardId).Split('/')]);
+    private static string BoardFile(string boardId) => Path.Combine([DataRoot.Value, .. DataTreeLayout.BoardFilePath(boardId).Split('/')]);
 
     private static string StoredPath(BoardDocument.StoredFileRow file) =>
         Path.Combine([DataRoot.Value, .. DataTreeLayout.StoredFilePath(file.Sha256, file.Name).Split('/', '\\')]);
 
     // The board's KiCad project, its files put back under their own names - the sheets name each other.
-    private async Task<KiCadProjectRoot> ProjectAsync()
+    private protected async Task<KiCadProjectRoot> ProjectAsync()
     {
         const string prefix = "KiCad data/";
         var paths = new List<string>();
 
-        foreach (BoardDocument.StoredFileRow file in Document.Value.Files.Where(file => file.Name.StartsWith(prefix, StringComparison.Ordinal)))
+        foreach (BoardDocument.StoredFileRow file in this.Document.Files.Where(file => file.Name.StartsWith(prefix, StringComparison.Ordinal)))
         {
             string path = Path.Combine(this.thisWorkspace.Root, file.Name[prefix.Length..]);
             File.Copy(StoredPath(file), path);
@@ -67,37 +93,37 @@ public sealed class Dragon64ShippedDataTests : IDisposable
         return Assert.IsType<KiCadProjectRoot>(bundle?.Root);
     }
 
-    private static string NetOf(KiCadProjectRoot root, string label, string pin) =>
+    private protected static string NetOf(KiCadProjectRoot root, string label, string pin) =>
         root.Pcb[0].Footprints.Single(footprint => footprint.Reference == label)
             .Pads.First(pad => pad.Number == pin).Net?.Name ?? string.Empty;
 
-    private static IEnumerable<ComponentEntry> Chips() => Content.Value.Board.Components.Where(row => row.Category == "IC");
+    private IEnumerable<ComponentEntry> Chips() => this.Content.Board.Components.Where(row => row.Category == "IC");
 
     [Fact]
     public void The_main_file_lists_the_board_once()
     {
         MainDocument main = DataTreeJson.ReadMain(File.ReadAllText(Path.Combine(DataRoot.Value, "Classic-Repair-Toolbox.v4.0.0.json"), Encoding.UTF8));
-        MainDocument.BoardListingRow row = Assert.Single(main.Boards, board => board.BoardId == BoardId);
+        MainDocument.BoardListingRow row = Assert.Single(main.Boards, board => board.BoardId == this.BoardId);
 
         Assert.Equal("Dragon 64", row.HardwareName);
-        Assert.Equal("Issue 6", row.BoardName);
-        Assert.Equal(row.HardwareName, Document.Value.HardwareName);
-        Assert.Equal(row.BoardName, Document.Value.BoardName);
+        Assert.Equal(this.thisBoardName, row.BoardName);
+        Assert.Equal(row.HardwareName, this.Document.HardwareName);
+        Assert.Equal(row.BoardName, this.Document.BoardName);
     }
 
     // A layout of its own would "change" the file the first time CRT or the server wrote it.
     [Fact]
     public void The_board_file_is_written_as_CRT_writes_it()
     {
-        Assert.Equal(DataTreeJson.Write(Document.Value), File.ReadAllText(BoardFile(), Encoding.UTF8));
+        Assert.Equal(DataTreeJson.Write(this.Document), File.ReadAllText(BoardFile(this.BoardId), Encoding.UTF8));
     }
 
     [Fact]
     public void Every_file_the_board_lists_is_in_the_store_with_its_own_bytes()
     {
-        Assert.NotEmpty(Document.Value.Files);
+        Assert.NotEmpty(this.Document.Files);
 
-        foreach (BoardDocument.StoredFileRow file in Document.Value.Files)
+        foreach (BoardDocument.StoredFileRow file in this.Document.Files)
         {
             string path = StoredPath(file);
 
@@ -112,8 +138,8 @@ public sealed class Dragon64ShippedDataTests : IDisposable
     public void CRTs_own_checks_find_nothing_to_say()
     {
         IReadOnlyList<BoardDataProblem> problems = BoardDataChecks.Check(
-            BoardCheckRows.From(Content.Value.Board, null),
-            new DiskFileLookup(DataRoot.Value, string.Empty, DataTreeLayout.BoardFilePath(BoardId)),
+            BoardCheckRows.From(this.Content.Board, null),
+            new DiskFileLookup(DataRoot.Value, string.Empty, DataTreeLayout.BoardFilePath(this.BoardId)),
             BoardCheckScope.Everything);
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems.Select(problem => problem.Message)));
@@ -127,11 +153,12 @@ public sealed class Dragon64ShippedDataTests : IDisposable
         Assert.Equal(5, root.Schematics.Count);
         Assert.Equal(["Bottom", "Sheet", "Sheet", "Sheet", "Sheet", "Sheet", "Top"], root.Project.Views.Select(view => BoardKiCadFacts.SideOf(view).ToString()).Order());
 
-        // 244 components and the 5 mounting holes.
-        Assert.Equal(249, root.Pcb[0].Footprints.Count);
+        // Its components and the 5 mounting holes.
+        Assert.Equal(this.thisComponents, this.Content.Board.Components.Count);
+        Assert.Equal(this.thisComponents + 5, root.Pcb[0].Footprints.Count);
         Assert.Equal(
             KiCadComponentTable.Of(root).Select(component => component.Label).Order(StringComparer.Ordinal),
-            Content.Value.Board.Components.Select(row => row.BoardLabel).Order(StringComparer.Ordinal));
+            this.Content.Board.Components.Select(row => row.BoardLabel).Order(StringComparer.Ordinal));
     }
 
     // Marked by KiCad's own places under each image's alignment: a mark moved, or an alignment changed without them, fails here.
@@ -139,16 +166,16 @@ public sealed class Dragon64ShippedDataTests : IDisposable
     public async Task Every_component_is_marked_where_KiCad_has_it_on_every_image()
     {
         KiCadProjectRoot root = await this.ProjectAsync();
-        BoardData board = Content.Value.Board;
+        BoardData board = this.Content.Board;
         var unmarked = new BoardData { Schematics = board.Schematics, Components = board.Components };
 
         Assert.Equal(7, board.Schematics.Count);
 
         foreach (BoardSchematicEntry picture in board.Schematics)
         {
-            BoardDocument.StoredFileRow file = Document.Value.Files.Single(row => row.Name == picture.SchematicImageFile);
+            BoardDocument.StoredFileRow file = this.Document.Files.Single(row => row.Name == picture.SchematicImageFile);
             KiCadMarkPlan plan = KiCadFootprintMarks.Plan(
-                new BoardContent(unmarked, Content.Value.Calibrations, []), picture.SchematicName, root, ImagePixelSize.TryRead(StoredPath(file)));
+                new BoardContent(unmarked, this.Content.Calibrations, []), picture.SchematicName, root, ImagePixelSize.TryRead(StoredPath(file)));
 
             Assert.Null(plan.Problem);
 
@@ -159,18 +186,18 @@ public sealed class Dragon64ShippedDataTests : IDisposable
                 board.ComponentHighlights.Where(mark => mark.SchematicName == picture.SchematicName).Select(Said).Order(StringComparer.Ordinal));
         }
 
-        Assert.Equal(board.Components.Count, board.ComponentHighlights.Where(mark => mark.SchematicName == "Top (replica)").Select(mark => mark.BoardLabel).Distinct().Count());
+        Assert.Equal(board.Components.Count, board.ComponentHighlights.Where(mark => mark.SchematicName == board.Schematics[0].SchematicName).Select(mark => mark.BoardLabel).Distinct().Count());
     }
 
     // The LM1889N is listed with its bare pins and nothing more, as on the ZX Spectrum's board (project decision, 2026-12-24).
     [Fact]
     public void Every_chip_but_the_LM1889N_has_its_datasheets_pins()
     {
-        ILookup<string, ComponentPinEntry> pins = Content.Value.Board.ComponentPins.ToLookup(pin => pin.BoardLabel);
+        ILookup<string, ComponentPinEntry> pins = this.Content.Board.ComponentPins.ToLookup(pin => pin.BoardLabel);
 
-        Assert.Equal(40, Chips().Count());
+        Assert.Equal(40, this.Chips().Count());
 
-        foreach (ComponentEntry chip in Chips())
+        foreach (ComponentEntry chip in this.Chips())
         {
             DatasheetPinout? datasheet = DatasheetPins.PinoutOf(chip, pins[chip.BoardLabel].ToList());
 
@@ -197,7 +224,7 @@ public sealed class Dragon64ShippedDataTests : IDisposable
         string[] supplies = ["+5V", "+12V", "-12V", "-5V"];
         int looked = 0;
 
-        foreach (ComponentPinEntry pin in Content.Value.Board.ComponentPins.Where(pin => Chips().Any(chip => chip.BoardLabel == pin.BoardLabel)))
+        foreach (ComponentPinEntry pin in this.Content.Board.ComponentPins.Where(pin => this.Chips().Any(chip => chip.BoardLabel == pin.BoardLabel)))
         {
             string net = NetOf(root, pin.BoardLabel, pin.Pin);
 
@@ -230,7 +257,7 @@ public sealed class Dragon64ShippedDataTests : IDisposable
     public async Task A_chips_address_and_data_pins_are_on_those_very_lines_of_the_real_board(string label, int lines)
     {
         KiCadProjectRoot root = await this.ProjectAsync();
-        var bus = Content.Value.Board.ComponentPins
+        var bus = this.Content.Board.ComponentPins
             .Where(pin => pin.BoardLabel == label && System.Text.RegularExpressions.Regex.IsMatch(pin.Name, @"^[ADO]\d+$"))
             .ToList();
 
@@ -251,7 +278,7 @@ public sealed class Dragon64ShippedDataTests : IDisposable
     public async Task The_CPUs_control_pins_are_on_their_lines(string name, string net)
     {
         KiCadProjectRoot root = await this.ProjectAsync();
-        ComponentPinEntry pin = Assert.Single(Content.Value.Board.ComponentPins, pin => pin.BoardLabel == "IC38" && pin.Name == name);
+        ComponentPinEntry pin = Assert.Single(this.Content.Board.ComponentPins, pin => pin.BoardLabel == "IC38" && pin.Name == name);
 
         Assert.Equal(net, NetOf(root, "IC38", pin.Pin));
     }
@@ -259,7 +286,6 @@ public sealed class Dragon64ShippedDataTests : IDisposable
     // What the notes say of the two PIAs, the ACIA and the ROMs, read off the board: each line named there is on the pin named.
     [Theory]
     [InlineData("IC5", "PA7", "/PIAs/JCMP")]
-    [InlineData("IC5", "CA1", "/PIAs/~{PHS}")]
     [InlineData("IC5", "CB1", "/Video/~{FS}")]
     [InlineData("IC5", "/IRQA", "/~{IRQ}")]
     [InlineData("IC5", "/CS2", "/P0")]
@@ -278,10 +304,12 @@ public sealed class Dragon64ShippedDataTests : IDisposable
     [InlineData("IC34", "/CE", "/ROM0")]
     [InlineData("IC37", "/CE", "/ROM1")]
     [InlineData("IC39", "VCLK", "/VCLK")]
-    public async Task The_notes_say_what_the_board_wires(string label, string name, string net)
+    public Task The_notes_say_what_the_board_wires(string label, string name, string net) => this.AssertWiredAsync(label, name, net);
+
+    private protected async Task AssertWiredAsync(string label, string name, string net)
     {
         KiCadProjectRoot root = await this.ProjectAsync();
-        ComponentPinEntry pin = Assert.Single(Content.Value.Board.ComponentPins, pin => pin.BoardLabel == label && pin.Name == name);
+        ComponentPinEntry pin = Assert.Single(this.Content.Board.ComponentPins, pin => pin.BoardLabel == label && pin.Name == name);
 
         Assert.Equal(net, NetOf(root, label, pin.Pin));
     }
@@ -294,7 +322,73 @@ public sealed class Dragon64ShippedDataTests : IDisposable
             root.Pcb[0].Footprints.SelectMany(footprint => footprint.Pads).Where(pad => pad.Net is not null)
                 .Select(pad => ((string?)pad.Net!.Name, (string?)pad.Net.NormalizedName, pad.Net.IsNoNet)));
 
-        Assert.NotEmpty(Content.Value.Board.KiCadImportantSignals);
-        Assert.All(Content.Value.Board.KiCadImportantSignals, signal => Assert.True(choices.Finds(signal.KiCadNetName), signal.DisplayName));
+        Assert.NotEmpty(this.Content.Board.KiCadImportantSignals);
+        Assert.All(this.Content.Board.KiCadImportantSignals, signal => Assert.True(choices.Finds(signal.KiCadNetName), signal.DisplayName));
+    }
+}
+
+// ###########################################################################################
+// ISSUE 6: Ciaran Anscomb's own, with links and a second fire button.
+// ###########################################################################################
+public sealed class Dragon64Issue6ShippedDataTests() : Dragon64ShippedDataTests("Issue 6", 244)
+{
+    // Its line sync reaches PIA 0 through LK4, and the VDG's /MS goes to LK3.
+    [Theory]
+    [InlineData("IC5", "CA1", "/PIAs/~{PHS}")]
+    [InlineData("IC10", "/MS", "/Video/~{MS}")]
+    public Task Its_links_stand_between_the_chips(string label, string name, string net) => this.AssertWiredAsync(label, name, net);
+}
+
+// ###########################################################################################
+// ISSUE 5: a faithful copy of the original, its tracks included (said by its maker, Julian Brown, 2026-12-24), without Issue 6's
+// additions.
+// ###########################################################################################
+public sealed class Dragon64Issue5ShippedDataTests() : Dragon64ShippedDataTests("Issue 5", 237)
+{
+    // The three links' places are wired through: the line sync, /MS on the field sync, and Z7 straight to its resistor.
+    [Theory]
+    [InlineData("IC5", "CA1", "~{NHS}")]
+    [InlineData("IC39", "/HS", "~{NHS}")]
+    [InlineData("IC10", "/MS", "/Video/~{FS}")]
+    [InlineData("IC10", "/FS", "/Video/~{FS}")]
+    [InlineData("IC39", "Z7", "Net-(IC39-Z7)")]
+    public Task What_Issue_6_links_is_wired_through(string label, string name, string net) => this.AssertWiredAsync(label, name, net);
+
+    // *** THE WHOLE DIFFERENCE BETWEEN THE TWO, *** so a change made to one board and forgotten on the other fails here.
+    [Fact]
+    public void It_is_Issue_6_without_the_second_fire_button_and_three_links()
+    {
+        Dictionary<string, ComponentEntry> five = this.Content.Board.Components.ToDictionary(row => row.BoardLabel);
+        Dictionary<string, ComponentEntry> six = ContentOf("Issue 6").Board.Components.ToDictionary(row => row.BoardLabel);
+
+        Assert.Empty(five.Keys.Except(six.Keys));
+        Assert.Equal(["C68", "C69", "L3", "L4", "LK1", "LK3", "LK4"], six.Keys.Except(five.Keys).Order(StringComparer.Ordinal));
+
+        static string Said(ComponentEntry row) =>
+            string.Join("|", row.FriendlyName, row.TechnicalNameOrValue, row.Category, row.Package, row.Purpose);
+
+        Assert.Equal(
+            ["IC10", "PL3", "PL5", "R72"],
+            five.Keys.Where(label => Said(five[label]) != Said(six[label])).Order(StringComparer.Ordinal));
+        Assert.Equal("22KΩ", five["R72"].TechnicalNameOrValue);
+        Assert.Equal("5-pin DIN", five["PL3"].TechnicalNameOrValue);
+    }
+
+    // Issue 6 is a replica with changes, and its images say so; Issue 5 follows the original.
+    [Fact]
+    public void It_is_called_a_replica_nowhere()
+    {
+        Assert.Equal(["Top", "Bottom"], this.Content.Board.Schematics.Take(2).Select(picture => picture.SchematicName));
+        Assert.DoesNotContain("replica", DataTreeJson.Write(BoardDocumentMapping.ToDocument(this.Content, name => name, [])), StringComparison.OrdinalIgnoreCase);
+    }
+
+    // A note naming a part this board does not have would send somebody looking for it.
+    [Fact]
+    public void No_note_names_a_part_only_Issue_6_has()
+    {
+        string[] gone = ["C68", "C69", "L3", "L4", "LK1", "LK3", "LK4"];
+
+        Assert.All(this.Content.Board.Components, row =>
+            Assert.DoesNotContain(gone, label => System.Text.RegularExpressions.Regex.IsMatch(row.Purpose, $@"\b{label}\b")));
     }
 }

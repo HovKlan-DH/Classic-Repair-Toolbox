@@ -16,6 +16,7 @@
     {"boardId":"Commodore/C128/310378 Open128","hardwareName":"Commodore 128","boardName":"310378 (Open128)","hardwareNotes":"8-pin audio/video port.\nHas 6581 SID.\nC128D is with the plastic cabinet."},
     {"boardId":"Commodore/C128/250477","hardwareName":"Commodore 128","boardName":"250477 (C128DCR)","hardwareNotes":"8-pin audio/video port.\nHas 8580 SID.\nThis is with the metal cabinet."},
     {"boardId":"ZX Spectrum/Spectrum 16K-48K/Issue 4B","hardwareName":"ZX Spectrum 16K/48K","boardName":"Issue 4B","hardwareNotes":""},
+    {"boardId":"Dragon Data/Dragon 64/Issue 5","hardwareName":"Dragon 64","boardName":"Issue 5","hardwareNotes":"PAL."},
     {"boardId":"Dragon Data/Dragon 64/Issue 6","hardwareName":"Dragon 64","boardName":"Issue 6","hardwareNotes":"PAL.\nA replica of the Dragon Data board, with small differences from Issue 5."}
   ],
   "oscilloscopesRevisionDate": "2026-December-23",
