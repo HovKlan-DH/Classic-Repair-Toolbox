@@ -13,7 +13,7 @@ With CRT you can easily view technical schematics, zoom, identify components, vi
 
 You can also improve the data from inside CRT - correct a component, add a picture or a datasheet, or add a whole new board - and send it in for everybody to use. Each contribution is reviewed by a maintainer of that board, tried out in a BETA version of the data, and then published for everybody.
 
-It is (for now) having Commodore computers with the most documented systems, but it also has an Amstrad and a ZX Spectrum board, a Dragon 32 board and two Dragon 64 boards (more systems will come for sure), but it can support any kind of hardware, as you can add your own data - e.g. other computers, radios, DIY electronics or whatever else you can imagine. It probably works the best, if the hardware is "simple" and have good documentation available, like schematics, and if it is something you need to revisit multiple times - then you can add the needed information yourself, and use it for easy future reference.
+It is (for now) having Commodore computers with the most documented systems, but it also has an Amstrad and a ZX Spectrum board, three Dragon 32 boards and two Dragon 64 boards (more systems will come for sure), but it can support any kind of hardware, as you can add your own data - e.g. other computers, radios, DIY electronics or whatever else you can imagine. It probably works the best, if the hardware is "simple" and have good documentation available, like schematics, and if it is something you need to revisit multiple times - then you can add the needed information yourself, and use it for easy future reference.
 
 
 ## Table of Contents
@@ -146,6 +146,14 @@ CRT has throughout time received some noticeable mentions from the community and
       - Oscilloscope baseline for NTSC
 - **Dragon 32**
   - **Mark 2**
+    - Covers _all_ components
+    - No oscilloscope baseline measurements yet
+    - Interactive (KiCad) traces and netlists
+  - **Issue 2A SECAM main board**
+    - Covers _all_ components
+    - No oscilloscope baseline measurements yet
+    - Interactive (KiCad) traces and netlists
+  - **Issue 2A SECAM power board**
     - Covers _all_ components
     - No oscilloscope baseline measurements yet
     - Interactive (KiCad) traces and netlists

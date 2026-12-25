@@ -17,6 +17,8 @@
     {"boardId":"Commodore/C128/250477","hardwareName":"Commodore 128","boardName":"250477 (C128DCR)","hardwareNotes":"8-pin audio/video port.\nHas 8580 SID.\nThis is with the metal cabinet."},
     {"boardId":"ZX Spectrum/Spectrum 16K-48K/Issue 4B","hardwareName":"ZX Spectrum 16K/48K","boardName":"Issue 4B","hardwareNotes":""},
     {"boardId":"Dragon Data/Dragon 32/Mark 2","hardwareName":"Dragon 32","boardName":"Mark 2","hardwareNotes":"PAL.\nWith 16K x 1 RAM chips in two banks."},
+    {"boardId":"Dragon Data/Dragon 32/Issue 2A SECAM main board","hardwareName":"Dragon 32","boardName":"Issue 2A SECAM main board","hardwareNotes":"SECAM.\nWorks only with the SECAM power board."},
+    {"boardId":"Dragon Data/Dragon 32/Issue 2A SECAM power board","hardwareName":"Dragon 32","boardName":"Issue 2A SECAM power board","hardwareNotes":"SECAM.\nWorks only with the SECAM main board.\nHas an RGB output."},
     {"boardId":"Dragon Data/Dragon 64/Issue 5","hardwareName":"Dragon 64","boardName":"Issue 5","hardwareNotes":"PAL."},
     {"boardId":"Dragon Data/Dragon 64/Issue 6","hardwareName":"Dragon 64","boardName":"Issue 6","hardwareNotes":"PAL.\nA replica of the Dragon Data board, with small differences from Issue 5."}
   ],

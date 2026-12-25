@@ -78,6 +78,12 @@ namespace Handlers.DataHandling
     // SN74LS783/MC6883 advance information): every pin the same but the SAM's VCLK, an output that resets it when pulled low. The 6809E is not the 6809: E and Q go IN to it, from the SAM. The LM1889 is left out on
     // purpose (project decision, the same day): listed on the board with its bare pins, as on the ZX Spectrum's.
     //
+    // THE DRAGON 32 SECAM's (2026-12-25): the CA3046, five transistors in one case, from Harris's datasheet (341.3) - a transistor's
+    // pin goes neither in nor out, so each is "Other"; pin 13 is the fifth one's emitter and the chip's substrate. Motorola's MC3346 is
+    // the same part. The 68A364 has the 2364's pins (Motorola's MCM68764 datasheet draws them and calls the two pin compatible), and
+    // OKI's MSM3732, half a 64K RAM, the 4164's, as the project's symbol draws it and the board wires it. "3732" alone is no name for
+    // it: Fujitsu's MB3732 is an audio amplifier.
+    //
     // A COMPONENT IS MATCHED BY ITS NUMBER, as LogicChips does ("6510", "MOS6526", "HD6845AP", "4164-2 DRAM", "Z8400APS",
     // "901227-03", "SN74LS629N"): its "Technical name or value" first, its part number after - and taken only when nothing the
     // board says contradicts the datasheet (For): a category no IC has, a package of another pin count, a pin past the case,
@@ -191,7 +197,7 @@ namespace Handlers.DataHandling
 
             // ----- ROMs -----------------------------------------------------------------------------
             Chip("2332", ["2332", "901225", "901460"], Rom2332);
-            Chip("2364", ["2364", "901226", "901227", "901486", "390059"], Rom2364);
+            Chip("2364", ["2364", "901226", "901227", "901486", "390059", "68A364"], Rom2364);
             Chip("23128", ["23128", "251913"], Rom23128);
             Chip("23256", ["23256"], "NC:N A12:I A7..A0:I D0..D2:O GND:G D3..D7:O /CE:I A10:I /OE:I A11:I A9:I A8:I A13:I A14:I VCC:P");
             Chip("27256", ["27256"], "VPP:P A12:I A7..A0:I O0..O2:O GND:G O3..O7:O /CE:I A10:I /OE:I A11:I A9:I A8:I A13:I A14:I VCC:P");
@@ -200,7 +206,7 @@ namespace Handlers.DataHandling
             Chip("2114", ["2114"], "A6:I A5:I A4:I A3:I A0:I A1:I A2:I /CS:I GND:G /WE:I IO4:B IO3:B IO2:B IO1:B A9:I A8:I A7:I VCC:P");
             Chip("2016", ["2016", "6116", "M58725"], "A7..A0:I D0..D2:B GND:G D3..D7:B /CE:I A10:I /OE:I /WE:I A9:I A8:I VCC:P");
             Chip("4116", ["4116"], "VBB:P DIN:I /WE:I /RAS:I A0:I A2:I A1:I VDD:P VCC:P A5:I A4:I A3:I A6:I DOUT:O /CAS:I VSS:G");
-            Chip("4164", ["4164", "4532"], "NC:N DIN:I /WE:I /RAS:I A0:I A2:I A1:I VCC:P A7:I A5:I A4:I A3:I A6:I DOUT:O /CAS:I VSS:G");
+            Chip("4164", ["4164", "4532", "MSM3732", "M3732"], "NC:N DIN:I /WE:I /RAS:I A0:I A2:I A1:I VCC:P A7:I A5:I A4:I A3:I A6:I DOUT:O /CAS:I VSS:G");
             Chip("41464", ["41464", "4464", "4416"], Dram64Kx4);
 
             // ----- PLAs and the rest ----------------------------------------------------------------
@@ -319,6 +325,7 @@ namespace Handlers.DataHandling
             Chip("74390", ["74390"],
                 "1CKA:I 1CLR:I 1QA:O 1CKB:I 1QB:O 1QC:O 1QD:O GND:G 2QD:O 2QC:O 2QB:O 2CKB:I 2QA:O 2CLR:I 2CKA:I VCC:P");
             Chip("LM393", ["LM393", "LM2903"], "1OUT:O 1IN-:I 1IN+:I GND:G 2IN+:I 2IN-:I 2OUT:O VCC:P");
+            Chip("CA3046", ["CA3046", "CA3045", "LM3046", "MC3346"], "C1:X B1:X E1/E2:X B2:X C2:X B3:X E3:X C3:X B4:X E4:X C4:X B5:X E5/SUB:X C5:X");
             Chip("LM318", ["LM318"], "BAL1:X IN-:I IN+:I VCC-:P BAL3:X OUT:O VCC+:P BAL2:X");
 
             IcPinouts.All = all;

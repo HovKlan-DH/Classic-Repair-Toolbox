@@ -8,7 +8,7 @@ namespace ClassicRepairToolbox.Tests;
 // ###########################################################################################
 // THE DRAGON BOARDS AS THEY SHIP (2026-12-24, the Dragon 32 from 2026-12-25) - Assets/Data's "Dragon Data", made from their KiCad
 // projects by CRT's own classes (KiCadComponentTable, DatasheetPins, KiCadFootprintMarks, BoardDocumentMapping). Every test here
-// runs on EVERY board; what differs is said by the classes of Dragon64ShippedDataTests.cs and Dragon32ShippedDataTests.cs.
+// runs on EVERY board; what differs is said by the classes of Dragon64ShippedDataTests.cs and the two Dragon32...cs files.
 //
 // The board is data, so what can go wrong is data: a file missing from the store, a mark beside its component, a pin-out one pin
 // out. The strongest check here is the netlist's: a chip's supply, ground, address and data pins, as CRT's datasheet pin-outs name
@@ -18,9 +18,11 @@ namespace ClassicRepairToolbox.Tests;
 // ###########################################################################################
 
 // What a board is made of. `UnmappedFootprints` are its mounting holes; `NotOnThePcb` parts the schematic alone has; `NetPrefix` what
-// its KiCad project puts before a net of its main sheet ("/" for "/A0").
+// its KiCad project puts before a net of its main sheet ("/" for "/A0"). `Ground` is what it calls ground, and `SupplyPins` how many
+// ground and supply pins its chips have at least - none on a board whose chips are transistor arrays.
 public sealed record DragonBoard(
-    string Hardware, string Board, int Components, int UnmappedFootprints, int Sheets, int Chips, string Modulator, string NetPrefix, string[] NotOnThePcb);
+    string Hardware, string Board, int Components, int UnmappedFootprints, int Sheets, int Chips, string Modulator, string NetPrefix, string[] NotOnThePcb,
+    string Ground = "GND", int SupplyPins = 78);
 
 public abstract class DragonShippedDataTests : IDisposable
 {
@@ -36,7 +38,7 @@ public abstract class DragonShippedDataTests : IDisposable
 
     private protected BoardDocument Document => DocumentOf(this.BoardId);
 
-    private protected BoardContent Content => ContentOf(this.BoardId);
+    internal BoardContent Content => ContentOf(this.BoardId);
 
     private static readonly Lazy<string> DataRoot = new(FindDataRoot);
 
@@ -77,7 +79,7 @@ public abstract class DragonShippedDataTests : IDisposable
         Path.Combine([DataRoot.Value, .. DataTreeLayout.StoredFilePath(file.Sha256, file.Name).Split('/', '\\')]);
 
     // The board's KiCad project, its files put back under their own names - the sheets name each other.
-    private protected async Task<KiCadProjectRoot> ProjectAsync()
+    internal async Task<KiCadProjectRoot> ProjectAsync()
     {
         const string prefix = "KiCad data/";
         var paths = new List<string>();
@@ -233,19 +235,19 @@ public abstract class DragonShippedDataTests : IDisposable
 
             if (pin.Direction == "Ground")
             {
-                Assert.True(net == "GND", $"{pin.BoardLabel} pin {pin.Pin} ({pin.Name}) is on {net}");
+                Assert.True(net == this.thisBoard.Ground, $"{pin.BoardLabel} pin {pin.Pin} ({pin.Name}) is on {net}");
                 looked++;
             }
             else if (pin.Direction == "Power")
             {
                 // The 4053 switches signals no lower than ground here, so its negative supply is tied to it.
-                bool fits = supplies.Contains(net) || (pin.Name == "VEE" && net == "GND");
+                bool fits = supplies.Contains(net) || (pin.Name == "VEE" && net == this.thisBoard.Ground);
                 Assert.True(fits, $"{pin.BoardLabel} pin {pin.Pin} ({pin.Name}) is on {net}");
                 looked++;
             }
         }
 
-        Assert.True(looked >= 78, $"only {looked} pins looked at");
+        Assert.True(looked >= this.thisBoard.SupplyPins, $"only {looked} pins looked at");
     }
 
     private protected async Task AssertOnTheBusAsync(string label, int lines)

@@ -26,7 +26,8 @@ public sealed class IcPinoutsTests
             Assert.All(chip.PinNames, name => Assert.False(string.IsNullOrWhiteSpace(name), $"{chip.Name}: a pin with no name"));
             Assert.All(chip.Directions, direction => Assert.True(direction.Length == 0 || ComponentVocabulary.PinDirections.Contains(direction), $"{chip.Name}: [{direction}]"));
             // A quad op-amp has its negative supply where a chip has its ground (the LF347's pin 11).
-            Assert.True(chip.Directions.Contains("Ground") || chip.PinNames.Contains("VCC-"), $"{chip.Name}: no ground");
+            // Five transistors in one case have neither: the CA3046 alone (the Dragon 32 SECAM's, 2026-12-25).
+            Assert.True(chip.Directions.Contains("Ground") || chip.PinNames.Contains("VCC-") || chip.Name == "CA3046", $"{chip.Name}: no ground");
             Assert.Equal(
                 chip.Name switch
                 {
@@ -103,6 +104,36 @@ public sealed class IcPinoutsTests
     public void The_Dragon_64s_chips_are_found_by_their_other_numbers(string written, string chip)
     {
         Assert.Equal(chip, IcPinouts.Named(written)?.Name);
+    }
+
+    // The Dragon 32 SECAM's chips (2026-12-25), their pin-outs read off Harris's and Motorola's datasheets.
+    [Theory]
+    [InlineData("CA3046", "C1 B1 E1/E2 B2 C2 B3 E3 C3 B4 E4 C4 B5 E5/SUB C5")]
+    [InlineData("MC3346P", "C1 B1 E1/E2 B2 C2 B3 E3 C3 B4 E4 C4 B5 E5/SUB C5")]
+    [InlineData("LM3046N", "C1 B1 E1/E2 B2 C2 B3 E3 C3 B4 E4 C4 B5 E5/SUB C5")]
+    [InlineData("68A364", "A7 A6 A5 A4 A3 A2 A1 A0 D0 D1 D2 GND D3 D4 D5 D6 D7 A11 A10 /CS A12 A9 A8 VCC")]
+    [InlineData("MCM68A364P", "A7 A6 A5 A4 A3 A2 A1 A0 D0 D1 D2 GND D3 D4 D5 D6 D7 A11 A10 /CS A12 A9 A8 VCC")]
+    [InlineData("M3732H-20RS", "NC DIN /WE /RAS A0 A2 A1 VCC A7 A5 A4 A3 A6 DOUT /CAS VSS")]
+    [InlineData("MSM3732L-15RS", "NC DIN /WE /RAS A0 A2 A1 VCC A7 A5 A4 A3 A6 DOUT /CAS VSS")]
+    public void The_Dragon_32_SECAMs_chips_read_pin_by_pin_as_their_sources(string written, string names)
+    {
+        Assert.Equal(names.Split(' '), IcPinouts.Named(written)!.PinNames);
+    }
+
+    // A transistor's pin is neither an input nor an output: said to be one, it would tell somebody what to expect on it.
+    [Fact]
+    public void A_transistor_arrays_pins_are_neither_inputs_nor_outputs()
+    {
+        Assert.All(IcPinouts.Named("CA3046")!.Directions, direction => Assert.Equal("Other", direction));
+    }
+
+    // Fujitsu's MB3732 is an audio amplifier, no RAM.
+    [Theory]
+    [InlineData("MB3732")]
+    [InlineData("3732")]
+    public void A_number_another_maker_uses_for_something_else_is_no_RAM(string written)
+    {
+        Assert.Null(IcPinouts.Named(written));
     }
 
     // *** THE 6809 IS NOT THE 6809E: *** pins 33 to 36, 38 and 39 differ (its own oscillator, E and Q going OUT). The 6847T1 is
