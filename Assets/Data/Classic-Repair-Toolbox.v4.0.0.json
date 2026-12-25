@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "boardsRevisionDate": "2026-December-24",
+  "boardsRevisionDate": "2026-December-25",
   "boards": [
     {"boardId":"Amstrad/CPC 664/MC0005A","hardwareName":"Amstrad CPC 664","boardName":"MC0005A","hardwareNotes":"PT NO Z70205 MC0005A"},
     {"boardId":"Commodore/Plus4/310163","hardwareName":"Commodore Plus/4","boardName":"310163","hardwareNotes":"8-pin audio/video port.\nBlack wedge case."},
@@ -16,6 +16,7 @@
     {"boardId":"Commodore/C128/310378 Open128","hardwareName":"Commodore 128","boardName":"310378 (Open128)","hardwareNotes":"8-pin audio/video port.\nHas 6581 SID.\nC128D is with the plastic cabinet."},
     {"boardId":"Commodore/C128/250477","hardwareName":"Commodore 128","boardName":"250477 (C128DCR)","hardwareNotes":"8-pin audio/video port.\nHas 8580 SID.\nThis is with the metal cabinet."},
     {"boardId":"ZX Spectrum/Spectrum 16K-48K/Issue 4B","hardwareName":"ZX Spectrum 16K/48K","boardName":"Issue 4B","hardwareNotes":""},
+    {"boardId":"Dragon Data/Dragon 32/Mark 2","hardwareName":"Dragon 32","boardName":"Mark 2","hardwareNotes":"PAL.\nWith 16K x 1 RAM chips in two banks."},
     {"boardId":"Dragon Data/Dragon 64/Issue 5","hardwareName":"Dragon 64","boardName":"Issue 5","hardwareNotes":"PAL."},
     {"boardId":"Dragon Data/Dragon 64/Issue 6","hardwareName":"Dragon 64","boardName":"Issue 6","hardwareNotes":"PAL.\nA replica of the Dragon Data board, with small differences from Issue 5."}
   ],
