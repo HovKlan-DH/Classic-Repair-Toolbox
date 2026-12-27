@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+  The desktop preview: the phone app in a phone-sized window on the Mac (or Windows/Linux), for
+  trying a change in seconds instead of starting the simulator. Never shipped.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <!--
+    Built for the machine building it only. Without a runtime identifier, SkiaSharp's and
+    HarfBuzz's native libraries (and their symbols) are copied for 17 platforms: 565 MB per
+    configuration on 2026-12-11.
+    -->
+    <RuntimeIdentifier>$(NETCoreSdkRuntimeIdentifier)</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <!-- The native libraries' debug symbols (80 MB for SkiaSharp alone) are never used here. -->
+  <Target Name="DropNativeSymbols" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)" Condition="'%(Extension)' == '.pdb'" />
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)" Condition="'%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CRT.Mobile\CRT.Mobile.csproj" />
+  </ItemGroup>
+</Project>

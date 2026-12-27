@@ -1,0 +1,53 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="CRT.Mobile.Views.AlertPopup">
+    <!-- A popup asking first, as an iPhone's alert does (owner request, 2026-12-14: the delete of
+         the downloaded data asked "as a popup instead"): the whole screen dimmed, a card in its
+         middle with a question, a few words on it, and Cancel beside the action - in the desktop
+         CRT's colours for its dimmed window and card (the Tour_ brushes). Shown by MainView.ConfirmAsync. -->
+    <UserControl.Styles>
+        <Style Selector="Button.alert">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Padding" Value="8,0" />
+        </Style>
+        <Style Selector="Button.alert:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Button.alert:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Table_RowHover_Bg}" />
+        </Style>
+    </UserControl.Styles>
+
+    <!-- The dim takes every touch, so nothing behind it is tapped while the question is open. -->
+    <Border x:Name="Dim" Background="{DynamicResource Tour_Dim}">
+        <Border x:Name="Card" Width="270" HorizontalAlignment="Center" VerticalAlignment="Center"
+                CornerRadius="14" ClipToBounds="True" BorderThickness="1"
+                Background="{DynamicResource Tour_Card_Bg}" BorderBrush="{DynamicResource Tour_Card_Border}">
+            <StackPanel>
+                <StackPanel Margin="16,20,16,18" Spacing="4">
+                    <TextBlock x:Name="TitleText" FontSize="17" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Tour_Card_Fg}" />
+                    <TextBlock x:Name="MessageText" FontSize="13" TextAlignment="Center" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Tour_Card_Fg}" />
+                </StackPanel>
+                <Border Height="1" Background="{DynamicResource Tour_Card_Border}" />
+                <Grid ColumnDefinitions="*,1,*" Height="44">
+                    <Button x:Name="CancelButton" Classes="alert">
+                        <TextBlock Text="Cancel" FontSize="17" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                    </Button>
+                    <Border Grid.Column="1" Background="{DynamicResource Tour_Card_Border}" />
+                    <Button x:Name="ActionButton" Grid.Column="2" Classes="alert">
+                        <TextBlock x:Name="ActionText" FontSize="17" Foreground="{DynamicResource Text_Fail_Fg}" />
+                    </Button>
+                </Grid>
+            </StackPanel>
+        </Border>
+    </Border>
+</UserControl>

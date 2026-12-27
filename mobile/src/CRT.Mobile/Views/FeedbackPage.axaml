@@ -1,0 +1,54 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CRT.Mobile.ViewModels"
+             x:Class="CRT.Mobile.Views.FeedbackPage"
+             x:DataType="vm:FeedbackViewModel"
+             Header="{Binding}">
+    <!-- A page pushed from Settings as About is, under the same bar: its title, and the back arrow
+         - which also stops a send still going, as the page leaving disposes its model (owner
+         request, 2026-12-14: "identical to the About, so it has that same header"; it was a sheet
+         sliding up, with Cancel and Send in a row of its own). Send is a button in the page, under
+         what is written, as on the desktop's Feedback tab.
+
+         The keyboard comes up over the page's lower part, and on a small iPhone over Send: the
+         page is made as short as what the keyboard leaves (InputPaneAwareDecorator), so Send can
+         be scrolled to. -->
+    <InputPaneAwareDecorator Behavior="Resize">
+        <ScrollViewer>
+            <StackPanel Classes="column" Margin="16,16,16,24" Spacing="4">
+                <StackPanel Spacing="4" IsVisible="{Binding !IsSent}">
+                    <TextBlock Classes="rowDetail" FontSize="12" Text="Your email address - optional, but needed for a reply" />
+                    <TextBox x:Name="EmailBox" Text="{Binding Email}" PlaceholderText="your.email@example.com"
+                             TextInputOptions.ContentType="Email" TextInputOptions.AutoCapitalization="False"
+                             IsEnabled="{Binding !IsSending}" />
+
+                    <TextBlock Classes="rowDetail" FontSize="12" Text="Your feedback" Margin="0,8,0,0" />
+                    <TextBox x:Name="FeedbackBox" Text="{Binding Text}" Height="180" AcceptsReturn="True" TextWrapping="Wrap"
+                             VerticalContentAlignment="Top" TextInputOptions.Multiline="True"
+                             PlaceholderText="A problem, a wish or a question - about the app or its data."
+                             IsEnabled="{Binding !IsSending}" />
+
+                    <!-- The desktop's "Send feedback" button: its green "Accept" button at the right,
+                         here as tall as a finger needs. Greyed until something is written. -->
+                    <Button x:Name="SendButton" Classes="accept" Content="Send feedback" HorizontalAlignment="Right"
+                            MinHeight="44" Padding="20,0" VerticalContentAlignment="Center" Margin="0,8,0,0"
+                            Command="{Binding SendCommand}" />
+
+                    <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsSending}" Margin="0,8,0,0" />
+                    <TextBlock Foreground="{DynamicResource Text_Fail_Fg}" TextWrapping="Wrap" Margin="0,8,0,0"
+                               Text="{Binding SendProblem}"
+                               IsVisible="{Binding SendProblem, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+                    <!-- No note of what is sent under the form (owner request, 2026-12-15): Apple asks
+                         for none, and About's privacy note and the website's privacy policy say it. -->
+                </StackPanel>
+
+                <StackPanel Spacing="6" IsVisible="{Binding IsSent}" Margin="0,24,0,0">
+                    <TextBlock Text="Thank you!" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    <TextBlock TextWrapping="Wrap" TextAlignment="Center"
+                               Text="Your feedback was sent. If you gave your email address, the answer comes there." />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </InputPaneAwareDecorator>
+</ContentPage>

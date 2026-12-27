@@ -1,0 +1,237 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CRT.Mobile.ViewModels"
+             xmlns:views="using:CRT.Mobile.Views"
+             xmlns:logic="using:CRT.Mobile.Logic"
+             x:Class="CRT.Mobile.Views.ComponentPanelView"
+             x:DataType="vm:ComponentPanel">
+    <UserControl.Resources>
+        <!-- A file to open: its name, and what it is - or that it is downloading, or why it could not.
+
+             *** WHY IT COULD NOT WAS GREY, NOT THE FAILURE COLOUR (found 2026-12-14,
+             ComponentPanelViewTests). *** In a template, a {DynamicResource} written on a control
+             loses to a style with a class (rowDetail's grey) - a plain value such as FontSize does
+             not. So the reason has no class: its size and wrapping are its own. -->
+        <DataTemplate x:Key="FileRow" x:DataType="vm:FileItem">
+            <Button Classes="row compact" Command="{Binding OpenCommand}">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                        <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Text_Fail_Fg}" Text="{Binding Problem}"
+                                   IsVisible="{Binding Problem, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" Classes="rowDetail" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center"
+                               Text="{Binding Kind}" IsVisible="{Binding !IsOpening}" />
+                    <TextBlock Grid.Column="1" Classes="rowDetail" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center"
+                               Text="Downloading..." IsVisible="{Binding IsOpening}" />
+                </Grid>
+            </Button>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <UserControl.Styles>
+        <!-- The chosen region in its colours, as the desktop's region buttons (RegionColours). -->
+        <Style Selector="Button.choice.chosen" x:DataType="vm:Choice">
+            <Setter Property="Background" Value="{Binding Fill}" />
+            <Setter Property="Foreground" Value="{Binding Ink}" />
+            <Setter Property="BorderBrush" Value="{Binding Fill}" />
+        </Style>
+
+        <!-- A pin without a baseline opens nothing, so its row is disabled - and looks like every
+             other pin's (owner decision, 2026-12-14), not dimmed on the theme's grey fill. -->
+        <Style Selector="Button.pin:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource Fg}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Table_BorderRowLine}" />
+        </Style>
+    </UserControl.Styles>
+
+    <ScrollViewer x:Name="Scroller">
+        <StackPanel Margin="16,0,16,24">
+            <TextBlock views:DividedTitle.Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Classes="rowDetail" Margin="0,2,0,0" Text="{Binding CategoryLine}"
+                       IsVisible="{Binding CategoryLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+            <!-- Its pictures, then its oscilloscope baselines, in one strip (owner request,
+                 2026-12-11: the baselines "after the Pictures also, so they are also visible in that
+                 same strip") - a row swiped sideways, as the desktop's component window has: a chip
+                 can have 64 baselines. A thumbnail each, opened full screen when tapped, on the
+                 desktop's colour for a picture's transparent parts. The strip runs to the screen's
+                 edges, so the next tile peeking in at the right says there is more. -->
+            <StackPanel IsVisible="{Binding !!Gallery.Count}">
+                <TextBlock Classes="section" Text="{Binding GalleryHeading}" />
+                <ScrollViewer x:Name="Strip" Margin="-16,0" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                    <ItemsControl ItemsSource="{Binding Gallery}" Margin="16,0">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" Spacing="8" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PictureItem">
+                                <Button Classes="row" Width="108" Padding="4" BorderThickness="0" VerticalAlignment="Top"
+                                        HorizontalContentAlignment="Stretch" Command="{Binding OpenCommand}">
+                                    <StackPanel Spacing="4">
+                                        <Grid Height="96">
+                                            <Border Background="{DynamicResource Card_Bg}" CornerRadius="6" />
+                                            <Border Background="{DynamicResource ComponentPopup_ImageTransparent_Bg}" CornerRadius="2"
+                                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Image Source="{Binding Thumbnail}" Stretch="Uniform" MaxWidth="100" MaxHeight="96" />
+                                            </Border>
+                                            <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsLoading}"
+                                                         VerticalAlignment="Center" Margin="16,0" />
+                                            <TextBlock Classes="rowDetail" FontSize="12" Text="{Binding Problem}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding Name}" FontSize="12" TextAlignment="Center"
+                                                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </StackPanel>
+
+            <!-- That some pins have a baseline - tapped, it jumps to the pins - and the region
+                 buttons (PAL, NTSC), which change which baselines and what else the panel shows:
+                 together in one box (owner request, 2026-12-11), right under the strip it
+                 changes. -->
+            <Border Margin="0,16,0,0" CornerRadius="8" BorderThickness="1"
+                    Background="{DynamicResource Card_Bg}" BorderBrush="{DynamicResource Panel_Border}"
+                    IsVisible="{Binding ShowsBaselineBox}">
+                <StackPanel>
+                    <Button x:Name="BaselinesLink" Classes="row" BorderThickness="0" Padding="12,10" CornerRadius="8"
+                            IsVisible="{Binding BaselineSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="{Binding BaselineSummary}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Classes="rowDetail" FontSize="12" TextWrapping="Wrap"
+                                           Text="In the strip above, and by pin in the table below." />
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" Text="↓" FontSize="18" Margin="12,0,0,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                        </Grid>
+                    </Button>
+
+                    <ItemsControl ItemsSource="{Binding Regions}" IsVisible="{Binding HasRegions}" Margin="12,10,12,12">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" Spacing="8" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:Choice">
+                                <Button Classes="choice" Classes.chosen="{Binding IsChosen}"
+                                        Content="{Binding Name}" Command="{Binding ChooseCommand}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- Its files and links, right after its pictures and that box (owner request, 2026-12-11). -->
+            <StackPanel IsVisible="{Binding !!Files.Count}">
+                <TextBlock Classes="section" Text="Component local files" />
+                <ItemsControl ItemsSource="{Binding Files}" ItemTemplate="{StaticResource FileRow}" />
+            </StackPanel>
+
+            <StackPanel IsVisible="{Binding !!Links.Count}">
+                <TextBlock Classes="section" Text="Component links" />
+                <ItemsControl ItemsSource="{Binding Links}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:LinkItem">
+                            <Button Classes="row compact" Command="{Binding OpenCommand}">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                                    <TextBlock Grid.Column="1" Classes="rowDetail" FontSize="12" Margin="12,0,0,0"
+                                               VerticalAlignment="Center" Text="{Binding Where}" />
+                                </Grid>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <TextBlock Classes="rowDetail" Margin="0,12,0,0" Text="No details for this component yet."
+                       IsVisible="{Binding HasNoDetails}" />
+
+            <StackPanel IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Classes="section" Text="Other technical details" />
+                <SelectableTextBlock Text="{Binding Description}" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <StackPanel IsVisible="{Binding Purpose, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Classes="section" Text="Purpose or note" />
+                <SelectableTextBlock Text="{Binding Purpose}" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <!-- The pins, with what the scope should read on each; one with a baseline says so under
+                 its reading, in the reading's column - small, in the accent colour, no fill (owner
+                 request, 2026-12-11: the badge "more discrete", and lined up with the reading) -
+                 and opens it. -->
+            <StackPanel x:Name="PinsSection" IsVisible="{Binding !!Pins.Count}">
+                <TextBlock Classes="section" Text="{Binding PinsHeading}" />
+                <StackPanel Grid.IsSharedSizeScope="True">
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="Pin" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Classes="rowDetail" FontSize="12" Text="Pin" Margin="0,0,12,0" />
+                        <TextBlock Grid.Column="1" Classes="rowDetail" FontSize="12" Text="Signal" />
+                        <TextBlock Grid.Column="2" Classes="rowDetail" FontSize="12" Text="Expected reading" Margin="8,0,0,0" />
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding Pins}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PinItem">
+                                <Button Classes="row compact pin" Padding="0,8" Command="{Binding OpenCommand}"
+                                        IsHitTestVisible="{Binding HasImage}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" SharedSizeGroup="Pin" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Pin}" FontWeight="SemiBold" Margin="0,0,12,0" />
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                                            <TextBlock Classes="rowDetail" FontSize="12" Text="{Binding Direction}"
+                                                       IsVisible="{Binding Direction, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Margin="8,0,0,0">
+                                            <TextBlock Text="{Binding Reading}" TextWrapping="Wrap"
+                                                       IsVisible="{Binding Reading, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                            <TextBlock Classes="baselineMark" Text="Baseline ›" IsVisible="{Binding HasImage}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <StackPanel IsVisible="{Binding !!MeasuringNotes.Count}" Margin="0,8,0,0">
+                    <TextBlock Classes="rowDetail" FontSize="12" Text="How this board's baselines were measured:" />
+                    <ItemsControl ItemsSource="{Binding MeasuringNotes}" ItemTemplate="{StaticResource FileRow}" />
+                </StackPanel>
+            </StackPanel>
+
+            <StackPanel IsVisible="{Binding !!Replacements.Count}">
+                <TextBlock Classes="section" Text="Replacement parts" />
+                <ItemsControl ItemsSource="{Binding Replacements}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="logic:ReplacementLine">
+                            <StackPanel Margin="0,0,0,8">
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Classes="rowDetail" Text="{Binding Note}"
+                                           IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

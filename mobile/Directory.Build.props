@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <!-- As in the desktop CRT: Release builds allow no warning, Debug builds only show them. -->
+    <TreatWarningsAsErrors Condition="'$(Configuration)' == 'Release'">true</TreatWarningsAsErrors>
+
+    <!-- The app's version, as people see it - the top version of CHANGELOG.md, which a test holds
+         it to (ChangelogTests). The About page and the feedback mail's subject show it whole, a
+         label such as "1.1.0-beta.1" included (AboutViewModel.VersionOf). The App Store takes
+         numbers only, so the iPhone app's version there is the part before the "-"
+         (CRT.Mobile.iOS.csproj's ApplicationDisplayVersion) - and a version with a label belongs
+         in TestFlight, never in the App Store (owner decision, 2026-12-12: the first public
+         version is 1.0.0; App Review guideline 2.2 keeps betas out of the store). -->
+    <Version>1.1.0</Version>
+  </PropertyGroup>
+</Project>

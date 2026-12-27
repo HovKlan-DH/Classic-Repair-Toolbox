@@ -1,0 +1,106 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CRT.Mobile.ViewModels"
+             x:Class="CRT.Mobile.Views.SettingsPage"
+             x:DataType="vm:SettingsViewModel"
+             Header="{Binding}">
+    <ContentPage.Resources>
+        <!-- The switches end their rows, labels to the left, as on an iPhone. The theme makes a
+             switch at least 154 points wide, its knob at the left of that - so it sat in the middle
+             of the row, and a tap right of the knob did nothing. -->
+        <x:Double x:Key="ToggleSwitchThemeMinWidth">0</x:Double>
+    </ContentPage.Resources>
+
+    <ContentPage.Styles>
+        <!-- "Delete downloaded data" with nothing to delete, or not counted yet: its line as any
+             row's, its text faded - its own red too, which the theme's disabled colour does not
+             reach. -->
+        <Style Selector="Button#DeleteDataRow:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Table_BorderRowLine}" />
+        </Style>
+        <Style Selector="Button#DeleteDataRow:disabled TextBlock">
+            <Setter Property="Opacity" Value="0.4" />
+        </Style>
+    </ContentPage.Styles>
+
+    <ScrollViewer>
+        <StackPanel Classes="column" Margin="16,0,16,24">
+            <!-- One row a theme, the chosen one ticked, as an iPhone's own settings choose one of a
+                 few (owner request, 2026-12-11: not three buttons side by side), with no text under
+                 them (owner request, 2026-12-15). -->
+            <TextBlock Classes="heading" Margin="0,16,0,6" Text="Theme" />
+            <ItemsControl ItemsSource="{Binding Themes}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:Choice">
+                        <Button Classes="row compact" Command="{Binding ChooseCommand}">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="✓" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                           IsVisible="{Binding IsChosen}" />
+                            </Grid>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock Classes="heading" Text="When tapping a button or a schematic" />
+            <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+                <TextBlock Text="Click sound" VerticalAlignment="Center" />
+                <ToggleSwitch Grid.Column="1" x:Name="SoundSwitch" IsChecked="{Binding TapSound}"
+                              OnContent="" OffContent="" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+                <TextBlock Text="Vibration" VerticalAlignment="Center" />
+                <ToggleSwitch Grid.Column="1" x:Name="VibrationSwitch" IsChecked="{Binding TapVibration}"
+                              OnContent="" OffContent="" />
+            </Grid>
+
+            <!-- Whether the data's updates wait for Wi-Fi (owner request, 2026-12-13), in the owner's
+                 words, with no text under it (owner request, 2026-12-15). On mobile data, what is not
+                 on the phone yet still downloads (DataClient.UpdatesWait). -->
+            <TextBlock Classes="heading" Text="Data download" />
+            <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+                <TextBlock Text="Download over Wi-Fi only" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <ToggleSwitch Grid.Column="1" x:Name="WifiOnlySwitch" IsChecked="{Binding UpdatesOnWifiOnly}"
+                              OnContent="" OffContent="" />
+            </Grid>
+
+            <!-- How much the phone holds of the data, counted as the page opens, and the way to delete
+                 it all, asked first in a popup (owner requests, 2026-12-13 and 2026-12-14: "a headline
+                 for "Storage" ... a possibility to clear all downloaded data", "as a popup"), with no
+                 text under it (owner request, 2026-12-15). What no board uses any more is deleted by
+                 itself (CacheCleanup). -->
+            <TextBlock Classes="heading" Text="Storage" />
+            <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0" MinHeight="36">
+                <TextBlock Text="Downloaded data" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" x:Name="SavedDataText" Classes="rowDetail" Text="{Binding SavedData}" VerticalAlignment="Center" />
+            </Grid>
+            <Button x:Name="DeleteDataRow" Classes="row compact" Command="{Binding DeleteDataCommand}">
+                <TextBlock Text="Delete downloaded data" Foreground="{DynamicResource Text_Fail_Fg}" />
+            </Button>
+
+            <!-- On at first, as Apple allows for statistics kept under the GDPR's "legitimate interest",
+                 with this switch the way to say no (owner decision, 2026-12-11). Its words are the
+                 desktop CRT's "Configuration" tab's (owner request, 2026-12-14: "the same text as the
+                 CRT application") - its "Usage statistics", "Send anonymous usage statistics" and the
+                 text under it (TabConfiguration.UsageStatisticsTextParts, as pushed 2026-12-14) - with
+                 "checked" said as a switch is: "turned on". The text's "Fun facts" is a link in it, as
+                 the desktop's is (owner request, 2026-12-15), drawn as the changelog's links are; a
+                 tap near it opens the page (SettingsPage.axaml.cs) - the text's background takes the
+                 taps between and beside its words, which only its words did. The desktop's "Learn more" beside
+                 its check box is left out (owner request, 2026-12-15): Apple asks for the privacy
+                 policy in the app, which About links to, not for this. When the desktop's words
+                 change, these change with them. -->
+            <TextBlock Classes="heading" Text="Usage statistics" />
+            <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+                <TextBlock Text="Send anonymous usage statistics" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <ToggleSwitch Grid.Column="1" x:Name="UsageSwitch" IsChecked="{Binding SendUsage}"
+                              OnContent="" OffContent="" />
+            </Grid>
+            <TextBlock x:Name="UsageText" Classes="rowDetail tappable" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"
+                       Background="Transparent"><Run Text="The data is anonymous and cannot be traced back to you. It is used for the " /><Run x:Name="FunFactsLink" Text="Fun facts" Foreground="{DynamicResource Link_Fg}" TextDecorations="Underline" /><Run Text=" web page, which shows how much CRT is used and in which countries, and to show the maintainers of each board how much it is used. Seeing this is a big motivation for me to keep working on CRT, so if you can, then I would appreciate it if you would leave it turned on 🙏" /></TextBlock>
+        </StackPanel>
+    </ScrollViewer>
+</ContentPage>

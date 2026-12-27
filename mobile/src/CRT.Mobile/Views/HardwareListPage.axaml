@@ -1,0 +1,106 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CRT.Mobile.ViewModels"
+             xmlns:views="using:CRT.Mobile.Views"
+             xmlns:controls="using:CRT.Mobile.Controls"
+             x:Class="CRT.Mobile.Views.HardwareListPage"
+             x:DataType="vm:HardwareListViewModel"
+             Header="{Binding}"
+             NavigationPage.HasNavigationBar="False">
+    <!-- ###########################################################################################
+         THE FIRST PAGE (owner's choice, 2026-12-15, of three demos): no navigation bar - a card
+         with the app's icon and, beside it, its name, what the app is and how much the list holds,
+         at the top and staying there (owner request, 2026-12-15): loading, a notice and the pull's
+         spinner show under it. Then the list under a heading, in a card, each row ending in ›, and
+         "More" as a section of its own - Settings, the feedback and About, rows like a computer's
+         (owner requests, 2026-12-15: no gear button), each with an icon before its title (owner
+         request, 2026-12-18). The page keeps below the status bar itself (Avalonia's safe area), and the card right
+         of an iPad's window controls (HardwareListPage.axaml.cs), as the bar's row does on the
+         other pages.
+         ########################################################################################### -->
+    <DockPanel>
+        <Border x:Name="TitleCard" DockPanel.Dock="Top" Margin="16,8,16,0" Padding="16" CornerRadius="14" Background="{DynamicResource Card_Bg}">
+            <Grid ColumnDefinitions="Auto,*">
+                <!-- The desktop CRT's icon (its Assets/CRT-icons/PNG), drawn smaller with
+                     high-quality scaling, as the desktop does: the default drew moire in
+                     its scanlines. -->
+                <Image x:Name="AppIcon" Source="avares://CRT.Mobile/Assets/CRT-icon-512.png" Width="84" Height="84" VerticalAlignment="Center"
+                       RenderOptions.BitmapInterpolationMode="HighQuality" />
+                <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Spacing="2">
+                    <!-- The name on one line (owner request, 2026-12-15): made smaller to
+                         fit, never wrapped - about 19 pt on a 375-point iPhone, its own
+                         22 on a larger one. -->
+                    <Viewbox x:Name="AppNameFit" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                        <TextBlock x:Name="AppName" Text="{Binding Title}" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Fg}" />
+                    </Viewbox>
+                    <TextBlock Classes="rowDetail" Text="Repair data for classic computers" TextWrapping="Wrap" />
+                    <TextBlock x:Name="Counts" Text="{Binding Counts}" FontWeight="SemiBold" Margin="0,4,0,0"
+                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                               IsVisible="{Binding Counts, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <views:StatusPanel DockPanel.Dock="Top" Margin="0,8,0,0" />
+
+        <!-- Pulled down, the list is asked for again (owner request, 2026-12-13), as an iPhone's
+             own lists are - HardwareListViewModel.RefreshAsync, the same as when the app comes
+             back to the screen. -->
+        <controls:PullToRefresh x:Name="Pull">
+            <ScrollViewer>
+                <StackPanel Classes="column" Margin="16,0,16,24">
+                    <TextBlock Classes="heading" Text="Computers" Margin="4,16,0,8"
+                               IsVisible="{Binding Counts, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <Border Classes="listCard">
+                        <ItemsControl ItemsSource="{Binding Hardware}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:HardwareItem">
+                                    <Button Classes="row" Command="{Binding OpenCommand}">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <StackPanel Spacing="2">
+                                                <TextBlock Classes="rowTitle" Text="{Binding Name}" />
+                                                <TextBlock Classes="rowDetail" Text="{Binding Summary}" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" Text="›" FontSize="18" Opacity="0.5" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+
+                    <!-- Settings, the feedback and About, each a page further in (owner requests,
+                         2026-12-15: About and the feedback moved here from Settings, below its row,
+                         About last, under a heading for all three, and no text under the rows) -
+                         there while the list loads or cannot be had, too. -->
+                    <TextBlock Classes="heading" Text="More" Margin="4,24,0,8" />
+                    <Border Classes="listCard">
+                        <StackPanel>
+                            <Button x:Name="SettingsRow" Classes="row" Command="{Binding OpenSettingsCommand}">
+                                <Grid ColumnDefinitions="Auto,*,Auto">
+                                    <Path Classes="rowIcon" Data="{StaticResource SettingsIcon}" />
+                                    <TextBlock Grid.Column="1" Classes="rowTitle" Text="Settings" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Text="›" FontSize="18" Opacity="0.5" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+                            <Button x:Name="FeedbackRow" Classes="row" Command="{Binding OpenFeedbackCommand}">
+                                <Grid ColumnDefinitions="Auto,*,Auto">
+                                    <Path Classes="rowIcon" Data="{StaticResource FeedbackIcon}" />
+                                    <TextBlock Grid.Column="1" Classes="rowTitle" Text="Send feedback" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Text="›" FontSize="18" Opacity="0.5" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+                            <Button x:Name="AboutRow" Classes="row" Command="{Binding OpenAboutCommand}">
+                                <Grid ColumnDefinitions="Auto,*,Auto">
+                                    <Path Classes="rowIcon" Data="{StaticResource AboutIcon}" />
+                                    <TextBlock Grid.Column="1" Classes="rowTitle" Text="About" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Text="›" FontSize="18" Opacity="0.5" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </controls:PullToRefresh>
+    </DockPanel>
+</ContentPage>

@@ -1,0 +1,21 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="CRT.Mobile.App"
+             RequestedThemeVariant="Default">
+    <!-- "Default" follows the phone's light or dark mode; Settings can put the window in Light or
+         Dark instead (MainView.ApplySettings). -->
+
+    <!-- The desktop CRT's colours, and the styles every page shares: in Themes/, which the tests'
+         app includes too. -->
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://CRT.Mobile/Themes/Resources.axaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+
+    <Application.Styles>
+        <StyleInclude Source="avares://CRT.Mobile/Themes/Styles.axaml" />
+    </Application.Styles>
+</Application>

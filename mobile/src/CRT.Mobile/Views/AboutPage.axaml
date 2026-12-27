@@ -1,0 +1,117 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CRT.Mobile.ViewModels"
+             xmlns:views="using:CRT.Mobile.Views"
+             x:Class="CRT.Mobile.Views.AboutPage"
+             x:DataType="vm:AboutViewModel"
+             Header="{Binding}">
+    <ScrollViewer>
+        <StackPanel Classes="column" Margin="16,16,16,24" Spacing="2">
+            <!-- The app's name beside its icon, the version under the name, on a card (owner request,
+                 2026-12-11: the icon above the name "does not look good"). -->
+            <Border x:Name="HeaderCard" Background="{DynamicResource Card_Bg}" CornerRadius="12" Padding="16">
+                <Grid ColumnDefinitions="Auto,*">
+                    <Image x:Name="AppIcon" Source="avares://CRT.Mobile/Assets/CRT-icon-512.png" Width="64" Height="64" VerticalAlignment="Center"
+                           RenderOptions.BitmapInterpolationMode="HighQuality" />
+                    <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock x:Name="AppName" Text="Classic Repair Toolbox" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Classes="rowDetail" Text="{Binding Version}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <TextBlock TextWrapping="Wrap" Margin="0,14,0,0"
+                       Text="Schematics, components, datasheets and oscilloscope baselines for diagnosing and repairing vintage computers - the data of the Classic Repair Toolbox desktop application, on your iPhone or iPad." />
+            <TextBlock TextWrapping="Wrap" Margin="0,8,0,0"
+                       Text="Orchestrator for this vibe-coded application is Dennis Helligsø." />
+
+            <TextBlock Classes="heading" Text="Links" />
+            <ItemsControl ItemsSource="{Binding Links}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:LinkItem">
+                        <Button Classes="row compact" Command="{Binding OpenCommand}">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                                <TextBlock Grid.Column="1" Classes="rowDetail" FontSize="12" Margin="12,0,0,0"
+                                           VerticalAlignment="Center" Text="{Binding Where}" />
+                            </Grid>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- Folded away until tapped (owner request, 2026-12-11: "it takes too much focus"); the
+                 chevron turns down while it is open. -->
+            <Button x:Name="PrivacyRow" Classes="row compact" Command="{Binding TogglePrivacyCommand}">
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="Privacy" />
+                    <TextBlock Grid.Column="1" Classes="chevron" Classes.open="{Binding ShowsPrivacy}" />
+                </Grid>
+            </Button>
+            <TextBlock x:Name="PrivacyText" TextWrapping="Wrap" Margin="0,8,0,4" IsVisible="{Binding ShowsPrivacy}"
+                       Text="The app has no account, no ads and no tracking across apps. It downloads what you open from classic-repair-toolbox.dk, and keeps a copy on the device, so it also opens without a connection. Like any web server, classic-repair-toolbox.dk writes each request - downloads and feedback - to its log with your internet address, kept for about five weeks to keep the server running and safe.&#10;&#10;Unless turned off in Settings, it sends anonymous usage statistics there, so the developer can see which boards and versions are used, and each board's maintainers how much it is used. Once on each day the app is used: the version of the app and of iOS, the kind of processor, and a random number made new every day, so two devices on one internet connection count as two - the app keeps it only until the server has answered. The server keeps these with the time they came and the country they came from, but not the random number. Each board looked at for 10 seconds: the board and when, with the same versions and processor, kept with the country. The views are sent in batches, each with a random number of its own, which the server keeps apart from the views for 60 days, so a batch sent twice counts once. The statistics never keep your internet address: the server looks the country up in a list on the server itself, then forgets the address, and its log leaves them out - unless the server could not take them in. Turned off, nothing more is sent, and what was still waiting to be sent is deleted.&#10;&#10;Feedback you send goes to the developer by email - your text, the app's version, and the model and iOS version of your iPhone or iPad, with your email address if you give it, and nothing more. The address is kept on this device for your next feedback." />
+            <Button x:Name="PrivacyPolicyRow" Classes="row compact" Command="{Binding PrivacyPolicy.OpenCommand}" IsVisible="{Binding ShowsPrivacy}">
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding PrivacyPolicy.Name}" TextWrapping="Wrap" />
+                    <TextBlock Grid.Column="1" Classes="rowDetail" FontSize="12" Margin="12,0,0,0"
+                               VerticalAlignment="Center" Text="{Binding PrivacyPolicy.Where}" />
+                </Grid>
+            </Button>
+
+            <!-- Folded away as Privacy is: the notice the GNU GPL asks an app to show - its copyright,
+                 no warranty, the licence it may be passed on under and how to see it - the source
+                 code, and each licence's row, which opens its text (LicencePage). -->
+            <Button x:Name="LicencesRow" Classes="row compact" Command="{Binding ToggleLicencesCommand}">
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="Licences" />
+                    <TextBlock Grid.Column="1" Classes="chevron" Classes.open="{Binding ShowsLicences}" />
+                </Grid>
+            </Button>
+            <StackPanel x:Name="LicencesPanel" IsVisible="{Binding ShowsLicences}" Margin="0,8,0,0" Spacing="2">
+                <TextBlock TextWrapping="Wrap"
+                           Text="Classic Repair Toolbox for iPhone and iPad - Copyright © 2026 Dennis Helligsø." />
+                <TextBlock TextWrapping="Wrap" Margin="0,8,0,0"
+                           Text="It is free software: you may share and change it under the GNU General Public License version 3, with an additional permission for app stores - its licence is the first below. It comes with ABSOLUTELY NO WARRANTY. It is built with the components under it, each under its own licence." />
+                <Button x:Name="SourceCodeRow" Classes="row compact" Command="{Binding SourceCode.OpenCommand}" Margin="0,8,0,0">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="{Binding SourceCode.Name}" TextWrapping="Wrap" />
+                        <TextBlock Grid.Column="1" Classes="rowDetail" FontSize="12" Margin="12,0,0,0"
+                                   VerticalAlignment="Center" Text="{Binding SourceCode.Where}" />
+                    </Grid>
+                </Button>
+                <ItemsControl x:Name="LicenceList" ItemsSource="{Binding Licences}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:LicenceItem">
+                            <Button Classes="row compact" Command="{Binding OpenCommand}">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                                        <TextBlock Classes="rowDetail" FontSize="12" Text="{Binding Kind}" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="›" FontSize="18" Opacity="0.5" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <!-- The app's CHANGELOG.md, as the desktop's About tab ends in its own; a line with a link
+                 opens it when tapped (AboutPage.axaml.cs). -->
+            <TextBlock Classes="heading" Text="Changelog" />
+            <ItemsControl x:Name="ChangelogList" Classes="tappable" ItemsSource="{Binding Changelog}">
+                <!-- Each line's whole width and spacing takes a tap, not its words alone: Avalonia
+                     finds only what is drawn under a finger, and a finger just past a short link
+                     opened nothing (found 2026-12-14). -->
+                <ItemsControl.ItemContainerTheme>
+                    <ControlTheme TargetType="ContentPresenter">
+                        <Setter Property="Background" Value="Transparent" />
+                    </ControlTheme>
+                </ItemsControl.ItemContainerTheme>
+                <ItemsControl.ItemTemplate>
+                    <views:ChangelogLineTemplate />
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</ContentPage>

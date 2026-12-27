@@ -1,0 +1,24 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CRT.Mobile.ViewModels"
+             xmlns:sys="using:System"
+             x:Class="CRT.Mobile.Views.LicencePage"
+             x:DataType="vm:LicenceViewModel"
+             Header="{Binding}">
+    <!-- Only the paragraphs on screen are drawn (VirtualizingStackPanel): SkiaSharp's notices are
+         some 460, all of which would be laid out before the page showed. -->
+    <ScrollViewer x:Name="Scroller">
+        <ItemsControl x:Name="ParagraphList" Classes="column" ItemsSource="{Binding Paragraphs}" Margin="16,12,16,24">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="sys:String">
+                    <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,10" />
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </ScrollViewer>
+</ContentPage>

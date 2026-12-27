@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+  The iPhone app: it only starts CRT.Mobile. Its name on the home screen, bundle id, version and
+  build number are here.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-ios</TargetFramework>
+    <!--
+    The oldest iOS the app runs on - Info.plist's MinimumOSVersion says the same. 17, the oldest it was seen working
+    on (iOS 17.5 and 18.2 simulators, 2026-12-13): every iPhone iOS 17 runs on also runs iOS 18. Xcode 27 has no iOS
+    15 or 16 simulator, so the iPhone 6s to X (which stop there) are left out rather than given an app nobody saw run.
+    -->
+    <SupportedOSPlatformVersion>17.0</SupportedOSPlatformVersion>
+
+    <!--
+    The App Store's bundle id - it cannot change once the app is there. Here rather than in
+    Info.plist (where it would win over the command line), so a build for the developer's own
+    iPhone can give its own: -p:ApplicationId=dk.classic-repair-toolbox.crt.dev. That keeps a
+    free Apple ID's team from ever registering the real id, which the paid team needs.
+    -->
+    <ApplicationId>dk.classic-repair-toolbox.crt</ApplicationId>
+
+    <!--
+    The name under the icon on the home screen (the App Store's name is set in App Store Connect):
+    "CRT", and "CRT Dev" for the build under the developer's own id, so the phone tells it apart
+    from the App Store's and TestFlight's (owner request, 2026-12-17). Here rather than in
+    Info.plist, where it would win over this.
+    -->
+    <ApplicationTitle>CRT</ApplicationTitle>
+    <ApplicationTitle Condition="'$(ApplicationId)' == 'dk.classic-repair-toolbox.crt.dev'">CRT Dev</ApplicationTitle>
+
+    <!--
+    The version people see is Directory.Build.props' Version, which the About page shows whole -
+    here only its numbers ("1.0.0" of "1.0.0-alpha.1"), as the App Store refuses any other
+    CFBundleShortVersionString. The build number must go up with every upload to App Store
+    Connect, even of the same version - and it is App Store Connect's alone: the app never shows
+    it, only MAJOR.MINOR.PATCH (owner decision, 2026-12-17). Both here, not in Info.plist, where
+    they would win over these. 1 was 1.0.0's upload; 2 is for 1.1.0's first.
+    -->
+    <ApplicationDisplayVersion>$([System.Text.RegularExpressions.Regex]::Replace('$(Version)', '-.*', ''))</ApplicationDisplayVersion>
+    <ApplicationVersion>2</ApplicationVersion>
+
+    <!--
+    The home-screen icon: AppIcon.icon, an Icon Composer icon - the desktop CRT's
+    Assets/CRT-icons/CRT-AppStore.png as its one layer (icon.json) - which iOS 26 and later draw in
+    every home-screen style, and the build flattens for older iOS versions. Without an icon the
+    phone showed iOS's blank one.
+    -->
+    <AppIcon>AppIcon</AppIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.iOS" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CRT.Mobile\CRT.Mobile.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The launch screen's icon (Resources/LaunchScreen.xib): the app's icon inside the app, the
+         shared project's own file rather than a copy of it. -->
+    <BundleResource Include="..\CRT.Mobile\Assets\CRT-icon-512.png" LogicalName="LaunchLogo.png" Link="Resources\LaunchLogo.png" />
+  </ItemGroup>
+</Project>

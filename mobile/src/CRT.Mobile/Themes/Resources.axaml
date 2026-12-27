@@ -1,0 +1,159 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- App.axaml includes this, and so does the tests' app (tests/CRT.Mobile.Tests/Shared/UiTest.cs),
+         so a test's controls have the colours the phone's have. -->
+
+    <!-- ###########################################################################################
+         THE DESKTOP CRT'S COLOURS (owner request, 2026-12-11: "follow the same theme coloring as
+         within the CRT application for everything ... as this has already been optimized"). Each
+         brush is named and valued as in the desktop's src/CRT.App/Main/App.axaml, light and dark,
+         and so is the Fluent2 palette in Styles.axaml - change them with it. Only the ones a page here uses.
+         ########################################################################################### -->
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+            <SolidColorBrush x:Key="Bg">White</SolidColorBrush>
+            <SolidColorBrush x:Key="Fg">Black</SolidColorBrush>
+            <SolidColorBrush x:Key="Card_Bg">#F7F7F7</SolidColorBrush>
+            <SolidColorBrush x:Key="Panel_Border">Gray</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Bg">LightGray</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Fg">Black</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Border">DarkGray</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Pressed_Bg">#B3B3B3</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Hover_Border">#8A8A8A</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Ok_Bg">#497F54</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Ok_Fg">White</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Ok_Border">#3E6E48</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Ok_Hover_Bg">#3F7049</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Ok_Pressed_Bg">#355F3D</SolidColorBrush>
+            <SolidColorBrush x:Key="Text_Muted_Fg">#5A5A5A</SolidColorBrush>
+            <SolidColorBrush x:Key="Text_Fail_Fg">#B53535</SolidColorBrush>
+            <SolidColorBrush x:Key="Form_Bg">White</SolidColorBrush>
+            <SolidColorBrush x:Key="Form_Fg">Black</SolidColorBrush>
+            <SolidColorBrush x:Key="Form_Border">Gray</SolidColorBrush>
+            <SolidColorBrush x:Key="Table_BorderRowLine">#EEEEEE</SolidColorBrush>
+            <SolidColorBrush x:Key="Table_RowHover_Bg">#E1F0FA</SolidColorBrush>
+            <SolidColorBrush x:Key="Thumbnail_Bg">Khaki</SolidColorBrush>
+            <SolidColorBrush x:Key="Thumbnail_Fg">Black</SolidColorBrush>
+            <SolidColorBrush x:Key="ComponentPopup_ImageTransparent_Bg">White</SolidColorBrush>
+            <SolidColorBrush x:Key="Notice_Bg">#FFF4DC</SolidColorBrush>
+            <SolidColorBrush x:Key="Notice_Border">#E8B866</SolidColorBrush>
+            <SolidColorBrush x:Key="Notice_Fg">#5C3A00</SolidColorBrush>
+            <SolidColorBrush x:Key="Link_Fg">Blue</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_Code_Bg">#EFF1F3</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_HeadingLine">#DDE3E9</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_Quote_Bar">#D1D9E0</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_Quote_Fg">#59636E</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_Alert_Note">#0860C8</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_Alert_Tip">#177332</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_Alert_Important">#7548C9</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_Alert_Warning">#875B00</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_Alert_Caution">#C1212B</SolidColorBrush>
+
+            <!-- The frame round a schematic's thumbnail (owner request, 2026-12-11: "a
+                 darkgrey solid border" - asked for by name, so kept over the desktop's black). -->
+            <SolidColorBrush x:Key="TileBorder">#505050</SolidColorBrush>
+
+            <!-- The desktop's introduction tours' (its Main/TourOverlay): the window dimmed, the card
+                 over it - here a popup asking first (AlertPopup). -->
+            <SolidColorBrush x:Key="Tour_Dim">#96000000</SolidColorBrush>
+            <SolidColorBrush x:Key="Tour_Card_Bg">White</SolidColorBrush>
+            <SolidColorBrush x:Key="Tour_Card_Fg">Black</SolidColorBrush>
+            <SolidColorBrush x:Key="Tour_Card_Border">#3C000000</SolidColorBrush>
+
+            <!-- Fluent2's own names, given the desktop's colours: the bar at the top, and every
+                 button (the desktop's "Button" style). Here, in each theme, so each takes its own. -->
+            <StaticResource x:Key="NavigationBarBackground" ResourceKey="Card_Bg" />
+            <StaticResource x:Key="NavigationBarForeground" ResourceKey="Fg" />
+            <StaticResource x:Key="ButtonBackground" ResourceKey="Button_Bg" />
+            <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="Button_Bg" />
+            <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="Button_Pressed_Bg" />
+            <StaticResource x:Key="ButtonForeground" ResourceKey="Button_Fg" />
+            <StaticResource x:Key="ButtonForegroundPointerOver" ResourceKey="Button_Fg" />
+            <StaticResource x:Key="ButtonForegroundPressed" ResourceKey="Button_Fg" />
+            <StaticResource x:Key="ButtonBorderBrush" ResourceKey="Button_Border" />
+            <StaticResource x:Key="ButtonBorderBrushPointerOver" ResourceKey="Button_Hover_Border" />
+            <StaticResource x:Key="ButtonBorderBrushPressed" ResourceKey="Button_Hover_Border" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+            <SolidColorBrush x:Key="Bg">#201C1A</SolidColorBrush>
+            <SolidColorBrush x:Key="Fg">#E8E0DA</SolidColorBrush>
+            <SolidColorBrush x:Key="Card_Bg">#332B27</SolidColorBrush>
+            <SolidColorBrush x:Key="Panel_Border">#524842</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Bg">#3E342F</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Fg">#E8E0D4</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Border">#524842</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Pressed_Bg">#5A4D46</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Hover_Border">#776F6A</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Ok_Bg">#497F54</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Ok_Fg">White</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Ok_Border">#3E6E48</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Ok_Hover_Bg">#3F7049</SolidColorBrush>
+            <SolidColorBrush x:Key="Button_Ok_Pressed_Bg">#355F3D</SolidColorBrush>
+            <SolidColorBrush x:Key="Text_Muted_Fg">#B5A896</SolidColorBrush>
+            <SolidColorBrush x:Key="Text_Fail_Fg">#F26C6C</SolidColorBrush>
+            <SolidColorBrush x:Key="Form_Bg">#2A2421</SolidColorBrush>
+            <SolidColorBrush x:Key="Form_Fg">#E8DDCF</SolidColorBrush>
+            <SolidColorBrush x:Key="Form_Border">#776F6A</SolidColorBrush>
+            <SolidColorBrush x:Key="Table_BorderRowLine">#3E342F</SolidColorBrush>
+            <SolidColorBrush x:Key="Table_RowHover_Bg">#3C2F28</SolidColorBrush>
+            <SolidColorBrush x:Key="Thumbnail_Bg">#3D302A</SolidColorBrush>
+            <SolidColorBrush x:Key="Thumbnail_Fg">LightGray</SolidColorBrush>
+            <SolidColorBrush x:Key="ComponentPopup_ImageTransparent_Bg">#A99F99</SolidColorBrush>
+            <SolidColorBrush x:Key="Notice_Bg">#33270F</SolidColorBrush>
+            <SolidColorBrush x:Key="Notice_Border">#7A5A1E</SolidColorBrush>
+            <SolidColorBrush x:Key="Notice_Fg">#F7D9A0</SolidColorBrush>
+            <SolidColorBrush x:Key="Link_Fg">#8AB4F8</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_Code_Bg">#3E342F</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_HeadingLine">#3E342F</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_Quote_Bar">#524842</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_Quote_Fg">#B5A896</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_Alert_Note">#4493F8</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_Alert_Tip">#3FB950</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_Alert_Important">#AB7DF8</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_Alert_Warning">#D29922</SolidColorBrush>
+            <SolidColorBrush x:Key="Changelog_Alert_Caution">#F85149</SolidColorBrush>
+
+            <!-- A shade lighter than the light theme's, which would all but vanish here. -->
+            <SolidColorBrush x:Key="TileBorder">#6A6A6A</SolidColorBrush>
+
+            <SolidColorBrush x:Key="Tour_Dim">#AF000000</SolidColorBrush>
+            <SolidColorBrush x:Key="Tour_Card_Bg">#2B2623</SolidColorBrush>
+            <SolidColorBrush x:Key="Tour_Card_Fg">#E8E0DA</SolidColorBrush>
+            <SolidColorBrush x:Key="Tour_Card_Border">#5AFFFFFF</SolidColorBrush>
+
+            <StaticResource x:Key="NavigationBarBackground" ResourceKey="Card_Bg" />
+            <StaticResource x:Key="NavigationBarForeground" ResourceKey="Fg" />
+            <StaticResource x:Key="ButtonBackground" ResourceKey="Button_Bg" />
+            <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="Button_Bg" />
+            <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="Button_Pressed_Bg" />
+            <StaticResource x:Key="ButtonForeground" ResourceKey="Button_Fg" />
+            <StaticResource x:Key="ButtonForegroundPointerOver" ResourceKey="Button_Fg" />
+            <StaticResource x:Key="ButtonForegroundPressed" ResourceKey="Button_Fg" />
+            <StaticResource x:Key="ButtonBorderBrush" ResourceKey="Button_Border" />
+            <StaticResource x:Key="ButtonBorderBrushPointerOver" ResourceKey="Button_Hover_Border" />
+            <StaticResource x:Key="ButtonBorderBrushPressed" ResourceKey="Button_Hover_Border" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
+    <!-- The top bar keeps Fluent2's 48 points, with 4 above and below its title rather than 8:
+         40 points for a title and the board's line under it (MainView.PageTitle), and for the
+         buttons beside it. -->
+    <Thickness x:Key="NavigationPageTopBarMargin">8,4,8,4</Thickness>
+
+    <!-- The same in both themes, as on the desktop. -->
+    <SolidColorBrush x:Key="Schematics_TemporaryBar_Bg">Khaki</SolidColorBrush>
+    <SolidColorBrush x:Key="Schematics_TemporaryBar_Fg">Black</SolidColorBrush>
+    <SolidColorBrush x:Key="Schematics_TemporaryBar_Border">#8C7E2E</SolidColorBrush>
+
+    <!-- A steaming cup, for "Keep screen on" over a schematic - the sign keeping a screen awake
+         has on other systems (Windows' PowerToys Awake, the Mac's and Android's "Caffeine"). Lines
+         to be stroked, not filled: the cup, its handle and three wisps of steam, in a 24 x 24 box. -->
+    <StreamGeometry x:Key="KeepScreenOnIcon">M 4,11 H 16 V 16 A 4,4 0 0 1 12,20 H 8 A 4,4 0 0 1 4,16 Z M 16,12.5 H 17.5 A 2.5,2.5 0 0 1 17.5,17.5 H 16 M 7,4 C 6,5.5 8,6.5 7,8 M 10,4 C 9,5.5 11,6.5 10,8 M 13,4 C 12,5.5 14,6.5 13,8</StreamGeometry>
+
+    <!-- The first page's "More" rows (owner's choice of three styles, 2026-12-18): a gear, a speech
+         bubble and an info sign, drawn for this app - lines to be stroked too, in a 24 x 24 box
+         (Path.rowIcon in Styles.axaml). -->
+    <StreamGeometry x:Key="SettingsIcon">M 10.28,5.11 L 10.5,2.52 L 13.5,2.52 L 13.72,5.11 L 15.66,5.91 L 17.64,4.23 L 19.77,6.36 L 18.09,8.34 L 18.89,10.28 L 21.48,10.5 L 21.48,13.5 L 18.89,13.72 L 18.09,15.66 L 19.77,17.64 L 17.64,19.77 L 15.66,18.09 L 13.72,18.89 L 13.5,21.48 L 10.5,21.48 L 10.28,18.89 L 8.34,18.09 L 6.36,19.77 L 4.23,17.64 L 5.91,15.66 L 5.11,13.72 L 2.52,13.5 L 2.52,10.5 L 5.11,10.28 L 5.91,8.34 L 4.23,6.36 L 6.36,4.23 L 8.34,5.91 Z M 15,12 A 3,3 0 1 1 9,12 A 3,3 0 1 1 15,12</StreamGeometry>
+    <StreamGeometry x:Key="FeedbackIcon">M 6,4 H 18 A 3,3 0 0 1 21,7 V 14 A 3,3 0 0 1 18,17 H 12 L 7.5,20.8 V 17 H 6 A 3,3 0 0 1 3,14 V 7 A 3,3 0 0 1 6,4 Z M 7.5,8.7 H 16.5 M 7.5,12.3 H 13</StreamGeometry>
+    <StreamGeometry x:Key="AboutIcon">M 21,12 A 9,9 0 1 1 3,12 A 9,9 0 1 1 21,12 M 12,11 V 16.5 M 12,7.6 V 7.65</StreamGeometry>
+</ResourceDictionary>

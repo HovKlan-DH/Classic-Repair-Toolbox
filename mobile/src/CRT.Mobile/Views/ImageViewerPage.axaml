@@ -1,0 +1,55 @@
+<ContentPage xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CRT.Mobile.ViewModels"
+             xmlns:views="using:CRT.Mobile.Views"
+             xmlns:controls="using:CRT.Mobile.Controls"
+             x:Class="CRT.Mobile.Views.ImageViewerPage"
+             x:DataType="vm:ImageViewerViewModel"
+             Header="{Binding}">
+    <Grid RowDefinitions="Auto,*,Auto">
+        <views:StatusPanel Grid.Row="0" />
+
+        <!-- A sideways swipe goes to the picture after or before (ZoomImage has when). On the
+             page's own background, the picture on the desktop's colour for a picture's
+             transparent parts, as its component window shows it. -->
+        <controls:ZoomImage x:Name="Picture" Grid.Row="1" Source="{Binding Image}"
+                            Background="{DynamicResource Bg}"
+                            PictureBackground="{DynamicResource ComponentPopup_ImageTransparent_Bg}"
+                            NextCommand="{Binding NextCommand}" PreviousCommand="{Binding PreviousCommand}" />
+
+        <!-- A step's picture a while coming: said over the picture, which keeps its place. -->
+        <Border Grid.Row="1" Classes="overPicture" Margin="8" HorizontalAlignment="Center" VerticalAlignment="Top"
+                IsHitTestVisible="False" IsVisible="{Binding IsWaiting}">
+            <TextBlock Text="Loading..." />
+        </Border>
+
+        <!-- What the picture shows, and the way to the one before and after it - by the buttons, or
+             a swipe anywhere on this bar (ImageViewerPage.axaml.cs). Transparent, not empty, so a
+             finger between its words lands on it. -->
+        <Border Grid.Row="2" x:Name="InfoBar" Background="Transparent" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Panel_Border}">
+            <StackPanel Margin="8,8,8,12" Spacing="6">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Button Content="‹ Previous" Command="{Binding PreviousCommand}" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Margin="8,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Classes="rowDetail" FontSize="12" Text="{Binding Counter}" HorizontalAlignment="Center" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Content="Next ›" Command="{Binding NextCommand}" VerticalAlignment="Center" />
+                </Grid>
+
+                <ScrollViewer MaxHeight="200" Margin="8,0">
+                    <ItemsControl ItemsSource="{Binding Lines}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:InfoLine">
+                                <Grid ColumnDefinitions="120,*" Margin="0,2">
+                                    <TextBlock Classes="rowDetail" FontSize="13" Text="{Binding Label}" />
+                                    <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </StackPanel>
+        </Border>
+    </Grid>
+</ContentPage>

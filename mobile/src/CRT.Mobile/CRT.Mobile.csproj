@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+  Everything the phone apps share: the pages, their view models, and the reading of the data the
+  desktop CRT publishes. The heads (CRT.Mobile.iOS, CRT.Mobile.Desktop, later Android) only start
+  it, so nothing in here may use an iOS, Android or desktop API.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+
+  <!--
+  The changelog on the About page (Logic/Changelog.cs): the repository's own CHANGELOG.md, as it
+  is when the app is built, so the app always shows the changelog of the version it is. Only read
+  here - the file is written by hand. The LogicalName is Changelog.ResourceName.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\CHANGELOG.md" Link="CHANGELOG.md" LogicalName="CRT.Mobile.CHANGELOG.md" />
+  </ItemGroup>
+
+  <!--
+  The licences on the About page (Logic/Licences.cs): the repository's own LICENSE, and the texts
+  of the components the app ships with, in Licences/. The LogicalNames are Licences.All's.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\LICENSE" Link="LICENSE" LogicalName="CRT.Mobile.LICENSE" />
+    <EmbeddedResource Include="Licences\*.txt" LogicalName="CRT.Mobile.Licences.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Themes.Fluent2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <!-- The developer tools (F12 in the desktop preview), in Debug builds only. -->
+    <PackageReference Include="AvaloniaUI.DiagnosticsSupport">
+      <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
+      <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CRT.Mobile.Tests" />
+  </ItemGroup>
+</Project>

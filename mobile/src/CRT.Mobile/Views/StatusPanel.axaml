@@ -1,0 +1,28 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CRT.Mobile.ViewModels"
+             x:Class="CRT.Mobile.Views.StatusPanel"
+             x:DataType="vm:PageViewModel">
+    <!-- Above every page's content: loading, a problem with "Try again", or the offline notice. -->
+    <StackPanel>
+        <StackPanel IsVisible="{Binding IsLoading}" Margin="16,8" Spacing="6">
+            <TextBlock Classes="rowDetail" Text="Loading..." />
+            <ProgressBar IsIndeterminate="True" />
+        </StackPanel>
+
+        <Border IsVisible="{Binding Notice, Converter={x:Static ObjectConverters.IsNotNull}}"
+                Background="{DynamicResource Notice_Bg}"
+                BorderBrush="{DynamicResource Notice_Border}"
+                BorderThickness="0,0,0,1"
+                Padding="16,8">
+            <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource Notice_Fg}" />
+        </Border>
+
+        <StackPanel IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}"
+                    Margin="16"
+                    Spacing="12">
+            <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" />
+            <Button Content="Try again" Command="{Binding LoadCommand}" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

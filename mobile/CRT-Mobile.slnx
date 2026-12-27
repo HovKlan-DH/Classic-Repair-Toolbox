@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="src/CRT.Mobile/CRT.Mobile.csproj" />
+  <Project Path="src/CRT.Mobile.Desktop/CRT.Mobile.Desktop.csproj" />
+  <Project Path="src/CRT.Mobile.iOS/CRT.Mobile.iOS.csproj">
+    <Deploy />
+  </Project>
+  <Project Path="tests/CRT.Mobile.Tests/CRT.Mobile.Tests.csproj" />
+</Solution>

@@ -1,0 +1,13 @@
+# The App Store screenshots' captions (tools/store-screenshots/caption.swift), one line a picture:
+#   <screenshot's name, without .png> | <caption> | <smaller line under it>
+# The order of the lines is the upload order: move a line to rearrange the pictures, then make them
+# again. The same lines serve the iPhone and the iPad sets; each folder has its own screenshot of
+# every name. Texts and order: the owner's (2026-12-17).
+7-hardware-list | Repair data and tips for many retro computers | Much of the same data as the Classic Repair Toolbox desktop application
+6-board-list | Pick the exact board revision | What sets each one apart, and the date of its data
+5-board | The various schematics, layouts and PCB | Every picture of the board, ready to zoom into
+1-component | Tap a component to see what it is | Its pictures, oscilloscope baselines, datasheets and replacement parts
+2-pins-dark | Every pin, and how it should look | The expected reading and an oscilloscope baseline for each pin
+4-traces | Follow a trace across the board | Tap a KiCad trace to see it on every picture of the board
+3-baseline | Oscilloscope baselines from working boards | With the expected reading, time/div, volts/div and trigger level
+8-settings | Light or dark, and works offline | No account and no ads
