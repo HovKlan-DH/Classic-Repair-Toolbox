@@ -455,8 +455,9 @@ Avalonia's headless platform - no display, so they run on CI. `TestAppBuilder.cs
   two. **A test that HANGS is named on both sides** (2026-12-06: CI stood still for 20 minutes in the Contribute UI tests and its
   log named nothing - VSTest prints a test once it has finished): the hunt runs each runner with `-longRunning 60` and ends a round
   after `-MinutesPerRound` (20), listing what was reported as long running; CI's `dotnet test` has `--blame-hang-timeout 5m
-  --blame-hang-dump-type mini`, which ends the test processes and prints "The test running when the crash occurred:" with its name
-  (`none` ended the test host alone, and xunit's own process kept `dotnet test` waiting), and the step a `timeout-minutes`. **Run it after writing or changing a UI test that waits
+  --blame-hang-dump-type full`, which ends the test processes and prints "The test running when the crash occurred:" with its name
+  (`none` ended the test host alone, and xunit's own process kept `dotnet test` waiting), and the step a `timeout-minutes`; the step
+  after it, "Where a hung test stood" (2026-12-27), prints each thread's stack and every unfinished `await` from that dump. **Run it after writing or changing a UI test that waits
   for anything, and whenever CI fails a test this machine passes** - **ONE ROUND, ONCE A TASK, AT ITS END** (owner request,
   2026-12-11: "the testing process lately has taking incredible more time"; two rounds after every set of fixes cost some 50 minutes
   that day - `-Rounds 1` is the script's default since), once the full suite is green; what it names is fixed and the suite run again,

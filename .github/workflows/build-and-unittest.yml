@@ -67,10 +67,11 @@ jobs:
       # 20 minutes until the run was cancelled by hand, and the log named nothing - a test is
       # printed only once it has finished). "--blame-hang-timeout" ends a test host whose test has
       # run 5 minutes - the longest takes seconds - and prints "The test running when the crash
-      # occurred:" and its name. The dump type must be "mini": with "none" it ended the test host
-      # alone, and xunit's own process running the tests kept "dotnet test" waiting (tried
-      # 2026-12-06). The dumps stay on the runner. "timeout-minutes" is the step's own limit
-      # beside it (GitHub's default is six hours).
+      # occurred:" and its name. The dump type is never "none": with it the test host alone was ended,
+      # and xunit's own process running the tests kept "dotnet test" waiting (tried 2026-12-06).
+      # "full", as the next step reads the test's unfinished waits from it, which "mini" leaves out.
+      # The dumps stay on the runner. "timeout-minutes" is the step's own limit beside it (GitHub's
+      # default is six hours).
       #
       - name: Test
         timeout-minutes: 30
@@ -78,8 +79,35 @@ jobs:
           dotnet test ${{ env.SOLUTION }} -c Release --no-build
           --logger "console;verbosity=normal"
           --collect:"XPlat Code Coverage"
-          --blame-hang-timeout 5m --blame-hang-dump-type mini
+          --blame-hang-timeout 5m --blame-hang-dump-type full
           --results-directory ${{ github.workspace }}/TestResults
+
+      #
+      # WHERE A HUNG TEST STOOD (2026-12-27: one Contribute UI test hung in two of three runs here and
+      # never on a developer's machine, and its name alone did not say why). Read from the dump the
+      # hang left, by Microsoft's dotnet-dump: what every thread was doing, and what every unfinished
+      # "await" was waiting for. Only that text reaches the log - the dump, the test process's whole
+      # memory, is never uploaded. The dump of the test host ("dotnet_...") is passed over: it only
+      # waits for the test process. This step never fails the run a second time.
+      #
+      - name: Where a hung test stood
+        if: failure()
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          DUMPS=$(find "${{ github.workspace }}/TestResults" -name '*_hangdump.dmp' ! -name 'dotnet_*' 2>/dev/null || true)
+          if [ -z "$DUMPS" ]; then
+            echo "No test hung."
+            exit 0
+          fi
+          dotnet tool install --tool-path "${{ runner.temp }}/dotnet-dump" dotnet-dump --version 11.0.756701
+          while IFS= read -r DUMP; do
+            for COMMAND in "clrstack -all" "dumpasync"; do
+              echo "::group::$(basename "$DUMP"): $COMMAND"
+              "${{ runner.temp }}/dotnet-dump/dotnet-dump" analyze "$DUMP" -c "$COMMAND" -c "exit" < /dev/null 2>&1 | head -n 1500 || true
+              echo "::endgroup::"
+            done
+          done <<< "$DUMPS"
 
       #
       # Coverage is REPORTED, not enforced. There is deliberately no threshold that fails the
