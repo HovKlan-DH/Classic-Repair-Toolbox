@@ -237,11 +237,14 @@ public sealed class PullToRefreshTests
             try
             {
                 var touch = new Touch(window);
-                PullToRefreshTests.Pull(touch, pull, from: 500, down: -300);
+                // Both held still before they lift: lifted while moving, the list coasted on until the
+                // second finger was down, as far as a busy machine let it - on GitHub further than
+                // that finger then scrolled it back (2026-12-27).
+                PullToRefreshTests.Pull(touch, pull, from: 500, down: -300, held: true);
                 double scrolled = list.Offset.Y;
                 Assert.True(scrolled > 200, $"Scrolled to {scrolled}.");
 
-                PullToRefreshTests.Pull(touch, pull, from: 200, down: 100);
+                PullToRefreshTests.Pull(touch, pull, from: 200, down: 100, held: true);
 
                 Assert.InRange(list.Offset.Y, 1, scrolled - 50);
                 Assert.Equal(0, refreshes);
@@ -622,8 +625,9 @@ public sealed class PullToRefreshTests
     }
 
     // A finger put down `from` points from the list's top, moved `down` points (up when less than
-    // nought) two at a time, as a hand does, and lifted.
-    private static void Pull(Touch touch, PullToRefresh pull, double from, double down)
+    // nought) two at a time, as a hand does, and lifted - held still a moment first when `held`,
+    // so that a list it scrolled does not coast on.
+    private static void Pull(Touch touch, PullToRefresh pull, double from, double down, bool held = false)
     {
         var start = new Point(pull.Bounds.Width / 2, from);
         var finger = touch.Press(pull, start);
@@ -631,6 +635,9 @@ public sealed class PullToRefreshTests
 
         for (int step = 1; step <= steps; step++)
             touch.Move(pull, finger, start + new Vector(0, down * step / steps));
+
+        if (held)
+            UiTest.Pass(TimeSpan.FromMilliseconds(200));
 
         touch.Release(pull, finger, start + new Vector(0, down));
     }
