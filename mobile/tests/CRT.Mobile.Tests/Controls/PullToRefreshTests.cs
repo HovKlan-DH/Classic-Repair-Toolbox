@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -189,7 +190,8 @@ public sealed class PullToRefreshTests
             pull.GlideTime = TimeSpan.FromMilliseconds(350);
             pull.ShortestSpin = TimeSpan.FromMilliseconds(600);
             int refreshes = 0;
-            pull.Refresh = () => { refreshes++; return Task.CompletedTask; };
+            var spinning = new Stopwatch();
+            pull.Refresh = () => { refreshes++; spinning.Start(); return Task.CompletedTask; };
 
             try
             {
@@ -204,15 +206,27 @@ public sealed class PullToRefreshTests
                 Assert.Equal(0, pull.Offset);
                 Assert.Equal(0, refreshes);
 
-                // Far enough: the refresh is over at once, the list glides to rest and stays.
-                PullToRefreshTests.Pull(touch, pull, from: 100, down: 200);
+                // Far enough: the refresh is over at once, the list glides to rest and stays while the
+                // spinner turns. Followed frame by frame, and pulled only just far enough: the spinner's
+                // time runs from there, and looked at 400 ms after a longer pull's lift, the list was
+                // already on its way up on GitHub's slower machine (2026-12-27).
+                PullToRefreshTests.Pull(touch, pull, from: 100, down: 160);
                 Assert.Equal(1, refreshes);
-                UiTest.Pass(TimeSpan.FromMilliseconds(400));
-                Assert.Equal(PullToRefresh.RestAt, pull.Offset);
                 Assert.True(pull.IsRefreshing);
+                double whileSpinning = pull.Offset;
+
+                while (pull.IsRefreshing)
+                {
+                    Assert.True(spinning.Elapsed < TimeSpan.FromSeconds(10), "The spinner still turns after 10 seconds.");
+                    whileSpinning = pull.Offset;
+                    UiTest.Pass(TimeSpan.Zero);
+                }
+
+                // A few ms short: a timer counts whole ones.
+                Assert.True(spinning.Elapsed > TimeSpan.FromMilliseconds(590), $"The spinner turned {spinning.Elapsed.TotalMilliseconds} ms.");
+                Assert.Equal(PullToRefresh.RestAt, whileSpinning);
 
                 UiTest.Pass(TimeSpan.FromMilliseconds(800));
-                Assert.False(pull.IsRefreshing);
                 Assert.Equal(0, pull.Offset);
                 Assert.Empty(tapped);
             }
