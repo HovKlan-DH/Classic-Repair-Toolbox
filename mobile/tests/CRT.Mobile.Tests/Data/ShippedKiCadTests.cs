@@ -9,8 +9,7 @@ namespace CRT.Mobile.Tests.Data;
 // ###########################################################################################
 // THE REAL KiCad DATA: every board the desktop CRT ships with KiCad files reads here, every
 // picture that names a KiCad view finds it, and every component's traces draw on it - in the
-// time a phone can spare. Read from the desktop CRT's repository beside this one, as
-// ShippedDataTests; skipped when it is not there.
+// time a phone can spare. Read from Assets/Data, as ShippedDataTests.
 // ###########################################################################################
 public sealed class ShippedKiCadTests
 {

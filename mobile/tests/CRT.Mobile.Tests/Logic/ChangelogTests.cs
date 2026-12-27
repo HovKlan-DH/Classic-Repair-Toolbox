@@ -112,7 +112,7 @@ public sealed class ChangelogTests
     }
 
     [Fact]
-    public void The_desktops_changelog_reads_whole_when_it_is_beside_this_repository()
+    public void The_desktops_changelog_reads_whole()
     {
         // Read only: the desktop's changelog is its owner's.
         string path = Path.Combine(ShippedDataTests.RequireData(), "..", "..", "CHANGELOG.md");

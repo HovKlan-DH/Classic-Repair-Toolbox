@@ -10,7 +10,7 @@ namespace ClassicRepairToolbox.Tests;
 //
 // CRT 4.0's seeder and draft writes make 4.0 drafts, so these are made here the way 3.1.0's
 // DraftSeeder.SeedFromPublished and DraftWorkbookStore.Edit made them (git history,
-// src/CRT.Data/DraftSeeder.cs before 2026-10-24).
+// shared/src/CRT.Data/DraftSeeder.cs before 2026-10-24).
 // ###########################################################################################
 internal static class LegacyDrafts
 {

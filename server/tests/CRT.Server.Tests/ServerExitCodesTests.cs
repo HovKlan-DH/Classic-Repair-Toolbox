@@ -7,7 +7,7 @@ namespace CRT.Server.Tests
     // Covers ServerExitCodes - the codes a start that cannot go on exits with.
     //
     // The code only ends the restart loop if the systemd unit names it in
-    // RestartPreventExitStatus=. The unit ships beside the binaries as src/CRT.Server/crt-server.service
+    // RestartPreventExitStatus=. The unit ships beside the binaries as server/src/CRT.Server/crt-server.service
     // (2026-10-05 - it was typed in from the installation document before, which a test should not
     // read), so the two halves are checked against each other here: change the number on one side
     // only and this fails.
@@ -88,7 +88,7 @@ namespace CRT.Server.Tests
 
             Assert.NotNull(folder);
 
-            return Path.Combine(folder!, "src", "CRT.Server", "crt-server.service");
+            return Path.Combine(folder!, "server", "src", "CRT.Server", "crt-server.service");
         }
     }
 }

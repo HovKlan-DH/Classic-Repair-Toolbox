@@ -25,7 +25,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" || exit 0
 cd "$ROOT" || exit 0
 
-CONTRACT="src/CRT.Data/ClientVersionContract.cs"
+CONTRACT="shared/src/CRT.Data/ClientVersionContract.cs"
 STAMP=".claude/.api-version-reported"
 
 [ -f "$CONTRACT" ] || exit 0

@@ -6,7 +6,7 @@ namespace ClassicRepairToolbox.Tests;
 // *** THE SHARED CONTROLS REACH INTO NOTHING OF CRT'S OWN ORCHESTRATION (code review,
 // 2026-09-30). ***
 //
-// src/CRT.App/Controls/ - the table editor, BusyOverlay, ListRowDrag - was the separate CRT.UI
+// desktop/src/CRT.App/Controls/ - the table editor, BusyOverlay, ListRowDrag - was the separate CRT.UI
 // library until 2026-09-30, whose rule was "no Main, no DataManager, no UserSettings, no Logger".
 // The compiler enforced it then, because the library could not see CRT.App. Folded into CRT.App,
 // a call to UserSettings from the table compiles fine - and it bypasses the host hand-over (a
@@ -83,7 +83,7 @@ public sealed class SharedControlsIndependenceTests
 
     private static string ResolveControlsFolder()
     {
-        string relative = Path.Combine("src", "CRT.App", "Controls");
+        string relative = Path.Combine("desktop", "src", "CRT.App", "Controls");
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
 
         while (directory is not null && !Directory.Exists(Path.Combine(directory.FullName, relative)))

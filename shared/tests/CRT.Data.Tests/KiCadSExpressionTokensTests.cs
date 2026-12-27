@@ -41,7 +41,7 @@ namespace CRT.Data.Tests
 
             Assert.NotNull(folder);
 
-            return Path.Combine(folder!, "tests", "CRT 3 Excel data");
+            return Path.Combine(folder!, "shared", "tests", "CRT 3 Excel data");
         }
 
         // ###########################################################################################

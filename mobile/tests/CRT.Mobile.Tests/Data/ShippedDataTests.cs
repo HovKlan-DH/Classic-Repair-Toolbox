@@ -1,19 +1,17 @@
 using System.Text.Json;
 using CRT.Mobile.Data;
 using CRT.Mobile.Logic;
+using CRT.Mobile.Tests.Shared;
 
 namespace CRT.Mobile.Tests.Data;
 
 // ###########################################################################################
 // THE REAL DATA: every board the desktop CRT ships reads here, and everything this app opens on
-// it is listed. Read from the desktop CRT's repository when it sits beside this one
-// (../Classic-Repair-Toolbox/Assets/Data, the installers' copy of the live tree); skipped when
-// it does not.
+// it is listed. Read from Assets/Data at the repository's root, the installers' copy of the live
+// tree.
 // ###########################################################################################
 public sealed class ShippedDataTests
 {
-    private static readonly string? DataFolder = ShippedDataTests.FindDataFolder();
-
     [Fact]
     public void The_main_file_reads_and_every_board_it_lists_has_a_board_file()
     {
@@ -103,23 +101,9 @@ public sealed class ShippedDataTests
 
     internal static string RequireData()
     {
-        if (ShippedDataTests.DataFolder is null)
-            Assert.Skip("The desktop CRT's repository is not beside this one (../Classic-Repair-Toolbox).");
+        string folder = Path.GetFullPath(Repository.PathOf(Path.Combine("..", "Assets", "Data")));
+        Assert.True(File.Exists(Path.Combine(folder, DataTree.MainFilePath)), $"No {DataTree.MainFilePath} in {folder}.");
 
-        return ShippedDataTests.DataFolder;
-    }
-
-    private static string? FindDataFolder()
-    {
-        for (DirectoryInfo? folder = new(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-        {
-            if (File.Exists(Path.Combine(folder.FullName, "CRT-Mobile.slnx")))
-            {
-                string data = Path.Combine(folder.FullName, "..", "Classic-Repair-Toolbox", "Assets", "Data");
-                return File.Exists(Path.Combine(data, DataTree.MainFilePath)) ? Path.GetFullPath(data) : null;
-            }
-        }
-
-        return null;
+        return folder;
     }
 }

@@ -28,8 +28,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" || exit 0
 cd "$ROOT" || exit 0
 
-CSPROJ="src/CRT.Server/CRT.Server.csproj"
-HISTORY="src/CRT.Server/VERSION.md"
+CSPROJ="server/src/CRT.Server/CRT.Server.csproj"
+HISTORY="server/src/CRT.Server/VERSION.md"
 STAMP=".claude/.server-version-reminded"
 
 [ -f "$CSPROJ" ] || exit 0
@@ -79,12 +79,12 @@ if [ -n "$CURRENT_VERSION" ] && [ -n "$BASE_VERSION" ] && [ "$CURRENT_VERSION" !
     PY="$(command -v python || command -v python3 || true)"
     if [ -n "$PY" ]; then
         "$PY" .github/workflows/crt-server-release-notes.py --has-section "$CURRENT_VERSION" \
-            src/CRT.Server/RELEASE-NOTES.md > /dev/null 2>&1
+            server/src/CRT.Server/RELEASE-NOTES.md > /dev/null 2>&1
         if [ $? -eq 3 ]; then
             NOTES_STATE="notes:$CURRENT_VERSION"
             if [ ! -f "$STAMP" ] || [ "$(cat "$STAMP" 2>/dev/null)" != "$NOTES_STATE" ]; then
                 printf '%s' "$NOTES_STATE" > "$STAMP"
-                printf '{"systemMessage":"CRT.Server is now %s, but src/CRT.Server/RELEASE-NOTES.md has no section for it. Add one at the top - a heading like CHANGELOG.md (# %s, yyyy-Month-d, a line of dashes under it) and one-line bullets of what changed, as a reader of the CRT-Server release list meets it. Its release there shows exactly that."}\n' \
+                printf '{"systemMessage":"CRT.Server is now %s, but server/src/CRT.Server/RELEASE-NOTES.md has no section for it. Add one at the top - a heading like CHANGELOG.md (# %s, yyyy-Month-d, a line of dashes under it) and one-line bullets of what changed, as a reader of the CRT-Server release list meets it. Its release there shows exactly that."}\n' \
                     "$CURRENT_VERSION" "$CURRENT_VERSION"
             fi
         fi
@@ -97,11 +97,11 @@ fi
 # own, so a rule changed there changes what this service does. Tests are NOT -
 # a test-only change alters nothing a caller can observe, which is PATCH at most
 # and usually nothing.
-WATCHED='^src/CRT\.Server/|^src/CRT\.Data/'
+WATCHED='^server/src/CRT\.Server/|^shared/src/CRT\.Data/'
 
 # Anything under CRT.Server that cannot change the service's behaviour. Docs and
 # the version history itself must not trigger the very reminder they answer.
-IGNORED='^src/CRT\.Server/(VERSION|INSTALLING|RELEASE-NOTES)\.md$|^src/CRT\.Server/Properties/'
+IGNORED='^server/src/CRT\.Server/(VERSION|INSTALLING|RELEASE-NOTES)\.md$|^server/src/CRT\.Server/Properties/'
 
 RELEVANT="$(printf '%s\n' "$CHANGED" | grep -E "$WATCHED" | grep -vE "$IGNORED")"
 [ -n "$RELEVANT" ] || exit 0
@@ -130,6 +130,6 @@ printf '%s' "$CURRENT_STATE" > "$STAMP"
 COUNT="$(printf '%s\n' "$RELEVANT" | grep -c . )"
 SAMPLE="$(printf '%s\n' "$RELEVANT" | head -3 | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
 
-printf '{"systemMessage":"CRT.Server version: %s file(s) the deployed service is built from changed (%s) but InformationalVersion is still %s. Decide the SemVer bump per src/CRT.Server/VERSION.md - MAJOR if a client that worked can now fail, MINOR for new behaviour that breaks nobody, PATCH for a defect fix or an unobservable change - then edit it in CRT.Server.csproj, add the line to VERSION.md, and add a section of one-line bullets to src/CRT.Server/RELEASE-NOTES.md (the release text in CRT-Server). If nothing a caller can observe changed (comments, tests, a pure refactor), ignore this."}\n' \
+printf '{"systemMessage":"CRT.Server version: %s file(s) the deployed service is built from changed (%s) but InformationalVersion is still %s. Decide the SemVer bump per server/src/CRT.Server/VERSION.md - MAJOR if a client that worked can now fail, MINOR for new behaviour that breaks nobody, PATCH for a defect fix or an unobservable change - then edit it in CRT.Server.csproj, add the line to VERSION.md, and add a section of one-line bullets to server/src/CRT.Server/RELEASE-NOTES.md (the release text in CRT-Server). If nothing a caller can observe changed (comments, tests, a pure refactor), ignore this."}\n' \
     "$COUNT" "$SAMPLE" "$CURRENT_VERSION"
 exit 0

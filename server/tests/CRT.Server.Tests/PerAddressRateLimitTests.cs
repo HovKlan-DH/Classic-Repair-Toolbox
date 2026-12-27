@@ -74,7 +74,7 @@ namespace CRT.Server.Tests
         [Fact]
         public void No_other_source_file_of_the_service_builds_a_fixed_window_limiter()
         {
-            string server = Path.Combine(ServerRouteTable.RepositoryRoot(), "src", "CRT.Server");
+            string server = Path.Combine(ServerRouteTable.RepositoryRoot(), "server", "src", "CRT.Server");
 
             List<string> builders = Directory
                 .EnumerateFiles(server, "*.cs", SearchOption.AllDirectories)

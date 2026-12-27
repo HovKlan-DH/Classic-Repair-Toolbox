@@ -65,10 +65,12 @@ command-line (global) property - see the comment on SelfContained below.
   </ItemGroup>
 
   <!-- The PNG files the collection tests are made of - a helper both App test projects use, so it lives in
-       CRT.App.Tests/Shared (CLAUDE.md), compiled in here and into CRT.Server.Tests too. -->
+       CRT.App.Tests/Shared (CLAUDE.md), compiled in here and into CRT.Server.Tests too. SourceFolders is for the
+       tests that read every source file. -->
   <ItemGroup>
-    <Compile Include="..\CRT.App.Tests\Shared\TestPng.cs" Link="Shared\TestPng.cs" />
-    <Compile Include="..\CRT.App.Tests\Shared\TestRecording.cs" Link="Shared\TestRecording.cs" />
+    <Compile Include="..\..\..\desktop\tests\CRT.App.Tests\Shared\SourceFolders.cs" Link="Shared\SourceFolders.cs" />
+    <Compile Include="..\..\..\desktop\tests\CRT.App.Tests\Shared\TestPng.cs" Link="Shared\TestPng.cs" />
+    <Compile Include="..\..\..\desktop\tests\CRT.App.Tests\Shared\TestRecording.cs" Link="Shared\TestRecording.cs" />
   </ItemGroup>
 
   <ItemGroup>

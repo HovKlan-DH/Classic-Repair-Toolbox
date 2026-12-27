@@ -46,18 +46,20 @@ dotnet build   Classic-Repair-Toolbox.slnx -c Release
 dotnet test    Classic-Repair-Toolbox.slnx -c Release
 ```
 
-The application executable lands in `src/CRT.App/bin/Release/net10.0/`; `Classic-Repair-Toolbox.exe` on Windows and
+The application executable lands in `desktop/src/CRT.App/bin/Release/net10.0/`; `Classic-Repair-Toolbox.exe` on Windows and
 `Classic-Repair-Toolbox` on Linux and macOS.\
 To run from the source tree:
 
 ```
-dotnet run --project src/CRT.App/CRT.App.csproj -c Release
+dotnet run --project desktop/src/CRT.App/CRT.App.csproj -c Release
 ```
 
-The solution holds more than CRT itself: `src/CRT.App` is CRT, `src/CRT.Data` is the board-data
-library CRT and the server share, `src/CRT.Server` is the contribution service (submissions,
-feedback, the launch check-in), and `tests/` holds a test project for each. You do not need the
-server to build, test or run CRT - CRT talks to the one hosted at `classic-repair-toolbox.dk`.
+The solution holds more than CRT itself: `desktop/src/CRT.App` is CRT, `shared/src/CRT.Data` is the board-data
+library CRT and the server share, `server/src/CRT.Server` is the contribution service (submissions,
+feedback, the launch check-in), and `mobile/` is the iPhone and iPad app. The tests of each are in the
+`tests` folder beside its `src`. You do not need the server or the app to build, test or run CRT - CRT
+talks to the server hosted at `classic-repair-toolbox.dk`. The iPhone app itself builds only on a Mac
+with Xcode and is not in this solution; its code and tests are.
 
 > `build` and `test` target the **solution** (`.slnx`) so the tests come along. `run` and `publish`
 > target the **project** (`.csproj`), or you would publish the server and the test projects too.
@@ -79,7 +81,7 @@ Build `Release` for anything you intend to use or measure; `Debug` is unoptimise
 
 ```
 dotnet build Classic-Repair-Toolbox.slnx -c Release
-src\CRT.App\bin\Release\net10.0\Classic-Repair-Toolbox.exe
+desktop\src\CRT.App\bin\Release\net10.0\Classic-Repair-Toolbox.exe
 ```
 
 ## Linux
@@ -108,7 +110,7 @@ Verify with `dotnet --list-sdks` that you got `10.x`, then:
 
 ```
 dotnet build Classic-Repair-Toolbox.slnx -c Release
-./src/CRT.App/bin/Release/net10.0/Classic-Repair-Toolbox
+./desktop/src/CRT.App/bin/Release/net10.0/Classic-Repair-Toolbox
 ```
 
 ## macOS
@@ -119,7 +121,7 @@ Install the SDK with the `.pkg` from
 
 ```
 dotnet build Classic-Repair-Toolbox.slnx -c Release
-./src/CRT.App/bin/Release/net10.0/Classic-Repair-Toolbox
+./desktop/src/CRT.App/bin/Release/net10.0/Classic-Repair-Toolbox
 ```
 
 Three quirks:
@@ -127,7 +129,7 @@ Three quirks:
 - You get a **bare executable, not a `.app` bundle** - the `.app` in official releases is built by
   the release workflow and packed by Velopack. Running from Terminal works fine.
 - Local builds are **not signed or notarised**. If macOS refuses to start it:
-  `xattr -dr com.apple.quarantine ./src/CRT.App/bin/Release/net10.0/Classic-Repair-Toolbox`
+  `xattr -dr com.apple.quarantine ./desktop/src/CRT.App/bin/Release/net10.0/Classic-Repair-Toolbox`
 - To reach a network oscilloscope, CRT started this way uses the **Local Network** permission of
   the app that started it - Terminal, or your code editor - under System Settings > Privacy &
   Security > Local Network. CRT itself is not in that list.
@@ -140,15 +142,15 @@ Bundles the .NET runtime so it runs without .NET installed. Note this is `publis
 file, and `--self-contained` requires `-r`:
 
 ```
-dotnet publish src/CRT.App/CRT.App.csproj -c Release -f net10.0 -r <rid> --self-contained
+dotnet publish desktop/src/CRT.App/CRT.App.csproj -c Release -f net10.0 -r <rid> --self-contained
 ```
 
 | Target | `<rid>` | Output |
 | --- | --- | --- |
-| Windows x64 | `win-x64` | `src/CRT.App/bin/Release/net10.0/win-x64/publish/` |
-| Linux x64 | `linux-x64` | `src/CRT.App/bin/Release/net10.0/linux-x64/publish/` |
-| macOS Apple Silicon | `osx-arm64` | `src/CRT.App/bin/Release/net10.0/osx-arm64/publish/` |
-| macOS Intel | `osx-x64` | `src/CRT.App/bin/Release/net10.0/osx-x64/publish/` |
+| Windows x64 | `win-x64` | `desktop/src/CRT.App/bin/Release/net10.0/win-x64/publish/` |
+| Linux x64 | `linux-x64` | `desktop/src/CRT.App/bin/Release/net10.0/linux-x64/publish/` |
+| macOS Apple Silicon | `osx-arm64` | `desktop/src/CRT.App/bin/Release/net10.0/osx-arm64/publish/` |
+| macOS Intel | `osx-x64` | `desktop/src/CRT.App/bin/Release/net10.0/osx-x64/publish/` |
 
 Add `-o <folder>` to choose the output folder. Passing `-r` also enables **ReadyToRun** - bigger and
 slower to build, noticeably quicker to launch. Cross-compiling works; only the macOS packaging step
@@ -156,10 +158,11 @@ in CI needs a Mac.
 
 ## Running the test suite
 
-There are five xUnit test projects: `tests/CRT.App.Tests` (CRT itself), two of headless UI tests of
-its tabs and windows - `tests/CRT.App.ContributeUiTests` (the "Contribute" tab) and
-`tests/CRT.App.UiTests` (the rest) - `tests/CRT.Data.Tests` (the shared data library) and
-`tests/CRT.Server.Tests` (the contribution service). They run side by side, each in a process of its
+There are six xUnit test projects: `desktop/tests/CRT.App.Tests` (CRT itself), two of headless UI tests of
+its tabs and windows - `desktop/tests/CRT.App.ContributeUiTests` (the "Contribute" tab) and
+`desktop/tests/CRT.App.UiTests` (the rest) - `shared/tests/CRT.Data.Tests` (the shared data library),
+`server/tests/CRT.Server.Tests` (the contribution service) and `mobile/tests/CRT.Mobile.Tests` (the
+iPhone and iPad app). They run side by side, each in a process of its
 own. No hardware, no network, no display and no database - the whole run takes about three minutes in
 Release, build included:
 

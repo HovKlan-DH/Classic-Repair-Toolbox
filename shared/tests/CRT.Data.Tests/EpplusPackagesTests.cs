@@ -34,14 +34,13 @@ public sealed class EpplusPackagesTests
     [Fact]
     public void No_production_code_makes_an_ExcelPackage_except_through_EpplusLicense()
     {
-        string src = EpplusPackagesTests.RepositoryPath("src");
-
-        string[] offenders = Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories)
+        string[] offenders = SourceFolders.Sources
+            .SelectMany(folder => Directory.EnumerateFiles(EpplusPackagesTests.RepositoryPath(folder), "*.cs", SearchOption.AllDirectories))
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
             .Where(path => !string.Equals(Path.GetFileName(path), "EpplusLicense.cs", StringComparison.Ordinal))
             .Where(path => File.ReadAllText(path).Contains("new ExcelPackage(", StringComparison.Ordinal))
-            .Select(path => Path.GetRelativePath(src, path))
+            .Select(path => Path.GetRelativePath(EpplusPackagesTests.RepositoryPath(string.Empty), path))
             .ToArray();
 
         Assert.Empty(offenders);

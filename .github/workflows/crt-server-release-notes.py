@@ -6,7 +6,7 @@
 #   python crt-server-release-notes.py <server version> <commit> <RELEASE-NOTES.md> <VERSION.md> > notes.md
 #   python crt-server-release-notes.py --has-section <server version> <RELEASE-NOTES.md>
 #
-# The bullets are that version's section of src/CRT.Server/RELEASE-NOTES.md ("# 10.4.2, 2026-November-11"),
+# The bullets are that version's section of server/src/CRT.Server/RELEASE-NOTES.md ("# 10.4.2, 2026-November-11"),
 # rewritten at every push of the version, so a section reworded later reaches the release. Under them one line
 # says the bump and the API revision - from the version's row of VERSION.md, read only in its LIVE table (the
 # archived numberings below it carry versions without backticks) - and the commit built. A version with no
@@ -88,7 +88,7 @@ def row_of(lines, version):
 def absolute_links(text, commit):
     # A link the notes make relative to their own folder points into CRT's repository at the commit built - on
     # CRT-Server's release page it would resolve against the wrong repository.
-    base = "https://github.com/" + REPOSITORY + "/blob/" + commit + "/src/CRT.Server/"
+    base = "https://github.com/" + REPOSITORY + "/blob/" + commit + "/server/src/CRT.Server/"
     return re.sub(r"\]\((?!https?:|mailto:|#)([^)]+)\)", lambda m: "](" + base + m.group(1) + ")", text)
 
 
@@ -107,7 +107,7 @@ def main():
         print(absolute_links("\n".join(section), commit))
 
     commit_link = "[" + commit[:7] + "](https://github.com/" + REPOSITORY + "/commit/" + commit + ")"
-    history = "https://github.com/" + REPOSITORY + "/blob/main/src/CRT.Server/VERSION.md"
+    history = "https://github.com/" + REPOSITORY + "/blob/main/server/src/CRT.Server/VERSION.md"
     kind = (row[2] + ", API revision " + row[3] + ". ") if row is not None else ""
 
     print()

@@ -14,16 +14,39 @@ oscilloscope baselines, and interactive KiCad traces for a curated set of hardwa
 plus Amstrad and ZX Spectrum boards). It also drives real test equipment: SCPI oscilloscopes over TCP
 and a MiniPro USB IC programmer/tester. Users improve the data from inside CRT (the Contribute
 tab); maintainers review it in CRT's Maintainer tab, and the contribution service (CRT.Server)
-publishes it to the BETA data and then to the stable data.
+publishes it to the BETA data and then to the stable data. The iPhone and iPad app shows the same data.
+
+## Where things are
+
+One repository, a folder per part (owner request, 2026-12-27: "I want everything embedded", "logically arranged";
+until then `src/` and `tests/` held the desktop CRT, the server and their library together, and the phone app was the
+repository HovKlan-DH/CRT-iPhone). Older notes and commits name the old paths.
+
+- `desktop/` - CRT itself: `src/CRT.App/` and its three test projects in `tests/`.
+- `server/` - the contribution service: `src/CRT.Server/`, `tests/CRT.Server.Tests/`.
+- `shared/` - what those two share: `src/CRT.Data/`, `tests/CRT.Data.Tests/`, and `tests/CRT 3 Excel data/`.
+- `mobile/` - the iPhone and iPad app, Android later: its own `src/`, `tests/`, `store/`, `tools/`, version,
+  `CHANGELOG.md` and package versions (`Directory.Build.props` and `Directory.Packages.props` reach only what is
+  under them, so they stay in `mobile/`). **Its rules are in [mobile/CLAUDE.md](../mobile/CLAUDE.md) - read it before
+  changing anything there.** `mobile/CRT-Mobile.slnx` has the iPhone app too, which builds only on a Mac with Xcode;
+  the main solution has the rest of it, so its tests run with all the others.
+- `Assets/` - the board data, the icons, the Wiki's mirror. `tools/` - the flake hunt.
+- `CHANGELOG.md`, `LICENSE.txt` and `README.md` at the root are the desktop CRT's.
+
+**`mobile/` must never reference CRT.Data as it is**: CRT.Data uses EPPlus, whose licence is not the GPL's, and the
+permission for it is in the root's `LICENSE.txt`, not in `mobile/LICENSE`, which has one for app stores instead.
+Sharing code with the phone app means moving that code out of CRT.Data, into a library without EPPlus, first.
 
 ## One change, every side of it
 
-**This is one system in four parts, and a change to shared behaviour is not done until every
+**This is one system in five parts, and a change to shared behaviour is not done until every
 part that shares it has been changed in the SAME session.** The parts are the CRT desktop app
-(`src/CRT.App/`, including the Maintainer tab and, in `src/CRT.App/Controls/`, the controls the
-Contribute and Maintainer tabs share), the contribution service (`src/CRT.Server/`), the shared library
-they both reference (`src/CRT.Data/`), and the board DATA itself (`Assets/Data/`, and the published
-trees the server writes).
+(`desktop/src/CRT.App/`, including the Maintainer tab and, in `desktop/src/CRT.App/Controls/`, the controls the
+Contribute and Maintainer tabs share), the contribution service (`server/src/CRT.Server/`), the shared library
+they both reference (`shared/src/CRT.Data/`), the board DATA itself (`Assets/Data/`, and the published
+trees the server writes), and the phone app (`mobile/`). **The phone app compiles against none of the others**: it
+reads the published data and repeats their rules in code of its own, so nothing fails to build when one side moves -
+[mobile/CLAUDE.md](../mobile/CLAUDE.md), "The data is the desktop CRT's public API", lists each rule it repeats.
 
 **"Board", never "system"** (owner decision, 2026-10-09: "rename everything, code too"). One entry
 of the drop-down lists - "Commodore / C64 / 250407" - is a BOARD, in every word a person reads, in
@@ -53,7 +76,7 @@ changed signature fails the build everywhere at once. The dangerous surfaces are
   than one place must change everywhere at once (CRT.Data holds the shared wordings:
   `MaintainerScreenWording`, `ConfigurationWording`, `OneSubmissionInBeta`, `StablePublishing`, ...).
 
-**So before finishing a change to anything shared, ask which of the four parts also speak it, and
+**So before finishing a change to anything shared, ask which of the five parts also speak it, and
 change them together.** If one genuinely cannot be changed yet, say so in the turn summary.
 **A shared change needs a test that would fail if only one side moved** - a test per side, each
 asserting its own half, passes happily while the halves disagree.
@@ -222,13 +245,15 @@ that day** - every page of the mirror pasted and checked against it.
 
 ## Tests
 
-**FIVE test projects**, all xUnit and all run by the one `dotnet test Classic-Repair-Toolbox.slnx`, each in a
-process of its own and all at once: [tests/CRT.App.Tests/](../tests/CRT.App.Tests/) (the app's `Handlers/` and the
+**SIX test projects**, all xUnit and all run by the one `dotnet test Classic-Repair-Toolbox.slnx`, each in a
+process of its own and all at once: [desktop/tests/CRT.App.Tests/](../desktop/tests/CRT.App.Tests/) (the app's `Handlers/` and the
 Maintainer tab's logic in `Maintainer/`), the headless UI tests in two -
-[tests/CRT.App.ContributeUiTests/](../tests/CRT.App.ContributeUiTests/) (the Contribute tab: the component pane, the
-table editor, the drafts, the Submit dialog and that flow's windows) and [tests/CRT.App.UiTests/](../tests/CRT.App.UiTests/)
-(every other tab and window, and `Main`) - [tests/CRT.Data.Tests/](../tests/CRT.Data.Tests/) and
-[tests/CRT.Server.Tests/](../tests/CRT.Server.Tests/). None needs an oscilloscope, a MiniPro, a display, a database or a
+[desktop/tests/CRT.App.ContributeUiTests/](../desktop/tests/CRT.App.ContributeUiTests/) (the Contribute tab: the component pane, the
+table editor, the drafts, the Submit dialog and that flow's windows) and [desktop/tests/CRT.App.UiTests/](../desktop/tests/CRT.App.UiTests/)
+(every other tab and window, and `Main`) - [shared/tests/CRT.Data.Tests/](../shared/tests/CRT.Data.Tests/) and
+[server/tests/CRT.Server.Tests/](../server/tests/CRT.Server.Tests/) - and the phone app's
+[mobile/tests/CRT.Mobile.Tests/](../mobile/tests/CRT.Mobile.Tests/), whose rules are mobile/CLAUDE.md's: "the five"
+below are the others. A test here that reads every source file takes the folders from `SourceFolders`. None needs an oscilloscope, a MiniPro, a display, a database or a
 network. Read real counts off a run; do not quote them from here. **The UI tests are two projects because one Avalonia
 session serves a process on ONE dispatcher thread** (owner request, 2026-11-08: "yes, do this", to running the App tests
 in parallel): in one project with the rest they were 3 min 58 s of a suite nothing else could shorten, and as one
@@ -246,7 +271,7 @@ to Microsoft Testing Platform is a change to all of those at once, not a package
 **v3 RANDOMISES test order on every run**, so a test leaking state into whichever test follows fails
 (or hangs) at random. The run header prints the seed, and running the test executable directly
 replays that order and names a hang:
-`tests/<project>/bin/Release/net10.0/<project>.exe :N -reporter verbose -longRunning 30`.
+`<part>/tests/<project>/bin/Release/net10.0/<project>.exe :N -reporter verbose -longRunning 30`.
 
 **A test PROCESS that dies is `[FATAL ERROR] Xunit.Sdk.TestPipelineException`, and its project still says "Passed!"**,
 counting only the tests that ran; `dotnet test` exits 1 (v3 runs each assembly as a child process). Windows' Application
@@ -319,7 +344,7 @@ number elsewhere - keep the numbers):
 **Tests do not read Markdown documents** (owner decision, 2026-10-05: "only code should have test
 cases"). The two exceptions the owner kept: `ServerVersionTests` (VERSION.md's newest row equals the
 server's version) and `WikiHelpPageNamesTests` (the help buttons' pages exist). The systemd unit is a
-shipped file, `src/CRT.Server/crt-server.service`, precisely so `ServerExitCodesTests` can read it.
+shipped file, `server/src/CRT.Server/crt-server.service`, precisely so `ServerExitCodesTests` can read it.
 
 **Writing them:** one test file per class under test, named `<ClassName>Tests.cs`. Give each test a
 sentence-shaped name saying what must hold (`A_faulty_chip_fails_and_names_the_failing_pin`), and put
@@ -394,7 +419,7 @@ same moment.
 
 ### Headless UI tests
 
-`tests/CRT.App.UiTests/` and `tests/CRT.App.ContributeUiTests/` build the tabs, windows and `Main` itself through
+`desktop/tests/CRT.App.UiTests/` and `desktop/tests/CRT.App.ContributeUiTests/` build the tabs, windows and `Main` itself through
 Avalonia's headless platform - no display, so they run on CI. `TestAppBuilder.cs` (in `CRT.App.UiTests/Shared/`, as
 `UiTest.cs`) is a `CRT.App` subclass whose
 `OnFrameworkInitializationCompleted` is deliberately empty; `UiTest.cs` runs a body on the UI thread.
@@ -424,7 +449,7 @@ Avalonia's headless platform - no display, so they run on CI. `TestAppBuilder.cs
   (`BoardTableEditor.SaveIfDueForTests`). Both failures came only on CI's 4-vCPU runner with five test processes and
   coverage - this machine is fast enough to hide them.
 - **THE FLAKE HUNT FINDS WHAT ONLY CI MEETS** (owner question, 2026-11-30: "this is happening quite frequently recently ... Can
-  it be fixed for good"): [tests/flake-hunt.ps1](../tests/flake-hunt.ps1) runs the five built test executables at once, as CI
+  it be fixed for good"): [tools/flake-hunt.ps1](../tools/flake-hunt.ps1) runs the five built test executables at once, as CI
   does, pinned to two cores, round after round (eight to ten minutes a round since 2026-12-11; build first, build nothing while it runs). Its first
   two rounds found what CI had not yet: the column showing "Board status" while "UI" or "Table" opened, a test failing one time in
   two. **A test that HANGS is named on both sides** (2026-12-06: CI stood still for 20 minutes in the Contribute UI tests and its
@@ -3731,13 +3756,13 @@ about its centre (`Main.DataSyncStatusIconSpinAngle`). **The "KiCad nets" panel 
 
 ### Data layer
 
-`src/CRT.Data/` (Avalonia-free `net10.0`, namespace `Handlers.DataHandling`) holds what the app, the
+`shared/src/CRT.Data/` (Avalonia-free `net10.0`, namespace `Handlers.DataHandling`) holds what the app, the
 server and the Maintainer tab share: the board schema and readers/writers (`BoardData`,
 `BoardDataReader`, `BoardDataWriter`, `BoardWorkbookSchema` - both directions, round-tripped by
 reflection in its tests - `BoardWorkbookWriter`/`BoardWorkbookStyle`), the table editor's model, the
 checks (`BoardDataChecks`), placement, search, the contracts and wordings, and the logging seam
 `CrtLog` (null sink by default; CRT installs `AppLoggerAdapter`). **`CRT.Data` must never depend on
-Avalonia.** `src/CRT.App/Handlers/Data/` keeps what orchestrates the app: `DataManager`,
+Avalonia.** `desktop/src/CRT.App/Handlers/Data/` keeps what orchestrates the app: `DataManager`,
 `UserSettings`, `Logger` (and `ProblemsLog`, below), `WorklogManager`,
 `PublishedDraftRetirer`. The KiCad loaders are CRT.Data's since 2026-11-06 (the conversion makes pinouts with
 them - "THE CONVERSION MAKES EVERY BOARD'S PINOUTS" below). Check which side a class belongs on before moving it - a hidden
@@ -3776,7 +3801,7 @@ in CRT.App (Avalonia types, 21 call sites).
 **`Assets/Data` is the installers' data pack: the live CRT 4.0 tree, BYTE FOR BYTE** (2026-11-22 - the project owner
 copies `app-data-v4/Data` in by hand before a release; `.gitattributes` marks it `-text`, since a line ending git rewrote
 would fail its SHA-256 against the manifest and be downloaded again). **The CRT 3 Excel tree the shipped-data tests read
-is `tests/CRT 3 Excel data`** (`DataTreeConversionShippedDataTests`, `SubmissionRulesShippedDataTests`,
+is `shared/tests/CRT 3 Excel data`** (`DataTreeConversionShippedDataTests`, `SubmissionRulesShippedDataTests`,
 `DataTreeUsageShippedDataTests`, `KiCadSExpressionTokensTests`, `BoardWorkbookWriterTests`, `BoardSidecarWriterTests`,
 `RequestBodyLimitsTests`); the MiniPro catalogue test reads the 4.0 pack's (`IcTestCatalogueShippedDataTests`). What
 follows describes that Excel tree, the generations CRT 2.x and 3.x read.
@@ -3921,7 +3946,7 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
 - **`DataTreeConversionShippedDataTests` is the proof** the release day's conversion rests on: every
   shipped board's board file holds exactly what CRT reads from its workbook today, file by file as the
   same bytes. A new column on a BoardData row type must be carried by `BoardDocumentMapping`
-  (`BoardDocumentMappingTests` counts them). It reads the Excel tree from `tests/CRT 3 Excel data` -
+  (`BoardDocumentMappingTests` counts them). It reads the Excel tree from `shared/tests/CRT 3 Excel data` -
   `Assets/Data` is the 4.0 tree since 2026-11-22 (above, "Content").
 - **A 4.0 draft** is its board's folder laid out like the tree: `board.json` (the complete board, the
   published KiCad files included), `Files/` holding only bytes the tree lacks, `.crt-draft.json` naming
@@ -4035,7 +4060,7 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
 - **THE SERVER UPDATES ITSELF FROM GITHUB** (owner request, 2026-11-09: "The goal would be for me to not
   manually update this ... This should of course be as secure as possible"; owner decisions the same
   day: proven by "GitHub attestations", and "the REAL version should work on a release ... But ALPHA/BETA
-  works on commit", "can it then update every minute?"; server 10.3.0; `src/CRT.Server/Handlers/Updates/`,
+  works on commit", "can it then update every minute?"; server 10.3.0; `server/src/CRT.Server/Handlers/Updates/`,
   INSTALLING.md "Automatic updates from GitHub"). **Two channels:** the LIVE service ("releases") installs
   the server build a real CRT release carries - the release workflow's `build-server` job; the TEST
   instance ("main") the build of every push to main whose tests passed - the push workflow's
@@ -4045,7 +4070,7 @@ service to the 4.0 trees"). CRT reads a main file only at or below its own versi
   a new version's release made as a draft, its files put on it, then published as the newest; an existing one's
   files replaced, the pointer last), with the secret `CRT_SERVER_REPO_TOKEN` (a fine-grained token, Contents
   write on CRT-Server alone). **Its release notes are that version's section of
-  [src/CRT.Server/RELEASE-NOTES.md](../src/CRT.Server/RELEASE-NOTES.md)** - one-liners in CHANGELOG.md's shape
+  [server/src/CRT.Server/RELEASE-NOTES.md](../server/src/CRT.Server/RELEASE-NOTES.md)** - one-liners in CHANGELOG.md's shape
   (owner request, 2026-11-11: VERSION.md's row as notes was "very hard to read"), with the bump and API revision
   from VERSION.md under them (`crt-server-release-notes.py`, rewritten at every push of the version). **CRT-Server's README is kept in that repository alone** (no copy
   here): it says what the builds are and that nobody needs them. Both build through ONE composite action,
@@ -4843,10 +4868,10 @@ another pin-out than the 7451's and 74S51's. The Kickstart mask ROMs have no dat
   no detailed layout errors). **Check QuestPDF's release notes on every bump.** The icon font is
   referenced by its family ("Font Awesome 7 Free") at weight 900.
 
-## The contribution service (`src/CRT.Server/`)
+## The contribution service (`server/src/CRT.Server/`)
 
 An ASP.NET Core minimal-API service on the project owner's AlmaLinux box, reached through Apache at
-`/api/`. **Installing and running it: [src/CRT.Server/INSTALLING.md](../src/CRT.Server/INSTALLING.md)**
+`/api/`. **Installing and running it: [server/src/CRT.Server/INSTALLING.md](../server/src/CRT.Server/INSTALLING.md)**
 (the systemd unit ships as `crt-server.service`). The agent builds; the project owner deploys by hand.
 
 **The shape to keep: endpoints are a RIM, flows hold the decisions.** `*Endpoints.cs` reads a request
@@ -5164,7 +5189,7 @@ MAPPED and answers 426 (`ClientVersionContract.Outdated`), never 404; what it ca
 **The project owner bumps CRT by hand. They do NOT bump CRT.Server** - they asked (2026-09-26) for it
 to be handled for them, because it only has to be visibly versioned so a deployment can be identified.
 When you change the server, you decide the bump and make it. The policy, the judgement calls and the
-history are in [src/CRT.Server/VERSION.md](../src/CRT.Server/VERSION.md); read it before bumping.
+history are in [server/src/CRT.Server/VERSION.md](../server/src/CRT.Server/VERSION.md); read it before bumping.
 
 SemVer 2.0.0, judged on **the HTTP API an installed client depends on**: MAJOR when a client that
 worked can now fail (a route or field renamed or removed, a field made required, a rule that starts
@@ -5178,9 +5203,9 @@ then holds that day's API). The earlier numberings (development up to `5.1.0`, t
 only the live table. A server version named in an older comment ("server 4.3.0") is one of those
 series; every version since the second restart holds all of it. The next breaking change is `4.0.0`.
 
-Three edits per bump: `InformationalVersion` in [CRT.Server.csproj](../src/CRT.Server/CRT.Server.csproj),
+Three edits per bump: `InformationalVersion` in [CRT.Server.csproj](../server/src/CRT.Server/CRT.Server.csproj),
 a row in VERSION.md's history saying what a caller would notice and why, and a section of one-line bullets in
-[RELEASE-NOTES.md](../src/CRT.Server/RELEASE-NOTES.md) - the release's text in CRT-Server, said as a reader of
+[RELEASE-NOTES.md](../server/src/CRT.Server/RELEASE-NOTES.md) - the release's text in CRT-Server, said as a reader of
 that list meets it. `GET /api/health` reports it,
 without the `+<commit>` metadata (the endpoint is public). **Machine-checked:** the `Stop` hook
 [hooks/server-version-bump.sh](hooks/server-version-bump.sh) warns when a file the service is built
@@ -5190,7 +5215,7 @@ right answer.
 **THE SERVER'S CHANGELOG IS YOURS TO KEEP, ALWAYS, IN THE SAME CHANGE** (owner request, 2026-11-24: "you should
 create a changelog for the changes done in the server, just like I do for the application. You should always do
 this yourself, so do have a rule for that, when there are server changes, so I can check what has changed in server
-also"). It is [RELEASE-NOTES.md](../src/CRT.Server/RELEASE-NOTES.md) - one section per server version, newest first,
+also"). It is [RELEASE-NOTES.md](../server/src/CRT.Server/RELEASE-NOTES.md) - one section per server version, newest first,
 back to `1.0.0` - and the project owner reads it in CRT, under the "Maintainer" tab's Account > "Server version",
 drawn as the "About" tab draws CHANGELOG.md: the server is BUILT with the file inside it (`ServerReleaseNotes`, an
 `EmbeddedResource`) and sends it with `GET /api/review/server-status`, so the page shows the changelog of the server
@@ -5217,7 +5242,11 @@ differs from the last commit, and nothing otherwise.
 
 ## Release process
 
-Versioning lives in [CRT.App.csproj](../src/CRT.App/CRT.App.csproj) (`AssemblyVersion`/`InformationalVersion`)
+**Every GitHub release in this repository is the desktop CRT's.** The live server installs the server build of the
+newest one, the website's front page shows it as the newest desktop version, and installed CRTs update from it. So the
+phone app never gets a GitHub release here - its versions go out through the App Store (`mobile/store/release.md`).
+
+Versioning lives in [CRT.App.csproj](../desktop/src/CRT.App/CRT.App.csproj) (`AssemblyVersion`/`InformationalVersion`)
 - bump `InformationalVersion` before releasing; it is the only place a release version is entered.
 **A MAJOR or MINOR bump is when the NuGet packages get looked at** (owner request, 2026-10-12): the
 `Stop` hook [hooks/nuget-check-on-version-bump.sh](hooks/nuget-check-on-version-bump.sh) compares

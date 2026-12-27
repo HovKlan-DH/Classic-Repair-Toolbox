@@ -9,3 +9,4 @@ The next version is a new version number (asked first), with build number **3**.
 
 | Change | Where it goes |
 |---|---|
+| **About's "Source code on GitHub"** still opens the old repository, HovKlan-DH/CRT-iPhone. It must open `https://github.com/HovKlan-DH/Classic-Repair-Toolbox/tree/main/mobile` (`AboutViewModel.SourceCode`, and two tests) | Nothing in App Store Connect. CRT-iPhone stays public after it: 1.0.0 and 1.1.0 open it |

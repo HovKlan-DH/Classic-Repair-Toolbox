@@ -94,7 +94,7 @@ jobs:
       # precisely when knowing what was and was not exercised is useful.
       #
       # ONE REPORT PER TEST PROJECT, SO THEY ARE MERGED FIRST (code review, 2026-09-25). The
-      # solution has five test projects and "dotnet test" writes a separate
+      # solution has several test projects and "dotnet test" writes a separate
       # coverage.cobertura.xml for each, under its own GUID folder. This step used to take
       # "find | head -1" - whichever folder happened to enumerate first - and render that ONE
       # project's figure as the total: a wrong number quoted as fact, the very failure the summary
@@ -173,7 +173,7 @@ jobs:
         if: always()
         continue-on-error: true
         run: >
-          npx --yes jscpd@5.1.2 src/CRT.App/Handlers src/CRT.App/Main src/CRT.App/Tabs src/CRT.Data
+          npx --yes jscpd@5.1.2 desktop/src/CRT.App/Handlers desktop/src/CRT.App/Main desktop/src/CRT.App/Tabs shared/src/CRT.Data
           --format csharp
           --min-lines 10
           --reporters json
@@ -216,7 +216,7 @@ jobs:
   # of its SERVER VERSION in a repository of its own, HovKlan-DH/CRT-Server (owner decisions, 2026-11-09: "the
   # REAL version should work on a release ... But ALPHA/BETA works on commit"; 2026-11-11: a standing pre-release
   # here "will polute the list, as this is not something anyone would need to download" - "please create a repo
-  # named 'CRT-Server' and have it in there"), its notes that version's section of src/CRT.Server/RELEASE-NOTES.md
+  # named 'CRT-Server' and have it in there"), its notes that version's section of server/src/CRT.Server/RELEASE-NOTES.md
   # (crt-server-publish-main.sh, crt-server-release-notes.py). The test server's updater (CRT.Server's
   # update-server, INSTALLING.md "Automatic updates from GitHub") reads that repository's newest release's pointer
   # every minute and installs a newer server version within the minute. The live service never takes these
@@ -254,8 +254,8 @@ jobs:
       - name: Read CRT's and the server's versions
         id: versions
         run: |
-          echo "crt=$(dotnet msbuild src/CRT.App/CRT.App.csproj -getProperty:InformationalVersion -nologo)" >> "$GITHUB_OUTPUT"
-          echo "server=$(dotnet msbuild src/CRT.Server/CRT.Server.csproj -getProperty:InformationalVersion -nologo)" >> "$GITHUB_OUTPUT"
+          echo "crt=$(dotnet msbuild desktop/src/CRT.App/CRT.App.csproj -getProperty:InformationalVersion -nologo)" >> "$GITHUB_OUTPUT"
+          echo "server=$(dotnet msbuild server/src/CRT.Server/CRT.Server.csproj -getProperty:InformationalVersion -nologo)" >> "$GITHUB_OUTPUT"
 
       # The release - and so the pointer's tag - is the server version (ServerBuildPointer.Read holds the two equal).
       - name: Build, attest and point at the server

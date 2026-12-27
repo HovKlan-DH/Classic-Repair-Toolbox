@@ -104,7 +104,7 @@ namespace CRT.Server.Tests
 
             Assert.NotNull(folder);
 
-            return Path.Combine(folder!, "src", "CRT.Server", unit);
+            return Path.Combine(folder!, "server", "src", "CRT.Server", unit);
         }
     }
 }

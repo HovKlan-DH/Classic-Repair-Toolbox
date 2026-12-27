@@ -126,7 +126,7 @@ namespace CRT.Server.Tests
         public void A_folder_is_given_its_mode_as_it_is_made_and_never_after()
         {
             string source = File.ReadAllText(
-                Path.Combine(ServerRouteTable.RepositoryRoot(), "src", "CRT.Server", "Handlers", "Updates", "ServerArchive.cs"));
+                Path.Combine(ServerRouteTable.RepositoryRoot(), "server", "src", "CRT.Server", "Handlers", "Updates", "ServerArchive.cs"));
 
             List<string> remoded = Regex.Matches(source, @"SetUnixFileMode\(\s*([^,]+),")
                 .Select(match => match.Groups[1].Value.Trim())

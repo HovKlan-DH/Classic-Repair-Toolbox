@@ -13,7 +13,7 @@ namespace ClassicRepairToolbox.Tests;
 // App.axaml has two classes - Accept (green, Button_Ok_*) and Danger (IndianRed, Button_Cancel_*) -
 // and every other button is plain.
 //
-// What this holds, in every .axaml under src/:
+// What this holds, in every .axaml in SourceFolders:
 //   - a Button never paints itself with those brushes - its colour is the class, so one rule
 //     decides it and a reader of the markup sees which it is;
 //   - a style that does use them is one of the two classes (or a state of one, such as staying
@@ -180,10 +180,10 @@ public sealed class ButtonColourTests
     private static string Wrapped(string markup) =>
         $"""<UserControl xmlns="https://github.com/avaloniaui">{markup}</UserControl>""";
 
-    // Every file of the kind under src/, build output left out.
+    // Every file of the kind in SourceFolders, build output left out.
     private static IEnumerable<string> SourceFiles(string pattern) =>
-        Directory
-            .EnumerateFiles(ButtonColourTests.RepositoryPath("src"), pattern, SearchOption.AllDirectories)
+        SourceFolders.Sources
+            .SelectMany(folder => Directory.EnumerateFiles(ButtonColourTests.RepositoryPath(folder), pattern, SearchOption.AllDirectories))
             .Where(file =>
             {
                 string normalised = file.Replace('\\', '/');

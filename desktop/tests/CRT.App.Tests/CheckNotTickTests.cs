@@ -6,7 +6,7 @@ namespace ClassicRepairToolbox.Tests;
 // *** "SELECT" OR "CHECK", NEVER "TICK", IN ANYTHING A PERSON READS (owner request, 2026-11-20: "Never use this term "tick" and
 // instead use "Select" or "Check" depending on the situation. Do that always, and check everywhere if there are other places this
 // is mentioned"). *** "Check" for a checkbox ("check "Enable Worklog"", "unchecked"), "Select" for what is picked from a list
-// ("Select the pins to capture"). Every string literal in src/ - the app, the shared library, the server's mails - and every text
+// ("Select the pins to capture"). Every string literal in SourceFolders - the app, the shared library, the server's mails - and every text
 // attribute of the markup is held to it, as AmericanSpellingTests holds "colour". Code names and comments are not text a person
 // reads; nor is a member of a time ("x.Ticks", "ElapsedTicks"). The Wiki is checked by hand (tests read no Markdown).
 // ###########################################################################################

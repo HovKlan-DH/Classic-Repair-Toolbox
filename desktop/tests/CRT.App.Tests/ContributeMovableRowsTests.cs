@@ -52,7 +52,7 @@ public sealed class ContributeMovableRowsTests
             .Contains(name, StringComparer.Ordinal);
 
     private static IEnumerable<string> ContributeMarkup() =>
-        Directory.EnumerateFiles(ContributeMovableRowsTests.RepositoryPath(Path.Combine("src", "CRT.App", "Tabs", "Drafts")), "*.axaml");
+        Directory.EnumerateFiles(ContributeMovableRowsTests.RepositoryPath(Path.Combine("desktop", "src", "CRT.App", "Tabs", "Drafts")), "*.axaml");
 
     // Walks up from the test binary to the repository root (the folder holding the solution).
     private static string RepositoryPath(string relative)

@@ -11,7 +11,7 @@ namespace CRT.Server.Tests
     // WHY THIS EXISTS. The project owner bumps CRT by hand (CRT Maintainer was merged into it on 2026-09-29) but asked
     // (2026-09-26) for THIS service's version to be handled for them - it only has to be visibly
     // versioned so a deployment can be identified. The policy therefore lives in
-    // src/CRT.Server/VERSION.md and says two edits go together: InformationalVersion in the csproj,
+    // server/src/CRT.Server/VERSION.md and says two edits go together: InformationalVersion in the csproj,
     // and a row in that file's history table.
     //
     // "Two files must agree" is precisely the kind of rule this repository keeps learning cannot be
@@ -50,7 +50,7 @@ namespace CRT.Server.Tests
         }
 
         private static string VersionHistoryPath() =>
-            Path.Combine(ServerVersionTests.RepoRoot(), "src", "CRT.Server", "VERSION.md");
+            Path.Combine(ServerVersionTests.RepoRoot(), "server", "src", "CRT.Server", "VERSION.md");
 
         // -----------------------------------------------------------------------------------
 

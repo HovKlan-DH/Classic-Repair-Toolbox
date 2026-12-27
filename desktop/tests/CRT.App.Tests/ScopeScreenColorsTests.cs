@@ -150,6 +150,6 @@ public sealed class ScopeScreenColorsTests
         }
 
         Assert.NotNull(folder);
-        return File.ReadAllText(Path.Combine(folder, "src", "CRT.Server", "Handlers", "Collections", "CollectionReplay.js"));
+        return File.ReadAllText(Path.Combine(folder, "server", "src", "CRT.Server", "Handlers", "Collections", "CollectionReplay.js"));
     }
 }

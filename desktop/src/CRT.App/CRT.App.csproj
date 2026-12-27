@@ -72,7 +72,7 @@
         <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
         <PackageProjectUrl>https://github.com/HovKlan-DH/Classic-Repair-Toolbox</PackageProjectUrl>
         <PackageIcon>CRT-icon-512.png</PackageIcon>
-        <ApplicationIcon>..\..\Assets\CRT-icons\CRT.ico</ApplicationIcon>
+        <ApplicationIcon>..\..\..\Assets\CRT-icons\CRT.ico</ApplicationIcon>
         <FileVersion>$(AssemblyVersion)</FileVersion>
         <Version>$(InformationalVersion)</Version>
         <Description>A utility tool for classic and retro hardware repairing, troubleshooting and diagnosing.</Description>
@@ -102,11 +102,11 @@
   <!--
   CRT.Data holds the Avalonia-free board-data layer (BoardData/Reader/Writer, board JSON
   highlights, DataValidator, plus a few pure text helpers) shared with the Maintainer tab and, from
-  Phase 3, the server. See src/CRT.Data/CRT.Data.csproj's own header for what deliberately stayed
+  Phase 3, the server. See shared/src/CRT.Data/CRT.Data.csproj's own header for what deliberately stayed
   behind in this project instead.
   -->
   <ItemGroup>
-    <ProjectReference Include="..\CRT.Data\CRT.Data.csproj" />
+    <ProjectReference Include="..\..\..\shared\src\CRT.Data\CRT.Data.csproj" />
   </ItemGroup>
 
   <!--
@@ -121,12 +121,12 @@
   -->
 
   <!--
-  Repository layout since the Phase 0 restructure: this project lives at src/CRT.App/, with
-  Assets/ two levels up at the repository root, entirely outside this project's own directory
+  Repository layout: this project lives at desktop/src/CRT.App/ (2026-12-27; src/CRT.App/ before), with
+  Assets/ three levels up at the repository root, entirely outside this project's own directory
   tree. The SDK's default "**/*.cs" glob only ever walks DOWN from the project file, so it cannot
   reach anything under Assets/, and the exclude that used to be needed for it is gone - there is
   nothing left to exclude.
-  Likewise the test project now lives as a sibling under tests/CRT.App.Tests/, not inside this
+  Likewise the test projects live beside it under desktop/tests/, not inside this
   project's folder, so the old "Tests/**" exclude is gone too.
   -->
 
@@ -166,7 +166,7 @@
     Link pins the LOGICAL resource path (what "avares://Classic-Repair-Toolbox/Assets/..." resolves
     against) to stay "Assets/..." regardless of where the physical file lives on disk. Without it,
     Avalonia derives the logical path from the item's project-relative Include path - which is now
-    "../../Assets/..." since Assets/ sits two levels above this project - and every hardcoded
+    "../../../Assets/..." since Assets/ sits three levels above this project - and every hardcoded
     avares:// URI in the app (Splash.axaml, TabAbout.axaml, App.axaml, WorkbookPdfExporter.cs) would
     silently stop resolving. This is what "FileNotFoundException: the resource avares://.../Assets/
     CRT-icon-512.png could not be found" looks like when it happens.
@@ -178,12 +178,12 @@
     (rendered and compared that day). The link keeps the file's own name, so PackageIcon names it too.
     -->
     <ItemGroup>
-	    <AvaloniaResource Include="../../Assets/CRT-icons/PNG/CRT-icon-512.png" Link="Assets/CRT-icon-512.png" />
-	    <AvaloniaResource Include="../../Assets/Fonts/*.otf" Link="Assets/Fonts/%(Filename)%(Extension)" />
+	    <AvaloniaResource Include="../../../Assets/CRT-icons/PNG/CRT-icon-512.png" Link="Assets/CRT-icon-512.png" />
+	    <AvaloniaResource Include="../../../Assets/Fonts/*.otf" Link="Assets/Fonts/%(Filename)%(Extension)" />
     </ItemGroup>
 
     <ItemGroup>
-        <Content Include="../../Assets/CRT-icons/CRT.ico" />
+        <Content Include="../../../Assets/CRT-icons/CRT.ico" />
     </ItemGroup>
 
     <!--
@@ -193,7 +193,7 @@
     here - the file is written by hand, and the release workflow uses it as the release body.
     -->
     <ItemGroup>
-        <EmbeddedResource Include="../../CHANGELOG.md" Link="CHANGELOG.md" LogicalName="CRT.CHANGELOG.md" />
+        <EmbeddedResource Include="../../../CHANGELOG.md" Link="CHANGELOG.md" LogicalName="CRT.CHANGELOG.md" />
     </ItemGroup>
 
     <!--
@@ -201,7 +201,7 @@
     Kokoro-82M, made by Assets/Voice/make-capture-voice.py. The LogicalName is what CaptureVoice.ResourceName reads.
     -->
     <ItemGroup>
-        <EmbeddedResource Include="../../Assets/Voice/Capture voice.zip" Link="Capture voice.zip" LogicalName="CRT.CaptureVoice.zip" />
+        <EmbeddedResource Include="../../../Assets/Voice/Capture voice.zip" Link="Capture voice.zip" LogicalName="CRT.CaptureVoice.zip" />
     </ItemGroup>
 
 	<!--
@@ -216,8 +216,8 @@
 	<PropertyGroup Condition="'$(Configuration)|$(TargetFramework)|$(Platform)'=='Debug|net10.0|AnyCPU'">
 	  <TreatWarningsAsErrors>True</TreatWarningsAsErrors>
 	</PropertyGroup>
-	<ItemGroup Condition="'$(MiniproRid)' != '' And Exists('../../Assets/MiniPro/$(MiniproRid)') And !$(MiniproRid.StartsWith('linux'))">
-		<Content Include="../../Assets/MiniPro/$(MiniproRid)/**/*">
+	<ItemGroup Condition="'$(MiniproRid)' != '' And Exists('../../../Assets/MiniPro/$(MiniproRid)') And !$(MiniproRid.StartsWith('linux'))">
+		<Content Include="../../../Assets/MiniPro/$(MiniproRid)/**/*">
 			<Link>%(Filename)%(Extension)</Link>
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 			<Pack>false</Pack>
@@ -232,7 +232,7 @@
   </ItemGroup>
 
     <ItemGroup>
-	    <AvaloniaResource Update="../../Assets/CRT-icons/PNG/CRT-icon-512.png">
+	    <AvaloniaResource Update="../../../Assets/CRT-icons/PNG/CRT-icon-512.png">
 		    <Pack>True</Pack>
 		    <PackagePath>\</PackagePath>
 	    </AvaloniaResource>

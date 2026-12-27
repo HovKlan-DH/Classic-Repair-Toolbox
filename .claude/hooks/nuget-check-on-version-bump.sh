@@ -6,11 +6,11 @@
 #
 # Owner request (2026-10-12): "if I bump the application MAJOR or MINOR version,
 # then you will advise me to check if any NuGet packages should be updated". The
-# owner bumps InformationalVersion in src/CRT.App/CRT.App.csproj by hand, often in
+# owner bumps InformationalVersion in desktop/src/CRT.App/CRT.App.csproj by hand, often in
 # Visual Studio, so the hook cannot watch the edit itself: at the end of every
 # turn it compares the version on disk with the last RELEASED version.
 #
-# "Released" is read from tests/CRT.Server.Tests/ApiCompatibility/crt-<version>.txt:
+# "Released" is read from server/tests/CRT.Server.Tests/ApiCompatibility/crt-<version>.txt:
 # every release freezes one (CLAUDE.md, "Installed CRTs keep working"). The
 # release this version follows is the highest one BELOW it - not the highest of
 # all, because the test run writes crt-<version>.txt for a release version as soon
@@ -29,8 +29,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" || exit 0
 cd "$ROOT" || exit 0
 
-CSPROJ="src/CRT.App/CRT.App.csproj"
-RELEASES="tests/CRT.Server.Tests/ApiCompatibility"
+CSPROJ="desktop/src/CRT.App/CRT.App.csproj"
+RELEASES="server/tests/CRT.Server.Tests/ApiCompatibility"
 STAMP=".claude/.nuget-check-reminded"
 
 [ -f "$CSPROJ" ] || exit 0

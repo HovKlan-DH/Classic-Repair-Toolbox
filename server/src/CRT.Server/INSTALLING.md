@@ -260,7 +260,7 @@ DB-IP's licence (CC BY 4.0) asks for credit wherever the countries are shown - t
 On the development machine:
 
 ```bash
-dotnet publish src/CRT.Server/CRT.Server.csproj -c Release -r linux-x64 --self-contained false -o ./publish-server
+dotnet publish server/src/CRT.Server/CRT.Server.csproj -c Release -r linux-x64 --self-contained false -o ./publish-server
 ```
 
 (Or Visual Studio's **Publish > Folder** with Configuration `Release`, Target Framework `net10.0`,
@@ -1338,7 +1338,7 @@ sudo -u crt-server dotnet $APP/CRT.Server.dll convert-data-tree \
   was wrong.
 
 A plan can also be made from a PC with .NET 10, against a tree over the network share - it only reads:
-`dotnet run --project src/CRT.Server -c Release -- convert-data-tree --source="Z:\mydir\http\classic-repair-toolbox.dk\public_html\app-data-BETA\Data" --plan-only`.
+`dotnet run --project server/src/CRT.Server -c Release -- convert-data-tree --source="Z:\mydir\http\classic-repair-toolbox.dk\public_html\app-data-BETA\Data" --plan-only`.
 
 ### Switching the service to the 4.0 trees (release day)
 

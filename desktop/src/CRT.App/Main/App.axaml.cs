@@ -114,7 +114,7 @@ namespace CRT
 
         // A test process's own folder (2026-11-16, performance walkthrough): the suite copied every
         // test board's KiCad files into the user's real cache, where nothing ever took them away.
-        // Set once, as a test assembly loads (tests/CRT.App.Tests/Shared/TestKiCadCache.cs).
+        // Set once, as a test assembly loads (desktop/tests/CRT.App.Tests/Shared/TestKiCadCache.cs).
         internal static string? KiCadCacheFolderForTests { get; set; }
 
         // Where a scope capture waits until it is in the draft or a collection - in the user's OWN app

@@ -70,7 +70,7 @@ public sealed class HandlerGuardTests
 
     private static string AppFolder()
     {
-        string relative = Path.Combine("src", "CRT.App");
+        string relative = Path.Combine("desktop", "src", "CRT.App");
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
 
         while (directory is not null && !Directory.Exists(Path.Combine(directory.FullName, relative, "Tabs")))

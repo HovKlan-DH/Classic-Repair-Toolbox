@@ -35,7 +35,7 @@ runs:
   steps:
     - name: Publish the server
       shell: bash
-      run: dotnet publish src/CRT.Server/CRT.Server.csproj -c Release -r linux-x64 --self-contained false -o publish-server
+      run: dotnet publish server/src/CRT.Server/CRT.Server.csproj -c Release -r linux-x64 --self-contained false -o publish-server
 
     - name: Describe the build
       shell: bash
@@ -43,7 +43,7 @@ runs:
         CRT_VERSION: ${{ inputs.crt-version }}
         IS_PRERELEASE: ${{ inputs.pre-release }}
       run: |
-        SERVER_VERSION=$(dotnet msbuild src/CRT.Server/CRT.Server.csproj -getProperty:InformationalVersion -nologo)
+        SERVER_VERSION=$(dotnet msbuild server/src/CRT.Server/CRT.Server.csproj -getProperty:InformationalVersion -nologo)
         jq -n \
           --arg server "$SERVER_VERSION" \
           --arg crt "$CRT_VERSION" \

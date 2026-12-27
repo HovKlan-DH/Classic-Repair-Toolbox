@@ -61,7 +61,7 @@ public sealed class ContributorPronounMarkupTests
 
     private static string ResolveTabsFolder(string tab)
     {
-        string relative = Path.Combine("src", "CRT.App", "Tabs", tab);
+        string relative = Path.Combine("desktop", "src", "CRT.App", "Tabs", tab);
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
 
         while (directory is not null && !Directory.Exists(Path.Combine(directory.FullName, relative)))

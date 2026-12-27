@@ -199,7 +199,7 @@ namespace Handlers.DataHandling
     // detector a C64 board names so, whose directions IcPinouts holds).
     //
     // TYPED IN FROM THE DATASHEETS' CONNECTION DIAGRAMS, never read from a board: each pin-out is written as the datasheet
-    // draws it, pin 1 first, the very strings of the MiniPro tests' datasheet models (tests/CRT.App.Tests/
+    // draws it, pin 1 first, the very strings of the MiniPro tests' datasheet models (desktop/tests/CRT.App.Tests/
     // LogicIcReferenceModels.cs) wherever a model exists - and LogicChipsTests holds every chip with a model against it:
     // every input combination of a combinational chip, the 4066's switches both ways, and a sequential chip through a long
     // run of pin changes - so a wrong gate, a swapped pin or a forgotten bubble fails the suite. A gate chip with no model

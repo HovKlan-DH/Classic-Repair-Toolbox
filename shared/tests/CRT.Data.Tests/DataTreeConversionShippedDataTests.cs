@@ -7,7 +7,7 @@ namespace ClassicRepairToolbox.Tests;
 // THE SHIPPED DATA CONVERTS TO THE CRT 4.0 TREE WITH NOTHING LOST (owner decision, 2026-10-24:
 // "I do expect you also will migrate all existing data").
 //
-// Plans the conversion of the real CRT 3 Excel tree - "tests/CRT 3 Excel data", which was Assets/Data
+// Plans the conversion of the real CRT 3 Excel tree - "shared/tests/CRT 3 Excel data", which was Assets/Data
 // until CRT 4.0's installers carried the 4.0 tree there (2026-11-22) - nothing is written - and checks, board by board,
 // that the board file holds exactly what CRT reads from the workbook and its JSON file today:
 // every value of every row, every highlight, calibration and rename, and every file a row cites
@@ -33,7 +33,7 @@ public sealed class DataTreeConversionShippedDataTests
 
         Assert.NotNull(folder);
 
-        return Path.Combine(folder!, "tests", "CRT 3 Excel data");
+        return Path.Combine(folder!, "shared", "tests", "CRT 3 Excel data");
     }
 
     [Fact]

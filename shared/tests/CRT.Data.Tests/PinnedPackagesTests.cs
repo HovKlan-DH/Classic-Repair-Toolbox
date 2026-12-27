@@ -32,10 +32,11 @@ public sealed class PinnedPackagesTests
     {
         var problems = new List<string>();
 
-        foreach (Pin pin in PinnedPackagesTests.Pins(PinnedPackagesTests.RepositoryPath("src")))
+        foreach ((string folder, Pin pin) in SourceFolders.Sources.SelectMany(folder =>
+            PinnedPackagesTests.Pins(PinnedPackagesTests.RepositoryPath(folder)).Select(pin => (folder, pin))))
         {
             string assets = Path.Combine(
-                PinnedPackagesTests.RepositoryPath(Path.Combine("src", pin.Project)), "obj", "project.assets.json");
+                PinnedPackagesTests.RepositoryPath(Path.Combine(folder, pin.Project)), "obj", "project.assets.json");
 
             Assert.True(File.Exists(assets), $"{assets} is missing - restore the solution first.");
 
@@ -51,7 +52,7 @@ public sealed class PinnedPackagesTests
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
 
-    // A marked line IS found, and only a marked one - so the test above, with no pin in src today, is
+    // A marked line IS found, and only a marked one - so the test above, with no pin in SourceFolders today, is
     // passing because there is none and not because the reader finds none.
     [Fact]
     public void A_marked_line_is_found_in_a_project_file_and_an_unmarked_one_is_not()

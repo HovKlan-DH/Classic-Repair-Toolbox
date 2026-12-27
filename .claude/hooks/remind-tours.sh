@@ -2,7 +2,7 @@
 #
 # Stop hook - points out when a tab with an introduction tour changed while its tour did not.
 #
-# The introduction tours (src/CRT.App/Handlers/Tours/TourCatalogue.cs) describe the tabs in words and frame
+# The introduction tours (desktop/src/CRT.App/Handlers/Tours/TourCatalogue.cs) describe the tabs in words and frame
 # their controls. Two things guard them by themselves: MainToursTests fails on a control a step names that is
 # gone, and TourLabelsTests on a bold name ("Mark all") no control of the window says any more. What no test
 # can see is a NEW feature worth a step, or a button that now does something else than its step says - so
@@ -21,7 +21,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" || exit 0
 cd "$ROOT" || exit 0
 
-CATALOGUE="src/CRT.App/Handlers/Tours/TourCatalogue.cs"
+CATALOGUE="desktop/src/CRT.App/Handlers/Tours/TourCatalogue.cs"
 STAMP=".claude/.tours-reminded"
 
 [ -f "$CATALOGUE" ] || exit 0
@@ -80,13 +80,13 @@ fi
 # "Maintainer" - Main.TabItemsWithoutTour) are left out on purpose. Main's left panel and worklog bar are
 # shown by the "Schematics", "Contribute" and "Workbooks" tours.
 MAP="
-src/CRT.App/Tabs/Schematics/|src/CRT.App/Main/Main\.axaml$|src/CRT.App/Main/Main\.ComponentPopup|src/CRT.App/Main/Main\.DataSyncStatus=Schematics
-src/CRT.App/Tabs/Drafts/|src/CRT.App/Main/Main\.ContributeLists=Contribute
-src/CRT.App/Tabs/Workbooks/|src/CRT.App/Tabs/Worklog/|src/CRT.App/Main/Main\.Worklog|src/CRT.App/Main/Main\.DeviceList=Workbooks
-src/CRT.App/Tabs/Overview/=Overview
-src/CRT.App/Tabs/Oscilloscope/=Oscilloscope
-src/CRT.App/Tabs/Configuration/=Configuration
-src/CRT.App/Tabs/Feedback/=Feedback
+desktop/src/CRT.App/Tabs/Schematics/|desktop/src/CRT.App/Main/Main\.axaml$|desktop/src/CRT.App/Main/Main\.ComponentPopup|desktop/src/CRT.App/Main/Main\.DataSyncStatus=Schematics
+desktop/src/CRT.App/Tabs/Drafts/|desktop/src/CRT.App/Main/Main\.ContributeLists=Contribute
+desktop/src/CRT.App/Tabs/Workbooks/|desktop/src/CRT.App/Tabs/Worklog/|desktop/src/CRT.App/Main/Main\.Worklog|desktop/src/CRT.App/Main/Main\.DeviceList=Workbooks
+desktop/src/CRT.App/Tabs/Overview/=Overview
+desktop/src/CRT.App/Tabs/Oscilloscope/=Oscilloscope
+desktop/src/CRT.App/Tabs/Configuration/=Configuration
+desktop/src/CRT.App/Tabs/Feedback/=Feedback
 "
 
 HITS=""

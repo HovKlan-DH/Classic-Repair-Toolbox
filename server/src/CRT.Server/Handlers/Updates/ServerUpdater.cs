@@ -198,7 +198,7 @@ namespace CRT.Server.Handlers.Updates
 
         private string NotSetUpSentence() =>
             $"[{Path.Combine(this.ReleasesFolder, ServerUpdater.CurrentLinkName)}] is not a link to a build in [{this.ReleasesFolder}] - " +
-            "set the folders up as src/CRT.Server/INSTALLING.md's \"Automatic updates from GitHub\" says.";
+            "set the folders up as server/src/CRT.Server/INSTALLING.md's \"Automatic updates from GitHub\" says.";
 
         // ###########################################################################################
         // The same build as the last look: what that look came to stands - unless it was held and may go

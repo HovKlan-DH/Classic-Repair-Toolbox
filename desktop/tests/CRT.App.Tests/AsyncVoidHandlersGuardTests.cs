@@ -291,7 +291,7 @@ public sealed class AsyncVoidHandlersGuardTests
 
     private static string ResolveAppFolder()
     {
-        string relative = Path.Combine("src", "CRT.App");
+        string relative = Path.Combine("desktop", "src", "CRT.App");
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
 
         while (directory is not null && !Directory.Exists(Path.Combine(directory.FullName, relative, "Main")))

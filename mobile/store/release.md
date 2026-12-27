@@ -2,7 +2,8 @@
 
 The steps from Apple's approval mail to the app on the App Store, and **what to do for each later version**. The
 texts and answers to type in are in `listing.md`; this file says where they go and how the app gets there.
-`next-version.md` lists what has changed since the version on the App Store, and where each change goes.
+`next-version.md` lists what has changed since the version on the App Store, and where each change goes. Every path
+and command is from the `mobile/` folder.
 
 Everything here uses the **paid team** (Team ID `9Y4F7KJ2D2`) - in Xcode and on the web it is the one *without*
 "(Personal Team)" after the name. The free Personal Team keeps signing only the `.dev` app on your own iPhone (see
@@ -80,8 +81,14 @@ and the Paid Apps Agreement (only needed to sell).
    - SKU: `crt-iphone`
    - User Access: Full Access
 6. **Answer the account's questions** (once for the whole account): Business > Agreements > Compliance > Digital
-   Services Act > **Complete Compliance Requirements**: not a trader, as `listing.md` says. Until answered, the app
-   is not offered in the EU. A free app needs no bank or tax details.
+   Services Act > **Complete Compliance Requirements**. Until answered, the app is not offered in the EU. A free app
+   needs no bank or tax details. **Changing the account to a trader changes every app in it**, and Apple keeps a
+   trader's apps out of the EU until the trader's details are verified: found 2026-12-25, when this app was missing
+   in all 27 EU countries, still "Ready for Distribution" and in the App Store everywhere else, after the account was
+   changed for another, paid app. This app's own answer is under the app > **App Compliance** > Digital Services Act >
+   Edit: not a trader, as `listing.md` says. Set so, the app was back in all 27 within two hours, with no new version.
+   To check a country: `https://itunes.apple.com/lookup?id=6847533998&country=dk` (without a country it answers for
+   the US alone).
 
 ## Each upload
 
@@ -193,7 +200,7 @@ In this order. `next-version.md` is the list of what changed; this is where each
    - **App Information**: subtitle, categories, the age rating's questions (Apple adds questions now and then and
      asks for them before the next submission).
    - **App Privacy**: the data types and their answers - and **Publish**.
-   - **App Compliance**: new declarations appear here.
+   - **App Compliance**: new declarations appear here - and this app still a non-trader (step 6).
    - **Pricing and Availability**: price and countries.
    - **Business**: a red box means an agreement to accept or renew, or a compliance question.
 10. **Submit**: Add for Review, then Submit to App Review (step 12). Apple names anything still missing.

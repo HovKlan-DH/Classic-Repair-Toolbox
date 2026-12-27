@@ -37,7 +37,7 @@ if [ -z "${GH_TOKEN:-}" ]; then
   exit 1
 fi
 
-python3 .github/workflows/crt-server-release-notes.py "$VERSION" "$GITHUB_SHA" src/CRT.Server/RELEASE-NOTES.md src/CRT.Server/VERSION.md > crt-server-notes.md
+python3 .github/workflows/crt-server-release-notes.py "$VERSION" "$GITHUB_SHA" server/src/CRT.Server/RELEASE-NOTES.md server/src/CRT.Server/VERSION.md > crt-server-notes.md
 cat crt-server-notes.md
 
 if gh release view "$VERSION" --repo "$REPO" > /dev/null 2>&1; then

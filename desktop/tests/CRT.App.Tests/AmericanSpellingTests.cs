@@ -5,7 +5,7 @@ namespace ClassicRepairToolbox.Tests;
 // ###########################################################################################
 // *** "COLOR", NEVER "COLOUR", IN ANYTHING A PERSON READS (owner request, 2026-10-30: "always use the
 // American 'color' spelling" - said before, and a Redo tooltip still read "Colours of the schematic
-// images"). *** Every string literal in src/ and every text attribute of the markup (not a binding, a
+// images"). *** Every string literal in SourceFolders and every text attribute of the markup (not a binding, a
 // name or a class) is held to it. Code names and comments are not text a person reads.
 // ###########################################################################################
 public sealed class AmericanSpellingTests
@@ -27,7 +27,7 @@ public sealed class AmericanSpellingTests
     }
 
     // ###########################################################################################
-    // Every string literal in src/ and every text attribute of the markup that `word` is found in - "file:line: text". Shared with
+    // Every string literal in SourceFolders and every text attribute of the markup that `word` is found in - "file:line: text". Shared with
     // CheckNotTickTests, which holds another word out of what a person reads the same way.
     // ###########################################################################################
     internal static List<string> OffendersOf(Regex word)
@@ -126,10 +126,10 @@ public sealed class AmericanSpellingTests
         return line;
     }
 
-    // Every file of the kind under src/, build output left out.
+    // Every file of the kind in SourceFolders, build output left out.
     private static IEnumerable<string> SourceFiles(string pattern) =>
-        Directory
-            .EnumerateFiles(AmericanSpellingTests.RepositoryPath("src"), pattern, SearchOption.AllDirectories)
+        SourceFolders.Sources
+            .SelectMany(folder => Directory.EnumerateFiles(AmericanSpellingTests.RepositoryPath(folder), pattern, SearchOption.AllDirectories))
             .Where(file =>
             {
                 string normalised = file.Replace('\\', '/');

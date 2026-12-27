@@ -13,11 +13,11 @@ namespace ClassicRepairToolbox.Tests;
 // because a habit is not a rule anyone is made to read at the moment of writing a button, so this
 // makes it a failing test, the way TestPathLiteralTests does for Windows paths.
 //
-// What counts as a button's label, in every .axaml under src/:
+// What counts as a button's label, in every .axaml in SourceFolders:
 //   - the Content of any element whose name ends in "Button" (Button, ToggleButton, RepeatButton,
 //     SplitButton, DropDownButton, RadioButton);
 //   - the Text of a TextBlock or Run INSIDE such an element (a label built from children).
-// And in every .cs under src/, a Content set to a string literal - how a button is labelled in
+// And in every .cs in SourceFolders, a Content set to a string literal - how a button is labelled in
 // code. Both the three dots and the single ellipsis character are caught.
 //
 // Text that is not a button is not touched: a "Loading, please wait..." status line, a text box's
@@ -142,10 +142,10 @@ public sealed class ButtonLabelTests
     private static string Wrapped(string markup) =>
         $"""<UserControl xmlns="https://github.com/avaloniaui">{markup}</UserControl>""";
 
-    // Every file of the kind under src/, build output left out.
+    // Every file of the kind in SourceFolders, build output left out.
     private static IEnumerable<string> SourceFiles(string pattern) =>
-        Directory
-            .EnumerateFiles(ButtonLabelTests.RepositoryPath("src"), pattern, SearchOption.AllDirectories)
+        SourceFolders.Sources
+            .SelectMany(folder => Directory.EnumerateFiles(ButtonLabelTests.RepositoryPath(folder), pattern, SearchOption.AllDirectories))
             .Where(file =>
             {
                 string normalised = file.Replace('\\', '/');

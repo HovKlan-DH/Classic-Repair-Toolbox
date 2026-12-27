@@ -1,10 +1,22 @@
 <Solution>
-  <Project Path="src/CRT.App/CRT.App.csproj" />
-  <Project Path="src/CRT.Data/CRT.Data.csproj" />
-  <Project Path="src/CRT.Server/CRT.Server.csproj" />
-  <Project Path="tests/CRT.App.Tests/CRT.App.Tests.csproj" />
-  <Project Path="tests/CRT.App.ContributeUiTests/CRT.App.ContributeUiTests.csproj" />
-  <Project Path="tests/CRT.App.UiTests/CRT.App.UiTests.csproj" />
-  <Project Path="tests/CRT.Data.Tests/CRT.Data.Tests.csproj" />
-  <Project Path="tests/CRT.Server.Tests/CRT.Server.Tests.csproj" />
+  <Folder Name="/Desktop/">
+    <Project Path="desktop/src/CRT.App/CRT.App.csproj" />
+    <Project Path="desktop/tests/CRT.App.Tests/CRT.App.Tests.csproj" />
+    <Project Path="desktop/tests/CRT.App.ContributeUiTests/CRT.App.ContributeUiTests.csproj" />
+    <Project Path="desktop/tests/CRT.App.UiTests/CRT.App.UiTests.csproj" />
+  </Folder>
+  <!-- The iPhone app itself is in mobile/CRT-Mobile.slnx alone: it builds only on a Mac with Xcode, this solution everywhere. -->
+  <Folder Name="/Mobile/">
+    <Project Path="mobile/src/CRT.Mobile/CRT.Mobile.csproj" />
+    <Project Path="mobile/src/CRT.Mobile.Desktop/CRT.Mobile.Desktop.csproj" />
+    <Project Path="mobile/tests/CRT.Mobile.Tests/CRT.Mobile.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Server/">
+    <Project Path="server/src/CRT.Server/CRT.Server.csproj" />
+    <Project Path="server/tests/CRT.Server.Tests/CRT.Server.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Shared/">
+    <Project Path="shared/src/CRT.Data/CRT.Data.csproj" />
+    <Project Path="shared/tests/CRT.Data.Tests/CRT.Data.Tests.csproj" />
+  </Folder>
 </Solution>

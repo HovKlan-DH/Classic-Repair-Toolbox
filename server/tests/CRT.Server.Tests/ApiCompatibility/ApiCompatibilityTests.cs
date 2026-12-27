@@ -37,7 +37,7 @@ namespace CRT.Server.Tests.ApiCompatibility
         private const string AllowedBreaksFile = "allowed-breaks.txt";
 
         private static string Folder() =>
-            Path.Combine(ServerRouteTable.RepositoryRoot(), "tests", "CRT.Server.Tests", "ApiCompatibility");
+            Path.Combine(ServerRouteTable.RepositoryRoot(), "server", "tests", "CRT.Server.Tests", "ApiCompatibility");
 
         // -----------------------------------------------------------------------------------
         // The check itself
@@ -303,7 +303,7 @@ namespace CRT.Server.Tests.ApiCompatibility
         [Fact]
         public void Every_answer_with_data_in_it_is_a_named_record()
         {
-            string handlers = Path.Combine(ServerRouteTable.RepositoryRoot(), "src", "CRT.Server", "Handlers");
+            string handlers = Path.Combine(ServerRouteTable.RepositoryRoot(), "server", "src", "CRT.Server", "Handlers");
             var offenders = new List<string>();
 
             foreach (string file in Directory.EnumerateFiles(handlers, "*Endpoints.cs", SearchOption.AllDirectories))
@@ -399,7 +399,7 @@ namespace CRT.Server.Tests.ApiCompatibility
         private static string CrtVersionBeingBuilt()
         {
             XDocument project = XDocument.Load(
-                Path.Combine(ServerRouteTable.RepositoryRoot(), "src", "CRT.App", "CRT.App.csproj"));
+                Path.Combine(ServerRouteTable.RepositoryRoot(), "desktop", "src", "CRT.App", "CRT.App.csproj"));
 
             string? informational = project.Descendants("InformationalVersion").Select(element => element.Value.Trim()).LastOrDefault();
             string? assembly = project.Descendants("AssemblyVersion").Select(element => element.Value.Trim()).LastOrDefault();

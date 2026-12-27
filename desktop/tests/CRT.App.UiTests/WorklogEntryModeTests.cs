@@ -328,11 +328,11 @@ public class WorklogEntryModeTests
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
 
-        // Main.axaml lives under src/CRT.App/ since the Phase 0 repository restructure - walk up
+        // Main.axaml lives under desktop/src/CRT.App/ since the Phase 0 repository restructure - walk up
         // for that path rather than the pre-restructure "Main/Main.axaml".
         while (directory != null)
         {
-            string candidate = Path.Combine(directory.FullName, "src", "CRT.App", "Main", "Main.axaml");
+            string candidate = Path.Combine(directory.FullName, "desktop", "src", "CRT.App", "Main", "Main.axaml");
             if (File.Exists(candidate))
             {
                 return File.ReadAllText(candidate);
@@ -340,7 +340,7 @@ public class WorklogEntryModeTests
             directory = directory.Parent;
         }
 
-        throw new FileNotFoundException($"Could not find src/CRT.App/Main/Main.axaml above {AppContext.BaseDirectory}");
+        throw new FileNotFoundException($"Could not find desktop/src/CRT.App/Main/Main.axaml above {AppContext.BaseDirectory}");
     }
 
 }

@@ -135,4 +135,5 @@ about it when answering them.
 
 - **Export compliance:** answered by the app itself (`ITSAppUsesNonExemptEncryption` = false in Info.plist).
 - **Advertising identifier (IDFA):** No.
-- **Digital Services Act:** non-trader (Business, for the whole account) - trader once apps are sold.
+- **Digital Services Act:** this app **non-trader** (its own App Compliance page, set 2026-12-25). The account is a
+  trader's (Business; changed for another, paid app, its details "In Review" on 2026-12-25) - `release.md`, step 6.

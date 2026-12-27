@@ -68,7 +68,7 @@ CRT is also available as a free app for **iPhone** and **iPad** on the App Store
 
 The app is for looking things up - testing ICs, driving an oscilloscope and contributing data are done in the desktop application. It requires iOS or iPadOS 17 or newer.
 
-The app is open source too, licensed under the GNU General Public License v3, and has its own GitHub repository: [CRT-iPhone](https://github.com/HovKlan-DH/CRT-iPhone).
+The app is open source too, licensed under the GNU General Public License v3 with a permission for app stores - its source code is in this repository, in [mobile](mobile).
 
 
 ## YouTube Quick-Help videos available

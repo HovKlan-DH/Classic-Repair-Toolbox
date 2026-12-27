@@ -195,7 +195,7 @@ public sealed class UiReferenceQuotingTests
 
     // The app and the shared library - the server's words are held by their own tests.
     private static IEnumerable<string> SourceFiles(string pattern) =>
-        new[] { "src/CRT.App", "src/CRT.Data" }
+        new[] { "desktop/src/CRT.App", "shared/src/CRT.Data" }
             .SelectMany(folder => Directory.EnumerateFiles(RepositoryPath(folder), pattern, SearchOption.AllDirectories))
             .Where(file =>
             {

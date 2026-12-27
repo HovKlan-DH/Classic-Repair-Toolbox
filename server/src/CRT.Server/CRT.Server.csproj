@@ -17,7 +17,7 @@
     server, no database and no network - the same reasoning CLAUDE.md gives for Handlers/Geometry/
     in CRT.App, where ~2000 lines of pure logic were once trapped inside a UserControl.
 
-  PUBLISHING: the release workflow publishes src/CRT.App/CRT.App.csproj by name, never the
+  PUBLISHING: the release workflow publishes desktop/src/CRT.App/CRT.App.csproj by name, never the
   solution, so adding this project cannot affect the signed per-RID release builds. It is deployed
   separately and by hand - see INSTALLING.md.
   -->
@@ -67,7 +67,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\CRT.Data\CRT.Data.csproj" />
+    <ProjectReference Include="..\..\..\shared\src\CRT.Data\CRT.Data.csproj" />
   </ItemGroup>
 
   <!--

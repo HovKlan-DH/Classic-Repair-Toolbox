@@ -37,12 +37,13 @@ public sealed class TestPathLiteralTests
     [Fact]
     public void No_test_hard_codes_a_Windows_path_without_saying_why_it_is_safe_on_Linux()
     {
-        string testsRoot = TestPathLiteralTests.RepositoryPath("tests");
+        string repository = TestPathLiteralTests.RepositoryPath(string.Empty);
         var offenders = new List<string>();
 
-        foreach (string file in Directory.EnumerateFiles(testsRoot, "*.cs", SearchOption.AllDirectories))
+        foreach (string file in SourceFolders.Tests.SelectMany(folder =>
+            Directory.EnumerateFiles(TestPathLiteralTests.RepositoryPath(folder), "*.cs", SearchOption.AllDirectories)))
         {
-            string relative = Path.GetRelativePath(testsRoot, file).Replace('\\', '/');
+            string relative = Path.GetRelativePath(repository, file).Replace('\\', '/');
 
             // Build output, and this file, whose own samples below are the thing being detected.
             if (relative.Contains("/bin/", StringComparison.Ordinal) ||
@@ -57,7 +58,7 @@ public sealed class TestPathLiteralTests
             for (int index = 0; index < lines.Length; index++)
             {
                 if (TestPathLiteralTests.IsUnexplained(lines, index))
-                    offenders.Add($"tests/{relative}:{index + 1}: {lines[index].Trim()}");
+                    offenders.Add($"{relative}:{index + 1}: {lines[index].Trim()}");
             }
         }
 

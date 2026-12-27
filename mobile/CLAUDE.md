@@ -3,9 +3,15 @@
 ## What this is
 
 The phone and iPad version of **Classic Repair Toolbox** (CRT): pick a hardware and a board, see its schematics, zoom in, tap a
-component to see what it is. It shows the same data as the desktop CRT (`../Classic-Repair-Toolbox`, Avalonia/.NET
+component to see what it is. It shows the same data as the desktop CRT (`../desktop`, Avalonia/.NET
 10), but shares no code with it - only the data it publishes. Built with Avalonia, so one shared project serves iOS
 now and Android later. It is the project owner's first App Store app.
+
+**It is the folder `mobile/` of the Classic-Repair-Toolbox repository since 2026-12-27** (owner request: "I only have
+one project for this"; until then the repository HovKlan-DH/CRT-iPhone, whose history came along). Every path and
+command here is from `mobile/`, so `cd mobile` first. The desktop CRT's rules are in `../.claude/CLAUDE.md`, and what
+holds for the whole repository is there too. **No GitHub release is ever made for this app there**: the live server,
+the website and the installed desktop CRTs all take the repository's newest release as the desktop CRT's.
 
 ## Layout
 
@@ -68,7 +74,7 @@ now and Android later. It is the project owner's first App Store app.
   ClearLight, ClearDark, TintedLight, TintedDark).
 - **Licensed GPL v3 with an app store permission** (`LICENSE`, owner's decision, 2026-12-11): the official
   GPL text, then a section 7 permission to pass the app on through an app store, in the desktop CRT's layout.
-  Public on GitHub (`HovKlan-DH/CRT-iPhone`), its `README.md` only pointing to the desktop CRT's project page - the
+  Public on GitHub, its `README.md` only pointing to the repository's front page, the desktop CRT's - the
   main page (owner request, 2026-12-13) - and the App Store's badge linking to the app (owner request, 2026-12-22;
   `store/app-store-badge.svg`, Apple's "Download on the App Store" as Apple gives it, never changed, 40 px high, with
   Apple's credit line at the bottom, as is the desktop README's); `.gitignore` keeps `.claude/` and Apple signing files out. The
@@ -252,7 +258,7 @@ copy is shown instead.
   developer's own tries are not counted. The owner's own Release build on the iPhone (`.dev`) **does send**, on
   purpose: it is how the owner tests and checks the statistics (owner decision, 2026-12-12). Turned off, the views waiting in `board-views.json` are deleted. As the
   desktop CRT 4.1 (server 23.2.0 and 23.3.0, 2026-12-12; the live server only from its patch 12.1.2, made 2026-12-18
-  on the branch `server-12.1.2` of the desktop CRT's repository) the server **keeps no IP address** - the country alone,
+  on this repository's branch `server-12.1.2`) the server **keeps no IP address** - the country alone,
   from a list on the server - so the check-in goes **at most once a day** (the server's day, Danish time,
   `UsageContract.DayOf`) with a random **day number** kept in the settings only until answered. Unlike the desktop,
   it is also tried every 15 minutes while the app runs (2 after a try with no answer, and at once when turned back
@@ -309,14 +315,13 @@ copy is shown instead.
   The simulator is never on mobile data - only the iPhone with Wi-Fi off shows it.
 - `DataFiles.cs`' properties have setters, **never `init`**: the compiled JSON reader sets a missing init-only
   property to null, and the desktop CRT leaves many fields out when empty.
-- `ShippedDataTests` reads every board in `../Classic-Repair-Toolbox/Assets/Data` when that repository is beside
-  this one, and is skipped when it is not.
+- `ShippedDataTests` reads every board in `../Assets/Data`, the data pack the desktop's installers carry.
 - Keep the Avalonia packages (`Directory.Packages.props`) on the desktop CRT's version.
 
 ## Build, test, run
 
 ```sh
-dotnet build CRT-Mobile.slnx
+dotnet build CRT-Mobile.slnx                       # the iPhone app too; ../Classic-Repair-Toolbox.slnx has all but it
 dotnet test tests/CRT.Mobile.Tests/CRT.Mobile.Tests.csproj
 dotnet run --project src/CRT.Mobile.Desktop        # the desktop preview; mouse drag, wheel, click, Escape goes back
 ```

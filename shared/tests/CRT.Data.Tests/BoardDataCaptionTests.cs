@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using ClassicRepairToolbox.Tests;
 
 namespace CRT.Data.Tests;
 
@@ -23,7 +24,8 @@ public sealed class BoardDataCaptionTests
         var missing = new List<string>();
         int seen = 0;
 
-        foreach (string file in Directory.EnumerateFiles(BoardDataCaptionTests.RepositoryPath("src"), "*.cs", SearchOption.AllDirectories))
+        foreach (string file in SourceFolders.Sources.SelectMany(folder =>
+            Directory.EnumerateFiles(BoardDataCaptionTests.RepositoryPath(folder), "*.cs", SearchOption.AllDirectories)))
         {
             string normalised = file.Replace('\\', '/');
 
@@ -74,7 +76,8 @@ public sealed class BoardDataCaptionTests
         var missing = new List<string>();
         int copies = 0;
 
-        foreach (string file in Directory.EnumerateFiles(BoardDataCaptionTests.RepositoryPath("src"), "*.cs", SearchOption.AllDirectories))
+        foreach (string file in SourceFolders.Sources.SelectMany(folder =>
+            Directory.EnumerateFiles(BoardDataCaptionTests.RepositoryPath(folder), "*.cs", SearchOption.AllDirectories)))
         {
             string normalised = file.Replace('\\', '/');
 

@@ -10,7 +10,7 @@ namespace ClassicRepairToolbox.Tests;
 // the same horizontal spacing, so it looks the same everywhere"). *** It was 8px in most dialogs - "a
 // little too much" - and 4, 5, 10 and 12 elsewhere. The gap is ButtonRow.Gap (6).
 //
-// A row of buttons, in every .axaml under src/: a horizontal StackPanel or a WrapPanel whose children
+// A row of buttons, in every .axaml in SourceFolders: a horizontal StackPanel or a WrapPanel whose children
 // are all buttons (a ComboBox among them counts as one) and at least two of them Buttons. Its Spacing or
 // ItemSpacing is the gap - or, with neither set and every button spaced by its own margin, the right
 // margin is. Two buttons sharing a line in a Grid, columns 0 and 2, have a column of the gap between
@@ -166,10 +166,10 @@ public sealed class ButtonSpacingTests
     private static string Wrapped(string markup) =>
         $"""<UserControl xmlns="https://github.com/avaloniaui">{markup}</UserControl>""";
 
-    // Every .axaml under src/, build output left out.
+    // Every .axaml in SourceFolders, build output left out.
     private static IEnumerable<string> SourceFiles() =>
-        Directory
-            .EnumerateFiles(ButtonSpacingTests.RepositoryPath("src"), "*.axaml", SearchOption.AllDirectories)
+        SourceFolders.Sources
+            .SelectMany(folder => Directory.EnumerateFiles(ButtonSpacingTests.RepositoryPath(folder), "*.axaml", SearchOption.AllDirectories))
             .Where(file =>
             {
                 string normalised = file.Replace('\\', '/');

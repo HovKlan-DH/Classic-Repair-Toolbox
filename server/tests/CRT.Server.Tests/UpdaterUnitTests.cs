@@ -29,7 +29,7 @@ namespace CRT.Server.Tests
                 folder = Path.GetDirectoryName(folder);
 
             Assert.NotNull(folder);
-            return Path.Combine(folder!, "src", "CRT.Server", name);
+            return Path.Combine(folder!, "server", "src", "CRT.Server", name);
         }
 
         private static List<string> Settings(string name) =>
