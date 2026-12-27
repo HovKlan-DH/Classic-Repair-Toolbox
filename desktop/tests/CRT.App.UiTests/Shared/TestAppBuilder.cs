@@ -59,6 +59,10 @@ public static class TestAppBuilder
 {
     public static AppBuilder BuildAvaloniaApp()
     {
+        // No replay plays by its timer in a test: on a slow machine the next frame was due before the last was drawn, and a test's
+        // RunJobs never came to an end (CI, 2026-12-27; pinned by BaselineCaptureWindowDeepTests).
+        CRT.ScopeReplayPlayer.StepsOnlyForTests = true;
+
         return AppBuilder.Configure<HeadlessTestApp>()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = true });
     }

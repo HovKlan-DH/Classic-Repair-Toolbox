@@ -991,9 +991,6 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
             BaselineCaptureWindow window = Open(pane);
             VirtualScopeView screen = OnScope<VirtualScopeView>(window, "ScreenView");
 
-            // Its frames shown as the test asks: played on by its timer, on a slow runner the replay was at a trace near the recording's
-            // end by the time the drag took hold, and the screen could not go 3.2 divisions past it (CI, 2026-12-06).
-            window.ReplayStepsOnlyForTests();
             await window.CaptureCurrentAsync();
             Tick();
             double[] triggers = new DeepReplay(window.CurrentForTests!.Trace!).CrossingsAt(1.5, TriggerEdges.Rising);
@@ -1708,6 +1705,32 @@ public sealed class BaselineCaptureWindowDeepTests : IDisposable
         double before = window.ReplayMomentForTests;
         window.NextReplayFrameForTests();
         Assert.Equal(plays, window.ReplayMomentForTests != before);
+    }
+
+    // No replay plays by its timer in a test (TestAppBuilder), however long after its next frame was due - only as the test asks. By it, a
+    // machine slower to draw a frame than the next was due never came to the end of RunJobs, and the run hung (CI, 2026-12-27).
+    [Fact]
+    public void A_replay_shows_its_next_frame_only_as_the_test_asks()
+    {
+        UiTest.Run(() =>
+        {
+            var player = new ScopeReplayPlayer(() => [], () => null);
+            player.Start(Trace());
+            double before = player.Moment;
+
+            // A timer due is looked at once a job has run.
+            for (int i = 0; i < 3; i++)
+            {
+                Thread.Sleep(DeepReplay.FrameEvery + TimeSpan.FromMilliseconds(10));
+                Dispatcher.UIThread.Post(() => { });
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            Assert.Equal(before, player.Moment);
+            player.ShowNextFrameForTests();
+            Assert.NotEqual(before, player.Moment);
+            player.Stop();
+        });
     }
 
     // Escape - "Cancel capture" - calls a deep capture off: nothing is captured, nothing is said, and the window stays.

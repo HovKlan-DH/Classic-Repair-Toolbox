@@ -60,7 +60,7 @@ namespace CRT
             // Below input and drawing: a frame that takes longer than the next is due slows the replay down, never the window.
             this.thisTimer = new DispatcherTimer(DeepReplay.FrameEvery, DispatcherPriority.Background, (_, _) =>
             {
-                if (!this.StepsOnlyForTests)
+                if (!ScopeReplayPlayer.StepsOnlyForTests)
                 {
                     this.ShowNextFrame();
                 }
@@ -68,9 +68,11 @@ namespace CRT
             this.thisTimer.Stop();
         }
 
-        // For a test: a frame shown only as the test asks for it (ShowNextFrameForTests). On a slow runner the timer played on between two
-        // lines of a test to a trace near the recording's end, where no drag could move the screen as far (CI, 2026-12-06).
-        internal bool StepsOnlyForTests { get; set; }
+        // For the UI tests, set as they start (TestAppBuilder): every replay shows a frame only as a test asks for it (ShowNextFrameForTests).
+        // By its timer, on a slow runner, it played on between two lines of a test to a trace near the recording's end, where no drag
+        // could move the screen as far (CI, 2026-12-06) - and where drawing a frame took longer than the next was due, the dispatcher's
+        // RunJobs a test calls never came to an end: the run hung (CI, 2026-12-27). CRT's own loop takes input first, so it never does.
+        internal static bool StepsOnlyForTests { get; set; }
 
         // Whether nothing is seen of it now - its window minimized.
         public Func<bool>? IsOutOfSight { get; init; }

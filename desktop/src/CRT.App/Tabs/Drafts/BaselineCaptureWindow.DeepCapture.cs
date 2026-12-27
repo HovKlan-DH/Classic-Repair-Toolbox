@@ -134,10 +134,8 @@ namespace CRT
 
         internal double? ReplayChosenForTests => this.thisReplay?.Chosen;
 
+        // The replay's next frame, which in a test it never shows by its timer (ScopeReplayPlayer.StepsOnlyForTests).
         internal void NextReplayFrameForTests() => this.thisReplay?.ShowNextFrameForTests();
-
-        // For a test: the replay shows its next frame only by NextReplayFrameForTests, never by its timer.
-        internal void ReplayStepsOnlyForTests() => this.thisReplay!.StepsOnlyForTests = true;
 
         // The readings due again, at the next frame.
         internal void SayReadingsAgainForTests()
