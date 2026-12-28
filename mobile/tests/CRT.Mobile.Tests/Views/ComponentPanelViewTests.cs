@@ -162,9 +162,12 @@ public sealed class ComponentPanelViewTests : IDisposable
                 var start = new Point(300, 40);
                 var finger = touch.Press(strip, start);
 
+                // Held still a moment before it lifts, both times: lifted while moving, the strip glided
+                // on as the moves' timing had it - on a slow machine back to its start (2026-12-28).
                 for (int step = 1; step <= 60; step++)
                     touch.Move(strip, finger, start - new Vector(2 * step, 0));
 
+                UiTest.Pass(TimeSpan.FromMilliseconds(200));
                 touch.Release(strip, finger, start - new Vector(120, 0));
                 Assert.True(strip.Offset.X > 60, $"The strip moved {strip.Offset.X} under a finger moved 120 sideways.");
 
@@ -173,6 +176,7 @@ public sealed class ComponentPanelViewTests : IDisposable
                 for (int step = 1; step <= 40; step++)
                     touch.Move(strip, finger, start - new Vector(0, 2 * step));
 
+                UiTest.Pass(TimeSpan.FromMilliseconds(200));
                 touch.Release(strip, finger, start - new Vector(0, 80));
                 Assert.True(scroller.Offset.Y > 30, $"The panel scrolled {scroller.Offset.Y} under a finger moved 80 up.");
             }

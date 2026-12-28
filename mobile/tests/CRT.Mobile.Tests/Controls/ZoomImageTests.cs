@@ -117,7 +117,9 @@ public sealed class ZoomImageTests
 
             try
             {
+                // A second from here on: a slow machine's frames can be a quarter of one apart.
                 Assert.Equal(TimeSpan.FromMilliseconds(250), picture.GlideTime);
+                picture.GlideTime = TimeSpan.FromSeconds(1);
                 var touch = new Touch(window);
                 var middle = new Point(picture.Bounds.Width / 2, picture.Bounds.Height / 2);
                 ZoomImageTests.Tap(touch, picture, middle);
@@ -129,27 +131,23 @@ public sealed class ZoomImageTests
                 Assert.True(from.X - middle.X > 200, $"The part is {from.X - middle.X} right of the middle.");
 
                 picture.CentreOn = new PictureFocus(part);
-                Dispatcher.UIThread.RunJobs();
-                Assert.Equal(from.X, picture.OnScreen(part.Center).X, precision: 3);
-
-                UiTest.Pass(TimeSpan.FromMilliseconds(80));
+                UiTest.DrawUntil(() => picture.OnScreen(part.Center).X < from.X - 1);
                 double partWay = picture.OnScreen(part.Center).X;
-                Assert.True(partWay < from.X - 1 && partWay > middle.X + 1, $"80 ms into the glide the part is at {partWay}, from {from.X} to {middle.X}.");
+                Assert.True(partWay > middle.X + 1, $"The part jumped from {from.X} to {partWay}, rather than glide to {middle.X}.");
 
-                UiTest.Pass(TimeSpan.FromMilliseconds(300));
+                UiTest.Pass(TimeSpan.FromSeconds(1));
                 Assert.Equal(middle.X, picture.OnScreen(part.Center).X, precision: 3);
                 Assert.Equal(middle.Y, picture.OnScreen(part.Center).Y, precision: 3);
 
-                // Moved away, asked for again, and a finger down 60 ms in.
+                // Moved away, asked for again, and a finger down on the way.
                 ZoomImageTests.Drag(touch, picture, new Point(100, 100), new Vector(150, 0));
                 from = picture.OnScreen(part.Center);
                 picture.CentreOn = new PictureFocus(part);
-                Dispatcher.UIThread.RunJobs();
-                UiTest.Pass(TimeSpan.FromMilliseconds(60));
+                UiTest.DrawUntil(() => picture.OnScreen(part.Center).X < from.X - 1);
 
                 var finger = touch.Press(picture, new Point(40, 40));
                 double stopped = picture.OnScreen(part.Center).X;
-                Assert.True(stopped < from.X - 1 && stopped > middle.X + 1, $"60 ms into the glide the part is at {stopped}, from {from.X} to {middle.X}.");
+                Assert.True(stopped < from.X - 1 && stopped > middle.X + 1, $"With a finger down on its way the part is at {stopped}, from {from.X} to {middle.X}.");
 
                 UiTest.Pass(TimeSpan.FromMilliseconds(300));
                 Assert.Equal(stopped, picture.OnScreen(part.Center).X, precision: 3);
@@ -660,11 +658,12 @@ public sealed class ZoomImageTests
                 Assert.Equal(1, next);
                 Assert.Equal(left - width, picture.OnScreen(default).X, precision: 3);
 
-                // The step done as its picture comes: that picture still slides all the way in.
+                // The step done as its picture comes: that picture still slides all the way in, from
+                // the right - a point or two on its way already, where the machine is slow.
                 picture.Source = second;
                 step.SetResult();
                 Dispatcher.UIThread.RunJobs();
-                Assert.Equal(left + width, picture.OnScreen(default).X, precision: 3);
+                Assert.InRange(picture.OnScreen(default).X, left + (width / 2), left + width);
                 UiTest.Pass(TimeSpan.FromMilliseconds(400));
                 Assert.Equal(left, picture.OnScreen(default).X, precision: 3);
             }

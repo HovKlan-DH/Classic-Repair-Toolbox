@@ -55,18 +55,43 @@ public static class UiTest
     }
 
     // Time passing as on the phone: the screen drawn at about 60 frames a second, which a glide,
-    // a fade or a scroll's coasting needs to go on.
+    // a fade or a scroll's coasting needs to go on. Counted from a frame, as a glide counts, to one
+    // drawn once the time is up: a slow machine draws few, and with the last of them before the end
+    // a slide was still on its way after twice its time (2026-12-28).
     public static void Pass(TimeSpan time)
     {
+        UiTest.Frame();
+        UiTest.Frame();
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        bool isUp;
 
         do
         {
             Thread.Sleep(16);
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Dispatcher.UIThread.RunJobs();
+            isUp = clock.Elapsed >= time;
+            UiTest.Frame();
         }
-        while (clock.Elapsed < time);
+        while (!isUp);
+    }
+
+    // Frames drawn one after another until it holds: a glide or a fade met on its way, however slow
+    // the machine - looked at a set time after its start, it had not begun there, or was over.
+    public static void DrawUntil(Func<bool> condition)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        while (!condition())
+        {
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), "Drew for 10 seconds.");
+            UiTest.Frame();
+        }
+    }
+
+    // A frame drawn, and what it set off run.
+    private static void Frame()
+    {
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
     }
 
     // A page shown as the app shows it: pushed on a NavigationPage (with its swipe-back), in a

@@ -99,14 +99,16 @@ public sealed class LettingGoTests : IDisposable
 
         UiTest.Run(() =>
         {
-            var changed = new ComponentPanel(this.data, this.navigator, this.settings, board, Fixtures.BoardTitle, "U7");
+            ComponentPanel Opened() => LettingGoTests.UnderWay(
+                () => new ComponentPanel(this.data, this.navigator, this.settings, board, Fixtures.BoardTitle, "U7"),
+                panel => !panel.Gallery[0].IsLoading);
+
+            ComponentPanel changed = Opened();
             List<PictureItem> pal = changed.Gallery.ToList();
-            Assert.True(pal[0].IsLoading, LettingGoTests.TooLate);
             changed.Regions.Single(r => r.Name == "NTSC").ChooseCommand.Execute(null);
 
-            var closed = new ComponentPanel(this.data, this.navigator, this.settings, board, Fixtures.BoardTitle, "U7");
+            ComponentPanel closed = Opened();
             List<PictureItem> wasShown = closed.Gallery.ToList();
-            Assert.True(wasShown[0].IsLoading, LettingGoTests.TooLate);
             closed.Dispose();
 
             UiTest.WaitFor(() => changed.Gallery.All(picture => picture.Thumbnail is not null));
@@ -192,10 +194,14 @@ public sealed class LettingGoTests : IDisposable
 
         UiTest.Run(() =>
         {
-            SchematicViewModel page = this.BoardLayout(board);
-
-            page.LoadCommand.Execute(null);
-            Assert.False(page.LoadCommand.ExecutionTask!.IsCompleted, LettingGoTests.TooLate);
+            SchematicViewModel page = LettingGoTests.UnderWay(
+                () =>
+                {
+                    SchematicViewModel opened = this.BoardLayout(board);
+                    opened.LoadCommand.Execute(null);
+                    return opened;
+                },
+                opened => opened.LoadCommand.ExecutionTask!.IsCompleted);
             page.Dispose();
             UiTest.WaitFor(() => page.LoadCommand.ExecutionTask is { IsCompleted: true });
 
@@ -214,14 +220,19 @@ public sealed class LettingGoTests : IDisposable
 
         UiTest.Run(() =>
         {
-            SchematicViewModel page = this.BoardLayout(board);
-            Task loading = page.LoadTracesAsync(new Size(413, 113));
-            UiTest.WaitFor(() => loading.IsCompleted && page.Drawn.IsCompleted);
-            Assert.True(page.HasTraces);
-            TraceDrawing before = Assert.IsType<TraceDrawing>(page.Traces);
-
-            page.Trace("GND");
-            Assert.False(page.Drawn.IsCompleted, LettingGoTests.TooLate);
+            TraceDrawing? before = null;
+            SchematicViewModel page = LettingGoTests.UnderWay(
+                () =>
+                {
+                    SchematicViewModel opened = this.BoardLayout(board);
+                    Task loading = opened.LoadTracesAsync(new Size(413, 113));
+                    UiTest.WaitFor(() => loading.IsCompleted && opened.Drawn.IsCompleted);
+                    Assert.True(opened.HasTraces);
+                    before = Assert.IsType<TraceDrawing>(opened.Traces);
+                    opened.Trace("GND");
+                    return opened;
+                },
+                opened => opened.Drawn.IsCompleted);
             page.Dispose();
             UiTest.WaitFor(() => page.Drawn.IsCompleted);
 
@@ -261,11 +272,18 @@ public sealed class LettingGoTests : IDisposable
 
         UiTest.Run(() =>
         {
-            ImageViewerViewModel stepped = this.ViewerOf(board, ComponentContent.ImagesOf(board, "U7", "PAL"));
-            List<Bitmap> shown = LettingGoTests.Shown(stepped);
+            List<Bitmap> shown = [];
+            ImageViewerViewModel Opened() => LettingGoTests.UnderWay(
+                () =>
+                {
+                    ImageViewerViewModel opened = this.ViewerOf(board, ComponentContent.ImagesOf(board, "U7", "PAL"));
+                    shown = LettingGoTests.Shown(opened);
+                    opened.LoadCommand.Execute(null);
+                    return opened;
+                },
+                opened => opened.LoadCommand.ExecutionTask!.IsCompleted);
 
-            stepped.LoadCommand.Execute(null);
-            Assert.False(stepped.LoadCommand.ExecutionTask!.IsCompleted, LettingGoTests.TooLate);
+            ImageViewerViewModel stepped = Opened();
             stepped.NextCommand.Execute(null);
             UiTest.WaitFor(() => stepped.LoadCommand.ExecutionTask is { IsCompleted: true } && stepped.NextCommand.ExecutionTask is { IsCompleted: true });
 
@@ -273,11 +291,7 @@ public sealed class LettingGoTests : IDisposable
             Assert.Same(Assert.Single(shown), stepped.Image);
             stepped.Dispose();
 
-            ImageViewerViewModel closed = this.ViewerOf(board, ComponentContent.ImagesOf(board, "U7", "PAL"));
-            shown = LettingGoTests.Shown(closed);
-
-            closed.LoadCommand.Execute(null);
-            Assert.False(closed.LoadCommand.ExecutionTask!.IsCompleted, LettingGoTests.TooLate);
+            ImageViewerViewModel closed = Opened();
             closed.Dispose();
             UiTest.WaitFor(() => closed.LoadCommand.ExecutionTask is { IsCompleted: true });
 
@@ -434,8 +448,25 @@ public sealed class LettingGoTests : IDisposable
 
     // ------------------------------------------------------------------------------------------
 
-    // The work was done before the page moved on, so the test could not see what it is for.
-    private const string TooLate = "The work was over before the page moved on: the test shows nothing.";
+    // A page with its work begun and not over yet, so that the test can move on before it is. The
+    // work is done beside the page, and now and then it is over before the page comes to wait for it,
+    // on a slow machine most of all (2026-12-28): the test would show nothing, so another page is
+    // opened in its place.
+    private static T UnderWay<T>(Func<T> open, Func<T, bool> isOver)
+        where T : IDisposable
+    {
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            T page = open();
+
+            if (!isOver(page))
+                return page;
+
+            page.Dispose();
+        }
+
+        throw new InvalidOperationException("Twenty pages in a row had their work done before they could move on.");
+    }
 
     // A freed picture answers nothing more about itself.
     private static bool IsFreed(Bitmap bitmap)

@@ -131,9 +131,14 @@ public sealed class MainToursTests : IDisposable
 
     private static void OnTab(CRT.Main main, string tabItem)
     {
-        main.GetControl<TabControl>("MainTabControl").SelectedItem = main.GetControl<TabItem>(tabItem);
+        MainToursTests.Pick(main, tabItem);
         MainToursTests.Settle(main);
     }
+
+    // The tab picked and nothing run since: its tour's timer has started and cannot have asked yet. What a test holds the tour back
+    // by is put on here - after OnTab, on a slow machine, the timer had asked while the tab settled (CI, 2026-12-28).
+    private static void Pick(CRT.Main main, string tabItem) =>
+        main.GetControl<TabControl>("MainTabControl").SelectedItem = main.GetControl<TabItem>(tabItem);
 
     // ###########################################################################################
     // The tab's tour offered as the window's timer offers it: once nothing holds it back. A moment of the tab settling - a
@@ -516,7 +521,7 @@ public sealed class MainToursTests : IDisposable
         await this.WithMainAsync(async main =>
         {
             OnTab(main, "ContributeTabItem");
-            OnTab(main, "SchematicsTabItem");
+            Pick(main, "SchematicsTabItem");
             main.TabSchematicsControl.SetDrawingTraces(true);
             Assert.True(main.TourMustWait());
             Assert.True(main.IsTourTimerRunningForTests);
@@ -636,7 +641,7 @@ public sealed class MainToursTests : IDisposable
         {
             main.TourWaitsAtMost = 0;
             OnTab(main, "ContributeTabItem");
-            OnTab(main, "SchematicsTabItem");
+            Pick(main, "SchematicsTabItem");
             main.TabSchematicsControl.KiCadLoadingForTests();
 
             for (int attempt = 0; attempt < 100 && main.IsTourTimerRunningForTests; attempt++)
@@ -896,7 +901,7 @@ public sealed class MainToursTests : IDisposable
         await this.WithMainAsync(async main =>
         {
             OnTab(main, "ContributeTabItem");
-            OnTab(main, "SchematicsTabItem");
+            Pick(main, "SchematicsTabItem");
             main.TabSchematicsControl.KiCadLoadingForTests();
             Assert.True(main.TourMustWait());
             Assert.True(main.IsTourTimerRunningForTests);
@@ -1079,12 +1084,16 @@ public sealed class MainToursTests : IDisposable
             Assert.True(Offered(main), main.TourWaitReasonForTests());
             ToFirstStep(main);
 
+            // The "Contribute" tab's own tour held back - the window minimized - until the "Schematics" one is seen to be away: not
+            // held, on a slow runner it was up by the time the tab had settled (CI, 2026-12-28).
+            main.WindowState = WindowState.Minimized;
             OnTab(main, "ContributeTabItem");
 
             Assert.False(Overlay(main).IsShowing);
             Assert.False(Overlay(main).IsVisible);
             Assert.Null(UserSettings.IntroductionTourSeen("Schematics"));
 
+            main.WindowState = WindowState.Normal;
             Assert.True(Offered(main), main.TourWaitReasonForTests());
             Assert.Equal("The Contribute tab", Overlay(main).GetControl<TextBlock>("HeadlineText").Text);
             return Task.CompletedTask;

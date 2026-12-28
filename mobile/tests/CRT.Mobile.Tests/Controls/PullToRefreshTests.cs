@@ -200,8 +200,8 @@ public sealed class PullToRefreshTests
                 double letGo = pull.Offset;
                 Assert.InRange(letGo, 20, PullToRefresh.RefreshAt - 1);
 
-                UiTest.Pass(TimeSpan.FromMilliseconds(80));
-                Assert.True(pull.Offset > 0 && pull.Offset < letGo - 1, $"80 ms after it was let go at {letGo}, the list is at {pull.Offset}.");
+                UiTest.DrawUntil(() => pull.Offset < letGo - 1);
+                Assert.True(pull.Offset > 0, $"Let go at {letGo}, the list jumped to {pull.Offset}.");
                 UiTest.Pass(TimeSpan.FromMilliseconds(400));
                 Assert.Equal(0, pull.Offset);
                 Assert.Equal(0, refreshes);

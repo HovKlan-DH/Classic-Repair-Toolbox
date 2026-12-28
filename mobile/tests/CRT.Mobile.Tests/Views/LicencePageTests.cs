@@ -122,30 +122,25 @@ public sealed class LicencePageTests
                 Assert.True(scroller.Offset.Y is >= 250 and <= 300, $"The text scrolled {scroller.Offset.Y} under a finger drawn up 300.");
                 LicencePageTests.Look(list, scroller, licence.Paragraphs, seen);
 
-                // Flicked up 150 in quick moves 10 ms apart and lifted while still moving: it glides
-                // on past where the finger lifted, never past the end - until it is there. (Moves
-                // with no time between them leave the finger's speed to chance: a flick once
-                // stopped where it lifted.)
+                // Flicked up 150 and lifted while still moving: it glides on past where the finger
+                // lifted, never past the end - until it is there.
+                bool glided = false;
+
                 for (int flick = 0; scroller.Offset.Y < End() - 0.5; flick++)
                 {
                     Assert.True(flick < 20, $"After 20 flicks the text is at {scroller.Offset.Y} of {End()}.");
-                    finger = touch.Press(window, middle);
-
-                    for (int step = 1; step <= 5; step++)
-                    {
-                        Thread.Sleep(10);
-                        touch.Move(window, finger, middle - new Vector(0, 30 * step));
-                    }
-
-                    touch.Release(window, finger, middle - new Vector(0, 150));
+                    bool quick = LicencePageTests.Flick(touch, window, middle);
                     double lifted = scroller.Offset.Y;
                     UiTest.Pass(TimeSpan.FromMilliseconds(1000));
                     window.UpdateLayout();
 
-                    Assert.True(scroller.Offset.Y > lifted + 1 || scroller.Offset.Y >= End() - 0.5, $"Flick {flick} lifted at {lifted} and stopped there.");
+                    glided |= scroller.Offset.Y > lifted + 1;
+                    Assert.True(!quick || scroller.Offset.Y > lifted + 1 || scroller.Offset.Y >= End() - 0.5, $"Flick {flick} lifted at {lifted} and stopped there.");
                     Assert.True(scroller.Offset.Y <= End() + 0.5, $"The text is at {scroller.Offset.Y}, past its end at {End()}.");
                     LicencePageTests.Look(list, scroller, licence.Paragraphs, seen);
                 }
+
+                Assert.True(glided, "The text never glided on after the finger lifted.");
 
                 var last = (Control)list.ContainerFromIndex(licence.Paragraphs.Count - 1)!;
                 Rect onScreen = LicencePageTests.OnScreen(last, scroller);
@@ -171,6 +166,36 @@ public sealed class LicencePageTests
                 window.Close();
             }
         });
+    }
+
+    // A finger flicked up 150, its moves 10 ms apart - with no time between them its speed is left
+    // to chance. False when the machine held it up on the way: Avalonia takes a finger that has not
+    // moved for 40 ms as held still, and reads another speed from uneven moves, so such a flick may
+    // stop where it lifts (2026-12-28). Waited for by the clock: a sleep of 10 ms can last 50.
+    private static bool Flick(Touch touch, Window window, Point from)
+    {
+        var finger = touch.Press(window, from);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        TimeSpan last = clock.Elapsed;
+        bool quick = true;
+
+        for (int step = 1; step <= 6; step++)
+        {
+            while (clock.Elapsed - last < TimeSpan.FromMilliseconds(10))
+                Thread.SpinWait(100);
+
+            TimeSpan sent = clock.Elapsed;
+
+            if (step <= 5)
+                touch.Move(window, finger, from - new Vector(0, 30 * step));
+            else
+                touch.Release(window, finger, from - new Vector(0, 150));
+
+            quick &= clock.Elapsed - last < TimeSpan.FromMilliseconds(20);
+            last = sent;
+        }
+
+        return quick;
     }
 
     // The text in the desktop's colours, 13 pt, each paragraph 16 pt in from either side of the

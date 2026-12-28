@@ -94,13 +94,20 @@ public sealed class BoardListPageTests : IDisposable
                 Assert.All(dates, line => Assert.Equal(0, line.Opacity));
                 Assert.Equal([null, "The second long board"], BoardListPageTests.RowTexts(page).Select(row => row.Notes));
 
+                // Drawn all the while, as on the phone, and each opacity it has on the way kept: a slow
+                // machine can be past the fade's 0.2 s by the time the test looks (2026-12-28).
+                var opacities = new List<double>();
+                dates[0].PropertyChanged += (_, e) =>
+                {
+                    if (e.Property == Visual.OpacityProperty)
+                        opacities.Add(e.GetNewValue<double>());
+                };
                 this.server.Gate.SetResult();
-                UiTest.WaitFor(() => boards.Boards[0].DateText is not null);
-                Dispatcher.UIThread.RunJobs();
+                UiTest.DrawUntil(() => boards.Boards[0].DateText is not null);
+                UiTest.Pass(TimeSpan.FromMilliseconds(300));
 
                 Assert.Equal("Data from 2026-November-22", dates[0].Text);
-                Assert.True(dates[0].Opacity < 1, "The date was there at once, not faded in.");
-                UiTest.Pass(TimeSpan.FromMilliseconds(300));
+                Assert.True(opacities.Exists(opacity => opacity is > 0 and < 1), "The date was there at once, not faded in.");
                 Assert.Equal(1, dates[0].Opacity);
 
                 // The second board's file is not on the server: asked for, and no date for it.
