@@ -204,7 +204,8 @@ In this order. `next-version.md` is the list of what changed; this is where each
    - **Pricing and Availability**: price and countries.
    - **Business**: a red box means an agreement to accept or renew, or a compliance question.
 10. **Submit**: Add for Review, then Submit to App Review (step 12). Apple names anything still missing.
-11. Once the version is live: empty `next-version.md` (keep its header).
+11. Once the version is live: empty `next-version.md` (keep its header, now naming this version, its build and the day -
+    the changelog hook reads there which version is released, so its date is never moved again).
 
 ## What changed, and where it goes
 

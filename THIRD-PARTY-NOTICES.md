@@ -26,8 +26,9 @@ material with its own origins and rights holders - see the License section of
 
 ### EPPlus - Polyform Noncommercial 1.0.0
 
-Reads and writes the Excel data files ([Handlers/Data/BoardDataReader.cs](Handlers/Data/BoardDataReader.cs),
-[BoardDataWriter.cs](Handlers/Data/BoardDataWriter.cs), [DataManager.cs](Handlers/Data/DataManager.cs)).
+Reads and writes the Excel data files ([BoardDataReader.cs](shared/src/CRT.Data/BoardDataReader.cs),
+[BoardWorkbookWriter.cs](shared/src/CRT.Data/BoardWorkbookWriter.cs),
+[MasterListing.cs](shared/src/CRT.Data/MasterListing.cs)).
 
 **This is not an open-source license.** Only noncommercial purposes are permitted. CRT uses it
 under a personal, noncommercial grant, declared in code as
@@ -43,9 +44,9 @@ License text: <https://polyformproject.org/licenses/noncommercial/1.0.0>
 
 ### QuestPDF - Community License
 
-Generates the workbook PDF export ([Handlers/Data/WorkbookPdfExporter.cs](Handlers/Data/WorkbookPdfExporter.cs)).
+Generates the workbook PDF export ([WorkbookPdfExporter.cs](desktop/src/CRT.App/Handlers/Data/WorkbookPdfExporter.cs)).
 `QuestPDF.Settings.License` is set to `LicenseType.Community` once at startup in
-[Main/App.axaml.cs](Main/App.axaml.cs).
+[App.axaml.cs](desktop/src/CRT.App/Main/App.axaml.cs).
 
 QuestPDF is dual-licensed. The Community License is free for individuals, for organisations with
 annual gross revenue under USD 1,000,000, and for charitable, academic and eligible open-source
@@ -70,7 +71,7 @@ Licensing overview: <https://www.questpdf.com/pricing>
 
 `Assets/MiniPro/win-x64/minipro.exe` - the command-line programmer used for the logic/PLA vector
 tests. Invoked as a **separate subprocess** by
-[Handlers/MiniPro/MiniproProcessRunner.cs](Handlers/MiniPro/MiniproProcessRunner.cs); it is not
+[MiniproProcessRunner.cs](desktop/src/CRT.App/Handlers/MiniPro/MiniproProcessRunner.cs); it is not
 linked into CRT, so this is mere aggregation under GPL-3.0 section 5.
 
 - **Upstream:** <https://gitlab.com/DavidGriffith/minipro> (David Griffith)

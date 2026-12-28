@@ -6,7 +6,7 @@
     <!-- ###########################################################################################
          THE DESKTOP CRT'S COLOURS (owner request, 2026-12-11: "follow the same theme coloring as
          within the CRT application for everything ... as this has already been optimized"). Each
-         brush is named and valued as in the desktop's src/CRT.App/Main/App.axaml, light and dark,
+         brush is named and valued as in desktop/src/CRT.App/Main/App.axaml, light and dark,
          and so is the Fluent2 palette in Styles.axaml - change them with it. Only the ones a page here uses.
          ########################################################################################### -->
     <ResourceDictionary.ThemeDictionaries>

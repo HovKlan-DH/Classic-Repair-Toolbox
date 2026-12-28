@@ -57,11 +57,13 @@ the website and the installed desktop CRTs all take the repository's newest rele
   hand in the desktop CRT's form without its "Application" heading (owner request, 2026-12-18; the comment at its top
   shows it), embedded in the app and shown on About
   (`Logic/Changelog.cs` reads it, `Views/ChangelogLineTemplate.cs` draws it). **The newest version's date is its release
-  day, so it is set to today as the last edit of every change to the app** (owner request, 2026-12-17) - a version
-  already on the App Store keeps its date, and a change then starts a new version, asked first; the app never shows
+  day, so it is set to today as the last edit of every change to the app** (owner request, 2026-12-17) - **but a version
+  already on the App Store is never changed, its date neither** (owner, 2026-12-28: "you can never change an already
+  released version"), and a change then starts a new version, asked first; the app never shows
   the build number, only the version's three numbers. A Stop hook on this Mac, `.claude/hooks/changelog-date.js`
   (git-ignored, with `.claude/settings.json`), blocks the end of a turn while what is built into the app changed and
-  the date is another day. The home-screen icon is **`AppIcon.icon`, an
+  the date is another day - not for the version on the App Store, which it reads in `store/next-version.md`'s header
+  ("the version on the App Store - **1.1.0,"). The home-screen icon is **`AppIcon.icon`, an
   Icon Composer icon** whose one layer is the desktop CRT's `Assets/CRT-icons/CRT-AppStore.png` as it is (owner
   request, 2026-12-14: "the icon you should use specifically for the iPhone home icon is CRT-AppStore.png") - the
   monitor on its own dark blue, opaque, so iOS 26's clear and tinted styles turn the whole square grey or tinted,
@@ -223,7 +225,7 @@ the website and the installed desktop CRTs all take the repository's newest rele
 
 The app reads `https://classic-repair-toolbox.dk/app-data-v4/Data/`: the main file, `<board id>/board.json`, and
 every file under `Files/<ab>/<sha256>.<ext>`. `Data/DataTree.cs` mirrors the desktop CRT's
-`src/CRT.Data/DataTreeLayout.cs`, and `Data/DataFiles.cs` reads only the fields of its `MainDocument` and
+`../shared/src/CRT.Data/DataTreeLayout.cs`, and `Data/DataFiles.cs` reads only the fields of its `MainDocument` and
 `BoardDocument` that a page shows - unknown fields are skipped, so the desktop side can add freely. A **higher
 `formatVersion`** is refused with "update the app" (`DataTooNewException`), as the desktop CRT does - even when
 the rest no longer reads as this format; a file without one (`{}`, an error's JSON) is not the data, and the saved
@@ -271,7 +273,7 @@ copy is shown instead.
   answers in App Store Connect.
 - **The colours are the desktop CRT's** (owner request, 2026-12-11: "follow the same theme coloring as within the CRT
   application for everything"): `Themes/Resources.axaml` names and values each brush as the desktop's
-  `src/CRT.App/Main/App.axaml` does, light and dark, and `Themes/Styles.axaml` has its Fluent palette. A new page
+  `../desktop/src/CRT.App/Main/App.axaml` does, light and dark, and `Themes/Styles.axaml` has its Fluent palette. A new page
   takes its colours from there, never a colour of its own; when the desktop changes one, this app changes with it.
 - The component panel shows what the desktop's component window shows, except what needs the desktop: deep
   captures (a baseline with a recording and no picture), the pinout drawing, the KiCad net list (the traces are

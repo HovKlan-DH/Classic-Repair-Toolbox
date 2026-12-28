@@ -6,7 +6,7 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/require-green-tests.sh\"",
-            "timeout": 300,
+            "timeout": 900,
             "statusMessage": "Verifying the test suite is green..."
           },
           {
