@@ -22,15 +22,29 @@ public sealed record Licence(string Name, string Kind, string ResourceName)
 // ###########################################################################################
 public static partial class Licences
 {
-    public static IReadOnlyList<Licence> All { get; } =
+    public static IReadOnlyList<Licence> All { get; } = Licences.On(DeviceWords.Here);
+
+    // The app's own under its name on that device, and what the app is built with there.
+    public static IReadOnlyList<Licence> On(DeviceWords device) =>
     [
-        new("Classic Repair Toolbox for iPhone and iPad", "GNU GPL v3, with an app store permission", "CRT.Mobile.LICENSE"),
+        new(device.AppName, "GNU GPL v3, with an app store permission", "CRT.Mobile.LICENSE"),
         new("Avalonia", "MIT", "CRT.Mobile.Licences.Avalonia.txt"),
         new("Inter (the font)", "SIL Open Font License 1.1", "CRT.Mobile.Licences.Inter.txt"),
         new("CommunityToolkit.Mvvm", "MIT", "CRT.Mobile.Licences.CommunityToolkit.Mvvm.txt"),
         new("SkiaSharp and HarfBuzzSharp", "MIT, and the notices of Skia, HarfBuzz and what they use", "CRT.Mobile.Licences.SkiaSharp.txt"),
         new(".NET", "MIT, and the notices of what it uses", "CRT.Mobile.Licences.DotNet.txt"),
+        .. device == DeviceWords.Android ? Licences.AndroidOnly : Licences.AppleOnly,
+    ];
+
+    private static IEnumerable<Licence> AppleOnly =>
+    [
         new(".NET for iOS", "MIT", "CRT.Mobile.Licences.DotNetIos.txt"),
+    ];
+
+    private static IEnumerable<Licence> AndroidOnly =>
+    [
+        new(".NET for Android", "MIT, and the notices of what it uses", "CRT.Mobile.Licences.DotNetAndroid.txt"),
+        new("AndroidX and Kotlin", "Apache License 2.0, and MIT", "CRT.Mobile.Licences.AndroidX.txt"),
     ];
 
     // The text this build carries; empty if it carries none, which the build never makes.

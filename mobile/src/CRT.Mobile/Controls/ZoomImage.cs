@@ -647,7 +647,7 @@ public sealed class ZoomImage : Control, ICustomHitTest
         if (!command.CanExecute(tap))
             return;
 
-        this.PerformFeedback(FeedbackAction.Click);
+        TapFeedback.Give(this);
         command.Execute(tap);
     }
 

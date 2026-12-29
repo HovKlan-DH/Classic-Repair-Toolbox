@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 
 namespace CRT.Mobile.Logic;
 
@@ -20,4 +22,28 @@ public static class TapFeedback
         (false, true) => FeedbackType.Haptic,
         _ => FeedbackType.None,
     };
+
+    // ###########################################################################################
+    // *** WITH BOTH ON, AN ANDROID PHONE ONLY CLICKED (code review, 2026-12-29). *** Avalonia 12.2.1
+    // answers Auto there with the click alone, so the Android app sets Vibrate, which gives the
+    // vibration beside it. Null everywhere else: iOS gives both for Auto.
+    // ###########################################################################################
+    public static Action? Vibrate { get; set; }
+
+    // A tap on a control that is no Button: what Settings chose for it.
+    public static void Give(InputElement tapped)
+    {
+        tapped.PerformFeedback(FeedbackAction.Click);
+        TapFeedback.AfterClick(tapped);
+    }
+
+    // The buttons in it give their click themselves; this gives what is missing beside it.
+    public static void FollowButtonsIn(InputElement root) =>
+        root.AddHandler(Button.ClickEvent, (_, e) => TapFeedback.AfterClick(e.Source as InputElement), RoutingStrategies.Bubble, handledEventsToo: true);
+
+    private static void AfterClick(InputElement? tapped)
+    {
+        if (tapped is not null && PlatformFeedback.GetFeedbackType(tapped) == FeedbackType.Auto)
+            TapFeedback.Vibrate?.Invoke();
+    }
 }

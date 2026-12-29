@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+  The Android app: it only starts CRT.Mobile. Its name on the home screen, application id, version
+  and build number are here - as the iPhone app's are in CRT.Mobile.iOS.csproj.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <!-- The oldest Android the app installs on: 10 (API 29), the oldest it is to be tried on. -->
+    <SupportedOSPlatformVersion>29</SupportedOSPlatformVersion>
+
+    <!--
+    Google Play's application id - it cannot change once the app is there. The iPhone app's bundle
+    id with "_" for "-", which Android takes in no id. A build for the developer's own phone can
+    give its own beside it: -p:ApplicationId=dk.classic_repair_toolbox.crt.dev.
+    -->
+    <ApplicationId>dk.classic_repair_toolbox.crt</ApplicationId>
+
+    <!-- The name under the icon: "CRT", and "CRT Dev" for the build under the developer's own id. -->
+    <ApplicationTitle>CRT</ApplicationTitle>
+    <ApplicationTitle Condition="'$(ApplicationId)' == 'dk.classic_repair_toolbox.crt.dev'">CRT Dev</ApplicationTitle>
+
+    <!--
+    The version people see is Directory.Build.props' Version. The build number (versionCode) is
+    Google Play's alone, and must go up with every upload there.
+    -->
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+
+    <!-- Where "-t:InstallAndroidDependencies" puts Java on a Mac (CLAUDE.md, "Android"), which the
+         build does not look in by itself; a JAVA_HOME or a JavaSdkDirectory given wins. -->
+    <JavaSdkDirectory Condition="'$(JavaSdkDirectory)' == '' and '$(JAVA_HOME)' == '' and Exists('$(HOME)/Library/Android/jdk')">$(HOME)/Library/Android/jdk</JavaSdkDirectory>
+
+    <!-- A Debug build carries its assemblies in the package, so it can be installed with adb alone. -->
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <AndroidPackageFormat Condition="'$(Configuration)' == 'Debug'">apk</AndroidPackageFormat>  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Android" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CRT.Mobile\CRT.Mobile.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The icon's picture, on the home screen and while the app starts: the shared project's own
+         file rather than a copy of it. "nodpi", so Android does not scale it up as it reads it. -->
+    <AndroidResource Include="..\CRT.Mobile\Assets\CRT-icon-512.png" LogicalName="drawable-nodpi\crt_icon.png" Link="Resources\drawable-nodpi\crt_icon.png" />
+  </ItemGroup>
+</Project>

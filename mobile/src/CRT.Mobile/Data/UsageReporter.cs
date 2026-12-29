@@ -9,10 +9,12 @@ namespace CRT.Mobile.Data;
 // the desktop CRT's launch check-in (OnlineServices.CheckInVersionAsync) and board views
 // (BoardViewReporter, Main.BoardViews), to the same server, as UsageContract describes them.
 //
-//   Start      - once, when the app starts: the check-in (at most one a day - CheckInAsync), then
-//                whatever views still wait, then both again every RetryInterval while the app
-//                runs - a send that found no network is tried again without waiting for the next
-//                board or the next start, and a day that changed is checked in for.
+//   Start      - the app is on the screen, at its start and each time it comes back: the check-in
+//                (at most one a day - CheckInAsync), then whatever views still wait, then both again
+//                every RetryInterval while it stays there - a send that found no network is tried
+//                again without waiting for the next board or the next start, and a day that changed
+//                is checked in for.
+//   Stop       - the app left the screen.
 //   BoardOnScreen - a board page opened: once it has been open MinimumTimeOnScreen (pages
 //                further in, on the same board, count as the board), the view is kept in the
 //                outbox file, and sent SendDelay later - so several boards in a row go as one
@@ -35,7 +37,7 @@ public sealed class UsageReporter
     public static readonly TimeSpan SendDelay = TimeSpan.FromMinutes(1);
     public static readonly TimeSpan RetryInterval = TimeSpan.FromMinutes(15);
 
-    // The next try after a check-in that got no answer at all (StartAsync) - "not now" (429) and a
+    // The next try after a check-in that got no answer at all (RunAsync) - "not now" (429) and a
     // server fault wait the quarter hour.
     public static readonly TimeSpan CheckInRetry = TimeSpan.FromMinutes(2);
 
@@ -53,7 +55,8 @@ public sealed class UsageReporter
     private BoardViewOutbox? outbox;
     private int sending;
     private int sendScheduled;
-    private int started;
+    // Set while the app is on the screen, cancelled as it leaves it.
+    private CancellationTokenSource? onScreen;
     private bool checkInMissed;
 
     public UsageReporter(
@@ -86,15 +89,38 @@ public sealed class UsageReporter
         }
     }
 
+    // Told again while it is on the screen, it does nothing.
     public void Start()
     {
-        if (this.server is null || Interlocked.Exchange(ref this.started, 1) == 1)
-            return;
+        CancellationTokenSource shown;
 
-        _ = this.StartAsync();
+        lock (this.gate)
+        {
+            if (this.server is null || this.onScreen is not null)
+                return;
+
+            this.onScreen = shown = new CancellationTokenSource();
+        }
+
+        _ = this.RunAsync(shown.Token);
     }
 
-    private async Task StartAsync()
+    // ###########################################################################################
+    // *** A PHONE COUNTED ON DAYS NOBODY OPENED THE APP (code review, 2026-12-29). *** iOS suspends an
+    // app that is off the screen, and the quarter hours with it, but an Android phone may let it run
+    // on: left open on Monday, it checked in on Tuesday by itself - and About says once on each day
+    // the app is used.
+    // ###########################################################################################
+    public void Stop()
+    {
+        lock (this.gate)
+        {
+            this.onScreen?.Cancel();
+            this.onScreen = null;
+        }
+    }
+
+    private async Task RunAsync(CancellationToken left)
     {
         await this.CheckInAsync();
         await this.SendWaitingAsync();
@@ -104,7 +130,17 @@ public sealed class UsageReporter
             // Sooner after a check-in with no answer (code review, 2026-12-12): iOS often fails a
             // request made the moment the app comes back, and a short look at the app was gone
             // before the quarter hour.
-            await this.wait(Volatile.Read(ref this.checkInMissed) ? UsageReporter.CheckInRetry : UsageReporter.RetryInterval, CancellationToken.None);
+            try
+            {
+                await this.wait(Volatile.Read(ref this.checkInMissed) ? UsageReporter.CheckInRetry : UsageReporter.RetryInterval, left);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (left.IsCancellationRequested)
+                return;
 
             // Nothing once today's was answered - see CheckInAsync.
             await this.CheckInAsync();
@@ -124,9 +160,9 @@ public sealed class UsageReporter
     // *** NOT ONLY AT THE START, UNLIKE THE DESKTOP (owner request, 2026-12-12: "also check in when
     // the day changes"). *** iOS keeps an app suspended in the background for days, so a phone
     // opened every day may start the app once: checked in for only at the start, it counted on that
-    // day alone. So Start's loop asks here every RetryInterval too - a timer that runs only while
-    // the app does, and fires soon after it is brought back - which also tries again soon a
-    // check-in that found no network.
+    // day alone. So it is asked here each time the app comes back to the screen, and every
+    // RetryInterval while it stays there - which also tries again soon a check-in that found no
+    // network.
     // ###########################################################################################
     public async Task CheckInAsync()
     {
@@ -254,7 +290,12 @@ public sealed class UsageReporter
     {
         if (this.settings.SendUsage)
         {
-            if (Volatile.Read(ref this.started) == 1)
+            bool shown;
+
+            lock (this.gate)
+                shown = this.onScreen is not null;
+
+            if (shown)
                 _ = this.CheckInAsync();
 
             return;

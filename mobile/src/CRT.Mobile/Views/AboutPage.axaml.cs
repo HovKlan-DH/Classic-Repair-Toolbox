@@ -24,7 +24,7 @@ public partial class AboutPage : ContentPage
                 return;
 
             tapped.Handled = true;
-            this.ChangelogList.PerformFeedback(FeedbackAction.Click);
+            TapFeedback.Give(this.ChangelogList);
             about.OpenChangelogLinkCommand.Execute(line);
         };
     }

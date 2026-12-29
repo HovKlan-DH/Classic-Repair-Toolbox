@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -451,6 +452,124 @@ public sealed class MainViewTests : IDisposable
         });
     }
 
+    // *** "SYSTEM" CHOSEN ON ANDROID AFTER DARK LEFT THE APP DARK ON A LIGHT PHONE (code review,
+    // 2026-12-29). *** The phone gives its own mode back to the app a moment after it is chosen, and
+    // Avalonia does not hear of it: the platform tells (PhoneTheme), then and at each turn - and a
+    // theme chosen stays whatever the phone does. Off the screen it is not asked.
+    [Fact]
+    public void System_follows_the_phone_as_the_platform_tells_of_it()
+    {
+        UiTest.Run(() =>
+        {
+            bool phoneIsDark = true;
+            PhoneTheme.IsDark = () => phoneIsDark;
+            this.settings.Theme = AppTheme.Dark;
+            Window? window = null;
+
+            try
+            {
+                (window, MainView main) = this.Start();
+                SettingsPage page = MainViewTests.Open<SettingsPage>(main, new SettingsViewModel(main, this.settings, this.server.ClientCachingIn(this.cache.Path)));
+
+                new Touch(window).Tap(MainViewTests.ThemeButton(page, "System"));
+                PhoneIs(dark: false);
+                Assert.Equal(ThemeVariant.Light, window.ActualThemeVariant);
+                PhoneIs(dark: true);
+                Assert.Equal(ThemeVariant.Dark, window.ActualThemeVariant);
+
+                new Touch(window).Tap(MainViewTests.ThemeButton(page, "Light"));
+                PhoneIs(dark: true);
+                Assert.Equal(ThemeVariant.Light, window.ActualThemeVariant);
+            }
+            finally
+            {
+                PhoneTheme.IsDark = () => null;
+                window?.Close();
+            }
+
+            void PhoneIs(bool dark)
+            {
+                phoneIsDark = dark;
+                PhoneTheme.Turn();
+            }
+        });
+    }
+
+    // Counted only while the app is on the screen (UsageReporter.Stop): it starts as the app comes to
+    // a screen, rests in the background and as the screen goes, and goes on when the app is back.
+    [Fact]
+    public void The_usage_statistics_rest_while_the_app_is_off_the_screen()
+    {
+        using var server = new UsageServer();
+        UsageReporter usage = server.Reporter(this.settings);
+
+        UiTest.Run(() =>
+        {
+            (Window window, MainView main) = this.Start(usage);
+
+            try
+            {
+                MainViewTests.WaitFor(() => OnScreen() && server.Posts.Count == 1);
+
+                main.LeftScreen();
+                MainViewTests.WaitFor(() => !OnScreen());
+                _ = main.ReturnedToScreenAsync();
+                MainViewTests.WaitFor(OnScreen);
+
+                window.Content = null;
+                MainViewTests.WaitFor(() => !OnScreen());
+                window.Content = main;
+                MainViewTests.WaitFor(OnScreen);
+                Assert.Single(server.Posts);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+        bool OnScreen() => server.Waits.Pending(UsageReporter.RetryInterval) == 1;
+    }
+
+    // With both switches on, every button vibrates beside its click where Avalonia gives only the
+    // click (TapFeedback.Vibrate, Android) - the bar's back arrow and the popup's two as well.
+    [Fact]
+    public void With_both_switches_on_every_button_vibrates_beside_its_click()
+    {
+        (this.settings.TapSound, this.settings.TapVibration) = (true, true);
+
+        UiTest.Run(() =>
+        {
+            int vibrated = 0;
+            TapFeedback.Vibrate = () => vibrated++;
+            (Window window, MainView main) = this.Start();
+
+            try
+            {
+                var touch = new Touch(window);
+                touch.Tap(MainViewTests.SettingsRow(main));
+                Assert.Equal(1, vibrated);
+
+                Button row = ((SettingsPage)main.CurrentPage!).FindControl<Button>("DeleteDataRow")!;
+                MainViewTests.WaitFor(() => row.IsEffectivelyEnabled);
+                MainViewTests.ScrollTo(row);
+                touch.Tap(row);
+                Assert.Equal(2, vibrated);
+                touch.Tap(MainViewTests.Popup(main).FindControl<Button>("CancelButton")!);
+                Assert.Equal(3, vibrated);
+                MainViewTests.WaitFor(() => MainViewTests.PopupOrNone(main) is null);
+
+                touch.Tap(main.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "PART_BackButton"));
+                Assert.Equal(4, vibrated);
+            }
+            finally
+            {
+                TapFeedback.Vibrate = null;
+                window.Close();
+            }
+        });
+    }
+
     [Fact]
     public void The_theme_chosen_is_on_when_the_app_starts()
     {
@@ -469,6 +588,45 @@ public sealed class MainViewTests : IDisposable
             }
         });
     }
+
+    // *** ANDROID'S BARS KEPT THE COLORS OF THE THEME THE APP STARTED IN, AND THE CLOCK AND THE BACK
+    // BUTTON WENT UNREADABLE (2026-12-29). *** Android tints them with its window's ground (WindowGround),
+    // so that is told at the start and each time the theme turns - as the phone's own does by itself in
+    // the evening, with the app open.
+    [Fact]
+    public void The_phones_window_is_told_the_apps_ground_at_the_start_and_as_the_theme_turns()
+    {
+        UiTest.Run(() =>
+        {
+            var told = new List<Color>();
+            WindowGround.Follow = told.Add;
+            this.settings.Theme = AppTheme.Dark;
+            Window? window = null;
+
+            try
+            {
+                (window, MainView main) = this.Start();
+                Assert.Equal(MainViewTests.Ground(main, ThemeVariant.Dark), told[^1]);
+
+                window.RequestedThemeVariant = ThemeVariant.Light;
+                Assert.Equal(MainViewTests.Ground(main, ThemeVariant.Light), told[^1]);
+
+                window.RequestedThemeVariant = ThemeVariant.Dark;
+                Assert.Equal(MainViewTests.Ground(main, ThemeVariant.Dark), told[^1]);
+            }
+            finally
+            {
+                WindowGround.Follow = _ => { };
+                window?.Close();
+            }
+        });
+    }
+
+    // The color every page is drawn on in that theme.
+    private static Color Ground(MainView main, ThemeVariant theme) =>
+        main.TryFindResource("Bg", theme, out object? found) && found is ISolidColorBrush ground
+            ? ground.Color
+            : throw new InvalidOperationException($"The {theme} theme has no Bg.");
 
     // *** WITH BOTH SWITCHES OFF, A TAP STILL CLICKED AND VIBRATED ON THE IPHONE (2026-12-11). ***
     // Avalonia gives every Button its own click and vibration by default on iOS. So: no button
@@ -599,7 +757,7 @@ public sealed class MainViewTests : IDisposable
     {
         string outbox = Path.Combine(this.cache.Path, "board-views.json");
         File.WriteAllText(outbox, "{\"waiting\":[{\"boardId\":\"Commodore/C64/250407\",\"viewedUtc\":\"2026-12-11T12:00:00+00:00\"}]}");
-        using var server = new UsageServer();
+        using var server = new UsageServer { Offline = true };   // or it would have been sent as the app came to the screen
         UsageReporter usage = server.Reporter(this.settings, outbox);
 
         UiTest.Run(() =>

@@ -397,7 +397,7 @@ public sealed class AboutPageTests
                 TapRightEnd(source);
 
                 Assert.Equal(
-                    ["https://classic-repair-toolbox.dk/privacy/", "https://github.com/HovKlan-DH/CRT-iPhone"],
+                    ["https://classic-repair-toolbox.dk/privacy/", "https://github.com/HovKlan-DH/Classic-Repair-Toolbox/tree/main/mobile"],
                     navigator.Links.Skip(4).Select(link => link.ToString()));
 
                 TapRightEnd(privacy);

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Behind the monitor in the icon: the dark blue of the iPhone's icon and Google Play's
+     (Assets/CRT-icons/CRT-AppStore.png), measured off it - a round glow, #34405F in its middle and
+     #141824 at its edge. The middle 72 of the 108 units are what a phone shows, so that picture's
+     whole square is laid over those. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+        android:width="108dp" android:height="108dp"
+        android:viewportWidth="108" android:viewportHeight="108">
+  <path android:pathData="M0,0H108V108H0z">
+    <aapt:attr name="android:fillColor">
+      <gradient android:type="radial" android:centerX="54" android:centerY="48.24" android:gradientRadius="54.84"
+                android:startColor="#34405F" android:endColor="#141824" />
+    </aapt:attr>
+  </path>
+</vector>

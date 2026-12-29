@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CRT.Mobile.Data;
@@ -343,6 +344,185 @@ public sealed class AppTests : IDisposable
         });
     }
 
+    // *** OPENED AGAIN, THE APP WAS AN EMPTY SCREEN (seen in the Android emulator, 2026-12-29). ***
+    // Android throws an app's screen away while the app itself runs on - left with the back button,
+    // or to make room - and makes a new one when it is opened again. The app is put on it as it was
+    // left: the page it was on, which can be tapped, and back out the same way.
+    [Fact]
+    public void Put_on_a_new_screen_the_app_is_as_it_was_left()
+    {
+        UiTest.Run(() =>
+        {
+            MainView main = this.NewApp();
+            Func<Control> screens = App.ScreensOf(main);
+            Window first = AppTests.Show(screens());
+            Window? second = null;
+
+            try
+            {
+                AppTests.TapRow(new Touch(first), main, "Commodore 64");
+                BoardListPage boards = AppTests.PageAfter<BoardListPage>(main);
+
+                // As Avalonia's activity leaves the old screen, and fills the new one.
+                first.Content = null;
+                first.Close();
+                Dispatcher.UIThread.RunJobs();
+                second = AppTests.Show(screens());
+
+                Assert.Same(boards, main.CurrentPage);
+                Assert.Same(second, TopLevel.GetTopLevel(boards));
+                Assert.True(boards.Bounds is { Width: > 300, Height: > 500 }, $"The page is {boards.Bounds}.");
+
+                var touch = new Touch(second);
+                AppTests.TapRow(touch, main, "250407 (long board)");
+                AppTests.PageAfter<BoardPage>(main);
+                touch.Tap(AppTests.BackArrow(main));
+                Assert.Same(boards, AppTests.PageAfter<BoardListPage>(main));
+            }
+            finally
+            {
+                first.Close();
+                second?.Close();
+            }
+        });
+    }
+
+    // *** ON ANDROID 10 AND 11 THE APP OPENED AGAIN SHOWED THE LIST AS IT WAS LEFT, DAYS OLD (code
+    // review, 2026-12-29). *** Avalonia does not say that a new screen has come, so the list was not
+    // asked for: it is, as when the app comes back to the screen it had - but not on the first.
+    [Fact]
+    public void Put_on_a_new_screen_the_hardware_list_is_asked_for_again()
+    {
+        UiTest.Run(() =>
+        {
+            MainView main = this.NewApp();
+            Func<Control> screens = App.ScreensOf(main);
+            Window first = AppTests.Show(screens());
+            Window? second = null;
+
+            try
+            {
+                var list = (HardwareListViewModel)AppTests.PageAfter<HardwareListPage>(main).DataContext!;
+                UiTest.WaitFor(() => list.Hardware.Count == 2);
+                Assert.Equal(1, AsksForTheList());
+                this.server.Put(DataTree.MainFilePath, Fixtures.MainJsonWithVic20());
+
+                first.Content = null;
+                first.Close();
+                Dispatcher.UIThread.RunJobs();
+                second = AppTests.Show(screens());
+
+                UiTest.WaitFor(() => list.Hardware.Count == 3);
+                Assert.Equal(2, AsksForTheList());
+            }
+            finally
+            {
+                first.Close();
+                second?.Close();
+            }
+        });
+
+        int AsksForTheList()
+        {
+            lock (this.server.Requests)
+                return this.server.Requests.Count(request => request.Path == DataTree.AddressOf(FakeServer.Root, DataTree.MainFilePath).AbsolutePath);
+        }
+    }
+
+    // *** A QUESTION OPEN AS ANDROID THREW THE SCREEN AWAY COULD NEVER BE ANSWERED (code review,
+    // 2026-12-29) *** - it lay on that screen - and "Delete downloaded data" stayed disabled until the
+    // app was started again. It is answered Cancel: nothing is deleted, and the row asks again.
+    [Fact]
+    public void A_question_open_as_the_screen_goes_is_cancelled()
+    {
+        UiTest.Run(() =>
+        {
+            MainView main = this.NewApp();
+            Func<Control> screens = App.ScreensOf(main);
+            Window first = AppTests.Show(screens());
+            Window? second = null;
+
+            try
+            {
+                UiTest.WaitFor(() => ((HardwareListViewModel)AppTests.ModelOf(main)).Hardware.Count > 0);
+                new Touch(first).Tap(main.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "SettingsRow"));
+                var settings = (SettingsViewModel)AppTests.PageAfter<SettingsPage>(main).DataContext!;
+                UiTest.WaitFor(() => settings.DeleteDataCommand.CanExecute(null));
+                AppTests.TapRow(new Touch(first), main, "Delete downloaded data");
+                UiTest.WaitFor(() => main.OpenQuestion is not null);
+                Assert.False(settings.DeleteDataCommand.CanExecute(null));
+
+                // A file of the test's own, as the new screen asks for the list again: counted while that
+                // was being saved, under a name of its own first, there was one file more (2026-12-29).
+                string saved = Path.Combine(this.cache.Path, "saved");
+                File.WriteAllText(saved, "saved");
+
+                first.Content = null;
+                first.Close();
+                Dispatcher.UIThread.RunJobs();
+                second = AppTests.Show(screens());
+
+                UiTest.WaitFor(() => settings.DeleteDataCommand.CanExecute(null));
+                Assert.True(File.Exists(saved), "The downloaded data was deleted.");
+                Assert.Null(main.OpenQuestion);
+
+                AppTests.TapRow(new Touch(second), main, "Delete downloaded data");
+                UiTest.WaitFor(() => main.OpenQuestion is not null);
+            }
+            finally
+            {
+                first.Close();
+                second?.Close();
+            }
+        });
+    }
+
+    // Android's back button, as Avalonia hands it to the app's pages (PageNavigationHost). *** WITH A
+    // QUESTION OPEN IT WENT BACK A PAGE UNDER IT (seen in the emulator, 2026-12-29) *** and left the
+    // question standing: it is the question's Cancel, and only then the way back - on the first page
+    // it is left to the phone, which closes the app.
+    [Fact]
+    public void Androids_back_button_cancels_a_question_before_it_goes_back()
+    {
+        UiTest.Run(() =>
+        {
+            (Window window, MainView main) = this.Start();
+
+            try
+            {
+                var touch = new Touch(window);
+                UiTest.WaitFor(() => ((HardwareListViewModel)AppTests.ModelOf(main)).Hardware.Count > 0);
+                touch.Tap(main.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "SettingsRow"));
+                var settings = (SettingsViewModel)AppTests.PageAfter<SettingsPage>(main).DataContext!;
+                UiTest.WaitFor(() => settings.DeleteDataCommand.CanExecute(null));
+                string held = settings.SavedData!;
+
+                AppTests.TapRow(touch, main, "Delete downloaded data");
+                UiTest.WaitFor(() => OverlayLayer.GetOverlayLayer(main)!.Children.OfType<AlertPopup>().Any());
+
+                Assert.True(PhonesBack());
+                UiTest.WaitFor(() => !OverlayLayer.GetOverlayLayer(main)!.Children.OfType<AlertPopup>().Any());
+                Assert.IsType<SettingsPage>(main.CurrentPage);
+                Assert.Equal(held, settings.SavedData);
+
+                Assert.True(PhonesBack());
+                AppTests.PageAfter<HardwareListPage>(main);
+                Assert.False(PhonesBack());
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            bool PhonesBack()
+            {
+                var pressed = new RoutedEventArgs(Page.PageNavigationSystemBackButtonPressedEvent);
+                main.RaiseEvent(pressed);
+                return pressed.Handled;
+            }
+        });
+    }
+
     // A finger drawn 300 points right in 2-point steps, as a hand does, and lifted.
     private static void SwipeRight(Touch touch, MainView main, double from, double at)
     {
@@ -362,15 +542,26 @@ public sealed class AppTests : IDisposable
     // slide, which headless time never finishes, unless asked for.
     private (Window Window, MainView Main) Start(bool slides = false)
     {
+        MainView main = this.NewApp(slides);
+        return (AppTests.Show(main), main);
+    }
+
+    private MainView NewApp(bool slides = false)
+    {
         var main = new MainView(this.server.ClientCachingIn(this.cache.Path), this.settings, new FeedbackServer().Sender(), UsageServer.Off(this.settings));
 
         if (!slides)
             (main.PageTransition, main.ModalTransition) = (null, null);
 
-        var window = new Window { Width = 400, Height = 800, Content = main };
+        return main;
+    }
+
+    private static Window Show(Control app)
+    {
+        var window = new Window { Width = 400, Height = 800, Content = app };
         window.Show();
         Dispatcher.UIThread.RunJobs();
-        return (window, main);
+        return window;
     }
 
     // The page on top, once it is this one: a tap's page can come a moment after the tap - the

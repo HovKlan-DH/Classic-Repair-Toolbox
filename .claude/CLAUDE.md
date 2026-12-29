@@ -25,10 +25,11 @@ repository HovKlan-DH/CRT-iPhone). Older notes and commits name the old paths.
 - `desktop/` - CRT itself: `src/CRT.App/` and its three test projects in `tests/`.
 - `server/` - the contribution service: `src/CRT.Server/`, `tests/CRT.Server.Tests/`.
 - `shared/` - what those two share: `src/CRT.Data/`, `tests/CRT.Data.Tests/`, and `tests/CRT 3 Excel data/`.
-- `mobile/` - the iPhone and iPad app, Android later: its own `src/`, `tests/`, `store/`, `tools/`, version,
+- `mobile/` - the iPhone and iPad app, and the Android app begun: its own `src/`, `tests/`, `store/`, `tools/`, version,
   `CHANGELOG.md` and package versions (`Directory.Build.props` and `Directory.Packages.props` reach only what is
   under them, so they stay in `mobile/`). **Its rules are in [mobile/CLAUDE.md](../mobile/CLAUDE.md) - read it before
-  changing anything there.** `mobile/CRT-Mobile.slnx` has the iPhone app too, which builds only on a Mac with Xcode;
+  changing anything there.** `mobile/CRT-Mobile.slnx` has the iPhone app too, which builds only on a Mac with Xcode,
+  and the Android app, which needs .NET's Android workload and Google's SDK, which GitHub's machines are not given;
   the main solution has the rest of it, so its tests run with all the others.
 - `Assets/` - the board data, the icons, the Wiki's mirror. `tools/` - the flake hunt.
 - `CHANGELOG.md`, `LICENSE.txt` and `README.md` at the root are the desktop CRT's.

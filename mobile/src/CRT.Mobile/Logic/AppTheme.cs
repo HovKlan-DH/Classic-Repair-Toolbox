@@ -20,10 +20,12 @@ public static class AppTheme
     public static string Normalize(string? theme) =>
         AppTheme.All.FirstOrDefault(known => string.Equals(known, theme?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? AppTheme.System;
 
-    public static ThemeVariant VariantOf(string? theme) => AppTheme.Normalize(theme) switch
+    // System is Avalonia's own answer (Default), unless the platform says the phone's mode itself
+    // (Views/PhoneTheme).
+    public static ThemeVariant VariantOf(string? theme, bool? phoneIsDark = null) => (AppTheme.Normalize(theme), phoneIsDark) switch
     {
-        AppTheme.Light => ThemeVariant.Light,
-        AppTheme.Dark => ThemeVariant.Dark,
+        (AppTheme.Light, _) or (AppTheme.System, false) => ThemeVariant.Light,
+        (AppTheme.Dark, _) or (AppTheme.System, true) => ThemeVariant.Dark,
         _ => ThemeVariant.Default,
     };
 }

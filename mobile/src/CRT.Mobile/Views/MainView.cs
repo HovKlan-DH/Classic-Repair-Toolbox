@@ -76,6 +76,8 @@ public sealed class MainView : NavigationPage, INavigator
         this.usage = usage;
         this.Popped += (_, e) => (e.Page?.DataContext as IDisposable)?.Dispose();
         this.Styles.Add(new Style(x => x.Is<Page>()) { Setters = { new Setter(Page.HeaderTemplateProperty, MainView.PageTitle) } });
+        this.ActualThemeVariantChanged += (_, _) => this.TellGround();
+        TapFeedback.FollowButtonsIn(this);
         this.ApplySettings();
     }
 
@@ -85,12 +87,22 @@ public sealed class MainView : NavigationPage, INavigator
     // (HardwareListViewModel.RefreshAsync), wherever in the app the person is - it is under every
     // page, and what they come back to there is current. A board's own pages ask for its file as
     // each is opened. "Keep screen on" is said to the phone again: iOS's own screens (a video in
-    // AVKit) set the Auto-Lock back as they close (code review, 2026-12-15).
+    // AVKit) set the Auto-Lock back as they close (code review, 2026-12-15). And the usage
+    // statistics, which rest while the app is off the screen, go on.
     // ###########################################################################################
     public Task ReturnedToScreenAsync()
     {
+        this.usage.Start();
         this.ApplyKeepScreenOn(again: true);
         return this.firstPage?.RefreshAsync() ?? Task.CompletedTask;
+    }
+
+    // Into the background: nothing is counted there (UsageReporter.Stop), and iOS may have drawn the
+    // start screen's pictures anew since the start (LaunchScreen).
+    public void LeftScreen()
+    {
+        this.usage.Stop();
+        LaunchScreen.Follow(this.settings.Theme);
     }
 
     public async Task OpenFileAsync(string path, string title)
@@ -121,6 +133,7 @@ public sealed class MainView : NavigationPage, INavigator
             return false;
 
         var alert = new AlertPopup(title, message, action);
+        this.asked = alert;
         alert.GiveFeedback(TapFeedback.TypeOf(this.settings.TapSound, this.settings.TapVibration));
         bool fade = this.ModalTransition is not null;
 
@@ -143,17 +156,34 @@ public sealed class MainView : NavigationPage, INavigator
         }
         finally
         {
+            this.asked = null;
             await alert.HideAsync(fade);
             layer.SizeChanged -= Resized;
             layer.Children.Remove(alert);
         }
     }
 
+    // Android's back button and back gesture: a question open is answered Cancel, and the page under
+    // it stays; otherwise the page goes back, as the arrow does (NavigationPage's own).
+    protected override bool OnSystemBackButtonPressed()
+    {
+        if (this.OpenQuestion is not { } question)
+            return base.OnSystemBackButtonPressed();
+
+        question.Cancel();
+        return true;
+    }
+
+    // The question not yet answered: it lies on the screen's own layer, so it goes with the screen
+    // (OnDetachedFromVisualTree).
+    private AlertPopup? asked;
+
+    // The question asked now (ConfirmAsync), null for none.
+    internal AlertPopup? OpenQuestion => OverlayLayer.GetOverlayLayer(this)?.Children.OfType<AlertPopup>().FirstOrDefault();
+
     public void ApplySettings()
     {
-        if (TopLevel.GetTopLevel(this) is { } window)
-            window.RequestedThemeVariant = AppTheme.VariantOf(this.settings.Theme);
-
+        this.ApplyTheme();
         LaunchScreen.Follow(this.settings.Theme);
 
         // A style's setters are read once, so a new style replaces the last.
@@ -179,6 +209,13 @@ public sealed class MainView : NavigationPage, INavigator
         // Usage statistics turned off: what still waits to be sent goes.
         this.usage.Apply();
         this.ApplyKeepScreenOn();
+    }
+
+    // Again when the phone itself turns light or dark, where the platform tells of it (PhoneTheme).
+    private void ApplyTheme()
+    {
+        if (TopLevel.GetTopLevel(this) is { } window)
+            window.RequestedThemeVariant = AppTheme.VariantOf(this.settings.Theme, PhoneTheme.IsDark());
     }
 
     // ###########################################################################################
@@ -263,7 +300,7 @@ public sealed class MainView : NavigationPage, INavigator
                 return;
 
             tapped.Handled = true;
-            back.PerformFeedback(FeedbackAction.Click);
+            TapFeedback.Give(back);
             _ = this.PopAsync();
         };
     }
@@ -293,6 +330,14 @@ public sealed class MainView : NavigationPage, INavigator
         this.ClearWindowControls();
     }
 
+    // The phone's window in the theme's own ground (WindowGround) - once the app is on a screen, as the
+    // theme is the window's.
+    private void TellGround()
+    {
+        if (TopLevel.GetTopLevel(this) is not null && this.TryFindResource("Bg", this.ActualThemeVariant, out object? found) && found is ISolidColorBrush ground)
+            WindowGround.Follow(ground.Color);
+    }
+
     // The top bar's back arrow, title and buttons right of the iPad's window controls
     // (WindowControls); the bar's background still reaches the edge.
     //
@@ -316,12 +361,22 @@ public sealed class MainView : NavigationPage, INavigator
             this.insets.SafeAreaChanged -= this.OnSafeAreaChanged;
 
         this.insets = null;
+        PhoneTheme.Turned -= this.ApplyTheme;
+        this.usage.Stop();
+
+        // *** A QUESTION OPEN WENT WITH THE SCREEN, AND "DELETE DOWNLOADED DATA" STAYED DISABLED (code
+        // review, 2026-12-29). *** Android throws a screen away while the app runs on; nobody could
+        // answer the question then, and its row waited for the answer. No answer is Cancel.
+        this.asked?.Cancel();
     }
 
     protected override async void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        PhoneTheme.Turned += this.ApplyTheme;
         this.ApplySettings();
+        this.TellGround();
+        this.usage.Start();
 
         this.insets = TopLevel.GetTopLevel(this)?.InsetsManager;
 

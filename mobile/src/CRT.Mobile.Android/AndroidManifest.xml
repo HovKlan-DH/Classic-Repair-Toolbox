@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The id, the version and the app's name are CRT.Mobile.Android.csproj's; the screen is MainActivity's. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <!-- Whether the phone is on mobile data, for Settings' "Download over Wi-Fi only" (AndroidNetwork). -->
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <!-- No backup: the settings and the address feedback was last sent with stay on the phone and go with the
+       app, as About and the privacy policy say. Android copies them to the person's Google account otherwise. -->
+  <application android:icon="@mipmap/ic_launcher" android:supportsRtl="false" android:allowBackup="false" android:dataExtractionRules="@xml/no_backup">
+    <!-- A board's file opened in another app (AndroidOpener). -->
+    <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared_files" />
+    </provider>
+  </application>
+</manifest>

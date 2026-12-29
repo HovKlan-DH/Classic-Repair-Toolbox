@@ -483,6 +483,46 @@ public sealed class UsageReporterTests : IDisposable
         Assert.Equal("CRT phone preview 1.0.0", machine.Version);
     }
 
+    // *** AN ANDROID PHONE WAS COUNTED ON DAYS NOBODY OPENED THE APP (code review, 2026-12-29). *** An
+    // app off the screen can run on there: it checks in for no day until it is on the screen again,
+    // and then at once. Told twice that it is, it still asks once.
+    [Fact]
+    public async Task Off_the_screen_it_checks_in_for_no_day_and_back_on_it_at_once()
+    {
+        UsageReporter usage = this.server.Reporter(this.Settings());
+        usage.Start();
+        await Waits.Until(() => this.server.Posts.Count == 1 && this.server.Waits.Pending(UsageReporter.RetryInterval) == 1);
+
+        usage.Stop();
+        await Waits.Until(() => this.server.Waits.Pending(UsageReporter.RetryInterval) == 0);
+        this.server.Now += TimeSpan.FromDays(1);
+        this.server.Waits.Pass(UsageReporter.RetryInterval);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.Single(this.server.Posts);
+
+        usage.Start();
+        usage.Start();
+        await Waits.Until(() => this.server.Posts.Count == 2 && this.server.Waits.Pending(UsageReporter.RetryInterval) == 1);
+        Assert.NotEqual(UsageReporterTests.DayNumber(this.server.Posts[0].Body), UsageReporterTests.DayNumber(this.server.Posts[1].Body));
+    }
+
+    // Left while the check-in is still on its way: once that is answered, nothing goes on.
+    [Fact]
+    public async Task Left_while_it_checks_in_it_goes_no_further()
+    {
+        this.server.Gate = new TaskCompletionSource();
+        UsageReporter usage = this.server.Reporter(this.Settings());
+        usage.Start();
+        await Waits.Until(() => this.server.Posts.Count == 1);
+
+        usage.Stop();
+        this.server.Gate.SetResult();
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, this.server.Waits.Pending(UsageReporter.RetryInterval));
+        Assert.Single(this.server.Posts);
+    }
+
     // iOS keeps an app suspended for days: one left running checks in again once the day changed,
     // at the next quarter-hour try, with that day's new number (owner request, 2026-12-12).
     [Fact]

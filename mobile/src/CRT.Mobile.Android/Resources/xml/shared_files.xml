@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What AndroidOpener may let another app read: the boards' downloaded files, nothing else. -->
+<paths>
+  <cache-path name="files" path="CRT-Mobile/Files/" />
+</paths>

@@ -3,6 +3,7 @@ using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media.Transformation;
+using CRT.Mobile.Logic;
 
 namespace CRT.Mobile.Views;
 
@@ -23,6 +24,7 @@ public partial class AlertPopup : UserControl
         this.InitializeComponent();
         this.CancelButton.Click += (_, _) => this.Cancel();
         this.ActionButton.Click += (_, _) => this.answer.TrySetResult(true);
+        TapFeedback.FollowButtonsIn(this);
     }
 
     // Answered as Cancel is - by Escape too, in the desktop preview (App.GoBackOnEscape).

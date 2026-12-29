@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
   Everything the phone apps share: the pages, their view models, and the reading of the data the
-  desktop CRT publishes. The heads (CRT.Mobile.iOS, CRT.Mobile.Desktop, later Android) only start
+  desktop CRT publishes. The heads (CRT.Mobile.iOS, .Android and .Desktop) only start
   it, so nothing in here may use an iOS, Android or desktop API.
   -->
   <PropertyGroup>

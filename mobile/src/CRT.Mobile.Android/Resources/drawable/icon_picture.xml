@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android cuts the icon to the phone's own shape - a circle on many - and only the middle 66 of
+     its 108 units are never cut off, so the picture is kept to that circle. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+       android:drawable="@drawable/crt_icon"
+       android:inset="26%" />

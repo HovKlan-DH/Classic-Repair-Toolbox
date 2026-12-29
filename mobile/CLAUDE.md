@@ -5,7 +5,7 @@
 The phone and iPad version of **Classic Repair Toolbox** (CRT): pick a hardware and a board, see its schematics, zoom in, tap a
 component to see what it is. It shows the same data as the desktop CRT (`../desktop`, Avalonia/.NET
 10), but shares no code with it - only the data it publishes. Built with Avalonia, so one shared project serves iOS
-now and Android later. It is the project owner's first App Store app.
+and Android. It is the project owner's first App Store app; the Android one is begun, and in no store ("Android" below).
 
 **It is the folder `mobile/` of the Classic-Repair-Toolbox repository since 2026-12-27** (owner request: "I only have
 one project for this"; until then the repository HovKlan-DH/CRT-iPhone, whose history came along). Every path and
@@ -25,7 +25,7 @@ the website and the installed desktop CRTs all take the repository's newest rele
   file on iOS), and tells it whether the phone is on mobile data (`IosNetwork.cs`, iOS's "expensive" network path,
   set as `Data/MobileData.InUse`), and gives its requests iOS's handler without iOS's own HTTP cache (`IosHttp.cs`,
   set as `Data/PlatformHttp.Handler` - with that cache iOS answered the app's checks itself, with a day-old list;
-  the Mac preview's .NET handler keeps none, so only the simulator or the phone shows it), and pauses the phone's
+  the Mac preview's and the Android app's .NET handler keeps none, so only the simulator or the phone shows it), and pauses the phone's
   Auto-Lock for it (UIKit's idle timer, set as `Views/AutoLock.Pause` in `AppDelegate`). The home-screen name, the bundle id and the build number are in its `.csproj` - the name "CRT",
   and **"CRT Dev" for the developer's own build** (`ApplicationTitle`, from the `.dev` id; owner request, 2026-12-17:
   the phone holds the App Store's, TestFlight's and the developer's app side by side) - and the
@@ -137,6 +137,7 @@ the website and the installed desktop CRTs all take the repository's newest rele
   stand it up), so the schematic pages there follow the sideways rule: the schematic alone, no bar, no panel - kept
   so on purpose, folded the outer display shows the panel - and the store gets the outer display's set only (owner
   decision, 2026-12-17).
+  Google Play's own listing is `store/google-play/` ("Android" below).
 - **Every change the App Store must hear about goes into `store/next-version.md` as it is made** (owner request,
   2026-12-15, after the first submission: "be sure that you now catch all changes and where I need to update what in
   the AppStore for the next version") - what changed and where in App Store Connect it goes, by `release.md`'s
@@ -263,8 +264,10 @@ copy is shown instead.
   on this repository's branch `server-12.1.2`) the server **keeps no IP address** - the country alone,
   from a list on the server - so the check-in goes **at most once a day** (the server's day, Danish time,
   `UsageContract.DayOf`) with a random **day number** kept in the settings only until answered. Unlike the desktop,
-  it is also tried every 15 minutes while the app runs (2 after a try with no answer, and at once when turned back
-  on), so a day that changed is checked in for: iOS keeps an app suspended for days (owner request, 2026-12-12). A
+  it is also tried each time the app comes to the screen and every 15 minutes while it stays there (2 after a try with
+  no answer, and at once when turned back on), so a day that changed is checked in for: iOS keeps an app suspended for
+  days (owner request, 2026-12-12). **Never while the app is off the screen** (`UsageReporter.Stop`, 2026-12-29): an
+  Android phone may let it run on there, and counted days nobody opened it. A
   settings file there but unreadable keeps statistics off that run, unless it plainly says they are on. About's Privacy text says what the server keeps of each - it
   changes with anything sent, and so do the iOS app's privacy manifest
   (`src/CRT.Mobile.iOS/Resources/PrivacyInfo.xcprivacy`, which App Store Connect requires; its header says how its
@@ -323,7 +326,7 @@ copy is shown instead.
 ## Build, test, run
 
 ```sh
-dotnet build CRT-Mobile.slnx                       # the iPhone app too; ../Classic-Repair-Toolbox.slnx has all but it
+dotnet build CRT-Mobile.slnx                       # the iPhone and Android apps too; ../Classic-Repair-Toolbox.slnx has all but them
 dotnet test tests/CRT.Mobile.Tests/CRT.Mobile.Tests.csproj
 dotnet run --project src/CRT.Mobile.Desktop        # the desktop preview; mouse drag, wheel, click, Escape goes back
 ```
@@ -397,6 +400,112 @@ Release builds treat every warning as an error, as in the desktop CRT.
 **After editing `src/CRT.Mobile.iOS/Info.plist`, delete `src/CRT.Mobile.iOS/obj/<config>/net10.0-ios/<rid>/
 AppManifest.plist`**: the iOS SDK rebuilds the compiled manifest only when its build settings change, never when
 the file's content does, so the edit is silently left out (found 2026-12-11).
+
+## Android
+
+**Begun 2026-12-29** (owner request: "start on the Android version in the emulator"); in no store yet, and no Android
+phone has run it - only the emulator, on Android 10, 15 and 16, and as a tablet on 16. `src/CRT.Mobile.Android/` starts the shared project
+and answers what the iPhone app answers, each set in `MainApplication`: `PlatformHttp.DotNet` (below), `AndroidOpener` (files through AndroidX's
+FileProvider in the phone's own apps, under the title tapped - Avalonia 12.2.1's launcher hands over a bare path no app
+can read), `AndroidNetwork`, `AndroidAutoLock`, `AndroidDevice`, `AndroidLaunchScreen` (Android 12 and later keep the
+app's own light or dark mode, and draw the start screen in it), `AndroidTheme` and `AndroidWindow` (below), a tap's
+vibration (`TapFeedback.Vibrate`: with the click on too, Avalonia 12.2.1 gives the click alone there), and
+`PlatformFolders.Cache`, as .NET names no cache folder on Android. What the About page calls the app and the device is `Logic/DeviceWords`.
+
+- **The id is `dk.classic_repair_toolbox.crt`** (Android takes no "-"), permanent once in Google Play. `MainActivity`'s
+  Name never changes either: home-screen shortcuts know the app by it.
+- **Its requests go through .NET's own handler, never Android's** (`PlatformHttp.DotNet`, 2026-12-29), which an
+  `HttpClient` gets there by itself: a request cancelled or cut off after it was sent came out of Android's as a
+  `WebException`, which nothing here catches - so the feedback page left while sending would have ended the app - and a
+  download that stopped coming was never given up. Both seen in a small app on Android 16, as was .NET's: the errors the
+  shared code knows, as fast, and a bad certificate refused.
+- **Android throws the app's screen away while the app runs on**: on Android 10 and 11 the back button on the first page
+  does it. So the app is put on each new screen by `App.ScreensOf`, in a new `PageNavigationHost` - Avalonia's, used
+  again, came back empty - and the hardware list asked for again, as Avalonia raises no Activated for a new screen. A
+  question open goes with the screen, and is answered Cancel (`MainView.OnDetachedFromVisualTree`). `AppTests` holds
+  all three. In the emulator: bold text, `adb shell settings put secure font_weight_adjustment 300` (0 is off again).
+- **"System" is the phone's own mode as `AndroidTheme` reads it** (`Views/PhoneTheme`, told by
+  `MainActivity.OnConfigurationChanged`), not Avalonia's answer, which stays the app's own Light or Dark after System is
+  chosen (2026-12-29). Read from the application, never the activity, whose answer AppCompat keeps as it was at the start.
+- **The app's text keeps its own sizes**, whatever text size the phone is set to, as on the iPhone: Avalonia 12.2.1 does
+  not read it.
+- **The back button and back gesture reach `MainView.OnSystemBackButtonPressed`**: a question open is cancelled first.
+- Release builds send usage statistics to the live server, as on the iPhone: try things in a Debug build.
+- **The phone's own bars are painted by hand, again each time the theme turns** (`AndroidWindow`, told by
+  `Views/WindowGround`): Android reads the window's colors once, as it makes the screen, so a phone turned from light to
+  dark with the app open kept white bars with white signs - on Android 10, and on 15 with three buttons, which is what
+  Samsung's phones come with. Avalonia's `TopLevel.SystemBarColor` does nothing here, as `PageNavigationHost` draws the
+  app behind the bars. **Behind three buttons lies a veil of the theme's ground**, or they are not seen over a schematic
+  turned sideways: Android 15 and later draw it themselves, but Avalonia turns it off on 16 each time its surface comes
+  to the screen, so `AndroidWindow.VeilKept` turns it on again before the window is drawn; with swipes there is none.
+  Three buttons in the emulator: `adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton`
+  (`...navbar.gestural` for swipes); dark and light: `adb shell cmd uimode night yes|no` (Android 10 after `adb root`);
+  sideways, once the app is open: `adb shell cmd window user-rotation lock 1` (Android 10: `settings put system
+  accelerometer_rotation 0`, then `user_rotation 1`).
+- **256 MB of graphics memory for Avalonia** (`MainApplication.GraphicsBytes`): with its own 28 MB the largest schematic
+  (6000 x 4611, 106 MB) was sent to the graphics chip anew for every frame - dragged about, 10 frames a second on the
+  Mac's emulator, 61 with it (2026-12-29). Measured by `adb shell dumpsys SurfaceFlinger --timestats` round an `input
+  swipe`. **The iPhone app still has the 28 MB.** Open, the app held about 300 MB with that schematic, and let go of it.
+- **Nothing is backed up** (owner decision, 2026-12-29): `allowBackup` false and `Resources/xml/no_backup.xml`, so the
+  settings and the feedback address stay on the phone as About says. `adb shell bmgr backupnow
+  dk.classic_repair_toolbox.crt` answers "Backup is not allowed".
+- **The home-screen icon is the iPhone's and Google Play's** (owner request, 2026-12-29: "make the icons match" - on white
+  until then): the monitor on `drawable/icon_ground.xml`, a dark blue glow measured off `CRT-AppStore.png`, so new art
+  there means new colors here. A single-color picture too (`drawable/icon_monochrome.xml`, the same monitor drawn as
+  shapes), for the home screens that give every icon the wallpaper's color. **The start screen names its own picture**
+  (`values-v31/styles.xml`, the monitor alone): from Android 12 it otherwise takes the whole icon, a dark blue circle.
+- **What the app remembers is in `files/CRT-Mobile/`** in its own folder (`settings.json`, `board-views.json`), and a
+  Debug build's can be read and written: `adb shell run-as dk.classic_repair_toolbox.crt cat files/CRT-Mobile/settings.json`.
+- **To try a Release build in the emulator without sending statistics**: airplane mode on, or `{"sendUsage":false}` in
+  that file (after `adb root`; owned by the app) before its first start. It started in 0.6-0.9 s on 2026-12-29.
+- **Google Play is prepared, nothing is done there yet** (2026-12-29): `store/google-play/` has `listing.md` (every field
+  and declaration, ready to paste), `release.md` (account, upload key, upload file, closed test, each later version),
+  `first-day.md` (the checklist for the first real phone), `testers.md` and `pictures/`. A change either store must hear
+  about goes into `store/next-version.md`, the one list for both. The upload key lies in `~/Library/Android/keys`, never
+  in this public repository.
+- **`CHANGELOG.md` never names Android**: the iPhone app shows it too, and Apple refuses the name of another phone system
+  in an app or its texts (App Review guideline 2.3.10).
+- **Google Play's screenshots are taken by `tools/store-screenshots/android.sh phone|tablet|foldable`**, from a Debug
+  build, in emulators of the exact size that it makes and deletes; the feature graphic and icon by
+  `swift tools/store-screenshots/feature-graphic.swift` (its header has the command). Retaken when a page they show changes, as the App Store's.
+- **The app keeps its page while the screen changes shape**, as a phone unfolds (seen with `adb shell wm size 2000x2000`
+  on a component, 2026-12-29) - Google asks for it of every app from April 2027, with three foldable screenshots.
+- Not tried: a real phone, how the click and the vibration feel (Android 16's emulator writes each vibration down: `adb
+  shell dumpsys vibrator_manager`), Android 11 to 14, and Android 17 - its systems (37.0 and 37.2, and 37.0
+  with 16 KB pages) never start in emulator 37.3.10 on the owner's Mac (macOS 27.3): the emulator hangs with "mprotect
+  failed: Permission denied" in its log (2026-12-29).
+
+**On a new Mac**, once (`dotnet workload install android --version <the iOS workload's set>` keeps the iPhone tools'
+version; the second line accepts Google's Android SDK licence, which the owner agreed to on 2026-12-29):
+
+```sh
+dotnet workload install android --version 10.0.405.2
+dotnet build src/CRT.Mobile.Android/CRT.Mobile.Android.csproj -t:InstallAndroidDependencies \
+    -p:AndroidSdkDirectory=$HOME/Library/Android/sdk -p:JavaSdkDirectory=$HOME/Library/Android/jdk -p:AcceptAndroidSDKLicenses=True
+export JAVA_HOME=$HOME/Library/Android/jdk ANDROID_HOME=$HOME/Library/Android/sdk
+$ANDROID_HOME/cmdline-tools/*/bin/sdkmanager emulator "system-images;android-36;google_apis;arm64-v8a"
+$ANDROID_HOME/cmdline-tools/*/bin/avdmanager create avd -n CRT_Android_16 -d pixel_7 -k "system-images;android-36;google_apis;arm64-v8a"
+```
+
+Beside it on the owner's Mac: `CRT_Android_10`; `CRT_Tablet_Android_16` (`-d pixel_tablet` - made from a phone's
+profile, a tablet gets that phone's camera cutout, an empty band over every page); and `CRT_A17_Android_15`, the size
+of the owner's Galaxy A17 (`-d medium_phone`, then in its `config.ini` `hw.lcd.width=1080`, `hw.lcd.height=2340`,
+`hw.lcd.density=450`, `hw.ramSize=4096`).
+
+The app in the emulator (`adb` is in `~/Library/Android/sdk/platform-tools`). Naming the processor makes the build much
+faster - without it, the app is built for every kind there is:
+
+```sh
+~/Library/Android/sdk/emulator/emulator -avd CRT_Android_16 &       # the phone's screen in a window; -no-window without
+dotnet build src/CRT.Mobile.Android/CRT.Mobile.Android.csproj -p:RuntimeIdentifier=android-arm64
+adb install -r src/CRT.Mobile.Android/bin/Debug/net10.0-android/android-arm64/dk.classic_repair_toolbox.crt-Signed.apk
+adb shell am start -S -n dk.classic_repair_toolbox.crt/.MainActivity
+adb shell "am start -S -n dk.classic_repair_toolbox.crt/.MainActivity --es CRT_START 'Commodore/C64/250407|Board layout|U7'"
+adb exec-out screencap -p > shot.png
+```
+
+`adb shell input tap` works on Android 16, but on Android 10 the app never hears it (nothing says it is a finger) - a
+finger there is `sendevent` on the touch screen named `virtio_input_multi_touch_1`, after `adb root`.
 
 ## On the developer's own iPhone
 

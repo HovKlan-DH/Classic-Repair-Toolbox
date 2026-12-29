@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
@@ -36,7 +35,6 @@ public partial class App : Application
         var feedback = new FeedbackSender(http, FeedbackSender.LiveAddress, FeedbackSender.VersionLine(version), ThisDevice.Hardware, ThisDevice.Os);
         var usage = new UsageReporter(http, App.UsageServer(), Path.Combine(App.AppFolder(), "board-views.json"), settings, UsageMachine.Of(version));
         var main = new MainView(data, settings, feedback, usage);
-        usage.Start();
 
         // What no saved board names any more goes, once the start's own work is done (CacheCleanup).
         _ = data.CleanUpSoon();
@@ -52,12 +50,10 @@ public partial class App : Application
                     _ = main.ReturnedToScreenAsync();
             };
 
-            // Into the background: iOS may have drawn the start screen's pictures anew since the
-            // start (LaunchScreen).
             lifetime.Deactivated += (_, e) =>
             {
                 if (e.Kind == ActivationKind.Background)
-                    LaunchScreen.Follow(settings.Theme);
+                    main.LeftScreen();
             };
         }
 
@@ -77,6 +73,11 @@ public partial class App : Application
                 desktop.MainWindow = window;
                 break;
 
+            // Android, which asks for the app again each time it makes a new screen for it.
+            case IActivityApplicationLifetime activity:
+                activity.MainViewFactory = App.ScreensOf(main);
+                break;
+
             // iOS.
             case ISingleViewApplicationLifetime singleView:
                 singleView.MainView = new PageNavigationHost { Page = main };
@@ -84,6 +85,33 @@ public partial class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    // ###########################################################################################
+    // THE APP PUT ON A NEW SCREEN, AS IT WAS LEFT. Android throws an app's screen (its activity)
+    // away while the app itself runs on - on Android 10 and 11 as soon as the back button leaves it,
+    // on any to make room - and makes a new one as the app is opened again. The same MainView goes
+    // on it, on the page it was on, in a frame of its own: *** AVALONIA'S FRAME, USED AGAIN, CAME
+    // BACK EMPTY *** (12.2.1's PageNavigationHost, taken off one screen and put on the next, no
+    // longer shows its page; seen in the emulator, 2026-12-29).
+    //
+    // It is also back on the screen, which nothing else says then: Avalonia starts to listen to a
+    // new activity only after it has come to the screen, so Activated is not raised for it, and the
+    // hardware list stayed as it was left, a day old or more (code review, 2026-12-29).
+    // ###########################################################################################
+    internal static Func<Control> ScreensOf(MainView main)
+    {
+        PageNavigationHost? last = null;
+
+        return () =>
+        {
+            if (last is null)
+                return last = new PageNavigationHost { Page = main };
+
+            last.Page = null;
+            _ = main.ReturnedToScreenAsync();
+            return last = new PageNavigationHost { Page = main };
+        };
     }
 
     // ###########################################################################################
@@ -100,7 +128,7 @@ public partial class App : Application
             if (e.Key != Key.Escape)
                 return;
 
-            if (OverlayLayer.GetOverlayLayer(main)?.Children.OfType<AlertPopup>().FirstOrDefault() is { } question)
+            if (main.OpenQuestion is { } question)
             {
                 e.Handled = true;
                 question.Cancel();
@@ -122,14 +150,15 @@ public partial class App : Application
         return http;
     }
 
-    // The phone's cache folder (iOS: Library/Caches; macOS: ~/Library/Caches). Everything in it
-    // can be downloaded again, so the system may empty it when the phone runs out of space.
-    // Where the system names no cache folder (Linux, perhaps Android), a folder of its own inside
-    // the app's - never the app's folder itself, which "Delete downloaded data" would then empty
-    // of the settings and the board views waiting to be sent.
+    // The phone's cache folder (iOS: Library/Caches; Android: the app's own, PlatformFolders;
+    // macOS: ~/Library/Caches). Everything in it can be downloaded again, so the system may empty
+    // it when the phone runs out of space.
+    // Where the system names no cache folder (Linux), a folder of its own inside the app's -
+    // never the app's folder itself, which "Delete downloaded data" would then empty of the
+    // settings and the board views waiting to be sent.
     private static string CacheFolder()
     {
-        string cache = Environment.GetFolderPath(Environment.SpecialFolder.InternetCache);
+        string? cache = PlatformFolders.Cache ?? Environment.GetFolderPath(Environment.SpecialFolder.InternetCache);
 
         return string.IsNullOrEmpty(cache)
             ? Path.Combine(App.AppFolder(), "Cache")

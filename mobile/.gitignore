@@ -475,3 +475,10 @@ $RECYCLE.BIN/
 *.p8
 *.cer
 *.certSigningRequest
+
+##
+## Android signing
+##
+# Google Play's upload key stays outside the repository (store/google-play/release.md); never in it by mistake.
+*.keystore
+*.jks

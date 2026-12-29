@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- The app's window: Avalonia draws all of it, so its own ground is only seen while the app starts.
+       Android 10 and 11 show this one; values-v31 has the later ones' start screen. -->
+  <style name="Crt" parent="@style/Theme.AppCompat.DayNight.NoActionBar">
+    <item name="android:windowBackground">@drawable/start_screen</item>
+  </style>
+</resources>

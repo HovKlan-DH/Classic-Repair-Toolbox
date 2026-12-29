@@ -10,8 +10,9 @@ main project page:
 
 ### [github.com/HovKlan-DH/Classic-Repair-Toolbox](https://github.com/HovKlan-DH/Classic-Repair-Toolbox)
 
-This folder holds only the iPhone and iPad app's source code. It is free software under the GNU General Public
-License version 3, with a permission for app stores - see [LICENSE](LICENSE).
+This folder holds only the source code of the app for phones and tablets: the iPhone and iPad app, and an Android app,
+which is in no store yet. It is free software under the GNU General Public License version 3, with a permission for app
+stores - see [LICENSE](LICENSE).
 
 [Support](https://classic-repair-toolbox.dk/support/) · [Privacy](https://classic-repair-toolbox.dk/privacy/)
 

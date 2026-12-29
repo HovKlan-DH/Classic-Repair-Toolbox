@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- From Android 12 the phone draws the start screen itself: this picture on this ground. Without a
+       picture named here it takes the whole icon, a dark blue circle round the monitor. -->
+  <style name="Crt" parent="@style/Theme.AppCompat.DayNight.NoActionBar">
+    <item name="android:windowBackground">@color/start_ground</item>
+    <item name="android:windowSplashScreenBackground">@color/start_ground</item>
+    <item name="android:windowSplashScreenAnimatedIcon">@drawable/icon_picture</item>
+  </style>
+</resources>

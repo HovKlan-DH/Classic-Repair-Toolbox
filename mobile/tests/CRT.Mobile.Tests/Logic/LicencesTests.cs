@@ -14,6 +14,7 @@ public sealed class LicencesTests
         ["Avalonia"] = "Avalonia",
         ["Avalonia.Themes.Fluent2"] = "Avalonia",
         ["Avalonia.iOS"] = "Avalonia",
+        ["Avalonia.Android"] = "Avalonia",
         ["Avalonia.Fonts.Inter"] = "Inter (the font)",
         ["CommunityToolkit.Mvvm"] = "CommunityToolkit.Mvvm",
     };
@@ -33,7 +34,12 @@ public sealed class LicencesTests
     [Fact]
     public void Every_licence_listed_is_in_the_app_and_the_apps_own_comes_first()
     {
-        Assert.All(Licences.All, licence => Assert.True(licence.Text.Length > 500, $"{licence.Name} has no text in the app."));
+        foreach (DeviceWords device in new[] { DeviceWords.Apple, DeviceWords.Android })
+        {
+            IReadOnlyList<Licence> licences = Licences.On(device);
+            Assert.All(licences, licence => Assert.True(licence.Text.Length > 500, $"{licence.Name} has no text in the app."));
+            Assert.Equal((device.AppName, "CRT.Mobile.LICENSE"), (licences[0].Name, licences[0].ResourceName));
+        }
 
         string own = Licences.All[0].Text;
         Assert.Equal(File.ReadAllText(Repository.PathOf("LICENSE")), own);
@@ -55,6 +61,18 @@ public sealed class LicencesTests
             LicencesTests.ShownAs.ContainsKey(package) || LicencesTests.NotShipped.Contains(package),
             $"{package} is new: show its licence (Licences/, Licences.All, THIRD-PARTY-NOTICES.md) or say it does not ship."));
         Assert.All(LicencesTests.ShownAs.Values, name => Assert.Contains(Licences.All, licence => licence.Name == name));
+    }
+
+    // Each system's own parts on that system alone: what the other is built with is not in the app.
+    [Fact]
+    public void Each_system_shows_what_the_app_is_built_with_there()
+    {
+        List<string> apple = Licences.On(DeviceWords.Apple).Select(licence => licence.Name).ToList();
+        List<string> android = Licences.On(DeviceWords.Android).Select(licence => licence.Name).ToList();
+
+        Assert.Equal(["Classic Repair Toolbox for iPhone and iPad", ".NET for iOS"], apple.Except(android));
+        Assert.Equal(["Classic Repair Toolbox for Android", ".NET for Android", "AndroidX and Kotlin"], android.Except(apple));
+        Assert.Contains("Apache License Version 2.0, January 2004", Licences.Paragraphs(Licences.Read("CRT.Mobile.Licences.AndroidX.txt")).Single(p => p.StartsWith("Apache License", StringComparison.Ordinal)));
     }
 
     // A licence's lines, broken at about 80 characters, are joined into paragraphs the phone

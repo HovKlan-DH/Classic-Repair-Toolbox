@@ -5,7 +5,8 @@
     <Project Path="desktop/tests/CRT.App.ContributeUiTests/CRT.App.ContributeUiTests.csproj" />
     <Project Path="desktop/tests/CRT.App.UiTests/CRT.App.UiTests.csproj" />
   </Folder>
-  <!-- The iPhone app itself is in mobile/CRT-Mobile.slnx alone: it builds only on a Mac with Xcode, this solution everywhere. -->
+  <!-- The iPhone app itself, and the Android app, are in mobile/CRT-Mobile.slnx alone: the first builds only on a Mac with
+       Xcode, the second only with .NET's Android workload and Google's SDK, this solution everywhere. -->
   <Folder Name="/Mobile/">
     <Project Path="mobile/src/CRT.Mobile/CRT.Mobile.csproj" />
     <Project Path="mobile/src/CRT.Mobile.Desktop/CRT.Mobile.Desktop.csproj" />

@@ -16,6 +16,9 @@
 //       store/screenshots/captioned/iphone 1206 2622      # the iPhone box (medium display)
 //   swift tools/store-screenshots/caption.swift store/screenshots/captions.txt store/screenshots/ipad \
 //       store/screenshots/captioned/ipad 2064 2752        # the iPad 13" box
+//
+// A last number, when given, is how round the screenshot's corners are, as a share of its width -
+// for Google Play's (android.sh), as an iPhone's corners cut off the clock in Android's status bar.
 // ###########################################################################################
 import AppKit
 import Foundation
@@ -27,11 +30,12 @@ struct Caption {
 }
 
 let args = CommandLine.arguments
-guard args.count == 6, let width = Int(args[4]), let height = Int(args[5]) else {
-    print("usage: caption.swift <captions.txt> <screenshot folder> <out folder> <width> <height>")
+guard args.count == 6 || args.count == 7, let width = Int(args[4]), let height = Int(args[5]) else {
+    print("usage: caption.swift <captions.txt> <screenshot folder> <out folder> <width> <height> [corner share]")
     exit(1)
 }
 let captionsPath = args[1], sourceFolder = args[2], outFolder = args[3]
+let cornerShare: CGFloat? = args.count == 7 ? Double(args[6]).map { CGFloat($0) } : nil
 
 let captions: [Caption] = try! String(contentsOfFile: captionsPath, encoding: .utf8)
     .split(separator: "\n", omittingEmptySubsequences: true)
@@ -132,7 +136,7 @@ for (index, caption) in captions.enumerated() {
     let shotRect = NSRect(x: ((W - shotWidth) / 2).rounded(), y: bottom + ((boxHeight - shotHeight) / 2).rounded(),
                           width: shotWidth, height: shotHeight)
     let tall = shot.height > shot.width && Double(shot.height) / Double(shot.width) > 1.6
-    let corner = (shotWidth * (tall ? 0.12 : 0.03)).rounded()
+    let corner = (shotWidth * (cornerShare ?? (tall ? 0.12 : 0.03))).rounded()
     let outline = NSBezierPath(roundedRect: shotRect.insetBy(dx: -3, dy: -3), xRadius: corner + 3, yRadius: corner + 3)
     frame.setFill()
     outline.fill()

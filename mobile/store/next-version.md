@@ -9,4 +9,5 @@ The next version is a new version number (asked first), with build number **3**.
 
 | Change | Where it goes |
 |---|---|
-| **About's "Source code on GitHub"** still opens the old repository, HovKlan-DH/CRT-iPhone. It must open `https://github.com/HovKlan-DH/Classic-Repair-Toolbox/tree/main/mobile` (`AboutViewModel.SourceCode`, and two tests) | Nothing in App Store Connect. CRT-iPhone is deleted (owner decision, 2026-12-28), so in 1.0.0 and 1.1.0 the link opens GitHub's "page not found" |
+| **About's "Source code on GitHub"** opens this folder, `https://github.com/HovKlan-DH/Classic-Repair-Toolbox/tree/main/mobile`, since 2026-12-29. In 1.0.0 and 1.1.0 it opens GitHub's "page not found", as CRT-iPhone is deleted (owner decision, 2026-12-28) | Nothing in App Store Connect. A line in `CHANGELOG.md` and What's New |
+| **The Android app** is to come out with this version (`google-play/release.md`) | Nothing in App Store Connect - and **no word of Android** in `CHANGELOG.md`, What's New or any text there: the iPhone app shows the changelog, and Apple refuses the name of another phone system (App Review guideline 2.3.10). The privacy policy, the same page for both, names it since 2026-12-29 |

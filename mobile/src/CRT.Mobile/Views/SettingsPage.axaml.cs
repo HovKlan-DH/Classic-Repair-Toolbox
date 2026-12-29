@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Input;
+using CRT.Mobile.Logic;
 using CRT.Mobile.ViewModels;
 
 namespace CRT.Mobile.Views;
@@ -31,7 +32,7 @@ public partial class SettingsPage : ContentPage
             return;
 
         e.Handled = true;
-        this.UsageText.PerformFeedback(FeedbackAction.Click);
+        TapFeedback.Give(this.UsageText);
         settings.FunFacts.OpenCommand.Execute(null);
     }
 

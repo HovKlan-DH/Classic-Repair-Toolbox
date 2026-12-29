@@ -30,6 +30,28 @@ public sealed class AboutViewModelTests
         Assert.Equal("1.2.3", AboutViewModel.VersionOf(plain));
     }
 
+    // The page names the device it is on: an iPhone's words are those it has had since 1.1.0, and
+    // Android's name neither an iPhone nor iOS anywhere - its licences' names included.
+    [Fact]
+    public void The_page_names_the_device_it_is_on()
+    {
+        var apple = new AboutViewModel(new RecordingNavigator());
+        Assert.EndsWith("the data of the Classic Repair Toolbox desktop application, on your iPhone or iPad.", apple.Intro);
+        Assert.Contains("the version of the app and of iOS, the kind of processor", apple.PrivacyNote);
+        Assert.Contains("the model and iOS version of your iPhone or iPad, with your email address", apple.PrivacyNote);
+        Assert.Equal("Classic Repair Toolbox for iPhone and iPad - Copyright © 2026 Dennis Helligsø.", apple.Copyright);
+        Assert.Equal(3, apple.PrivacyNote.Split("\n\n").Length);
+
+        var android = new AboutViewModel(new RecordingNavigator(), DeviceWords.Android);
+        Assert.EndsWith("on your phone or tablet.", android.Intro);
+        Assert.Contains("the version of the app and of Android, the kind of processor", android.PrivacyNote);
+        Assert.Contains("the model and Android version of your phone or tablet, with your email address", android.PrivacyNote);
+        Assert.Equal("Classic Repair Toolbox for Android - Copyright © 2026 Dennis Helligsø.", android.Copyright);
+        Assert.All(
+            [android.Intro, android.PrivacyNote, android.Copyright, .. android.Licences.Select(licence => licence.Name)],
+            text => Assert.DoesNotMatch("iPhone|iPad|iOS|Apple", text));
+    }
+
     [Fact]
     public void Every_link_is_a_web_page_and_opens_in_the_phones_browser()
     {
@@ -88,7 +110,7 @@ public sealed class AboutViewModelTests
         Assert.Equal("GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007", own.Paragraphs[0]);
 
         page.SourceCode.OpenCommand.Execute(null);
-        Assert.Equal("https://github.com/HovKlan-DH/CRT-iPhone", Assert.Single(navigator.Links).AbsoluteUri);
+        Assert.Equal("https://github.com/HovKlan-DH/Classic-Repair-Toolbox/tree/main/mobile", Assert.Single(navigator.Links).AbsoluteUri);
 
         page.ToggleLicencesCommand.Execute(null);
         Assert.False(page.ShowsLicences);
