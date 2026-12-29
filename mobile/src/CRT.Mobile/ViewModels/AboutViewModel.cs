@@ -52,7 +52,9 @@ public sealed partial class AboutViewModel(INavigator navigator, DeviceWords wor
         new LinkItem("Discord (accept the invite on the page)", "https://discord.gg/kVTtdvZtzE", navigator),
     ];
 
-    public IReadOnlyList<ChangelogLine> Changelog { get; } = Logic.Changelog.Read(Logic.Changelog.ReadEmbedded());
+    // The app's versions on this system (DeviceWords.LastVersionElsewhere).
+    public IReadOnlyList<ChangelogLine> Changelog { get; } =
+        Logic.Changelog.After(words.LastVersionElsewhere, Logic.Changelog.Read(Logic.Changelog.ReadEmbedded()));
 
     // The privacy policy on the web, under the privacy note: the App Store asks for it in the app as
     // well as in the listing (guideline 5.1.1(i); owner request, 2026-12-13).

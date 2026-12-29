@@ -14,11 +14,12 @@ namespace CRT.Mobile.Data;
 //                every RetryInterval while it stays there - a send that found no network is tried
 //                again without waiting for the next board or the next start, and a day that changed
 //                is checked in for.
-//   Stop       - the app left the screen.
+//   Stop       - the app left the screen: nothing is counted or sent until it is back.
 //   BoardOnScreen - a board page opened: once it has been open MinimumTimeOnScreen (pages
 //                further in, on the same board, count as the board), the view is kept in the
 //                outbox file, and sent SendDelay later - so several boards in a row go as one
-//                report. A page closed sooner counts nothing.
+//                report. A page closed sooner counts nothing, and one the app was left on starts
+//                its ten seconds again as the app comes back.
 //   Apply      - the Settings switch changed: turned off, the views still waiting are deleted
 //                with their file (the day number already went with the switch - PhoneSettings),
 //                and nothing more is counted or sent until it is on again; turned on, today's
@@ -55,8 +56,19 @@ public sealed class UsageReporter
     private BoardViewOutbox? outbox;
     private int sending;
     private int sendScheduled;
-    // Set while the app is on the screen, cancelled as it leaves it.
-    private CancellationTokenSource? onScreen;
+
+    // Cancelled as the app leaves the screen, a new one as it comes back. The app is on it from the
+    // start: no page opens before it is.
+    private CancellationTokenSource leaving = new();
+
+    // Start's own round is going (RunAsync).
+    private bool running;
+
+    // The board pages open and not counted yet.
+    private readonly List<OpenBoard> uncounted = [];
+
+    private readonly Lock checkInGate = new();
+    private Task checkIn = Task.CompletedTask;
     private bool checkInMissed;
 
     public UsageReporter(
@@ -92,31 +104,44 @@ public sealed class UsageReporter
     // Told again while it is on the screen, it does nothing.
     public void Start()
     {
-        CancellationTokenSource shown;
+        CancellationToken left;
+        OpenBoard[] lookedAtAgain = [];
 
         lock (this.gate)
         {
-            if (this.server is null || this.onScreen is not null)
+            if (this.server is null || this.running)
                 return;
 
-            this.onScreen = shown = new CancellationTokenSource();
+            this.running = true;
+
+            if (this.leaving.IsCancellationRequested)
+            {
+                this.leaving = new CancellationTokenSource();
+                lookedAtAgain = [.. this.uncounted];
+            }
+
+            left = this.leaving.Token;
         }
 
-        _ = this.RunAsync(shown.Token);
+        _ = this.RunAsync(left);
+
+        foreach (OpenBoard board in lookedAtAgain)
+            _ = this.CountAsync(board, left);
     }
 
     // ###########################################################################################
     // *** A PHONE COUNTED ON DAYS NOBODY OPENED THE APP (code review, 2026-12-29). *** iOS suspends an
     // app that is off the screen, and the quarter hours with it, but an Android phone may let it run
     // on: left open on Monday, it checked in on Tuesday by itself - and About says once on each day
-    // the app is used.
+    // the app is used. So did a board: opened, and the app left after three seconds, it counted as
+    // looked at for ten.
     // ###########################################################################################
     public void Stop()
     {
         lock (this.gate)
         {
-            this.onScreen?.Cancel();
-            this.onScreen = null;
+            this.running = false;
+            this.leaving.Cancel();
         }
     }
 
@@ -163,9 +188,20 @@ public sealed class UsageReporter
     // day alone. So it is asked here each time the app comes back to the screen, and every
     // RetryInterval while it stays there - which also tries again soon a check-in that found no
     // network.
+    //
+    // One at a time: asked for while one is on its way, it is that one. An Android phone's new screen
+    // asks twice at once, by Start and by Apply (code review, 2026-12-29).
     // ###########################################################################################
-    public async Task CheckInAsync()
+    public Task CheckInAsync()
     {
+        lock (this.checkInGate)
+            return this.checkIn = this.checkIn.IsCompleted ? this.CheckInOnceAsync() : this.checkIn;
+    }
+
+    private async Task CheckInOnceAsync()
+    {
+        Volatile.Write(ref this.checkInMissed, false);
+
         if (!this.Sends)
             return;
 
@@ -195,26 +231,52 @@ public sealed class UsageReporter
         if (this.server is null || string.IsNullOrWhiteSpace(boardId))
             return;
 
-        _ = this.CountAsync(boardId, closing);
-    }
-
-    private async Task CountAsync(string boardId, CancellationToken closing)
-    {
-        try
-        {
-            await this.wait(UsageContract.MinimumTimeOnScreen, closing);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-
-        if (closing.IsCancellationRequested || !this.Sends)
-            return;
+        var board = new OpenBoard(boardId, closing);
+        CancellationToken left;
 
         lock (this.gate)
         {
-            this.Outbox.Add(new BoardView { BoardId = boardId, ViewedUtc = this.clock(), FromBeta = false });
+            this.uncounted.Add(board);
+            left = this.leaving.Token;
+        }
+
+        _ = this.CountAsync(board, left);
+    }
+
+    // A page's own: two pages of one board are two.
+    private sealed class OpenBoard(string id, CancellationToken closing)
+    {
+        public string Id => id;
+
+        public CancellationToken Closing => closing;
+    }
+
+    private async Task CountAsync(OpenBoard board, CancellationToken left)
+    {
+        using (var gone = CancellationTokenSource.CreateLinkedTokenSource(board.Closing, left))
+        {
+            try
+            {
+                await this.wait(UsageContract.MinimumTimeOnScreen, gone.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                // Closed, or the app was left - told apart below.
+            }
+        }
+
+        lock (this.gate)
+        {
+            // Left with the page open: counted anew from Start.
+            if (left.IsCancellationRequested && !board.Closing.IsCancellationRequested)
+                return;
+
+            this.uncounted.Remove(board);
+
+            if (board.Closing.IsCancellationRequested || !this.Sends)
+                return;
+
+            this.Outbox.Add(new BoardView { BoardId = board.Id, ViewedUtc = this.clock(), FromBeta = false });
             this.Save();
         }
 
@@ -222,7 +284,7 @@ public sealed class UsageReporter
     }
 
     // Once SendDelay after the first view not yet sent - not restarted by the next, so a view
-    // waits at most that.
+    // waits at most that. The app off the screen by then, it goes as the app comes back (RunAsync).
     private void ScheduleSend()
     {
         if (Interlocked.Exchange(ref this.sendScheduled, 1) == 1)
@@ -234,7 +296,13 @@ public sealed class UsageReporter
         {
             await this.wait(UsageReporter.SendDelay, CancellationToken.None);
             Volatile.Write(ref this.sendScheduled, 0);
-            await this.SendWaitingAsync();
+            bool left;
+
+            lock (this.gate)
+                left = this.leaving.IsCancellationRequested;
+
+            if (!left)
+                await this.SendWaitingAsync();
         }
     }
 
@@ -293,7 +361,7 @@ public sealed class UsageReporter
             bool shown;
 
             lock (this.gate)
-                shown = this.onScreen is not null;
+                shown = this.running;
 
             if (shown)
                 _ = this.CheckInAsync();

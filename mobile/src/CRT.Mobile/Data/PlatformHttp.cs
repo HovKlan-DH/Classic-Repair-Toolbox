@@ -25,6 +25,10 @@ public static class PlatformHttp
     //
     // It asks for compressed answers, as Android's and iOS's do by themselves: a board's file is
     // some 750 KB, and a seventh of that on the way.
+    //
+    // `proxy`: the way out the phone's network settings name, which this handler does not ask Android
+    // for by itself (AndroidProxy). None: what .NET finds.
     // ###########################################################################################
-    public static HttpMessageHandler DotNet() => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All };
+    public static HttpMessageHandler DotNet(IWebProxy? proxy = null) =>
+        new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All, Proxy = proxy };
 }

@@ -42,7 +42,7 @@ page's Licences do.
 A package added to Directory.Packages.props, or one upgraded - and SkiaSharp, HarfBuzzSharp and
 .NET, which come with Avalonia and the SDK - changes with it: its text in
 [src/CRT.Mobile/Licences](src/CRT.Mobile/Licences), taken from the package's own files (each text's
-header names the version it was taken from), its row in `Licences.All`
+header names the version it was taken from), its row in `Licences.On`
 ([src/CRT.Mobile/Logic/Licences.cs](src/CRT.Mobile/Logic/Licences.cs)), and this file.
 `LicencesTests` fails for a package in Directory.Packages.props that is neither shown nor listed
 as not shipping.

@@ -30,12 +30,12 @@ struct Caption {
 }
 
 let args = CommandLine.arguments
-guard args.count == 6 || args.count == 7, let width = Int(args[4]), let height = Int(args[5]) else {
-    print("usage: caption.swift <captions.txt> <screenshot folder> <out folder> <width> <height> [corner share]")
+let cornerShare: CGFloat? = args.count == 7 ? Double(args[6]).map { CGFloat($0) } : nil
+guard args.count == 6 || cornerShare != nil, let width = Int(args[4]), let height = Int(args[5]) else {
+    print("usage: caption.swift <captions.txt> <screenshot folder> <out folder> <width> <height> [corner share, such as 0.05]")
     exit(1)
 }
 let captionsPath = args[1], sourceFolder = args[2], outFolder = args[3]
-let cornerShare: CGFloat? = args.count == 7 ? Double(args[6]).map { CGFloat($0) } : nil
 
 let captions: [Caption] = try! String(contentsOfFile: captionsPath, encoding: .utf8)
     .split(separator: "\n", omittingEmptySubsequences: true)

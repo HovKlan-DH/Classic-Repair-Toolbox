@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using CRT.Mobile.Data;
 using CRT.Mobile.Tests.Shared;
+using CRT.Mobile.ViewModels;
 
 namespace CRT.Mobile.Tests.Data;
 
@@ -343,6 +344,23 @@ public sealed class DataClientTests : IDisposable
 
         this.server.StallsMidBody = false;
         Assert.Equal(Fixtures.ImageBytes, await File.ReadAllBytesAsync(await client.GetFileAsync(board, "Board Layout 250407 NTSC.png")));
+    }
+
+    // *** A SCHEMATIC WHOSE DOWNLOAD WAS CUT OFF SAID "THE RESPONSE ENDED PREMATURELY, WITH AT LEAST 996
+    // ADDITIONAL BYTES EXPECTED" (code review, 2026-12-29) *** on an Android phone out of the Wi-Fi's
+    // reach. It says what to do about it, keeps no part of it, and the next ask tries again.
+    [Fact]
+    public async Task A_download_cut_off_half_way_says_to_check_the_connection_and_the_next_ask_tries_again()
+    {
+        BoardFile board = (await this.client.GetBoardAsync(Fixtures.BoardId)).Value;
+        this.server.LosesConnectionMidBody = true;
+
+        HttpRequestException lost = await Assert.ThrowsAsync<HttpRequestException>(() => this.client.GetFileAsync(board, "Board Layout 250407 NTSC.png"));
+        Assert.Equal("Could not reach classic-repair-toolbox.dk. Check the connection, and try again.", PageViewModel.ProblemWith(lost));
+        Assert.DoesNotContain(this.cache.AllFiles(), file => file.EndsWith(".part", StringComparison.Ordinal));
+
+        this.server.LosesConnectionMidBody = false;
+        Assert.Equal(Fixtures.ImageBytes, await File.ReadAllBytesAsync(await this.client.GetFileAsync(board, "Board Layout 250407 NTSC.png"), TestContext.Current.CancellationToken));
     }
 
     [Fact]

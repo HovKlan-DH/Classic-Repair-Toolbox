@@ -27,7 +27,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
     {
         PlatformFolders.Cache = this.CacheDir?.AbsolutePath;
-        PlatformHttp.Handler = PlatformHttp.DotNet;
+        PlatformHttp.Handler = () => PlatformHttp.DotNet(new AndroidProxy());
         PlatformOpener.Current = new AndroidOpener(this);
         MobileData.InUse = new AndroidNetwork(this).IsMobileData;
         AutoLock.Pause = AndroidAutoLock.Pause;

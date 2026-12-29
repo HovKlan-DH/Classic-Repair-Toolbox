@@ -762,16 +762,18 @@ public sealed class ZoomImage : Control, ICustomHitTest
         if (id != this.glide)
             return;
 
+        // On no screen any more, no frame follows this one: at its end at once, as a slide is.
+        TopLevel? top = TopLevel.GetTopLevel(this);
         this.glideStarted ??= now;
-        double done = Math.Clamp((now - this.glideStarted.Value) / this.GlideTime, 0, 1);
+        double done = top is null ? 1 : Math.Clamp((now - this.glideStarted.Value) / this.GlideTime, 0, 1);
 
         // Fast at first, slowing into place.
         double eased = 1 - Math.Pow(1 - done, 3);
         this.view.PanTo(this.glideFrom + ((this.glideTo - this.glideFrom) * eased));
         this.InvalidateVisual();
 
-        if (done < 1 && TopLevel.GetTopLevel(this) is { } top)
-            top.RequestAnimationFrame(next => this.OnGlideFrame(id, next));
+        if (done < 1)
+            top?.RequestAnimationFrame(next => this.OnGlideFrame(id, next));
     }
 
     // The glide stops where it is.

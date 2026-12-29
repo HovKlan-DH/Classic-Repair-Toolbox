@@ -78,12 +78,13 @@ public sealed class AndroidStartTests
 
     // *** ANDROID'S OWN HANDLER FAILS IN A WAY THE APP DOES NOT CATCH, AND CAN WAIT FOR EVER
     // (PlatformHttp.DotNet, 2026-12-29) *** - and it is what an HttpClient is given there when nothing
-    // else is named. No test runs the Android app, so its start is read.
+    // else is named. And .NET's asks Android for no proxy, so it is told the phone's. No test runs the
+    // Android app, so its start is read.
     [Fact]
-    public void Its_requests_go_through_dotnets_own_handler()
+    public void Its_requests_go_through_dotnets_own_handler_and_the_phones_proxy()
     {
         string start = File.ReadAllText(Repository.PathOf($"{App}/MainApplication.cs"));
-        Assert.Contains("PlatformHttp.Handler = PlatformHttp.DotNet;", start, StringComparison.Ordinal);
+        Assert.Contains("PlatformHttp.Handler = () => PlatformHttp.DotNet(new AndroidProxy());", start, StringComparison.Ordinal);
     }
 
     // Android takes no "-" in an application id, so it is the iPhone app's with "_" for it - and it

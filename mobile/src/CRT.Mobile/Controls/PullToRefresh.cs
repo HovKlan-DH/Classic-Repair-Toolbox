@@ -90,6 +90,9 @@ public sealed class PullToRefresh : Decorator
 
     internal bool IsRefreshing => this.refreshing;
 
+    // The moment the spinner was last turned to: it goes on for as long as the spinner turns.
+    internal TimeSpan TurnedTo => this.spinNow;
+
     // How far down a finger `pulled` points pulls the list: as far at first, less and less after.
     internal double Stretched(double pulled) => this.Reach * (1 - (1 / ((pulled * PullToRefresh.Give / this.Reach) + 1)));
 
@@ -136,6 +139,32 @@ public sealed class PullToRefresh : Decorator
                 list.RenderTransform = this.shift;
         }
     }
+
+    // ###########################################################################################
+    // TAKEN OFF THE SCREEN AND PUT ON IT AGAIN, as a page with another over it is, and as the whole app
+    // is on an Android phone (App.ScreensOf). *** THE SPINNER STOOD STILL THEN, AND A LIST LEFT AS IT
+    // GLID BACK UP STAYED PART WAY DOWN (code review, 2026-12-29) ***: both go on a frame at a time, and
+    // a frame drawn while the page is on no screen asked for no other. So a glide is at its end as the
+    // page goes, and the spinner turns again as it is back. A pull ends by itself: Avalonia takes the
+    // finger from a control that leaves the screen (OnCaptureLost).
+    // ###########################################################################################
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        this.slide++;
+        this.SetOffset(this.RestingAt);
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+
+        if (this.refreshing)
+            this.Spin();
+    }
+
+    // Where the list goes with no finger on it.
+    private double RestingAt => this.refreshing ? PullToRefresh.RestAt : 0;
 
     private void OnPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -219,7 +248,7 @@ public sealed class PullToRefresh : Decorator
     {
         this.pulling = false;
         this.refreshedThisPull = false;
-        this.GlideTo(this.refreshing ? PullToRefresh.RestAt : 0);
+        this.GlideTo(this.RestingAt);
     }
 
     private async Task RefreshNowAsync()

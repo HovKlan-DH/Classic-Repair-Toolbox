@@ -52,6 +52,19 @@ public sealed class AboutViewModelTests
             text => Assert.DoesNotMatch("iPhone|iPad|iOS|Apple", text));
     }
 
+    // *** ANDROID'S CHANGELOG TOLD OF "ADDED SUPPORT FOR IPAD", FROM BEFORE THERE WAS AN APP FOR ANDROID
+    // (code review, 2026-12-29). *** It begins with the first version made for it; the iPhone's has all.
+    [Fact]
+    public void Each_systems_changelog_has_the_versions_it_got()
+    {
+        var apple = new AboutViewModel(new RecordingNavigator());
+        var android = new AboutViewModel(new RecordingNavigator(), DeviceWords.Android);
+        List<string?> all = apple.Changelog.Select(line => line.Version).Where(version => version is not null).ToList();
+
+        Assert.Equal(["1.1.0", "1.0.0"], all.TakeLast(2));
+        Assert.Equal(all.SkipLast(2), android.Changelog.Select(line => line.Version).Where(version => version is not null));
+    }
+
     [Fact]
     public void Every_link_is_a_web_page_and_opens_in_the_phones_browser()
     {
@@ -102,7 +115,7 @@ public sealed class AboutViewModelTests
 
         page.ToggleLicencesCommand.Execute(null);
         Assert.True(page.ShowsLicences);
-        Assert.Equal(Licences.All.Select(licence => licence.Name), page.Licences.Select(licence => licence.Name));
+        Assert.Equal(Licences.On(DeviceWords.Apple).Select(licence => licence.Name), page.Licences.Select(licence => licence.Name));
 
         page.Licences[0].OpenCommand.Execute(null);
         LicenceViewModel own = Assert.IsType<LicenceViewModel>(Assert.Single(navigator.Pages));

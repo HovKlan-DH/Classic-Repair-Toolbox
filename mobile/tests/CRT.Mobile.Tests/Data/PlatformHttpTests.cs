@@ -38,6 +38,30 @@ public sealed class PlatformHttpTests
         Assert.Contains("Accept-Encoding: gzip", asked(), StringComparison.Ordinal);
     }
 
+    // *** ON A WI-FI THAT LETS NOTHING OUT BUT THROUGH A PROXY THE ANDROID APP GOT NOTHING (code review,
+    // seen on Android 16, 2026-12-29). *** The proxy handed over is where its requests go; without one,
+    // straight to the server.
+    [Theory]
+    [InlineData(null, "data.example:80", "GET / HTTP/1.1")]
+    [InlineData("http://proxy.example:3128", "proxy.example:3128", "GET http://data.example/ HTTP/1.1")]
+    public async Task Its_requests_go_through_the_proxy_it_is_given(string? proxy, string connectedTo, string request)
+    {
+        var connection = new Connection(Encoding.ASCII.GetBytes("HTTP/1.1 204 No Content\r\n\r\n"));
+        string? connected = null;
+        var handler = Assert.IsType<SocketsHttpHandler>(PlatformHttp.DotNet(proxy is null ? null : new WebProxy(proxy)));
+        handler.ConnectCallback = (context, _) =>
+        {
+            connected = $"{context.DnsEndPoint.Host}:{context.DnsEndPoint.Port}";
+            return ValueTask.FromResult<Stream>(connection);
+        };
+
+        using var http = new HttpClient(handler);
+        using HttpResponseMessage response = await http.GetAsync("http://data.example/", TestContext.Current.CancellationToken);
+
+        Assert.Equal(connectedTo, connected);
+        Assert.StartsWith(request, connection.Asked, StringComparison.Ordinal);
+    }
+
     private static HttpClient Answering(string answer, out Func<string> asked)
     {
         var connection = new Connection(Encoding.ASCII.GetBytes(answer));

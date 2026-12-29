@@ -45,6 +45,13 @@ public class MainActivity : AvaloniaMainActivity
     {
         base.OnResume();
         AndroidWindow.Paint();
+        AndroidOpener.CameToScreen();
+    }
+
+    protected override void OnStop()
+    {
+        AndroidOpener.LeftScreen();
+        base.OnStop();
     }
 
     // The phone turned light or dark, or gave its own mode back to the app (AndroidTheme).

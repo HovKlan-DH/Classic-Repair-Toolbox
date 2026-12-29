@@ -34,12 +34,14 @@ public sealed class LicencePageTests
         {
             var names = new TheoryData<string>();
 
-            foreach (Licence licence in Licences.All)
+            foreach (Licence licence in LicencePageTests.OnEither)
                 names.Add(licence.Name);
 
             return names;
         }
     }
+
+    private static IEnumerable<Licence> OnEither => Licences.On(DeviceWords.Apple).Union(Licences.On(DeviceWords.Android));
 
     [Theory]
     [MemberData(nameof(LicencePageTests.Shipped))]
@@ -47,7 +49,7 @@ public sealed class LicencePageTests
     {
         UiTest.Run(() =>
         {
-            var licence = new LicenceViewModel(Licences.All.Single(l => l.Name == name));
+            var licence = new LicenceViewModel(LicencePageTests.OnEither.Single(l => l.Name == name));
             var page = new LicencePage { DataContext = licence };
             Window window = UiTest.ShowInPages(page);
 
@@ -94,7 +96,7 @@ public sealed class LicencePageTests
     {
         UiTest.Run(() =>
         {
-            var licence = new LicenceViewModel(Licences.All.Single(l => l.Name == "Inter (the font)"));
+            var licence = new LicenceViewModel(Licences.On(DeviceWords.Apple).Single(l => l.Name == "Inter (the font)"));
             var page = new LicencePage { DataContext = licence };
             Window window = UiTest.ShowInPages(page);
 
@@ -207,7 +209,7 @@ public sealed class LicencePageTests
     {
         UiTest.Run(() =>
         {
-            var licence = new LicenceViewModel(Licences.All.Single(l => l.Name == "Classic Repair Toolbox for iPhone and iPad"));
+            var licence = new LicenceViewModel(Licences.On(DeviceWords.Apple).Single(l => l.Name == "Classic Repair Toolbox for iPhone and iPad"));
             var page = new LicencePage { DataContext = licence };
             Window window = UiTest.ShowInPages(page);
             ThemeVariant variant = theme == "Dark" ? ThemeVariant.Dark : ThemeVariant.Light;

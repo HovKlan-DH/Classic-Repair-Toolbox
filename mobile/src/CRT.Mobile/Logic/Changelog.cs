@@ -64,6 +64,10 @@ public static partial class Changelog
     public static string? TopVersion(string markdown) =>
         Changelog.Read(markdown).FirstOrDefault(line => line.Kind == ChangelogLineKind.Version)?.Version;
 
+    // The versions newer than `version` - every one when it is null, or not there. The newest is first.
+    public static IReadOnlyList<ChangelogLine> After(string? version, IReadOnlyList<ChangelogLine> lines) =>
+        version is null ? lines : lines.TakeWhile(line => line.Version != version).ToList();
+
     public static IReadOnlyList<ChangelogLine> Read(string markdown)
     {
         var lines = new List<ChangelogLine>();

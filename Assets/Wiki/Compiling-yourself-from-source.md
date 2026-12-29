@@ -56,10 +56,11 @@ dotnet run --project desktop/src/CRT.App/CRT.App.csproj -c Release
 
 The solution holds more than CRT itself: `desktop/src/CRT.App` is CRT, `shared/src/CRT.Data` is the board-data
 library CRT and the server share, `server/src/CRT.Server` is the contribution service (submissions,
-feedback, the launch check-in), and `mobile/` is the iPhone and iPad app. The tests of each are in the
-`tests` folder beside its `src`. You do not need the server or the app to build, test or run CRT - CRT
-talks to the server hosted at `classic-repair-toolbox.dk`. The iPhone app itself builds only on a Mac
-with Xcode and is not in this solution; its code and tests are.
+feedback, the launch check-in), and `mobile/` is the phone app, for iPhone, iPad and Android. The tests of
+each are in the `tests` folder beside its `src`. You do not need the server or the phone app to build, test
+or run CRT - CRT talks to the server hosted at `classic-repair-toolbox.dk`. The code the phones share and
+its tests are in this solution; the two apps themselves are not. The iPhone app builds only on a Mac with
+Xcode, and the Android app needs the .NET Android workload and Google's Android SDK.
 
 > `build` and `test` target the **solution** (`.slnx`) so the tests come along. `run` and `publish`
 > target the **project** (`.csproj`), or you would publish the server and the test projects too.
@@ -162,9 +163,8 @@ There are six xUnit test projects: `desktop/tests/CRT.App.Tests` (CRT itself), t
 its tabs and windows - `desktop/tests/CRT.App.ContributeUiTests` (the "Contribute" tab) and
 `desktop/tests/CRT.App.UiTests` (the rest) - `shared/tests/CRT.Data.Tests` (the shared data library),
 `server/tests/CRT.Server.Tests` (the contribution service) and `mobile/tests/CRT.Mobile.Tests` (the
-iPhone and iPad app). They run side by side, each in a process of its
-own. No hardware, no network, no display and no database - the whole run takes about three minutes in
-Release, build included:
+phone app). They run side by side, each in a process of its own. No hardware, no network, no display and
+no database - the whole run takes about three minutes in Release, build included:
 
 ```
 dotnet test Classic-Repair-Toolbox.slnx -c Release

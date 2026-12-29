@@ -190,7 +190,7 @@ public sealed class MainView : NavigationPage, INavigator
         if (this.tapFeedback is not null)
             this.Styles.Remove(this.tapFeedback);
 
-        // "tappable": any other control a tap does something on, which calls PerformFeedback itself.
+        // "tappable": any other control a tap does something on, which calls TapFeedback.Give itself.
         // A list pulled far enough to refresh (PullToRefresh) ticks as an iPhone's does: the
         // vibration alone, never the click.
         this.tapFeedback = new Styles

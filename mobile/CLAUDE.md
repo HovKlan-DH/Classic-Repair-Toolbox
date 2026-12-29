@@ -82,12 +82,12 @@ the website and the installed desktop CRTs all take the repository's newest rele
   Apple's credit line at the bottom, as is the desktop README's); `.gitignore` keeps `.claude/` and Apple signing files out. The
   app shows its licence and every shipped component's on About > Licences (`Logic/Licences.cs`, the texts in
   `src/CRT.Mobile/Licences/`, each copied from the component's own files, its header naming the version), and
-  `THIRD-PARTY-NOTICES.md` lists them. **A package added or upgraded changes its text, `Licences.All` and that
+  `THIRD-PARTY-NOTICES.md` lists them. **A package added or upgraded changes its text, `Licences.On` and that
   file with it** - SkiaSharp, HarfBuzzSharp and .NET too, which come with Avalonia and the SDK. `LicencesTests`
   fails for a package in `Directory.Packages.props` that is neither shown nor listed as not shipping.
 - A tap's click and vibration are Avalonia's own (`PlatformFeedback`), which **iOS gives every Button by default**
   - `MainView` sets them from Settings on every button and schematic (`Logic/TapFeedback.cs`). A new tappable control
-  that should click (not a Button) calls `PerformFeedback` and joins that style with the class `tappable`. A list
+  that should click (not a Button) calls `TapFeedback.Give` and joins that style with the class `tappable`. A list
   pulled far enough to refresh (`PullToRefresh`) gets the vibration alone, never the click.
 - **"Keep screen on"** (owner request, 2026-12-15: "always-visible", "fast and easy to toggle", remembered for every
   schematic): a round toggle in a right corner of the schematic - the bottom upright, the top sideways, where the
@@ -250,7 +250,8 @@ copy is shown instead.
   `ZoomView.MostTimesWhole` = `AppConfig.SchematicsMaxZoom`, how far in a picture zooms), this app
   changes with it.
 - **Usage statistics** (owner decision, 2026-12-11): the desktop CRT's launch check-in and its board views (a board
-  page open 10 s, pages further in included), sent to the same server by `Data/UsageReporter.cs`, with a Settings
+  page open 10 s on end with the app on the screen, pages further in included - left sooner, the ten seconds begin
+  anew when the app is back), sent to the same server by `Data/UsageReporter.cs`, with a Settings
   switch that is on at first - Apple's guideline 5.1.1(ii) asks for a way to say no. Its words are the desktop's
   "Configuration" tab's - heading, switch and text (its `TabConfiguration.UsageStatisticsTextParts`; owner request,
   2026-12-14), with "checked" said as "turned on", "unchecked" as "turned off", and the text's "Fun facts" a link in
@@ -418,7 +419,15 @@ vibration (`TapFeedback.Vibrate`: with the click on too, Avalonia 12.2.1 gives t
   `HttpClient` gets there by itself: a request cancelled or cut off after it was sent came out of Android's as a
   `WebException`, which nothing here catches - so the feedback page left while sending would have ended the app - and a
   download that stopped coming was never given up. Both seen in a small app on Android 16, as was .NET's: the errors the
-  shared code knows, as fast, and a bad certificate refused.
+  shared code knows, as fast, and a bad certificate refused. **It asks Android for no proxy**, so `AndroidProxy` hands
+  it the phone's own (tried 2026-12-29: `adb shell settings put global http_proxy <host>:<port>`, `:0` is none again).
+- **A VPN alone is not mobile data** (`MobileData.OnAndroid`): Android calls every VPN metered unless its app says
+  otherwise, and on Wi-Fi with one "Download over Wi-Fi only" stopped every update. A VPN over mobile data still is.
+- **A file that is ready while the app is off the screen opens as it comes back** (`AndroidOpener.CameToScreen`):
+  Android lets no app open another from there, and says nothing. Android 16 also takes the network from an app a few
+  seconds after it was left, so a download under way then fails, and is tried again at the next tap.
+- **About's changelog begins after the version that was the newest before Android's first**
+  (`DeviceWords.LastVersionElsewhere`, 1.1.0), as those were the iPhone's; with none to show, its heading is hidden.
 - **Android throws the app's screen away while the app runs on**: on Android 10 and 11 the back button on the first page
   does it. So the app is put on each new screen by `App.ScreensOf`, in a new `PageNavigationHost` - Avalonia's, used
   again, came back empty - and the hardware list asked for again, as Avalonia raises no Activated for a new screen. A

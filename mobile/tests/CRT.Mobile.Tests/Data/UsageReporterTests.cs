@@ -523,6 +523,92 @@ public sealed class UsageReporterTests : IDisposable
         Assert.Single(this.server.Posts);
     }
 
+    // *** A BOARD LEFT AFTER THREE SECONDS COUNTED AS LOOKED AT FOR TEN (code review, 2026-12-29). ***
+    // An Android app runs on off the screen, and so did the ten seconds. They begin again as the app
+    // comes back to the board, which then counts once.
+    [Fact]
+    public async Task A_board_the_app_was_left_on_counts_once_it_is_looked_at_ten_seconds_on_end()
+    {
+        UsageReporter usage = this.server.Reporter(this.Settings(), this.Outbox);
+        usage.Start();
+        usage.BoardOnScreen(UsageReporterTests.Board, CancellationToken.None);
+
+        usage.Stop();
+        Assert.Equal(0, this.server.Waits.Pending(UsageContract.MinimumTimeOnScreen));
+        this.server.Waits.Pass(UsageContract.MinimumTimeOnScreen);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.False(usage.HasWaiting);
+
+        usage.Start();
+        Assert.Equal(1, this.server.Waits.Pending(UsageContract.MinimumTimeOnScreen));
+        this.server.Waits.Pass(UsageContract.MinimumTimeOnScreen);
+        await Waits.Until(() => this.ViewsInFile() == 1);
+
+        // Away once more: it goes with the return, and is not counted again.
+        usage.Stop();
+        usage.Start();
+        Assert.Equal(0, this.server.Waits.Pending(UsageContract.MinimumTimeOnScreen));
+        await Waits.Until(() => this.server.Posts.Count == 2 && !usage.HasWaiting);
+        Assert.Equal([UsageReporterTests.Board], UsageReporterTests.Views(this.server.Posts[1].Body));
+    }
+
+    [Fact]
+    public async Task A_board_whose_page_closed_while_the_app_was_away_counts_nothing()
+    {
+        UsageReporter usage = this.server.Reporter(this.Settings(), this.Outbox);
+        using var closing = new CancellationTokenSource();
+        usage.Start();
+        usage.BoardOnScreen(UsageReporterTests.Board, closing.Token);
+
+        usage.Stop();
+        await closing.CancelAsync();
+        usage.Start();
+        this.server.Waits.Pass(UsageContract.MinimumTimeOnScreen);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+
+        Assert.False(usage.HasWaiting);
+        Assert.Equal(0, this.server.Waits.Pending(UsageReporter.SendDelay));
+    }
+
+    // A view counted, and the app left before its minute is up: it goes as the app comes back.
+    [Fact]
+    public async Task A_view_counted_just_before_the_app_was_left_goes_as_it_comes_back()
+    {
+        UsageReporter usage = this.server.Reporter(this.Settings(), this.Outbox);
+        usage.Start();
+        await Waits.Until(() => this.server.Posts.Count == 1);
+        await this.CountAsync(usage, UsageReporterTests.Board);
+        await Waits.Until(() => this.server.Waits.Pending(UsageReporter.SendDelay) == 1);
+
+        usage.Stop();
+        this.server.Waits.Pass(UsageReporter.SendDelay);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.Single(this.server.Posts);
+
+        usage.Start();
+        await Waits.Until(() => this.server.Posts.Count == 2 && !usage.HasWaiting);
+        Assert.Equal("/api/usage/board-views", this.server.Posts[1].Address.AbsolutePath);
+    }
+
+    // An Android phone's new screen says both that the app is back and what the settings are, each of
+    // which checks in: one request, not two at once.
+    [Fact]
+    public async Task Asked_for_twice_at_once_one_check_in_goes()
+    {
+        this.server.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        UsageReporter usage = this.server.Reporter(this.Settings());
+
+        usage.Start();
+        usage.Apply();
+        await Waits.Until(() => this.server.Posts.Count == 1);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.Single(this.server.Posts);
+
+        this.server.Gate.SetResult();
+        await Waits.Until(() => this.server.Waits.Pending(UsageReporter.RetryInterval) == 1);
+        Assert.Single(this.server.Posts);
+    }
+
     // iOS keeps an app suspended for days: one left running checks in again once the day changed,
     // at the next quarter-hour try, with that day's new number (owner request, 2026-12-12).
     [Fact]

@@ -30,6 +30,10 @@ internal sealed class FakeServer : HttpMessageHandler
     // gone quiet without being closed.
     public bool StallsMidBody { get; set; }
 
+    // While set, a file's answer sends its first byte, and then the connection is lost, as .NET's own
+    // handler tells of it.
+    public bool LosesConnectionMidBody { get; set; }
+
     // While set, as the real server's Apache with its answers compressed: the ETag sent has
     // "-gzip" added, and only the tag without it matches when it comes back.
     public bool AddsGzipToTags { get; set; }
@@ -68,7 +72,7 @@ internal sealed class FakeServer : HttpMessageHandler
 
         var response = new HttpResponseMessage(HttpStatusCode.OK)
         {
-            Content = this.StallsMidBody ? new StreamContent(new StallingStream(file.Body[0])) : new ByteArrayContent(file.Body),
+            Content = this.StallsMidBody || this.LosesConnectionMidBody ? new StreamContent(new StallingStream(file.Body[0], this.LosesConnectionMidBody)) : new ByteArrayContent(file.Body),
         };
 
         if (file.ETag is { } tag)
@@ -77,7 +81,7 @@ internal sealed class FakeServer : HttpMessageHandler
         return response;
     }
 
-    private sealed class StallingStream(byte first) : Stream
+    private sealed class StallingStream(byte first, bool lost) : Stream
     {
         private bool sent;
 
@@ -103,6 +107,9 @@ internal sealed class FakeServer : HttpMessageHandler
                 buffer.Span[0] = first;
                 return 1;
             }
+
+            if (lost)
+                throw new HttpIOException(HttpRequestError.ResponseEnded, "The response ended prematurely, with at least 996 additional bytes expected.");
 
             await Task.Delay(Timeout.Infinite, cancellationToken);
             return 0;

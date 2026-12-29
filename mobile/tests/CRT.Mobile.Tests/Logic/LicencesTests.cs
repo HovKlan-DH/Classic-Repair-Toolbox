@@ -41,7 +41,7 @@ public sealed class LicencesTests
             Assert.Equal((device.AppName, "CRT.Mobile.LICENSE"), (licences[0].Name, licences[0].ResourceName));
         }
 
-        string own = Licences.All[0].Text;
+        string own = Licences.On(DeviceWords.Apple)[0].Text;
         Assert.Equal(File.ReadAllText(Repository.PathOf("LICENSE")), own);
         Assert.Contains("GNU GENERAL PUBLIC LICENSE", own);
         Assert.Contains("Version 3, 29 June 2007", own);
@@ -59,8 +59,10 @@ public sealed class LicencesTests
         Assert.NotEmpty(packages);
         Assert.All(packages, package => Assert.True(
             LicencesTests.ShownAs.ContainsKey(package) || LicencesTests.NotShipped.Contains(package),
-            $"{package} is new: show its licence (Licences/, Licences.All, THIRD-PARTY-NOTICES.md) or say it does not ship."));
-        Assert.All(LicencesTests.ShownAs.Values, name => Assert.Contains(Licences.All, licence => licence.Name == name));
+            $"{package} is new: show its licence (Licences/, Licences.On, THIRD-PARTY-NOTICES.md) or say it does not ship."));
+
+        foreach (DeviceWords device in new[] { DeviceWords.Apple, DeviceWords.Android })
+            Assert.All(LicencesTests.ShownAs.Values, name => Assert.Contains(Licences.On(device), licence => licence.Name == name));
     }
 
     // Each system's own parts on that system alone: what the other is built with is not in the app.

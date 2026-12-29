@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using CRT.Mobile.Controls;
 using CRT.Mobile.Tests.Shared;
@@ -619,6 +620,96 @@ public sealed class PullToRefreshTests
                 window.Close();
             }
         });
+    }
+
+    // *** THE SPINNER STOOD STILL ONCE ITS PAGE HAD BEEN OFF THE SCREEN (code review, 2026-12-29) *** -
+    // under another page, or as Android made the app a new screen, while the refresh ran on.
+    [Fact]
+    public void Back_on_the_screen_while_it_refreshes_the_spinner_turns_on()
+    {
+        UiTest.Run(() =>
+        {
+            (Window window, PullToRefresh pull, _) = PullToRefreshTests.Show(rows: 5);
+            var done = new TaskCompletionSource();
+            pull.Refresh = () => done.Task;
+
+            try
+            {
+                PullToRefreshTests.Pull(new Touch(window), pull, from: 100, down: 200);
+                PullToRefreshTests.OffTheScreenAndBack(pull);
+                Assert.Equal(PullToRefresh.RestAt, pull.Offset);
+
+                TimeSpan back = pull.TurnedTo;
+                UiTest.DrawUntil(() => pull.TurnedTo > back);
+                TimeSpan turned = pull.TurnedTo;
+                UiTest.DrawUntil(() => pull.TurnedTo > turned);
+
+                done.SetResult();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(0, pull.Offset);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    // *** A LIST LEFT AS IT GLID BACK UP HUNG PART WAY DOWN WHEN THE APP WAS OPENED AGAIN (code review,
+    // 2026-12-29). *** It is at its top - and so is one with the finger still on it as its page went,
+    // which the next finger then pulls from there.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Back_on_the_screen_a_list_left_part_way_down_is_at_its_top(bool held)
+    {
+        UiTest.Run(() =>
+        {
+            (Window window, PullToRefresh pull, List<string> tapped) = PullToRefreshTests.Show(rows: 5);
+            pull.GlideTime = TimeSpan.FromSeconds(60);
+            int refreshes = 0;
+            pull.Refresh = () => { refreshes++; return Task.CompletedTask; };
+
+            try
+            {
+                var touch = new Touch(window);
+                var start = new Point(pull.Bounds.Width / 2, 100);
+                var finger = touch.Press(pull, start);
+
+                for (int step = 1; step <= 30; step++)
+                    touch.Move(pull, finger, start + new Vector(0, step * 2));
+
+                if (!held)
+                    touch.Release(pull, finger, start + new Vector(0, 60));
+
+                Assert.True(pull.Offset > 10, $"The list is {pull.Offset} down.");
+                PullToRefreshTests.OffTheScreenAndBack(pull);
+                Assert.Equal(0, pull.Offset);
+                UiTest.Pass(TimeSpan.FromMilliseconds(50));
+                Assert.Equal(0, pull.Offset);
+
+                pull.GlideTime = TimeSpan.Zero;
+                PullToRefreshTests.Pull(new Touch(window), pull, from: 100, down: 200);
+                Assert.Equal((1, 0.0), (refreshes, pull.Offset));
+                Assert.Empty(tapped);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    // Off the page for a few frames, and on it again.
+    private static void OffTheScreenAndBack(PullToRefresh pull)
+    {
+        var page = Assert.IsType<ContentPage>(pull.FindLogicalAncestorOfType<ContentPage>());
+        page.Content = null;
+        UiTest.Pass(TimeSpan.FromMilliseconds(50));
+        Assert.Null(TopLevel.GetTopLevel(pull));
+        page.Content = pull;
+        Dispatcher.UIThread.RunJobs();
+        Assert.NotNull(TopLevel.GetTopLevel(pull));
     }
 
     private static (Window Window, PullToRefresh Pull, List<string> Tapped) Show(int rows)

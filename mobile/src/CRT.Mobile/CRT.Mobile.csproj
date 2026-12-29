@@ -24,7 +24,7 @@
 
   <!--
   The licences on the About page (Logic/Licences.cs): the repository's own LICENSE, and the texts
-  of the components the app ships with, in Licences/. The LogicalNames are Licences.All's.
+  of the components the app ships with, in Licences/. The LogicalNames are Licences.On's.
   -->
   <ItemGroup>
     <EmbeddedResource Include="..\..\LICENSE" Link="LICENSE" LogicalName="CRT.Mobile.LICENSE" />

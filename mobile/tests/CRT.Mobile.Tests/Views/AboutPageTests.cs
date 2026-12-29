@@ -106,6 +106,32 @@ public sealed class AboutPageTests
         });
     }
 
+    // An Android build made before the first version of its own has no changelog, and no heading over
+    // nothing.
+    [Fact]
+    public void The_changelogs_heading_is_there_only_over_a_changelog()
+    {
+        UiTest.Run(() =>
+        {
+            foreach (DeviceWords words in new[] { DeviceWords.Apple, DeviceWords.Android })
+            {
+                var model = new AboutViewModel(new RecordingNavigator(), words);
+                var page = new AboutPage { DataContext = model };
+                Window window = UiTest.ShowInPages(page);
+
+                try
+                {
+                    TextBlock heading = page.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == "Changelog");
+                    Assert.Equal(model.Changelog.Count > 0, heading.IsVisible);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+        });
+    }
+
     // *** ONLY A LINE'S WORDS TOOK A TAP (found 2026-12-14). *** Avalonia finds only what is drawn
     // under a finger, and a line had nothing drawn beside its words: a finger just past a short
     // link opened nothing. The whole line opens its link, as a finger is too broad for the link's
@@ -314,7 +340,7 @@ public sealed class AboutPageTests
     {
         UiTest.Run(() =>
         {
-            var licence = new LicenceViewModel(Licences.All.Single(l => l.Name == "SkiaSharp and HarfBuzzSharp"));
+            var licence = new LicenceViewModel(Licences.On(DeviceWords.Apple).Single(l => l.Name == "SkiaSharp and HarfBuzzSharp"));
             var page = new LicencePage { DataContext = licence };
             Window window = UiTest.ShowInPages(page);
 

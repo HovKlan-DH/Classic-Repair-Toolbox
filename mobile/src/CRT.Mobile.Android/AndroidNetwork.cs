@@ -1,5 +1,6 @@
 using Android.Content;
 using Android.Net;
+using CRT.Mobile.Data;
 
 namespace CRT.Mobile.Android;
 
@@ -19,7 +20,10 @@ internal sealed class AndroidNetwork(Context context)
         try
         {
             return this.connectivity?.GetNetworkCapabilities(this.connectivity.ActiveNetwork) is { } network
-                && (network.HasTransport(TransportType.Cellular) || !network.HasCapability(NetCapability.NotMetered));
+                && MobileData.OnAndroid(
+                    cellular: network.HasTransport(TransportType.Cellular),
+                    vpn: network.HasTransport(TransportType.Vpn),
+                    costs: !network.HasCapability(NetCapability.NotMetered));
         }
         catch (Java.Lang.SecurityException)
         {

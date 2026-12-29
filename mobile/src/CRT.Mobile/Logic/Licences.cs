@@ -22,8 +22,6 @@ public sealed record Licence(string Name, string Kind, string ResourceName)
 // ###########################################################################################
 public static partial class Licences
 {
-    public static IReadOnlyList<Licence> All { get; } = Licences.On(DeviceWords.Here);
-
     // The app's own under its name on that device, and what the app is built with there.
     public static IReadOnlyList<Licence> On(DeviceWords device) =>
     [

@@ -97,8 +97,9 @@
             </StackPanel>
 
             <!-- The app's CHANGELOG.md, as the desktop's About tab ends in its own; a line with a link
-                 opens it when tapped (AboutPage.axaml.cs). -->
-            <TextBlock Classes="heading" Text="Changelog" />
+                 opens it when tapped (AboutPage.axaml.cs). No heading over nothing: an Android build made
+                 before the first version of its own. -->
+            <TextBlock Classes="heading" Text="Changelog" IsVisible="{Binding Changelog.Count}" />
             <ItemsControl x:Name="ChangelogList" Classes="tappable" ItemsSource="{Binding Changelog}">
                 <!-- Each line's whole width and spacing takes a tap, not its words alone: Avalonia
                      finds only what is drawn under a finger, and a finger just past a short link

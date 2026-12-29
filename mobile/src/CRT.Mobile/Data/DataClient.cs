@@ -380,19 +380,32 @@ public sealed class DataClient(HttpClient http, Uri root, string cacheFolder)
                 byte[] buffer = new byte[81920];
                 int read;
 
-                try
+                while ((read = await NextAsync().ConfigureAwait(false)) > 0)
                 {
-                    while ((read = await body.ReadAsync(buffer, stalled.Token).ConfigureAwait(false)) > 0)
-                    {
-                        stalled.CancelAfter(this.StallAfter);
-                        hash.AppendData(buffer, 0, read);
-                        await part.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);
-                    }
+                    stalled.CancelAfter(this.StallAfter);
+                    hash.AppendData(buffer, 0, read);
+                    await part.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException e) when (stalled.IsCancellationRequested)
+
+                // *** A DOWNLOAD CUT OFF HALF WAY SAID "THE RESPONSE ENDED PREMATURELY, WITH AT LEAST 996
+                // ADDITIONAL BYTES EXPECTED" (code review, 2026-12-29). *** .NET's own handler, the Android
+                // app's, tells of a connection lost in a file's body as an IOException, which a page takes
+                // for the phone's own trouble. Reading it alone: a file that cannot be written is that.
+                async Task<int> NextAsync()
                 {
-                    // Said as a connection lost, which it most likely is.
-                    throw new HttpRequestException($"The download of [{treePath}] stopped coming.", e);
+                    try
+                    {
+                        return await body.ReadAsync(buffer, stalled.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException e) when (stalled.IsCancellationRequested)
+                    {
+                        // Said as a connection lost, which it most likely is.
+                        throw new HttpRequestException($"The download of [{treePath}] stopped coming.", e);
+                    }
+                    catch (IOException e)
+                    {
+                        throw new HttpRequestException($"The connection was lost as [{treePath}] came.", e);
+                    }
                 }
 
                 if (Convert.ToHexStringLower(hash.GetHashAndReset()) != sha256)

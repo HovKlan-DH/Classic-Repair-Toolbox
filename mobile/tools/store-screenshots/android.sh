@@ -101,10 +101,13 @@ shoot() {
     done
     "$ANDROID_HOME/emulator/emulator" -avd "$avd" -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot > "$work/$avd.log" 2>&1 &
     running=$!
+    local started=""
     for _ in $(seq 1 90); do
-        [ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && break
+        [ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && { started=1; break; }
+        kill -0 "$running" 2> /dev/null || break   # it gave up by itself
         sleep 2
     done
+    [ -n "$started" ] || { echo "$avd: the emulator did not start. The last it said:"; tail -5 "$work/$avd.log"; exit 1; }
     sleep 5
     "$adb" -s "$serial" install -r "$apk" > /dev/null || { echo "$avd: the app was not installed"; exit 1; }
     "$adb" -s "$serial" shell settings put global sysui_demo_allowed 1

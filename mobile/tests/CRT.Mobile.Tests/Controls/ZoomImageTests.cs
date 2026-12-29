@@ -103,6 +103,43 @@ public sealed class ZoomImageTests
         });
     }
 
+    // Taken off the screen on its way - as Android makes the app a new one - the picture is where it was
+    // going when it is back, as a slide is, not half way there (code review, 2026-12-29).
+    [Fact]
+    public void A_glide_the_screen_goes_from_is_at_its_end()
+    {
+        UiTest.Run(() =>
+        {
+            using var bitmap = new WriteableBitmap(new PixelSize(2000, 1000), new Vector(96, 96));
+            var picture = new ZoomImage { Source = bitmap, GlideTime = TimeSpan.FromSeconds(60) };
+            var page = new ContentPage { Content = picture };
+            Window window = UiTest.ShowInPages(page);
+
+            try
+            {
+                var touch = new Touch(window);
+                var middle = new Point(picture.Bounds.Width / 2, picture.Bounds.Height / 2);
+                ZoomImageTests.Tap(touch, picture, middle);
+                ZoomImageTests.Tap(touch, picture, middle);
+                var part = new Rect(1700, 480, 40, 40);
+                picture.CentreOn = new PictureFocus(part);
+                UiTest.Pass(TimeSpan.FromMilliseconds(50));
+                Assert.True(picture.OnScreen(part.Center).X > middle.X + 1);
+
+                page.Content = null;
+                UiTest.Pass(TimeSpan.FromMilliseconds(50));
+                page.Content = picture;
+                UiTest.Pass(TimeSpan.FromMilliseconds(50));
+
+                Assert.Equal(middle.X, picture.OnScreen(part.Center).X, precision: 3);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     // A part asked for glides to the middle over a quarter of a second, fast at first and slowing
     // into place, rather than jumping there - every other test turns the glide off. A finger put
     // down while it glides stops it where it is, and the picture stays there.

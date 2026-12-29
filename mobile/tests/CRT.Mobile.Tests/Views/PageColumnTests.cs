@@ -70,7 +70,7 @@ public sealed class PageColumnTests : IDisposable
     {
         UiTest.Run(() =>
         {
-            var model = new LicenceViewModel(Licences.All.Single(licence => licence.Name == ".NET"));
+            var model = new LicenceViewModel(Licences.On(DeviceWords.Apple).Single(licence => licence.Name == ".NET"));
             var page = new LicencePage { DataContext = model };
             Window window = UiTest.ShowInPages(page);
 
@@ -132,7 +132,7 @@ public sealed class PageColumnTests : IDisposable
                 return (new FeedbackPage { DataContext = feedback }, feedback);
 
             default:
-                var licence = new LicenceViewModel(Licences.All.Single(licence => licence.Name == ".NET"));
+                var licence = new LicenceViewModel(Licences.On(DeviceWords.Apple).Single(licence => licence.Name == ".NET"));
                 return (new LicencePage { DataContext = licence }, licence);
         }
     }

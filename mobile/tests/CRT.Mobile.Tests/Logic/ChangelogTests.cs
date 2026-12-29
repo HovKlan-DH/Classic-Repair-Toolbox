@@ -124,4 +124,17 @@ public sealed class ChangelogTests
         Assert.Contains(lines, line => line.Url is not null);
         Assert.DoesNotContain(lines, line => line.Text.Contains("**", StringComparison.Ordinal) || line.Text.StartsWith("---", StringComparison.Ordinal));
     }
+
+    // A system the app came to later shows its own versions alone: those newer than the last before it.
+    [Theory]
+    [InlineData(null, "1.3.0 New 1.2.0 Newer 1.1.0 Old")]
+    [InlineData("1.1.0", "1.3.0 New 1.2.0 Newer")]
+    [InlineData("1.3.0", "")]
+    [InlineData("0.9.0", "1.3.0 New 1.2.0 Newer 1.1.0 Old")]
+    public void After_a_version_are_the_newer_ones(string? version, string shown)
+    {
+        IReadOnlyList<ChangelogLine> lines = Changelog.Read("# 1.3.0, 2027-March-1\n- New\n\n# 1.2.0, 2027-February-1\n- Newer\n\n# 1.1.0, 2026-December-18\n- Old\n");
+
+        Assert.Equal(shown, string.Join(' ', Changelog.After(version, lines).Select(line => line.Version ?? line.Text)));
+    }
 }

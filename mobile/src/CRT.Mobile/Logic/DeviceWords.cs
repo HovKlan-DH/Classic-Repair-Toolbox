@@ -8,9 +8,14 @@ namespace CRT.Mobile.Logic;
 // ###########################################################################################
 public sealed record DeviceWords(string AppName, string Device, string System)
 {
+    // The last version that never was on this system - null where every one was. About's changelog
+    // begins after it: "Added support for iPad" is from before there was an app for Android (code
+    // review, 2026-12-29).
+    public string? LastVersionElsewhere { get; private init; }
+
     public static DeviceWords Apple { get; } = new("Classic Repair Toolbox for iPhone and iPad", "iPhone or iPad", "iOS");
 
-    public static DeviceWords Android { get; } = new("Classic Repair Toolbox for Android", "phone or tablet", "Android");
+    public static DeviceWords Android { get; } = new("Classic Repair Toolbox for Android", "phone or tablet", "Android") { LastVersionElsewhere = "1.1.0" };
 
     public static DeviceWords Here { get; } = OperatingSystem.IsAndroid() ? DeviceWords.Android : DeviceWords.Apple;
 }
