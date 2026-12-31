@@ -17,7 +17,7 @@ downloaded from classic-repair-toolbox.dk when it is opened; none of it ships wi
 | Component | License | Its text |
 | --- | --- | --- |
 | [Avalonia](https://github.com/AvaloniaUI/Avalonia) 12.2.1 (`Avalonia`, `Avalonia.iOS`, `Avalonia.Android`, `Avalonia.Themes.Fluent2`, `Avalonia.Fonts.Inter`) | MIT | [Avalonia.txt](src/CRT.Mobile/Licences/Avalonia.txt) |
-| [Inter](https://github.com/rsms/inter) 3.019, the font the app is drawn in, inside `Avalonia.Fonts.Inter` | SIL Open Font License 1.1 | [Inter.txt](src/CRT.Mobile/Licences/Inter.txt) |
+| [Inter](https://github.com/rsms/inter) 3.019, the font the app is drawn in, inside `Avalonia.Fonts.Inter` - and two of its files in the Android app, for its start screen | SIL Open Font License 1.1 | [Inter.txt](src/CRT.Mobile/Licences/Inter.txt) |
 | [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) 8.4.2 | MIT | [CommunityToolkit.Mvvm.txt](src/CRT.Mobile/Licences/CommunityToolkit.Mvvm.txt) |
 | [SkiaSharp](https://github.com/mono/SkiaSharp) 3.119.4 and HarfBuzzSharp 8.3.1.3, which Avalonia draws with, and the native Skia and HarfBuzz libraries inside them | MIT; the native libraries' parts each under their own license (BSD, Apache 2.0, FreeType, libpng, zlib, ICU and others - all in the text) | [SkiaSharp.txt](src/CRT.Mobile/Licences/SkiaSharp.txt) |
 | [.NET](https://github.com/dotnet/runtime) 10.0.16, the runtime the app runs on | MIT; its parts each under their own license (all in the text) | [DotNet.txt](src/CRT.Mobile/Licences/DotNet.txt) |

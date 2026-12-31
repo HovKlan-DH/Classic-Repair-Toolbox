@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <!-- The app's window: Avalonia draws all of it, so its own ground is only seen while the app starts.
-       Android 10 and 11 show this one; values-v31 has the later ones' start screen. -->
+  <!-- The app's window: Avalonia draws all of it, so its own ground is only seen while the app starts, before
+       the start screen (AndroidStartScreen). Android 10 and 11 show it from the very tap, so it has the icon
+       where the start screen has it - text cannot be drawn from a file. values-v31 has the later ones'. -->
   <style name="Crt" parent="@style/Theme.AppCompat.DayNight.NoActionBar">
-    <item name="android:windowBackground">@drawable/start_screen</item>
+    <item name="android:windowBackground">@drawable/start_picture</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:windowLightStatusBar">@bool/start_is_light</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+    <item name="android:windowLightNavigationBar">@bool/start_is_light</item>
   </style>
 </resources>

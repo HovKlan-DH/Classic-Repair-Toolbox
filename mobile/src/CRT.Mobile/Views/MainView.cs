@@ -6,6 +6,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Input.GestureRecognizers;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
@@ -61,7 +62,6 @@ public sealed class MainView : NavigationPage, INavigator
     private readonly PhoneSettings settings;
     private readonly FeedbackSender feedback;
     private readonly UsageReporter usage;
-    private Styles? tapFeedback;
     private Decorator? bar;
     private IInsetsManager? insets;
 
@@ -78,6 +78,16 @@ public sealed class MainView : NavigationPage, INavigator
         this.Styles.Add(new Style(x => x.Is<Page>()) { Setters = { new Setter(Page.HeaderTemplateProperty, MainView.PageTitle) } });
         this.ActualThemeVariantChanged += (_, _) => this.TellGround();
         TapFeedback.FollowButtonsIn(this);
+
+        // "tappable": any other control a tap does something on, which calls TapFeedback.Give itself.
+        // A list pulled far enough to refresh (PullToRefresh) ticks as an iPhone's does: the
+        // vibration alone, never the click.
+        this.Styles.Add(TapFeedback.StyleOf(x => Selectors.Or(x.Is<Button>(), x.Is<ZoomImage>(), x.Class("tappable")), "TapGives"));
+        this.Styles.Add(TapFeedback.StyleOf(x => x.Is<PullToRefresh>(), "VibrationAlone"));
+
+        // Text held down vibrates by itself, whatever Settings said (code review, 2026-12-31). No tap, so
+        // it is Avalonia's to give on Android too.
+        this.Styles.Add(new Style(x => x.Is<TextBox>()) { Setters = { new Setter(PlatformFeedback.FeedbackTypeProperty, new DynamicResourceExtension("VibrationAlone")) } });
         this.ApplySettings();
     }
 
@@ -185,26 +195,8 @@ public sealed class MainView : NavigationPage, INavigator
     {
         this.ApplyTheme();
         LaunchScreen.Follow(this.settings.Theme);
-
-        // A style's setters are read once, so a new style replaces the last.
-        if (this.tapFeedback is not null)
-            this.Styles.Remove(this.tapFeedback);
-
-        // "tappable": any other control a tap does something on, which calls TapFeedback.Give itself.
-        // A list pulled far enough to refresh (PullToRefresh) ticks as an iPhone's does: the
-        // vibration alone, never the click.
-        this.tapFeedback = new Styles
-        {
-            new Style(x => Selectors.Or(x.Is<Button>(), x.Is<ZoomImage>(), x.Class("tappable")))
-            {
-                Setters = { new Setter(PlatformFeedback.FeedbackTypeProperty, TapFeedback.TypeOf(this.settings.TapSound, this.settings.TapVibration)) },
-            },
-            new Style(x => x.Is<PullToRefresh>())
-            {
-                Setters = { new Setter(PlatformFeedback.FeedbackTypeProperty, TapFeedback.TypeOf(sound: false, this.settings.TapVibration)) },
-            },
-        };
-        this.Styles.Add(this.tapFeedback);
+        this.Resources["TapGives"] = TapFeedback.TypeOf(this.settings.TapSound, this.settings.TapVibration);
+        this.Resources["VibrationAlone"] = TapFeedback.TypeOf(sound: false, this.settings.TapVibration);
 
         // Usage statistics turned off: what still waits to be sent goes.
         this.usage.Apply();

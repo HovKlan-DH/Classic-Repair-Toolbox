@@ -1,5 +1,6 @@
 using Android.Content.PM;
 using Android.Content.Res;
+using AndroidX.Activity;
 using Avalonia.Android;
 using CRT.Mobile.Views;
 
@@ -26,6 +27,8 @@ namespace CRT.Mobile.Android;
         | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation)]
 public class MainActivity : AvaloniaMainActivity
 {
+    private AndroidStartScreen? startScreen;
+
     protected override void OnCreate(Bundle? savedInstanceState)
     {
 #if DEBUG
@@ -36,9 +39,19 @@ public class MainActivity : AvaloniaMainActivity
         if (this.Intent?.GetStringExtra("CRT_START") is { Length: > 0 } start)
             Environment.SetEnvironmentVariable("CRT_START", start);
 #endif
+        // The start screen first, and then the app: what follows takes 1 to 2 seconds of this thread.
+        this.startScreen = AndroidStartScreen.Show(this);
+        ((MainApplication)this.Application!).MakeReady();
         base.OnCreate(savedInstanceState);
+        this.OnBackPressedDispatcher.AddCallback(new PutAside(this));
         AndroidAutoLock.Screen = this;
         AndroidWindow.Screen = this;
+    }
+
+    protected override void OnStart()
+    {
+        base.OnStart();
+        this.startScreen?.HideWhenDrawn();
     }
 
     protected override void OnResume()
@@ -50,6 +63,7 @@ public class MainActivity : AvaloniaMainActivity
 
     protected override void OnStop()
     {
+        this.startScreen?.StopLooking();
         AndroidOpener.LeftScreen();
         base.OnStop();
     }
@@ -63,6 +77,8 @@ public class MainActivity : AvaloniaMainActivity
 
     protected override void OnDestroy()
     {
+        this.startScreen?.Close();
+
         if (AndroidAutoLock.Screen == this)
             AndroidAutoLock.Screen = null;
 
@@ -70,5 +86,16 @@ public class MainActivity : AvaloniaMainActivity
             AndroidWindow.Screen = null;
 
         base.OnDestroy();
+    }
+
+    // ###########################################################################################
+    // BACK ON THE FIRST PAGE puts the app aside, as the home button does, and it comes back as it was.
+    // Left to Android the screen is thrown away, and the app starts anew (seen on Android 10 and 16 and
+    // on One UI 8.5, 2026-12-30). Asked last, as it was added before Avalonia's own: only what no page
+    // took for itself gets here.
+    // ###########################################################################################
+    private sealed class PutAside(Activity screen) : OnBackPressedCallback(true)
+    {
+        public override void HandleOnBackPressed() => screen.MoveTaskToBack(true);
     }
 }

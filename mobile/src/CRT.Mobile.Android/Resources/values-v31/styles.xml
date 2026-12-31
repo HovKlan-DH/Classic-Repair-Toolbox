@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <!-- From Android 12 the phone draws the start screen itself: this picture on this ground. Without a
-       picture named here it takes the whole icon, a dark blue circle round the monitor. -->
+  <!-- From Android 12 the phone draws the first moment of a start itself, and takes one picture for its very
+       middle, nothing else: the start screen's icon stands higher, over the name, so it would jump. So that
+       moment is the ground alone, while the phone opens the app's window; the start screen comes as it
+       has (AndroidStartScreen). -->
   <style name="Crt" parent="@style/Theme.AppCompat.DayNight.NoActionBar">
     <item name="android:windowBackground">@color/start_ground</item>
     <item name="android:windowSplashScreenBackground">@color/start_ground</item>
-    <item name="android:windowSplashScreenAnimatedIcon">@drawable/icon_picture</item>
+    <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:windowLightStatusBar">@bool/start_is_light</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+    <item name="android:windowLightNavigationBar">@bool/start_is_light</item>
   </style>
 </resources>

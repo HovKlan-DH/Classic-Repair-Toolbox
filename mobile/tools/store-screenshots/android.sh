@@ -58,14 +58,27 @@ settings() {
     "$adb" -s "$serial" shell "am force-stop $app; run-as $app mkdir -p files/CRT-Mobile; run-as $app cp /data/local/tmp/settings.json files/CRT-Mobile/settings.json"
 }
 
-# open <seconds to wait> [CRT_START] - counted from when Android says the app is on the screen (-W): counted from the
-# command, a slow start left a picture of the start screen.
+# open <seconds to wait> [CRT_START] - counted from when the start screen is gone (AndroidStartScreen's windows, by their
+# name): counted from the command, or from when Android says the app is on the screen (-W), a slow start left a picture
+# of it. Gone is only said of a list of windows that came and has the app's own: no answer from the emulator, or an app
+# that ended as it started, has no start screen in it either, and left a picture of something else.
 open() {
     if [ -n "$2" ]; then
         "$adb" -s "$serial" shell "am start -S -W -n $app/.MainActivity --es CRT_START '$2'" > /dev/null
     else
         "$adb" -s "$serial" shell am start -S -W -n $app/.MainActivity > /dev/null
     fi
+    local gone="" windows
+    for _ in $(seq 1 200); do   # a minute and more: a new emulator's first start is slow
+        if windows=$("$adb" -s "$serial" shell dumpsys window windows); then
+            case $windows in
+                *"CRT start screen"*) ;;
+                *" $app/$app.MainActivity}"*) gone=1; break ;;
+            esac
+        fi
+        sleep 0.3
+    done
+    [ -n "$gone" ] || { echo "$serial: the app did not come, or its start screen did not go - it stays while the emulator's screen is off or locked"; exit 1; }
     sleep "$1"
 }
 

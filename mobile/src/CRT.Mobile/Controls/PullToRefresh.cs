@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using CRT.Mobile.Logic;
 
 namespace CRT.Mobile.Controls;
 
@@ -213,7 +214,7 @@ public sealed class PullToRefresh : Decorator
 
             if (!this.refreshing)
             {
-                this.PerformFeedback(FeedbackAction.Click);
+                TapFeedback.Give(this);
                 _ = this.RefreshNowAsync();
             }
         }

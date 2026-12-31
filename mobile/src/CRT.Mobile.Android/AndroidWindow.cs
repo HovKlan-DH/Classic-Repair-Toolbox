@@ -51,9 +51,6 @@ internal static class AndroidWindow
         AndroidWindow.Paint();
     }
 
-    // The vibration of a tap (TapFeedback.Vibrate), the one Avalonia itself gives a click.
-    public static void Vibrate() => AndroidWindow.screen?.Window?.DecorView.PerformHapticFeedback(FeedbackConstants.ContextClick);
-
     public static void Paint()
     {
         if (AndroidWindow.ground is not { } color || AndroidWindow.screen?.Window is not { } window)

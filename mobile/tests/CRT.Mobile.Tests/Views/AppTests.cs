@@ -345,9 +345,9 @@ public sealed class AppTests : IDisposable
     }
 
     // *** OPENED AGAIN, THE APP WAS AN EMPTY SCREEN (seen in the Android emulator, 2026-12-29). ***
-    // Android throws an app's screen away while the app itself runs on - left with the back button,
-    // or to make room - and makes a new one when it is opened again. The app is put on it as it was
-    // left: the page it was on, which can be tapped, and back out the same way.
+    // Android may throw an app's screen away to make room while the app itself runs on (the back button
+    // did it too, until 2026-12-30), and makes a new one when it is opened again. The app is put on it
+    // as it was left: the page it was on, which can be tapped, and back out the same way.
     [Fact]
     public void Put_on_a_new_screen_the_app_is_as_it_was_left()
     {

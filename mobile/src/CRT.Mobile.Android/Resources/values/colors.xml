@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <!-- The app's own ground ("Bg" in CRT.Mobile's Themes/Resources.axaml), while it starts. -->
+  <!-- The start screen's colors, the iPhone's: iOS's own for a screen's ground, its text and its
+       second text (systemBackgroundColor, labelColor and secondaryLabelColor). -->
   <color name="start_ground">#FFFFFF</color>
+  <color name="start_name">#000000</color>
+  <color name="start_version">#993C3C43</color>
+  <!-- Whether the phone's own bars have dark signs on it. -->
+  <bool name="start_is_light">true</bool>
 </resources>

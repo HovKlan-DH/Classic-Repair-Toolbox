@@ -6,7 +6,7 @@ texts and answers to type in are in `listing.md`; this file says where they go a
 and command is from the `mobile/` folder.
 
 Everything here uses the **paid team** (Team ID `9Y4F7KJ2D2`) - in Xcode and on the web it is the one *without*
-"(Personal Team)" after the name. The free Personal Team keeps signing only the `.dev` app on your own iPhone (see
+"(Personal Team)" after the name. It signs the `.dev` app on your own iPhone too, with a profile of its own (see
 CLAUDE.md).
 
 **Version 1.0.0, build 1, was submitted on 2026-12-15; version 1.1.0, build 2, on 2026-12-18, and in the App Store

@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <color name="start_ground">#201C1A</color>
+  <!-- The same of iOS's in dark mode: black, as the iPhone's start screen is, not the dark theme's own ground. -->
+  <color name="start_ground">#000000</color>
+  <color name="start_name">#FFFFFF</color>
+  <color name="start_version">#99EBEBF5</color>
+  <bool name="start_is_light">false</bool>
 </resources>

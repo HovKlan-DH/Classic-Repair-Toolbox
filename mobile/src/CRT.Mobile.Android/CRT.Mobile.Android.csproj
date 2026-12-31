@@ -33,7 +33,13 @@
 
     <!-- A Debug build carries its assemblies in the package, so it can be installed with adb alone. -->
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
-    <AndroidPackageFormat Condition="'$(Configuration)' == 'Debug'">apk</AndroidPackageFormat>  </PropertyGroup>
+    <AndroidPackageFormat Condition="'$(Configuration)' == 'Debug'">apk</AndroidPackageFormat>
+
+    <!-- A Release build is compiled ahead of time WHOLE, not only the part .NET guesses every app starts
+         with: on a Galaxy A17 the first page came after 1.9 s instead of 2.8, for 7 MB more
+         (measured and chosen by the owner, 2026-12-30). -->
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+  </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Avalonia.Android" />

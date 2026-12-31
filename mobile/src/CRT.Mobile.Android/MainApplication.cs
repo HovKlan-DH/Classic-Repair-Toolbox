@@ -9,6 +9,10 @@ namespace CRT.Mobile.Android;
 
 // Android makes this first, before any screen: Avalonia's application, which starts CRT.Mobile's
 // App. What the shared app asks a phone for is handed to it here (the iPhone app's AppDelegate).
+//
+// *** IT STARTS NOTHING BY ITSELF (2026-12-30). *** Avalonia's own starts the app as Android makes it,
+// which is before any screen can be drawn; so that waits for MakeReady, which MainActivity calls once
+// the start screen is on its way (AndroidStartScreen).
 [Application]
 public class MainApplication : AvaloniaAndroidApplication<App>
 {
@@ -24,6 +28,21 @@ public class MainApplication : AvaloniaAndroidApplication<App>
     {
     }
 
+    private bool isReady;
+
+    public override void OnCreate()
+    {
+    }
+
+    public void MakeReady()
+    {
+        if (this.isReady)
+            return;
+
+        this.isReady = true;
+        base.OnCreate();
+    }
+
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
     {
         PlatformFolders.Cache = this.CacheDir?.AbsolutePath;
@@ -32,7 +51,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         MobileData.InUse = new AndroidNetwork(this).IsMobileData;
         AutoLock.Pause = AndroidAutoLock.Pause;
         AndroidDevice.Tell();
-        TapFeedback.Vibrate = AndroidWindow.Vibrate;
+        TapFeedback.ByHand = new AndroidTapFeedback(this).Give;
         PhoneTheme.IsDark = new AndroidTheme(this).IsDark;
         LaunchScreen.Follow = new AndroidLaunchScreen(this).Follow;
         WindowGround.Follow = AndroidWindow.Follow;

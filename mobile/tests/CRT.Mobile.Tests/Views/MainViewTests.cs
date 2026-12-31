@@ -531,40 +531,87 @@ public sealed class MainViewTests : IDisposable
         bool OnScreen() => server.Waits.Pending(UsageReporter.RetryInterval) == 1;
     }
 
-    // With both switches on, every button vibrates beside its click where Avalonia gives only the
-    // click (TapFeedback.Vibrate, Android) - the bar's back arrow and the popup's two as well.
+    // Where the phone's app gives a tap's click and vibration by hand (TapFeedback.ByHand, Android),
+    // every button gives both, once - the bar's back arrow and the popup's two as well - and Avalonia
+    // none beside it.
     [Fact]
-    public void With_both_switches_on_every_button_vibrates_beside_its_click()
+    public void Given_by_hand_every_button_clicks_and_vibrates_once()
     {
         (this.settings.TapSound, this.settings.TapVibration) = (true, true);
 
         UiTest.Run(() =>
         {
-            int vibrated = 0;
-            TapFeedback.Vibrate = () => vibrated++;
+            using var given = new GivenByHand();
             (Window window, MainView main) = this.Start();
 
             try
             {
+                // Settings counts what is saved as it opens, once: with the list not saved yet - a busy
+                // machine - there was nothing to delete, and its row stayed off (2026-12-30).
+                var list = (HardwareListViewModel)main.CurrentPage!.DataContext!;
+                MainViewTests.WaitFor(() => list.Hardware.Count == 2);
+
                 var touch = new Touch(window);
+                Assert.Equal(FeedbackType.None, PlatformFeedback.GetFeedbackType(MainViewTests.SettingsRow(main)));
                 touch.Tap(MainViewTests.SettingsRow(main));
-                Assert.Equal(1, vibrated);
+                Assert.Equal(1, Both());
 
                 Button row = ((SettingsPage)main.CurrentPage!).FindControl<Button>("DeleteDataRow")!;
                 MainViewTests.WaitFor(() => row.IsEffectivelyEnabled);
                 MainViewTests.ScrollTo(row);
                 touch.Tap(row);
-                Assert.Equal(2, vibrated);
-                touch.Tap(MainViewTests.Popup(main).FindControl<Button>("CancelButton")!);
-                Assert.Equal(3, vibrated);
+                Assert.Equal(2, Both());
+                Button cancel = MainViewTests.Popup(main).FindControl<Button>("CancelButton")!;
+                Assert.Equal(FeedbackType.None, PlatformFeedback.GetFeedbackType(cancel));
+                touch.Tap(cancel);
+                Assert.Equal(3, Both());
                 MainViewTests.WaitFor(() => MainViewTests.PopupOrNone(main) is null);
 
                 touch.Tap(main.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "PART_BackButton"));
-                Assert.Equal(4, vibrated);
+                Assert.Equal(4, Both());
             }
             finally
             {
-                TapFeedback.Vibrate = null;
+                window.Close();
+            }
+
+            // How many taps so far, each having given both.
+            int Both()
+            {
+                Assert.All(given.Taps, tap => Assert.Equal("click and vibration", tap));
+                return given.Taps.Count;
+            }
+        });
+    }
+
+    // Given by hand too, a list pulled far enough to refresh vibrates once and never clicks.
+    [Fact]
+    public void Given_by_hand_a_list_pulled_down_vibrates_alone()
+    {
+        (this.settings.TapSound, this.settings.TapVibration) = (true, true);
+
+        UiTest.Run(() =>
+        {
+            using var given = new GivenByHand();
+            (Window window, MainView main) = this.Start();
+
+            try
+            {
+                var list = (HardwareListViewModel)main.CurrentPage!.DataContext!;
+                MainViewTests.WaitFor(() => list.Hardware.Count == 2);
+                PullToRefresh pull = main.CurrentPage!.GetVisualDescendants().OfType<PullToRefresh>().Single();
+                var touch = new Touch(window);
+                var from = new Point(100, 100);
+                var finger = touch.Press(pull, from);
+
+                for (int down = 10; down <= 200; down += 10)
+                    touch.Move(pull, finger, from + new Vector(0, down));
+
+                Assert.Equal(["vibration"], given.Taps);
+                touch.Release(pull, finger, from + new Vector(0, 200));
+            }
+            finally
+            {
                 window.Close();
             }
         });
@@ -776,6 +823,49 @@ public sealed class MainViewTests : IDisposable
                 Assert.False(this.settings.SendUsage);
                 Assert.False(File.Exists(outbox));
                 Assert.False(usage.HasWaiting);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    // *** A SWITCH TAPPED GAVE NOTHING ITSELF ON THE OWNER'S GALAXY A17 (2026-12-31), *** nor did a theme:
+    // the setting it changes had the feedback put on every button anew, and it was not there yet as that
+    // very tap asked for its own. Avalonia's was gone for that moment too, and a button's own default is
+    // both. So the tap that changes a setting gives what the settings now say, whoever gives it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_tap_that_changes_a_setting_gives_what_is_on_from_then(bool byHand)
+    {
+        UiTest.Run(() =>
+        {
+            using GivenByHand? given = byHand ? new GivenByHand() : null;
+            (Window window, MainView main) = this.Start();
+
+            try
+            {
+                SettingsPage page = MainViewTests.Open<SettingsPage>(main, new SettingsViewModel(main, this.settings, this.server.ClientCachingIn(this.cache.Path)));
+                var avalonia = new List<FeedbackType>();
+                page.AddHandler(Button.ClickEvent, (_, e) => avalonia.Add(PlatformFeedback.GetFeedbackType((InputElement)e.Source!)), handledEventsToo: true);
+                var touch = new Touch(window);
+
+                touch.Tap(page.FindControl<ToggleSwitch>("VibrationSwitch")!);
+                touch.Tap(page.FindControl<ToggleSwitch>("SoundSwitch")!);
+                touch.Tap(MainViewTests.ThemeButton(page, "Dark"));
+                touch.Tap(page.FindControl<ToggleSwitch>("VibrationSwitch")!);
+                touch.Tap(page.FindControl<ToggleSwitch>("SoundSwitch")!);
+
+                Assert.Equal(
+                    byHand
+                        ? [FeedbackType.None, FeedbackType.None, FeedbackType.None, FeedbackType.None, FeedbackType.None]
+                        : [FeedbackType.Haptic, FeedbackType.Auto, FeedbackType.Auto, FeedbackType.Sound, FeedbackType.None],
+                    avalonia);
+
+                if (given is not null)
+                    Assert.Equal(["vibration", "click and vibration", "click and vibration", "click"], given.Taps);
             }
             finally
             {

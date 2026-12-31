@@ -88,12 +88,13 @@ public partial class App : Application
     }
 
     // ###########################################################################################
-    // THE APP PUT ON A NEW SCREEN, AS IT WAS LEFT. Android throws an app's screen (its activity)
-    // away while the app itself runs on - on Android 10 and 11 as soon as the back button leaves it,
-    // on any to make room - and makes a new one as the app is opened again. The same MainView goes
-    // on it, on the page it was on, in a frame of its own: *** AVALONIA'S FRAME, USED AGAIN, CAME
-    // BACK EMPTY *** (12.2.1's PageNavigationHost, taken off one screen and put on the next, no
-    // longer shows its page; seen in the emulator, 2026-12-29).
+    // THE APP PUT ON A NEW SCREEN, AS IT WAS LEFT. Android may throw an app's screen (its activity)
+    // away to make room while the app itself runs on, and makes a new one as the app is opened again.
+    // (The back button did it too, until it was made to put the app aside: MainActivity.PutAside,
+    // 2026-12-30 - which stops nothing of Android's own doing.) The same MainView goes on it, on the
+    // page it was on, in a frame of its own: *** AVALONIA'S FRAME, USED AGAIN, CAME BACK EMPTY ***
+    // (12.2.1's PageNavigationHost, taken off one screen and put on the next, no longer shows its
+    // page; seen in the emulator, 2026-12-29).
     //
     // It is also back on the screen, which nothing else says then: Avalonia starts to listen to a
     // new activity only after it has come to the screen, so Activated is not raised for it, and the

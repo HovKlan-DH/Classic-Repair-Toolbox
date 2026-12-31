@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+The screen the app shows while it starts (AndroidStartScreen) - the iPhone's
+(CRT.Mobile.iOS/Resources/LaunchScreen.xib), measure for measure: the icon, 120 high, the name, bold 28,
+its middle 40 below the screen's, and the version, 13, its number bold. One place each from the middle
+of the whole screen, the phone's bars included. AndroidStartTests works each out from the iPhone's file,
+so a change there fails until it is made here too.
+
+In dp, never sp: the app's text keeps its own sizes, as the iPhone's start screen does. In the app's own
+font (Inter), as a phone may have been given another of its own - Samsung's phones offer handwriting.
+The number is put in by AndroidStartScreen.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+             android:layout_width="match_parent"
+             android:layout_height="match_parent"
+             android:background="@color/start_ground">
+
+  <ImageView android:id="@+id/start_icon"
+             android:layout_width="120dp"
+             android:layout_height="120dp"
+             android:layout_gravity="center"
+             android:layout_marginBottom="57dp"
+             android:importantForAccessibility="no"
+             android:src="@drawable/crt_icon" />
+
+  <!-- As wide as the screen less 20 at each side, and made smaller where it does not fit. -->
+  <TextView android:id="@+id/start_name"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_gravity="center"
+            android:layout_marginStart="20dp"
+            android:layout_marginEnd="20dp"
+            android:layout_marginTop="40dp"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="14dp"
+            android:autoSizeMaxTextSize="28dp"
+            android:autoSizeStepGranularity="0.5dp"
+            android:fontFamily="@font/inter_bold"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="Classic Repair Toolbox"
+            android:textColor="@color/start_name" />
+
+  <LinearLayout android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:layout_marginTop="93dp"
+                android:orientation="horizontal">
+    <TextView android:id="@+id/start_version"
+              android:layout_width="wrap_content"
+              android:layout_height="wrap_content"
+              android:fontFamily="@font/inter_regular"
+              android:includeFontPadding="false"
+              android:text="Version"
+              android:textColor="@color/start_version"
+              android:textSize="13dp" />
+    <TextView android:id="@+id/start_version_number"
+              android:layout_width="wrap_content"
+              android:layout_height="wrap_content"
+              android:layout_marginStart="4dp"
+              android:fontFamily="@font/inter_bold"
+              android:includeFontPadding="false"
+              android:textColor="@color/start_version"
+              android:textSize="13dp" />
+  </LinearLayout>
+</FrameLayout>

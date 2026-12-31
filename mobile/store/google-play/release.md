@@ -68,7 +68,7 @@ its help pages that day; what Play Console looks like was not seen, so a page ma
    ```
 
    The file is `src/CRT.Mobile.Android/bin/Release/net10.0-android/publish/dk.classic_repair_toolbox.crt-Signed.aab`
-   (about 32 MB; a phone downloads some 17 MB of it). The one without `-Signed` beside it is not the one. Check it:
+   (about 47 MB; a phone downloads some 24 MB of it). The one without `-Signed` beside it is not the one. Check it:
 
    ```sh
    F=src/CRT.Mobile.Android/bin/Release/net10.0-android/publish/dk.classic_repair_toolbox.crt-Signed.aab
@@ -78,7 +78,7 @@ its help pages that day; what Play Console looks like was not seen, so a page ma
    ```
 
    It must say `CN=Classic Repair Toolbox` (not "Android Debug"), the package without `.dev`, the new version and build
-   number, and three permissions: INTERNET, ACCESS_NETWORK_STATE and the app's own DYNAMIC_RECEIVER_... one. A new
+   number, and four permissions: INTERNET, ACCESS_NETWORK_STATE, VIBRATE and the app's own DYNAMIC_RECEIVER_... one. A new
    permission there is a new answer in `listing.md`.
 8. **Upload it to the internal test**: Test and release > Testing > **Internal testing** > Create new release. At the
    very first one, **Play App Signing**: leave Google to make the app signing key (the choice already made). Then the

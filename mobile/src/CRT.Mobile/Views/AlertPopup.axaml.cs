@@ -44,8 +44,8 @@ public partial class AlertPopup : UserControl
     // own style for every button does not reach it.
     public void GiveFeedback(FeedbackType feedback)
     {
-        PlatformFeedback.SetFeedbackType(this.CancelButton, feedback);
-        PlatformFeedback.SetFeedbackType(this.ActionButton, feedback);
+        TapFeedback.Put(this.CancelButton, feedback);
+        TapFeedback.Put(this.ActionButton, feedback);
     }
 
     // Called once it is added to the screen.

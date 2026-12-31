@@ -13,6 +13,28 @@ command here is from `mobile/`, so `cd mobile` first. The desktop CRT's rules ar
 holds for the whole repository is there too. **No GitHub release is ever made for this app there**: the live server,
 the website and the installed desktop CRTs all take the repository's newest release as the desktop CRT's.
 
+## The iPhone leads, the Android app follows
+
+**The two apps are kept in sync, always, and the iPhone's is in charge** (owner requests, 2026-12-30: "I want the two mobile
+versions to be in sync, always making the iPhone in charge, as this is where I will do my development", and "Do make sure
+the apps are identical and always use iPhone as reference as this is my goto-test").
+
+- **A change is made and judged on the iPhone, and is not done until the Android app has it too, in the same session**:
+  both apps built, what changed looked at on both side by side (simulator and emulator, or the phones), and both of the
+  owner's phones given it ("On the developer's own phones" below). What cannot be done at once is said, never left out.
+- **Where the two differ, the iPhone is right**, in what is shown, where, and how it moves. The iPhone app is never changed
+  to suit Android without asking; what Android cannot do the iPhone's way is said to the owner, never settled in silence.
+- **One version and one changelog for both** (`Directory.Build.props`, `CHANGELOG.md`), and a version goes to both stores
+  once the Android app is in Google Play.
+- **Every page, text and rule is in `src/CRT.Mobile/`**, so it is in both by itself. They can come apart only in the two
+  small projects beside it: what a phone does for the app is a static property there which each app sets as it starts, and
+  `PhonesInStepTests` fails for one only one of them sets, unless its list says why. The start screens, which are files
+  of their own, are held together by `AndroidStartTests`.
+- What differs, known: the phone's own things (its bars, its back button, its picker of files), what About calls the
+  device, About's changelog, which begins with Android's first version, and on Android 10 and 11 the first moment of a
+  start, some 0.4 s, which Android draws in the phone's light or dark mode whatever the app's theme is. Every page was
+  laid beside the iPhone's on 2026-12-30.
+
 ## Layout
 
 - `src/CRT.Mobile/` - everything shared: `Data/` (reading the published data, the phone's copy of it), `Logic/`
@@ -85,10 +107,13 @@ the website and the installed desktop CRTs all take the repository's newest rele
   `THIRD-PARTY-NOTICES.md` lists them. **A package added or upgraded changes its text, `Licences.On` and that
   file with it** - SkiaSharp, HarfBuzzSharp and .NET too, which come with Avalonia and the SDK. `LicencesTests`
   fails for a package in `Directory.Packages.props` that is neither shown nor listed as not shipping.
-- A tap's click and vibration are Avalonia's own (`PlatformFeedback`), which **iOS gives every Button by default**
-  - `MainView` sets them from Settings on every button and schematic (`Logic/TapFeedback.cs`). A new tappable control
+- A tap's click and vibration are Avalonia's own on the iPhone (`PlatformFeedback`), which **iOS gives every Button by
+  default**, and the Android app's own on Android (`TapFeedback.ByHand`, "Android" below). `MainView` sets them from
+  Settings on every button and schematic (`Logic/TapFeedback.cs`), by styles put on once that name a resource: with new
+  styles at each change, the tap that turned a switch gave both or nothing (2026-12-31). A new tappable control
   that should click (not a Button) calls `TapFeedback.Give` and joins that style with the class `tappable`. A list
-  pulled far enough to refresh (`PullToRefresh`) gets the vibration alone, never the click.
+  pulled far enough to refresh (`PullToRefresh`) gets the vibration alone, never the click - and so does text held down
+  in a text box, which is Avalonia's to give on both phones, and vibrated with "Vibration" off until 2026-12-31.
 - **"Keep screen on"** (owner request, 2026-12-15: "always-visible", "fast and easy to toggle", remembered for every
   schematic): a round toggle in a right corner of the schematic - the bottom upright, the top sideways, where the
   bar is gone (owner requests, 2026-12-15; sideways it was first the bottom left), what is over the picture's top
@@ -404,13 +429,16 @@ the file's content does, so the edit is silently left out (found 2026-12-11).
 
 ## Android
 
-**Begun 2026-12-29** (owner request: "start on the Android version in the emulator"); in no store yet, and no Android
-phone has run it - only the emulator, on Android 10, 15 and 16, and as a tablet on 16. `src/CRT.Mobile.Android/` starts the shared project
+**The iPhone app is in charge, and this one identical to it**: "The iPhone leads, the Android app follows" above.
+
+**Begun 2026-12-29** (owner request: "start on the Android version in the emulator"); in no store yet. Run in the
+emulator, on Android 10, 15 and 16 and as a tablet on 16, and since 2026-12-30 on the owner's Galaxy A17 5G (SM-A176B),
+on Android 16 (One UI 8.5) and, updated the same day, on Android 17 (One UI 9). `src/CRT.Mobile.Android/` starts the shared project
 and answers what the iPhone app answers, each set in `MainApplication`: `PlatformHttp.DotNet` (below), `AndroidOpener` (files through AndroidX's
 FileProvider in the phone's own apps, under the title tapped - Avalonia 12.2.1's launcher hands over a bare path no app
 can read), `AndroidNetwork`, `AndroidAutoLock`, `AndroidDevice`, `AndroidLaunchScreen` (Android 12 and later keep the
-app's own light or dark mode, and draw the start screen in it), `AndroidTheme` and `AndroidWindow` (below), a tap's
-vibration (`TapFeedback.Vibrate`: with the click on too, Avalonia 12.2.1 gives the click alone there), and
+app's own light or dark mode, and draw the start screen in it; for 10 and 11 the app keeps it, in `shared_prefs/start_screen.xml`), `AndroidTheme` and `AndroidWindow` (below), a tap's
+click and vibration (`AndroidTapFeedback`, below), and
 `PlatformFolders.Cache`, as .NET names no cache folder on Android. What the About page calls the app and the device is `Logic/DeviceWords`.
 
 - **The id is `dk.classic_repair_toolbox.crt`** (Android takes no "-"), permanent once in Google Play. `MainActivity`'s
@@ -428,8 +456,10 @@ vibration (`TapFeedback.Vibrate`: with the click on too, Avalonia 12.2.1 gives t
   seconds after it was left, so a download under way then fails, and is tried again at the next tap.
 - **About's changelog begins after the version that was the newest before Android's first**
   (`DeviceWords.LastVersionElsewhere`, 1.1.0), as those were the iPhone's; with none to show, its heading is hidden.
-- **Android throws the app's screen away while the app runs on**: on Android 10 and 11 the back button on the first page
-  does it. So the app is put on each new screen by `App.ScreensOf`, in a new `PageNavigationHost` - Avalonia's, used
+- **Back on the first page puts the app aside, as the home button does** (`MainActivity.PutAside`, 2026-12-30): left to
+  Android it threw the app's screen away, seen on Android 10 and 16 and on the A17.
+- **Android may still throw the app's screen away while the app runs on** (tried with `adb shell settings put global
+  always_finish_activities 1`, 0 is off again). So the app is put on each new screen by `App.ScreensOf`, in a new `PageNavigationHost` - Avalonia's, used
   again, came back empty - and the hardware list asked for again, as Avalonia raises no Activated for a new screen. A
   question open goes with the screen, and is answered Cancel (`MainView.OnDetachedFromVisualTree`). `AppTests` holds
   all three. In the emulator: bold text, `adb shell settings put secure font_weight_adjustment 300` (0 is off again).
@@ -438,6 +468,17 @@ vibration (`TapFeedback.Vibrate`: with the click on too, Avalonia 12.2.1 gives t
   chosen (2026-12-29). Read from the application, never the activity, whose answer AppCompat keeps as it was at the start.
 - **The app's text keeps its own sizes**, whatever text size the phone is set to, as on the iPhone: Avalonia 12.2.1 does
   not read it.
+- **A tap's click and vibration are given by the app itself, Avalonia told to give none** (`AndroidTapFeedback`, set as
+  `TapFeedback.ByHand`; owner report, 2026-12-31: the two switches did nothing on the A17). Avalonia 12.2.1 asks for the
+  click that is silent while the phone's own touch sounds are off, as a new Samsung's are (`adb shell settings get system
+  sound_effects_enabled`), and for a vibration the A17 turns down ("ignored_unsupported" in `adb shell dumpsys
+  vibrator_manager`). The app asks for the click with a volume, heard whatever that setting says and never on silent, and
+  for Android's "click" vibration (the VIBRATE permission) where the phone's motor makes it (`TapFeedback.MakesClick`: as
+  the phone says; one that does not know, and Android 10, by whether its motor has strengths - tried on no such phone
+  yet), else for a plain one of 70 ms, which the A17's motor takes to come up to speed: at 20 ms the phone's motion
+  sensor saw nothing, at 45 (the phone's own at the strength it comes with) little, and the owner felt neither.
+  **"Finished" in Android's vibration log is no proof that the phone moved** - the accelerometer, read while it is
+  played, or a hand, is.
 - **The back button and back gesture reach `MainView.OnSystemBackButtonPressed`**: a question open is cancelled first.
 - Release builds send usage statistics to the live server, as on the iPhone: try things in a Debug build.
 - **The phone's own bars are painted by hand, again each time the theme turns** (`AndroidWindow`, told by
@@ -450,19 +491,32 @@ vibration (`TapFeedback.Vibrate`: with the click on too, Avalonia 12.2.1 gives t
   Three buttons in the emulator: `adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton`
   (`...navbar.gestural` for swipes); dark and light: `adb shell cmd uimode night yes|no` (Android 10 after `adb root`);
   sideways, once the app is open: `adb shell cmd window user-rotation lock 1` (Android 10: `settings put system
-  accelerometer_rotation 0`, then `user_rotation 1`).
+  accelerometer_rotation 0`, then `user_rotation 1`), and `... user-rotation free` afterwards: left locked,
+  the owner's phone does not turn in the hand (2026-12-31).
 - **256 MB of graphics memory for Avalonia** (`MainApplication.GraphicsBytes`): with its own 28 MB the largest schematic
   (6000 x 4611, 106 MB) was sent to the graphics chip anew for every frame - dragged about, 10 frames a second on the
   Mac's emulator, 61 with it (2026-12-29). Measured by `adb shell dumpsys SurfaceFlinger --timestats` round an `input
-  swipe`. **The iPhone app still has the 28 MB.** Open, the app held about 300 MB with that schematic, and let go of it.
+  swipe`. **The iPhone app still has the 28 MB.** Open, the app held about 300 MB with that schematic, and let go of it;
+  on the A17 it held 530 - 770 MB, 240 - 470 after leaving it, not growing over 19 times, and dragged as smoothly.
 - **Nothing is backed up** (owner decision, 2026-12-29): `allowBackup` false and `Resources/xml/no_backup.xml`, so the
   settings and the feedback address stay on the phone as About says. `adb shell bmgr backupnow
   dk.classic_repair_toolbox.crt` answers "Backup is not allowed".
 - **The home-screen icon is the iPhone's and Google Play's** (owner request, 2026-12-29: "make the icons match" - on white
   until then): the monitor on `drawable/icon_ground.xml`, a dark blue glow measured off `CRT-AppStore.png`, so new art
   there means new colors here. A single-color picture too (`drawable/icon_monochrome.xml`, the same monitor drawn as
-  shapes), for the home screens that give every icon the wallpaper's color. **The start screen names its own picture**
-  (`values-v31/styles.xml`, the monitor alone): from Android 12 it otherwise takes the whole icon, a dark blue circle.
+  shapes), for the home screens that give every icon the wallpaper's color.
+- **The start screen is the iPhone's, measure for measure** (`Resources/layout/start_screen.xml`; owner request,
+  2026-12-30): the icon, the name and the version, fading into the first page in 250 ms as iOS does. `AndroidStartTests`
+  works out every place, size, font and color from the iPhone's `LaunchScreen.xib`, so a change there is made here too.
+  Android draws no such screen itself, so `AndroidStartScreen` does, **on a thread of its own, in two windows over and
+  under the app's**, while the app is made on the main one (`MainApplication.MakeReady`, called by `MainActivity` once the
+  start screen is on its way) - its header says what each part is for, all of it filmed on the A17. From the tap until
+  then, some 0.4 s, the phone shows the ground alone: from Android 12 it takes one centred picture there and no text.
+- **How long a start takes is "Fully drawn" in Android's log**, not "Displayed", which is the start screen:
+  `adb logcat -d | grep "Fully drawn"`. On the A17 2.0 - 2.3 s, with the start screen up after 0.4 - 0.6. To see one,
+  `adb shell screenrecord` it: a screenshot misses what lasts a moment.
+- **The whole app is compiled ahead of time** (`AndroidEnableProfiledAot` false, owner decision, 2026-12-30): .NET's own
+  choice of a part of it started 0.9 s slower on the A17, and the app file is 7 MB smaller with it.
 - **What the app remembers is in `files/CRT-Mobile/`** in its own folder (`settings.json`, `board-views.json`), and a
   Debug build's can be read and written: `adb shell run-as dk.classic_repair_toolbox.crt cat files/CRT-Mobile/settings.json`.
 - **To try a Release build in the emulator without sending statistics**: airplane mode on, or `{"sendUsage":false}` in
@@ -479,9 +533,11 @@ vibration (`TapFeedback.Vibrate`: with the click on too, Avalonia 12.2.1 gives t
   `swift tools/store-screenshots/feature-graphic.swift` (its header has the command). Retaken when a page they show changes, as the App Store's.
 - **The app keeps its page while the screen changes shape**, as a phone unfolds (seen with `adb shell wm size 2000x2000`
   on a component, 2026-12-29) - Google asks for it of every app from April 2027, with three foldable screenshots.
-- Not tried: a real phone, how the click and the vibration feel (Android 16's emulator writes each vibration down: `adb
-  shell dumpsys vibrator_manager`), Android 11 to 14, and Android 17 - its systems (37.0 and 37.2, and 37.0
-  with 16 KB pages) never start in emulator 37.3.10 on the owner's Mac (macOS 27.3): the emulator hangs with "mprotect
+- **In the hand it feels as the iPhone does** (the owner, both side by side on the A17's Android 17, 2026-12-31): pinch,
+  drag, flick, double-tap, the swipe back - and, once mended the same day, the click is heard and the vibration felt.
+  Android 16's emulator writes each vibration down: `adb
+  shell dumpsys vibrator_manager`. Not tried: Android 11 to 14. **Android 17 is tried on the A17 alone** - its
+  systems (37.0 and 37.2, and 37.0 with 16 KB pages) never start in emulator 37.3.10 on the owner's Mac (macOS 27.3): the emulator hangs with "mprotect
   failed: Permission denied" in its log (2026-12-29).
 
 **On a new Mac**, once (`dotnet workload install android --version <the iOS workload's set>` keeps the iPhone tools'
@@ -516,7 +572,27 @@ adb exec-out screencap -p > shot.png
 `adb shell input tap` works on Android 16, but on Android 10 the app never hears it (nothing says it is a finger) - a
 finger there is `sendevent` on the touch screen named `virtio_input_multi_touch_1`, after `adb root`.
 
-## On the developer's own iPhone
+## On the developer's own phones
+
+**Every change goes onto both phones**, so they never show two different apps: the iPhone when it is on a cable, as below, and
+the Galaxy A17 on a cable or over Wi-Fi with the Release build "CRT Dev", installed and started:
+
+```sh
+adb connect <the phone's address>:5555           # over Wi-Fi; nothing to do on a cable
+dotnet build src/CRT.Mobile.Android/CRT.Mobile.Android.csproj -c Release -p:RuntimeIdentifier=android-arm64 \
+  -p:ApplicationId=dk.classic_repair_toolbox.crt.dev
+adb install -r src/CRT.Mobile.Android/bin/Release/net10.0-android/android-arm64/dk.classic_repair_toolbox.crt.dev-Signed.apk
+adb shell am start -S -n dk.classic_repair_toolbox.crt.dev/dk.classic_repair_toolbox.crt.MainActivity
+```
+
+The reply says which phone has it, and which was not connected.
+
+**The A17 over Wi-Fi** (owner request, 2026-12-30; as fast as the cable): switched on over the cable with `adb tcpip 5555`,
+and again each time the phone has restarted. Its address is asked for over the cable (`adb shell ip -4 addr show wlan0`) - it
+is on another network than the Mac, so `adb` never finds it by itself. With the cable in too the phone is listed twice,
+and every `adb` command needs `-s <name>`, or `ANDROID_SERIAL` set.
+
+### The iPhone
 
 **Every change goes onto the iPhone when it is on a cable** (owner request, 2026-12-12: "every time you have made any
 change, and my iPhone is connected with a cable, then you must update the phone with the new update"). Once a change
@@ -526,14 +602,16 @@ devicectl device info details --device <id>` for `Transport Type: wired`. Wired:
 and launched; a profile run out is renewed first (the `xcodebuild` line). Over Wi-Fi or not connected: skipped, and the
 reply says so. A change only to tests or notes such as this file needs no install. The reply says it is on the phone.
 
-Signed with the owner's free Apple ID ("Personal Team"), **under the bundle id `dk.classic-repair-toolbox.crt.dev`**,
-never the real one: an id a free team registers may then be refused to the paid team, and the real id is permanent.
+Signed by the paid team (`9Y4F7KJ2D2`, read off the app's own profile 2026-12-31; the first ones were the owner's free
+"Personal Team"'s), **under the bundle id `dk.classic-repair-toolbox.crt.dev`**, never the real one, so it lies beside
+the App Store's app instead of taking its place.
 The real id is the iOS project's `ApplicationId` (not in Info.plist, where it would win), so the command line
 can give the dev one - and with it the home-screen name "CRT Dev", which tells it from the App Store's and
 TestFlight's "CRT".
 
 Only Xcode can make the certificate and the provisioning profile, so `tools/xcode-signing/` is a tiny Xcode project
-for the dev id, with the owner's team chosen in it (2026-12-11). **A free profile lasts 7 days**; after that the app
+for the dev id, with the owner's team chosen in it (2026-12-11). **The profile now lasts until 2027-12-17** (read
+2026-12-30; signed with the free team by mistake, it lasts 7 days); after that the app
 stops launching, and the profile is renewed, and the app rebuilt (it carries the profile inside), with:
 
 ```sh

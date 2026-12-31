@@ -283,6 +283,38 @@ public sealed class FeedbackPageTests : IDisposable
 
     // The app in a phone-sized window, the feedback page pushed on its first page as Settings'
     // "Send feedback" pushes it - without the slide, which headless time never finishes.
+    // *** TEXT HELD DOWN HERE VIBRATED WITH "VIBRATION" OFF (code review, seen on Android 16, 2026-12-31). ***
+    // A text box vibrates by itself when its text is held, on both phones, as nobody had told it not to. It
+    // has no click, so "Click sound" alone gives nothing; and it is Avalonia's to give on Android too, where
+    // only taps are given by hand.
+    [Theory]
+    [InlineData(false, false, false, FeedbackType.None)]
+    [InlineData(true, false, false, FeedbackType.None)]
+    [InlineData(false, true, false, FeedbackType.Haptic)]
+    [InlineData(true, true, false, FeedbackType.Haptic)]
+    [InlineData(true, false, true, FeedbackType.None)]
+    [InlineData(true, true, true, FeedbackType.Haptic)]
+    public void Text_held_down_vibrates_only_with_vibration_on(bool sound, bool vibration, bool byHand, FeedbackType expected)
+    {
+        (this.settings.TapSound, this.settings.TapVibration) = (sound, vibration);
+
+        UiTest.Run(() =>
+        {
+            using GivenByHand? given = byHand ? new GivenByHand() : null;
+            (Window window, _, FeedbackPage page) = this.Open();
+
+            try
+            {
+                Assert.Equal(expected, PlatformFeedback.GetFeedbackType(page.FindControl<TextBox>("EmailBox")!));
+                Assert.Equal(expected, PlatformFeedback.GetFeedbackType(page.FindControl<TextBox>("FeedbackBox")!));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     private (Window Window, MainView Main, FeedbackPage Page) Open()
     {
         var main = new MainView(this.server.ClientCachingIn(this.cache.Path), this.settings, this.feedback.Sender(), UsageServer.Off(this.settings)) { PageTransition = null, ModalTransition = null };
